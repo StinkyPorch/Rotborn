@@ -416,21 +416,49 @@ func _on_ramp(p: Vector3) -> int:
 func waypoint(from: Vector3, goal: Vector3) -> Vector3:
 	if not unlocked or not on_top(goal):
 		return goal
-	if on_top(from) or from.y > H - 0.8:   # up at ring height, even at the very top of a ramp
-		return _ring_route(from, goal)
 	var r := _on_ramp(from)
-	if r >= 0:
-		return side_point(r, RAMP_A1 - 1.0, 3.0, H)
-	return _to_foot(from)
+	if on_top(from) or (from.y > H - 0.8 and r < 0):   # up on the ring (a ramp's last metres are still the ramp)
+		return _ring_route(from, goal)
+	var best := _best_ramp(from, goal)
+	if r >= 0 and (r == best or from.y > 0.8):   # (a ramp you only walk past doesn't count)
+		# 2026-12-19: straight up the middle, and only turn onto the ring at the flat landing.
+		# (Aiming at the ring from halfway up walked them into the cliff beside the ramp.)
+		if from.dot(tangent(r)) > RAMP_A1 - 0.3:
+			return side_point(r, RAMP_A1 + 1.0, 3.0, H)
+		return side_point(r, RAMP_A1 + 1.0, -RAMP_W * 0.5, H)
+	return _to_foot(from, best)
+
+## The ramp that gets an enemy at `from` to `goal` (up on the ring) soonest: walk to its foot,
+## climb it, then round the ring. (2026-12-19: they used to take the ramp nearest themselves
+## and often came up on the far side, then had to walk round the whole ring.)
+func _best_ramp(from: Vector3, goal: Vector3) -> int:
+	var best := 0
+	var bd := INF
+	var gs := _loop_s(goal)
+	for i in 4:
+		var f := foot_of(i)
+		var top := side_point(i, RAMP_A1 + 1.0, 3.0, H)
+		var ds := absf(_loop_s(top) - gs)
+		var d := Vector2(from.x - f.x, from.z - f.z).length() + (RAMP_A1 - RAMP_A0) + minf(ds, LOOP - ds)
+		if d < bd:
+			bd = d
+			best = i
+	return best
+
+## Position along the ring's centre line (a square of half size MID), 0 .. LOOP, for distances
+## round the ring. Starts at the (-, -) corner and runs along z = -MID first.
+const LOOP := MID * 8.0
+func _loop_s(p: Vector3) -> float:
+	var x := clampf(p.x, -MID, MID)
+	var z := clampf(p.z, -MID, MID)
+	if absf(p.z) >= absf(p.x):
+		return (x + MID) if p.z < 0.0 else (MID * 4.0 + MID - x)
+	return (MID * 2.0 + z + MID) if p.x > 0.0 else (MID * 6.0 + MID - z)
 
 # Ground level, heading for the nearest ramp foot without walking into the ramp's side
 # (from behind its high end the straight line runs along the cliff, through the ramp)
-func _to_foot(from: Vector3) -> Vector3:
-	var f := foot(from)
-	var side := 0
-	for i in 4:
-		if foot_of(i).is_equal_approx(f):
-			side = i
+func _to_foot(from: Vector3, side: int) -> Vector3:
+	var f := foot_of(side)
 	var along := from.dot(tangent(side))
 	var depth := from.dot(normal(side)) - FLOOR
 	if along > RAMP_A0 - 0.5 and depth > -RAMP_W - 1.2:

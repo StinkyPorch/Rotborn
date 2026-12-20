@@ -140,6 +140,7 @@ func build() -> void:
 	prompt_label.position.y += 110
 
 	_build_cards()
+	_build_quick()
 
 ## Shows a banner (first line big, the rest small under it) with a quick punch-in, or fades the
 ## current one out when text is "". main.gd decides how long it stays.
@@ -456,6 +457,84 @@ func _flat(bg: Color, border: Color, bw: int) -> StyleBoxFlat:
 	s.content_margin_left = 14
 	s.content_margin_right = 14
 	return s
+
+# ---------------- Quick picks (co-op, 2026-12-19) ----------------
+# With teammates the game can't pause, and the full card overlay left you standing still
+# taking hits. Upgrade picks there show as this strip along the bottom instead: you keep
+# moving and fighting, and press 1, 2 or 3 (main.gd handles the keys).
+var quick: Control
+var _quick_title: Label
+var _quick_row: HBoxContainer
+var _quick_hint: Label
+var _quick_slots: Array = []   # [PanelContainer, color]
+func _build_quick() -> void:
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 4)
+	box.visible = false
+	root.add_child(box)
+	box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	box.offset_left = -390.0
+	box.offset_right = 390.0
+	box.offset_top = -232.0
+	box.offset_bottom = -126.0
+	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	quick = box
+	_quick_title = _label(19, gold, 6, true)
+	_quick_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_quick_title)
+	_quick_row = HBoxContainer.new()
+	_quick_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_quick_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_quick_row.add_theme_constant_override("separation", 10)
+	box.add_child(_quick_row)
+	_quick_hint = _label(15, Color(0.9, 0.92, 0.94), 5)
+	_quick_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_quick_hint)
+
+## items: [{name, desc, color}]
+func show_quick(title: String, items: Array, hint: String) -> void:
+	for c in _quick_row.get_children():
+		_quick_row.remove_child(c)
+		c.queue_free()
+	_quick_slots.clear()
+	_quick_title.text = title
+	_quick_hint.text = hint
+	for i in items.size():
+		var d: Dictionary = items[i]
+		var col: Color = d.get("color", accent)
+		var pc := PanelContainer.new()
+		pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pc.custom_minimum_size = Vector2(240, 0)
+		pc.add_theme_stylebox_override("panel", _flat(Color(0.03, 0.04, 0.06, 0.9), col, 2))
+		var v := VBoxContainer.new()
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_theme_constant_override("separation", 0)
+		pc.add_child(v)
+		var name_l := _label(18, col.lightened(0.45), 5, true)
+		name_l.text = "%d   %s" % [i + 1, d["name"]]
+		v.add_child(name_l)
+		var desc := _label(14, Color(0.95, 0.95, 0.92), 4)
+		desc.text = d["desc"]
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.custom_minimum_size = Vector2(216, 0)
+		v.add_child(desc)
+		_quick_row.add_child(pc)
+		_quick_slots.append([pc, col])
+		pc.modulate.a = 0.0
+		pc.create_tween().tween_property(pc, "modulate:a", 1.0, 0.15).set_delay(0.05 * i)
+	quick.show()
+
+## Controller: outline the choice LT will take
+func quick_highlight(idx: int) -> void:
+	for i in _quick_slots.size():
+		var pc: PanelContainer = _quick_slots[i][0]
+		var col: Color = _quick_slots[i][1]
+		pc.add_theme_stylebox_override("panel", _flat(Color(0.05, 0.07, 0.09, 0.92), col.lightened(0.4), 3) if i == idx
+			else _flat(Color(0.03, 0.04, 0.06, 0.84), col.darkened(0.25), 2))
+
+func hide_quick() -> void:
+	quick.hide()
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not menu.visible or not (event is InputEventKey) or not event.pressed or event.echo:

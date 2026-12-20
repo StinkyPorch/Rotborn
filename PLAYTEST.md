@@ -124,3 +124,10 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - Can you still walk through the mountain tunnel, and under the big mushroom caps?
 - Any slowdown in big caverns fights (the new shapes add physics work)?
 - Emily: does the normal slide feel right for her, or do you miss the Blink?
+
+## Co-op picks, spectating, bugs, ring pathing, free heroes (2026-12-19) - nobody has played these yet
+- Co-op only: upgrade picks no longer open the full cards (the game can't pause, so you stood still taking hits). A strip appears at the bottom; keep fighting and press 1, 2 or 3 (4 rerolls). Controller: LB moves the highlight, LT takes it. The altar shop still opens the full cards (a waiting pick keeps its three choices).
+- Co-op only: when you're down, the camera follows a teammate until the round is cleared. Space / A / click: next teammate.
+- Flying bugs: slower (base 4.8, cap 6.8, was 5.5 / 8), dive 1.5x (was 1.7x), 4 damage (was 5), 2.0 s between dives (was 1.6).
+- Ring pathing: enemies pick the ramp that gets them to you soonest, climb up the middle and step onto the ring at the landing. In a test 9 of 12 grunts reached a hero parked on the ring within 60 s (before: 0-4 in 30 s, mostly on the wrong side).
+- All heroes are unlocked (heroes.gd ALL_FREE; set it to false to bring the unlock rules back).

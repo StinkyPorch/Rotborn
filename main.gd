@@ -157,6 +157,13 @@ func start_net() -> void:
 	net_world.main = self
 	add_child(net_world)
 	net_world.start.call_deferred()   # (once this scene is the current one)
+	if Net.is_host() and not Net.status_changed.is_connected(_on_host_status):
+		Net.status_changed.connect(_on_host_status)   # the UPnP answer arrives after the run starts
+
+## Hosting: the router's answer (port opened or not, the address for friends) on your screen only
+func _on_host_status(text: String) -> void:
+	if Net.is_host():
+		_banner_local(text, 9.0)
 
 ## A hero left the run (its player disconnected)
 func remove_hero(p: Player) -> void:
@@ -292,6 +299,34 @@ func _on_hero_down(p: Player) -> void:
 			Net.event_others(who, "banner", [theirs, 2.5])
 		return
 	_on_died()
+
+# ---- Spectating (co-op, 2026-12-19) ----
+# Down while teammates fight on: your camera follows one of them until the round is cleared
+# and you get back up. Space / A / a click moves on to the next teammate still standing.
+var spectating: Player = null
+
+func _update_spectate() -> void:
+	var want: Player = null
+	if player.is_dead and not game_over:
+		var team := Player.living(get_tree())
+		if not team.is_empty():
+			want = spectating if spectating != null and is_instance_valid(spectating) and team.has(spectating) else team[0]
+	if want != spectating:
+		spectating = want
+		player.spectate(want)
+
+func _spectate_input(event: InputEvent) -> bool:
+	if spectating == null or game_over or menus.is_open():
+		return false
+	var next: bool = event.is_action_pressed("jump") or (event is InputEventMouseButton and event.pressed
+		and event.button_index == MOUSE_BUTTON_LEFT and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED)
+	if not next:
+		return false
+	var team := Player.living(get_tree())
+	if team.size() > 1:
+		spectating = team[(team.find(spectating) + 1) % team.size()]
+		player.spectate(spectating)
+	return true
 
 ## The hero to put things in front of (the hound chest): yours, or a teammate still standing
 func _lead_hero() -> Player:
@@ -623,7 +658,7 @@ func _spawn_enemy(kind: String) -> Enemy:
 			e.speed = minf(2.4 + round_num * 0.05, 3.5)
 		"bug":
 			e.hp = 1.5 + round_num * 0.25
-			e.speed = minf(5.5 + round_num * 0.08, 8.0)
+			e.speed = minf(4.8 + round_num * 0.07, 6.8)   # (2026-12-19: was 5.5 + 0.08 a round, up to 8)
 		_:
 			e.hp = 3.0 + round_num * 0.5
 			e.speed = minf(3.0 + round_num * 0.12, 6.0)
@@ -663,6 +698,7 @@ func _build_hud() -> void:
 	prompt_label = hud.prompt_label
 
 func _update_hud() -> void:
+	_update_spectate()
 	var pr := "" if (game_over or menu.visible) else _current_prompt()
 	prompt_label.text = pr.replace("{key}", "X" if using_pad else "E")
 	prompt_label.visible = pr != ""
@@ -674,6 +710,9 @@ func _on_damaged() -> void:
 
 func _on_died() -> void:
 	game_over = true
+	if quick_pick:
+		quick_pick = false
+		hud.hide_quick()
 	if Net.is_host():   # everyone's run ends (each player keeps their own scores and spores)
 		Net.event_all("over")
 	if not Net.is_client():   # (a joined screen hears the host's)
@@ -714,6 +753,12 @@ func _input(event: InputEvent) -> void:
 		using_pad = false
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _quick_input(event):   # co-op upgrade strip: 1/2/3, 4, LB/LT
+		get_viewport().set_input_as_handled()
+		return
+	if _spectate_input(event):   # downed in co-op: switch whose view you watch
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F:
 		scenery.toggle_fx()
 		Settings.set_value("fancy_fx", scenery.fx_on)
@@ -775,6 +820,10 @@ func _near_altar(p: Player = null) -> bool:
 	return Vector2(at.x - ALTAR_POS.x, at.z - ALTAR_POS.z).length() < ALTAR_RANGE
 
 func _current_prompt() -> String:
+	if spectating != null:
+		return "Watching %s      %s: next teammate\nYou'll get back up when the round is cleared." % [spectating.hero_name, "A" if using_pad else "Space or click"]
+	if player.is_dead:
+		return ""
 	var s := scenery.sanctum.prompt()
 	if s != "":
 		return s
@@ -976,9 +1025,8 @@ func _on_bonus(kind: String, p: Player) -> void:
 func _offer(p: Player, kind: String) -> void:
 	if p.is_local:
 		_queue_menu(kind)
-	elif is_remote(p):
+	elif is_remote(p):   # (on their screen it's the quick strip: they keep playing, no safe time needed)
 		Net.event_to(p.net_peer, "menu", [kind])
-		p.invuln = maxf(p.invuln, MENU_GRACE)
 	else:
 		_auto_pick(p, kind)
 
@@ -1020,12 +1068,34 @@ func can_pause() -> bool:
 	return players.size() <= 1 and not Net.online()   # (online someone can join any time)
 
 func _queue_menu(kind: String) -> void:
+	if kind == "shop" and quick_pick:   # the altar opens now; the pick waits (same three choices) behind it
+		_saved_choices = choices
+		quick_pick = false
+		hud.hide_quick()
+		pending.push_front(kind)
+		_menu_grace = 0.0
+		_show_menu()
+		return
 	pending.append(kind)
-	if not menu.visible:
+	if quick_pick:   # one more waiting: the strip's title counts it
+		_show_quick()
+	if not menu.visible and not quick_pick:
 		_menu_grace = 0.0 if kind == "shop" else MENU_GRACE
 		_show_menu()
 
 func _show_menu() -> void:
+	if not can_pause() and pending[0] != "shop":   # co-op: a strip you pick from on the move
+		if menu.visible:   # (coming back from the altar shop: put its cards away)
+			menu.hide()
+			if not menus.is_open():
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if _saved_choices.is_empty():
+			_roll_choices()
+		else:
+			choices = _saved_choices
+			_saved_choices = []
+		_show_quick()
+		return
 	if can_pause():
 		get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -1033,6 +1103,68 @@ func _show_menu() -> void:
 		_roll_choices()
 	_rebuild_menu()
 	menu.show()
+
+# ---- Quick picks (co-op, 2026-12-19) ----
+# The game can't pause with teammates, so the card overlay left you standing still taking
+# hits. In co-op an upgrade pick shows as a strip along the bottom (hud.gd show_quick): keep
+# moving and fighting, press 1, 2 or 3 (4 rerolls). Controller: LB moves the highlight, LT takes
+# it. The altar shop (and a blessing bought there) still opens the full cards.
+var quick_pick := false   # the current pick is on the strip
+var _saved_choices: Array = []   # a pick's choices kept while the altar shop is open in front of it
+var _quick_sel := 0
+var _lt_down := false
+
+func _show_quick() -> void:
+	quick_pick = true
+	_quick_sel = clampi(_quick_sel, 0, maxi(choices.size() - 1, 0))
+	var kind: String = pending[0]
+	var col: Color = {"relic": DungeonTheme.c("boss_trim").lerp(DungeonTheme.c("coin"), 0.5), "chest": Color(1.0, 0.6, 0.25),
+		"pouch": SporePouch.RARITY["upgrade"], "milestone": Color(0.75, 0.45, 1.0), "blessing": DungeonTheme.c("accent")}.get(kind, DungeonTheme.c("light"))
+	var title: String = {"relic": "RELIC FOUND", "chest": "TREASURE CHEST", "pouch": "SPORE POUCH",
+		"milestone": "LEVEL %d MILESTONE" % player.level, "blessing": "ALTAR BLESSING"}.get(kind, "LEVEL %d" % player.level)
+	if pending.size() > 1:
+		title += "   (+%d more)" % (pending.size() - 1)
+	var items: Array = []
+	for ch in choices:
+		items.append({"name": ch["name"], "desc": ch["desc"], "color": ch.get("color", col)})
+	var hint := ("LB to choose, LT to take" if using_pad else "Press 1, 2 or 3") + \
+		("      4: reroll (%d coins)" % REROLL_COST if player.coins >= REROLL_COST and not using_pad else "")
+	hud.show_quick(title, items, hint)
+	if using_pad:
+		hud.quick_highlight(_quick_sel)
+
+func _quick_take(i: int) -> void:
+	if quick_pick and i >= 0 and i < choices.size():
+		_quick_sel = 0
+		_on_pick(choices[i])
+
+## 1/2/3 (4 rerolls) and the controller's LB/LT while the strip is up
+func _quick_input(event: InputEvent) -> bool:
+	if not quick_pick or menu.visible or menus.is_open() or game_over:
+		return false
+	if event is InputEventKey and event.pressed and not event.echo:
+		var k: int = event.physical_keycode
+		if k >= KEY_1 and k <= KEY_3:
+			_quick_take(k - KEY_1)
+			return true
+		if k >= KEY_KP_1 and k <= KEY_KP_3:
+			_quick_take(k - KEY_KP_1)
+			return true
+		if k == KEY_4 or k == KEY_KP_4:
+			_on_reroll()
+			return true
+	elif event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_LEFT_SHOULDER:
+		_quick_sel = (_quick_sel + 1) % maxi(choices.size(), 1)
+		hud.quick_highlight(_quick_sel)
+		return true
+	elif event is InputEventJoypadMotion and event.axis == JOY_AXIS_TRIGGER_LEFT:
+		var down: bool = event.axis_value > 0.6
+		if down and not _lt_down:
+			_lt_down = true
+			_quick_take(_quick_sel)
+			return true
+		_lt_down = down
+	return false
 
 ## Your hero, while a menu is open in co-op: hold still, and stay safe for the grace time
 func _update_menu_hold(delta: float) -> void:
@@ -1103,6 +1235,9 @@ func _close_current_menu() -> void:
 	if not pending.is_empty():
 		_show_menu()
 	else:
+		if quick_pick:
+			quick_pick = false
+			hud.hide_quick()
 		menu.hide()
 		_menu_grace = 0.0
 		if not menus.is_open():   # (the pause menu may be open on top)
@@ -1121,7 +1256,10 @@ func _on_reroll() -> void:
 	if Net.is_client():   # the host takes the coins there
 		Net.request("reroll")
 	_roll_choices()
-	_rebuild_menu()
+	if quick_pick:
+		_show_quick()
+	else:
+		_rebuild_menu()
 
 # Add your own upgrades: a name, a description, and a function that changes the hero (p).
 func _upgrade_pool(p: Player) -> Array:

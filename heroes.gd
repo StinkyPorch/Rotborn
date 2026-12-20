@@ -135,7 +135,13 @@ static func record_run(round_num: int, kills: int, bosses: int, coins_left: int)
 	c.set_value("stats", "purse", stat("purse") + coins_left)
 	_save()
 
+## 2026-12-19: every hero is free to play. The unlock rules in ROSTER are kept (set this to
+## false to bring them back).
+const ALL_FREE := true
+
 static func is_unlocked(id: String) -> bool:
+	if ALL_FREE:
+		return true
 	if _c().get_value("unlocked", id, false):
 		return true
 	var u: Dictionary = data(id)["unlock"]

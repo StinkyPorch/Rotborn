@@ -17,6 +17,12 @@ extends Node
 ##
 ## Testing on one PC: run two copies, one with  -- --host  and one with  -- --join=127.0.0.1
 ## (add --bind=127.0.0.1 to the host to keep it off the network).
+##
+## UPnP (2026-12-19): when you host, the game asks your router to open the port for it
+## (on a background thread, it takes a second or two) and shows your public address for
+## friends over the internet. The port is closed again when you stop hosting or quit. If the
+## router has UPnP switched off, the status says so: forward the port by hand, or use a
+## virtual LAN (Tailscale, ZeroTier) or a tunnel (playit.gg). Add --no-upnp to skip it.
 
 signal status_changed(text: String)
 
@@ -30,7 +36,10 @@ var status := ""                 # last message for the title screen ("Hosting o
 var welcome: Dictionary = {}     # joined player: what the host sent (seed, map look, slot) for the next load
 var ready_peers: Dictionary = {} # host: peer id -> true once their game has built the map and made a hero
 var quiet := false               # true while a joined game replays a change the host already showed (no double sounds)
+var public_address := ""         # host: the router's internet address, when UPnP found it
 var _snap_t := 0.0
+var _host_port := 0
+var _lan_text := ""
 
 func is_host() -> bool:
 	return mode == Mode.HOST
@@ -55,7 +64,9 @@ func _ready() -> void:
 	var port := PORT
 	var bind := ""
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--port="):
+		if a == "--no-upnp":
+			use_upnp = false
+		elif a.begins_with("--port="):
 			port = a.trim_prefix("--port=").to_int()
 		elif a.begins_with("--bind="):
 			bind = a.trim_prefix("--bind=")
@@ -84,7 +95,14 @@ func host(port: int = PORT, bind: String = "") -> bool:
 	multiplayer.multiplayer_peer = peer
 	mode = Mode.HOST
 	ready_peers.clear()
-	_set_status("Hosting on port %d. Friends join with your address: %s" % [port, ", ".join(local_addresses())])
+	_host_port = port
+	public_address = ""
+	_lan_text = "On your network: %s" % ", ".join(local_addresses())
+	if use_upnp and not bind.begins_with("127."):
+		_set_status("Hosting on port %d. Asking your router to open it (UPnP)...\n%s" % [port, _lan_text])
+		_upnp_open(port)
+	else:
+		_set_status("Hosting on port %d.\n%s" % [port, _lan_text])
 	return true
 
 func join(address: String, port: int = PORT) -> bool:
@@ -106,12 +124,86 @@ func leave() -> void:
 	if multiplayer.multiplayer_peer != null:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	if mode == Mode.HOST:
+		_upnp_close()
 	mode = Mode.OFF
 	ready_peers.clear()
 	welcome = {}
 
+# ---------------- UPnP: the router opens the port by itself ----------------
+var use_upnp := true
+var _upnp: UPNP              # the router we opened a port on (to close it again)
+var _upnp_port := 0          # the port it has open for us, 0 for none
+var _upnp_thread: Thread
+var _upnp_try := 0           # bumps on each attempt, so a late answer for an old one is ignored
+
+func _upnp_open(port: int) -> void:
+	_upnp_try += 1
+	if _upnp_thread != null:
+		_upnp_thread.wait_to_finish()   # (an earlier attempt still asking: let it finish first)
+	_upnp_thread = Thread.new()
+	_upnp_thread.start(_upnp_work.bind(port, _upnp_try))
+
+## Background thread: find the router, ask for the port, ask for our public address
+func _upnp_work(port: int, attempt: int) -> void:
+	var u := UPNP.new()
+	var err := u.discover(2000, 2, "InternetGatewayDevice")
+	var gw := u.get_gateway()
+	if err != UPNP.UPNP_RESULT_SUCCESS or gw == null or not gw.is_valid_gateway():
+		_upnp_done.call_deferred(attempt, null, port, false, "")
+		return
+	var ok := u.add_port_mapping(port, port, "Rotborn", "UDP", 0) == UPNP.UPNP_RESULT_SUCCESS
+	_upnp_done.call_deferred(attempt, u, port, ok, u.query_external_address() if ok else "")
+
+func _upnp_done(attempt: int, u: UPNP, port: int, ok: bool, address: String) -> void:
+	if _upnp_thread != null:
+		_upnp_thread.wait_to_finish()
+		_upnp_thread = null
+	if attempt != _upnp_try or mode != Mode.HOST or port != _host_port:
+		if ok:   # we stopped hosting while it was still asking: give the port back
+			u.delete_port_mapping(port, "UDP")
+		return
+	if not ok:
+		_set_status(("Hosting on port %d. Your router didn't open it automatically (UPnP is off or not supported).\n"
+			+ "Friends on the internet need UDP %d forwarded to this PC, or a virtual LAN like Tailscale.\n%s") % [port, port, _lan_text])
+		return
+	_upnp = u
+	_upnp_port = port
+	public_address = address
+	var text := "Hosting on port %d. Your router opened it (UPnP).\nFriends on the internet join with: %s\n%s" % [port, address, _lan_text]
+	if _shared_address(address):
+		text = ("Hosting on port %d. Your router opened it, but its outside address (%s) isn't a public one: your provider\n"
+			+ "shares it (CGNAT) or there's a second router in between. Use a virtual LAN like Tailscale or a tunnel like playit.gg.\n%s") % [port, address, _lan_text]
+	_set_status(text)
+
+## Close the port we opened (quick: the router is already known)
+func _upnp_close() -> void:
+	_upnp_try += 1   # an attempt still running closes its own port when it finishes
+	if _upnp != null and _upnp_port != 0:
+		_upnp.delete_port_mapping(_upnp_port, "UDP")
+	_upnp = null
+	_upnp_port = 0
+	public_address = ""
+
+## True for an address the router got from a provider that shares it between customers
+## (100.64.0.0/10), or a private one (a second router in between): forwarding can't work there
+func _shared_address(a: String) -> bool:
+	var p := a.split(".")
+	if p.size() != 4:
+		return false
+	var b0 := p[0].to_int()
+	var b1 := p[1].to_int()
+	return (b0 == 100 and b1 >= 64 and b1 <= 127) or b0 == 10 or (b0 == 192 and b1 == 168) or (b0 == 172 and b1 >= 16 and b1 <= 31)
+
+func _exit_tree() -> void:   # quitting the game: don't leave the port open on the router
+	if _upnp_thread != null:
+		_upnp_thread.wait_to_finish()
+		_upnp_thread = null
+	if mode == Mode.HOST:
+		_upnp_close()
+
 ## This computer's addresses on the local network (to tell friends; over the internet they
-## need your public address and port 7000 (UDP) forwarded on your router)
+## need your public address, and port 7000 (UDP) open: UPnP above, or forwarded by hand)
 func local_addresses() -> Array:
 	var out := []
 	for a in IP.get_local_addresses():

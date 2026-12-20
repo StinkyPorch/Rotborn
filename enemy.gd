@@ -20,7 +20,7 @@ const BOSS2_SUMMON_EVERY := 9.0
 # Flying bugs
 const BUG_ALT := 3.2           # cruising height
 const BUG_DIVE_RANGE := 7.5    # starts a dive when this close (flat distance)
-const BUG_DIVE_SPEED := 1.7    # times its normal speed while diving
+const BUG_DIVE_SPEED := 1.5    # times its normal speed while diving (2026-12-19: was 1.7)
 
 const BOSS2_NAMES := {"crypt": "The Lich Queen", "caverns": "The Crystal Warden", "forge": "The Magma Colossus"}
 
@@ -349,9 +349,9 @@ func _build_bug() -> void:
 	cs.shape = sph
 	add_child(cs)
 	collision_mask = 0   # flies over pillars, walls and other enemies
-	touch_damage = 5.0
+	touch_damage = 4.0   # (2026-12-19: was 5, bugs were too strong)
 	attack_range = 1.4
-	attack_delay = 1.6
+	attack_delay = 2.0   # (was 1.6)
 	center_y = 0.0       # the body is at the node's own height
 	hit_r = 0.85
 	var main_col := DungeonTheme.c("enemy_main")

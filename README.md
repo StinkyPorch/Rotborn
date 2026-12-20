@@ -205,8 +205,10 @@ seconds of an upgrade pick. Solo still pauses as before. Upgrade picks now go by
 to. Backup from before step 2: `../scripts_backup_2026-12-19_before_coop_step2/`.
 
 Step 3: online co-op works. On the title screen pick "Play together (online)": one player
-hosts, the others type the host's address and join (port 7000, UDP; over the internet the host
-needs that port forwarded on their router). Up to 4 players, joining mid-run is fine. The host's
+hosts, the others type the host's address and join (port 7000, UDP). Over the internet the
+host's game asks their router to open the port itself (UPnP) and shows the address friends should
+type, on screen and in the pause menu; if the router won't, it says so, and the port has to be
+forwarded by hand (or use Tailscale / playit.gg). `-- --no-upnp` skips it. Up to 4 players, joining mid-run is fine. The host's
 game runs the fights; each player moves their own hero. New files: `net.gd` (autoload `Net`,
 connections and messages) and `net_world.gd` (what the messages do). For testing on one PC run
 one copy with `-- --host --bind=127.0.0.1` and another with `-- --join=127.0.0.1`. Details in

@@ -410,6 +410,7 @@ func _physics_process(delta: float) -> void:
 
 	pivot.rotation = Vector3(pitch, yaw, 0.0)
 	if is_local:
+		_follow_spectate(delta)
 		_place_camera(delta)
 		# Camera shake, FOV kick when sliding or rushing
 		trauma = maxf(0.0, trauma - delta * 1.4)
@@ -612,11 +613,34 @@ func _sfx(sound: String, db: float = 0.0, pitch_scale: float = 1.0) -> void:
 	if not sound in PERSONAL_SOUNDS:
 		Net.event_others(who, "sound", [sound, db - 8.0, pitch_scale], false)
 
+## Co-op, while you're down: the camera follows this teammate (null: back on your own hero).
+## The pivot leaves the hero and trails them; you still turn the view yourself.
+var _spectate: Player = null
+func spectate(target: Player) -> void:
+	_spectate = target
+	if target == null:
+		pivot.top_level = false
+		pivot.position = Vector3(0, 1.7, 0)
+	else:
+		pivot.top_level = true
+		pivot.global_position = target.global_position + Vector3(0, 1.7, 0)
+
+func _follow_spectate(delta: float) -> void:
+	if _spectate == null:
+		return
+	if not is_instance_valid(_spectate):
+		spectate(null)
+		return
+	var goal := _spectate.global_position + Vector3(0, 1.7, 0)
+	pivot.global_position = pivot.global_position.lerp(goal, minf(1.0, delta * 10.0))
+
 ## Back on your feet (a teammate picked you up, or the round ended while you were down)
 func revive(frac: float) -> void:
 	if not is_dead:
 		return
 	is_dead = false
+	if _spectate != null:   # back to your own view
+		spectate(null)
 	hp = maxf(1.0, max_hp * frac)
 	invuln = 2.0
 	velocity = Vector3.ZERO

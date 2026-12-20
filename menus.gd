@@ -90,6 +90,8 @@ func open_pause() -> void:
 		return
 	var p = main.player
 	pause_stats.text = "Round %d    Level %d    Kills %d    Coins %d" % [main.round_num, p.level, p.kills, p.coins]
+	if Net.is_host():   # where friends connect (net.gd, with the UPnP result)
+		pause_stats.text += "\n\n" + Net.status
 	if main.can_pause():   # alone: the game stops. With teammates it goes on (your hero stands still).
 		get_tree().paused = true
 	else:
@@ -897,7 +899,7 @@ func _box(bg: Color, border: Color, bw: int, margin: int = -1) -> StyleBoxFlat:
 # ---------------- Play together (online co-op, net.gd) ----------------
 # Host: your run starts and friends can join it at any time. Join: type the host's address
 # (on the same network, the one the host's screen shows; over the internet their public
-# address, with port 7000 UDP forwarded on their router).
+# address, with port 7000 UDP open on their router: UPnP opens it by itself, see net.gd).
 func _build_coop() -> void:
 	var s := _screen("Play together")
 	coop_panel = s[0]
