@@ -49,6 +49,7 @@ var projectiles: int = 1
 var pickup_range: float = 4.0
 var attack_range: float = 30.0
 var rush_time: float = 0.0
+var rush_dmg: float = 0.0        # extra damage while rushing (start_rush; host-side, like all combat)
 var crit_chance: float = 0.05
 var crit_mult: float = 2.0
 
@@ -412,6 +413,7 @@ func _physics_process(delta: float) -> void:
 	if is_local:
 		_follow_spectate(delta)
 		_place_camera(delta)
+		_update_night_vision(delta)
 		# Camera shake, FOV kick when sliding or rushing
 		trauma = maxf(0.0, trauma - delta * 1.4)
 		var shake := trauma * trauma
@@ -826,7 +828,70 @@ func hit_scale(e) -> float:
 		m *= boss_dmg
 	if spore_buffs.has("might"):   # Mighty spores
 		m *= 2.0
+	if rush_time > 0.0 and rush_dmg > 0.0:   # rush vial (later rounds hit harder)
+		m *= 1.0 + rush_dmg
 	return m
+
+# ---- Rush vial / potion scaling (2026-12-20): stay worth it late in a run ----
+const RUSH_BASE_TIME := 8.0          # seconds at round 0...
+const RUSH_TIME_PER_ROUND := 0.4     # ...plus this per round...
+const RUSH_MAX_TIME := 20.0          # ...up to this
+const RUSH_DMG_PER_ROUND := 0.03     # +3% damage per round while it lasts...
+const RUSH_MAX_DMG := 0.9            # ...up to +90%
+const POTION_HEAL := 30.0            # dropped potion: this...
+const POTION_MAX_HP_FRAC := 0.1      # ...plus 10% of max health
+
+static func rush_secs(round_n: int) -> float:
+	return minf(RUSH_MAX_TIME, RUSH_BASE_TIME + RUSH_TIME_PER_ROUND * round_n)
+
+static func rush_bonus(round_n: int) -> float:
+	return minf(RUSH_MAX_DMG, RUSH_DMG_PER_ROUND * round_n)
+
+## The altar card's text for the rush vial
+static func rush_desc(round_n: int) -> String:
+	var b := roundi(rush_bonus(round_n) * 100.0)
+	return "Fire much faster for %d seconds" % int(rush_secs(round_n)) + ("\nand deal +%d%% damage" % b if b > 0 else "")
+
+## Rush vial (drop or altar): fire much faster, longer and harder the later the round
+func start_rush(round_n: int) -> void:
+	rush_time = maxf(rush_time, rush_secs(round_n))
+	rush_dmg = rush_bonus(round_n)
+
+# ---- Night vision (Gloweye spores, SporePouch.BUFFS "nightsight") ----
+# Only your own screen: your camera's exposure goes up and a soft light follows your hero,
+# both scaled by how dark it is (scenery.daylight), fading in and out.
+const NIGHTSIGHT_EXPOSURE := 1.2     # camera exposure x(1 + this) at full night
+const NIGHTSIGHT_DAY_FRAC := 0.2     # how much of it still applies in full daylight
+const NIGHTSIGHT_LIGHT := 1.6        # energy of the light round your hero at full night
+const NIGHTSIGHT_RANGE := 20.0       # its reach (m)
+const NIGHTSIGHT_FADE := 1.5         # seconds to fade in or out
+var _nv := 0.0
+var _nv_light: OmniLight3D
+var _nv_attr: CameraAttributesPractical
+
+func _update_night_vision(delta: float) -> void:
+	var want := 1.0 if spore_buff("nightsight") > 0.0 and not is_dead else 0.0
+	_nv = move_toward(_nv, want, delta / NIGHTSIGHT_FADE)
+	if _nv <= 0.0 and _nv_attr == null:
+		return
+	var dark := 1.0
+	var sc = get_parent().get("scenery") if get_parent() != null else null
+	if sc != null and sc.get("daylight") != null and float(sc.daylight) >= 0.0:
+		dark = lerpf(NIGHTSIGHT_DAY_FRAC, 1.0, 1.0 - clampf(float(sc.daylight), 0.0, 1.0))
+	var k := _nv * dark
+	if _nv_attr == null:
+		_nv_attr = CameraAttributesPractical.new()
+		cam.attributes = _nv_attr
+		_nv_light = OmniLight3D.new()
+		_nv_light.light_color = Color(0.8, 1.0, 0.85)
+		_nv_light.omni_range = NIGHTSIGHT_RANGE
+		_nv_light.omni_attenuation = 0.6
+		_nv_light.shadow_enabled = false
+		_nv_light.position = Vector3(0, 2.5, 0)
+		add_child(_nv_light)
+	_nv_attr.exposure_multiplier = 1.0 + NIGHTSIGHT_EXPOSURE * k
+	_nv_light.light_energy = NIGHTSIGHT_LIGHT * k
+	_nv_light.visible = k > 0.001
 
 func spore_buff(id: String) -> float:
 	return spore_buffs.get(id, 0.0)
@@ -1423,10 +1488,13 @@ func collect(kind: String) -> void:
 			coins += coin_mult
 		"potion":
 			_sfx("powerup")
-			hp = minf(max_hp, hp + 30.0)
+			hp = minf(max_hp, hp + POTION_HEAL + POTION_MAX_HP_FRAC * max_hp)
 		"rush":
 			_sfx("powerup")
-			rush_time = 8.0
+			start_rush(int(get_parent().get("round_num")) if get_parent() != null and get_parent().get("round_num") != null else 0)
+		"glowcap":   # night drop: Gloweye spores (night vision)
+			_sfx("powerup")
+			add_spore_buff("nightsight", SporePouch.NIGHTSIGHT_TIME)
 		"chest":
 			_sfx("gift")   # sound file names are unchanged
 			hp = max_hp
