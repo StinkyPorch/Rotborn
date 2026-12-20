@@ -836,7 +836,7 @@ func _refresh_heroes() -> void:
 		hero_action.disabled = true
 	var look := Heroes.look(hero_sel)
 	hero_look_label.text = HeroModel.look_name(look)
-	hero_preview.show_hero(look, d["weapon"], d.get("hat", Color(0, 0, 0, 0)))
+	hero_preview.show_hero(look, d["weapon"], d.get("hat", Color(0, 0, 0, 0)), d.get("gear", {}))
 
 func _cycle_look(dir: int) -> void:
 	var order: Array = HeroModel.LOOK_ORDER

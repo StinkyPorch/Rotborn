@@ -54,6 +54,8 @@ func revive_need() -> float:
 var max_hp: float = 100.0
 var hp: float = 100.0
 var speed: float = 8.0
+static var omen_speed := 1.0   # omens (main.gd OMENS): heroes' speed and damage this round
+static var omen_dmg := 1.0
 var jump_speed: float = 9.0
 var gravity: float = 24.0
 var max_jumps: int = 2
@@ -214,6 +216,7 @@ func _ready() -> void:
 	model = HeroModel.new()
 	body.add_child(model)
 	model.hat_color = Heroes.data(hero_id).get("hat", Color(0, 0, 0, 0))
+	model.gear = Heroes.data(hero_id).get("gear", {})   # signature cape, plates, horns... (hero_model.gd)
 	if not model.setup(Heroes.look(hero_id), weapon):
 		model.queue_free()
 		model = null
@@ -482,7 +485,7 @@ func _physics_process(delta: float) -> void:
 		_sfx("slide", -4.0)
 		slide_dir = dir.normalized() if dir.length() > 0.1 else cam_basis * Vector3(0, 0, -1)
 
-	var target := dir * speed
+	var target := dir * speed * omen_speed
 	if hero_id == "bulwark" and ability_time > 0.0:   # shield wall: braced, 60% speed
 		target *= 0.6
 	if spore_buffs.has("haste"):   # Quickening spores
@@ -490,7 +493,7 @@ func _physics_process(delta: float) -> void:
 	var icy := on_ice()
 	if sliding:
 		slide_time -= delta * (0.45 if icy else 1.0)   # slides last about twice as long on ice
-		target = slide_dir * speed * (1.0 + 1.2 * (slide_time / SLIDE_LEN))
+		target = slide_dir * speed * omen_speed * (1.0 + 1.2 * (slide_time / SLIDE_LEN))
 		if slide_time <= 0.0:
 			sliding = false
 
@@ -511,7 +514,7 @@ func _physics_process(delta: float) -> void:
 	velocity.z = move_toward(velocity.z, target.z, accel * delta)
 	if _dash_t > 0.0:   # air dash: a straight burst that hangs in the air for a moment
 		_dash_t -= delta
-		var ds := speed * (AIR_DASH_SPEED if _dash_t > 0.0 else 1.0)   # back to run speed when it ends
+		var ds := speed * omen_speed * (AIR_DASH_SPEED if _dash_t > 0.0 else 1.0)   # back to run speed when it ends
 		velocity.x = _dash_dir.x * ds
 		velocity.z = _dash_dir.z * ds
 
@@ -911,11 +914,11 @@ func _fall_hurt(dmg: float) -> void:
 # stops endless spam. Kept by whoever moves the hero (your own screen for your hero, the host
 # for test bots); other players' heroes on your screen never spend it.
 const STAMINA_MAX := 100.0
-const STAMINA_REGEN := 45.0    # per second once it comes back (empty to full in about 2.2 s)
-const STAMINA_DELAY := 0.5     # seconds after spending before it starts coming back
-const JUMP_COST := 8.0         # jump off the ground
-const AIR_JUMP_COST := 12.0    # double jump (any jump in mid air)
-const DASH_COST := 16.0        # slide on the ground, or air dash (landing rolls are free)
+const STAMINA_REGEN := 32.0    # per second once it comes back (empty to full in about 3 s; 2026-12-20: was 45)
+const STAMINA_DELAY := 0.8     # seconds after spending before it starts coming back (was 0.5)
+const JUMP_COST := 10.0        # jump off the ground (was 8)
+const AIR_JUMP_COST := 15.0    # double jump (any jump in mid air; was 12)
+const DASH_COST := 22.0        # slide on the ground, or air dash (landing rolls are free; was 16)
 var stamina := STAMINA_MAX
 var stamina_denied := 0.0      # >0 for a moment after a move was refused (the HUD bar flashes)
 var _stamina_wait := 0.0
@@ -1030,6 +1033,7 @@ func hit_scale(e) -> float:
 		m *= boss_dmg
 	if spore_buffs.has("might"):   # Mighty spores
 		m *= 2.0
+	m *= omen_dmg   # omens (main.gd OMENS)
 	if rush_time > 0.0 and rush_dmg > 0.0:   # rush vial (later rounds hit harder)
 		m *= 1.0 + rush_dmg
 	return m

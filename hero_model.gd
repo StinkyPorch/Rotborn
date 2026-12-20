@@ -75,6 +75,9 @@ var _outfit_meshes: Array = []
 var _hair_meshes: Array = []
 ## A hero's own hat (Emily's), worn whatever the look; set before setup(). Alpha 0 = none.
 var hat_color := Color(0, 0, 0, 0)
+## A hero's signature gear (heroes.gd "gear"), worn whatever the look; set before setup().
+## So every hero reads at a glance: a cape, shoulder plates, horns... in the hero's colour.
+var gear: Dictionary = {}
 
 static func _scene(file: String) -> PackedScene:
 	var path := DIR + file + ".glb"
@@ -129,6 +132,7 @@ func setup(p_look: String, p_weapon: String, p_map: Dictionary = {}, p_attack: S
 	var hat: Color = hat_color if hat_color.a > 0.0 else L.get("hat", hat_color)
 	if hat.a > 0.0:
 		_add_hat(hat)
+	_add_gear(gear, L)
 	_build_anim(_ual_lib(), UAL if _custom_map.is_empty() else _custom_map)
 	return true
 
@@ -324,6 +328,167 @@ func attack(period: float = 1.0) -> void:
 func ability() -> void:
 	if tree != null:
 		tree.set("parameters/ability/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+# ---------------- Signature gear (2026-12-20) ----------------
+# Built in code from simple shapes on the skeleton's bones, like Emily's hat. Keys in a hero's
+# "gear" (all optional): tint (dyes the outfit), cape, pauldrons, horns, headband, cap (a
+# mushroom cap with glowing spots), glow (a soft light in the hero's colour at the chest).
+
+## A frame on a bone, in metres: +Y up, +Z towards the hero's back, +X to one side.
+func _bone_frame(bone: String) -> Node3D:
+	var bi := skeleton.find_bone(bone)
+	if bi < 0:
+		return null
+	var att := BoneAttachment3D.new()
+	att.bone_name = bone
+	skeleton.add_child(att)
+	var to_m := (_to_root(skeleton).basis.get_scale().x) * _root.scale.x
+	var sk := _to_root(skeleton).basis.orthonormalized().inverse()
+	var toe := _bone_pos(["ball_l", "toes.l", "toe.l"])
+	var foot := _bone_pos(["foot_l", "foot.l"])
+	var face := Vector3(0, 0, 1)
+	if toe != Vector3.INF and foot != Vector3.INF and Vector2(toe.x - foot.x, toe.z - foot.z).length() > 0.0001:
+		face = Vector3(toe.x - foot.x, 0, toe.z - foot.z).normalized()
+	var rb := skeleton.get_bone_global_rest(bi).basis.orthonormalized().inverse()
+	var up := (rb * (sk * Vector3.UP)).normalized()
+	var back := (rb * (sk * -face)).normalized()
+	var x := up.cross(back).normalized()
+	var f := Node3D.new()
+	f.transform = Transform3D(Basis(x, up, x.cross(up).normalized()).scaled(Vector3.ONE / maxf(to_m, 0.0001)), Vector3.ZERO)
+	att.add_child(f)
+	return f
+
+func _gear_part(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	if mesh is PrimitiveMesh:   # on the mesh itself: the hero outline (player.gd apply_outline) reads surface materials
+		(mesh as PrimitiveMesh).material = mat
+	else:
+		mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+func _add_gear(g: Dictionary, L: Dictionary) -> void:
+	if g.is_empty():
+		return
+	if g.has("tint") and not L.has("tint") and not _outfit_meshes.is_empty():
+		_tint_outfit(g["tint"], "")
+	if g.has("cape"):
+		_add_cape(g["cape"], g.get("cape_trim", Color(0, 0, 0, 0)))
+	if g.has("pauldrons"):
+		_add_pauldrons(g["pauldrons"])
+	if g.has("horns"):
+		_add_horns(g["horns"])
+	if g.has("headband"):
+		_add_headband(g["headband"])
+	if g.has("cap"):
+		_add_cap(g["cap"])
+	if g.has("glow"):
+		var f := _bone_frame("spine_03")
+		if f != null:
+			var l := OmniLight3D.new()
+			l.light_color = g["glow"]
+			l.light_energy = 0.6
+			l.omni_range = 2.2
+			l.shadow_enabled = false
+			l.position = Vector3(0, 0.05, -0.25)
+			f.add_child(l)
+
+## A cape from the shoulders to the knees, flaring out a little at the bottom
+func _add_cape(col: Color, trim: Color) -> void:
+	# On the body, not the chest bone: the bow and scythe idles twist the upper spine, and a cape
+	# on that bone stuck out sideways. (Same frame as _bone_frame: +Z is the back.)
+	var chest := _bone_pos(["spine_03"])
+	if chest == Vector3.INF:
+		return
+	var f := Node3D.new()
+	f.position = _root.transform * chest
+	f.rotation.y = PI   # (the model faces +Z, so its back is -Z)
+	add_child(f)
+	var cloth: StandardMaterial3D = Gfx.material(col, false, 0.0, 0.85).duplicate()   # (its own copy: Gfx caches materials)
+	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var top := BoxMesh.new()
+	top.size = Vector3(0.46, 0.5, 0.025)
+	_gear_part(f, top, cloth, Vector3(0, -0.08, 0.15), Vector3(-0.08, 0, 0))
+	var low := BoxMesh.new()
+	low.size = Vector3(0.52, 0.55, 0.025)
+	_gear_part(f, low, cloth, Vector3(0, -0.58, 0.21), Vector3(-0.16, 0, 0))
+	var collar := CylinderMesh.new()   # rolled collar round the back of the neck
+	collar.top_radius = 0.05
+	collar.bottom_radius = 0.05
+	collar.height = 0.42
+	_gear_part(f, collar, cloth, Vector3(0, 0.17, 0.1), Vector3(0, 0, PI * 0.5))
+	if trim.a > 0.0:
+		var hem := BoxMesh.new()
+		hem.size = Vector3(0.53, 0.05, 0.035)
+		_gear_part(f, hem, Gfx.material(trim, true), Vector3(0, -0.85, 0.26), Vector3(-0.16, 0, 0))
+
+## Round plates on both shoulders, with a glowing rim in the hero's colour
+func _add_pauldrons(col: Color) -> void:
+	var metal := Gfx.material(Color(0.55, 0.58, 0.64), false, 0.3, 0.35, 0.8)
+	var rim := Gfx.material(col, true)
+	for b in ["upperarm_l", "upperarm_r"]:
+		var f := _bone_frame(b)
+		if f == null:
+			continue
+		var s := SphereMesh.new()
+		s.radius = 0.12
+		s.height = 0.15
+		s.is_hemisphere = true
+		_gear_part(f, s, metal, Vector3(0, 0.05, 0))
+		var r := TorusMesh.new()
+		r.inner_radius = 0.105
+		r.outer_radius = 0.13
+		_gear_part(f, r, rim, Vector3(0, 0.05, 0))
+
+## Two curved horns on the head
+func _add_horns(col: Color) -> void:
+	var f := _bone_frame("Head")
+	if f == null:
+		return
+	var bone := Gfx.material(Color(0.12, 0.1, 0.12), false, 0.2, 0.5)
+	var glow := Gfx.material(col, true)
+	for sx in [-1.0, 1.0]:
+		var base := _cone(0.045, 0.16)
+		_gear_part(f, base, bone, Vector3(0.07 * sx, 0.2, 0.0), Vector3(0.35, 0, -0.55 * sx))
+		var tip := _cone(0.025, 0.1)
+		_gear_part(f, tip, glow, Vector3(0.14 * sx, 0.3, 0.05), Vector3(0.7, 0, -0.9 * sx))
+
+## A cloth band round the head with two tails flying out behind
+func _add_headband(col: Color) -> void:
+	var f := _bone_frame("Head")
+	if f == null:
+		return
+	var cloth := Gfx.material(col, true)   # (glows a little: it has to read at a distance)
+	var band := TorusMesh.new()
+	band.inner_radius = 0.13   # (sits on top of a hood too)
+	band.outer_radius = 0.158
+	_gear_part(f, band, cloth, Vector3(0, 0.12, 0.01), Vector3(0.12, 0, 0))
+	for sx in [-1.0, 1.0]:
+		var tail := BoxMesh.new()
+		tail.size = Vector3(0.04, 0.22, 0.012)
+		_gear_part(f, tail, cloth, Vector3(0.04 * sx, 0.0, 0.19), Vector3(-0.6, 0, 0.25 * sx))
+
+## A mushroom cap worn as a hat, with glowing spots
+func _add_cap(col: Color) -> void:
+	var f := _bone_frame("Head")
+	if f == null:
+		return
+	var cap := SphereMesh.new()
+	cap.radius = 0.24
+	cap.height = 0.2
+	cap.is_hemisphere = true
+	_gear_part(f, cap, Gfx.material(col.darkened(0.35), false, 0.0, 0.7), Vector3(0, 0.14, 0.0), Vector3(0.1, 0, 0))
+	var spot_mat := Gfx.material(col.lightened(0.4), true)
+	var dot := SphereMesh.new()
+	dot.radius = 0.03
+	dot.height = 0.03
+	for k in 6:
+		var a := k * TAU / 6.0 + 0.4
+		_gear_part(f, dot, spot_mat, Vector3(cos(a) * 0.14, 0.24 - 0.02 * (k % 2), sin(a) * 0.14))
+	_gear_part(f, dot, spot_mat, Vector3(0, 0.33, 0))
 
 # ---------------- Emily's look ----------------
 ## Dyes the outfit: multiplies its own colors, so the cloth pattern stays
@@ -725,3 +890,11 @@ static func _local_aabb(root: Node3D) -> AABB:
 		out = b if first else out.merge(b)
 		first = false
 	return out
+
+## A cone (point up), r at the base, h tall, its middle at the origin
+static func _cone(r: float, h: float) -> CylinderMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = 0.0
+	c.bottom_radius = r
+	c.height = h
+	return c

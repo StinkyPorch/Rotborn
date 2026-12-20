@@ -68,11 +68,12 @@ func clear() -> void:
 		c.queue_free()
 	_hero = null
 
-func show_hero(look_id: String, weapon: String, hat := Color(0, 0, 0, 0)) -> void:
+func show_hero(look_id: String, weapon: String, hat := Color(0, 0, 0, 0), gear: Dictionary = {}) -> void:
 	clear()
 	var m := HeroModel.new()
 	m.process_mode = Node.PROCESS_MODE_ALWAYS
 	m.hat_color = hat
+	m.gear = gear
 	stage.add_child(m)
 	m.setup(look_id, weapon)
 	_hero = m

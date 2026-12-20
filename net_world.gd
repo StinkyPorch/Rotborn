@@ -369,6 +369,8 @@ func on_event(kind: String, a: Array) -> void:
 	match kind:
 		"names":
 			_names = a[0]
+		"omen":   # main.gd OMENS: a rare event for 1 or 2 rounds (hero speed applies here)
+			m.set_omen(str(a[0]), int(a[1]))
 		"fx":
 			var f: Array = a[1]
 			match a[0]:

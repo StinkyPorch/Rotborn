@@ -269,3 +269,25 @@ Also `--day`, `--coins=N`, `--spores=N` (once), `--next=boss|boss2|hounds|swarm|
 `--dev` (open the panel), `--title` (show the title anyway), and the existing `--bots=N`.
 Online co-op: host only (joined players get a "host only" note). Switching map, adding bots and
 restarting into a test run are offline only, since they'd put joined players out of step.
+
+Update 2026-12-20 (later):
+- Ramps: a player standing on a ramp (or its top landing, where you pay to open the ring) no
+  longer makes enemies pile up at the cliff's foot: they go to that ramp's foot and climb it,
+  or walk round the ring to its landing (ledge.gd `_ramp_of`, `_to_ramp`).
+- Stamina is a bit less generous: jump 10, double jump 15, dash/slide 22, refills at 32 a second
+  after 0.8 s (player.gd).
+- Bigger rounds: 4 + 2 enemies a round (was 3 + 1.5), more alive at once and a shorter spawn gap.
+  Co-op scales harder with the number of heroes: count x1.9 / 2.7 / 3.4 and damage x1.25 / 1.45 /
+  1.65 for 2 / 3 / 4 heroes (main.gd TEAM_*).
+- Omens: rare events (15% of rounds from round 3, never on boss rounds) that last 1 or 2 rounds:
+  Blood moon, Frenzied rot, Iron spores (enemies faster / stronger), Spore bloom, Hunter's wind
+  (heroes faster / stronger), Leaden air, Withering (heroes slowed / weaker). Banner when one starts,
+  shown next to the clock while it runs (main.gd OMENS).
+- Hero gear: every hero has a signature piece in their colour so you can tell them apart: Delver a
+  teal-trimmed cape, Huntress a glowing circlet, Sellsword steel shoulder plates, Spore Witch a
+  mushroom cap, Bulwark a blue cape and plates, Reaper horns and a black cape (heroes.gd "gear",
+  built in hero_model.gd).
+- Burrow tunnels: up to 3 earthen mounds per map with a tunnel through each, lit by glowing
+  mushrooms, spore sacs and coloured lights in the map's spore colours (tunnels.gd).
+- The "Hosting on port 7000..." banner at the start of a hosted run is gone (the address is still
+  in the lobby and the pause menu).

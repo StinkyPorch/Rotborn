@@ -21,6 +21,7 @@ const ROSTER := {
 		"ability": "Volley", "ability_desc": "Loose 16 arrows in a ring around you.", "cooldown": 12.0,
 		"unlock": {"type": "free"},
 		"color": Color(0.3, 0.95, 0.9),
+		"gear": {"cape": Color(0.1, 0.3, 0.22), "cape_trim": Color(0.3, 0.95, 0.9), "tint": Color(0.6, 0.85, 1.0)},   # hooded-ranger green cape
 	},
 	"huntress": {
 		"name": "Huntress", "role": "Fast skirmisher",
@@ -31,6 +32,7 @@ const ROSTER := {
 		"ability": "Shadow dash", "ability_desc": "Dash 9 m and can't be hurt for half a second.", "cooldown": 5.0,
 		"unlock": {"type": "kills", "amount": 300},
 		"color": Color(0.55, 1.0, 0.3),
+		"gear": {"headband": Color(0.55, 1.0, 0.3), "tint": Color(1.0, 1.0, 0.5)},
 	},
 	"sellsword": {
 		"name": "Sellsword", "role": "Melee bruiser",
@@ -41,6 +43,7 @@ const ROSTER := {
 		"ability": "Whirlwind", "ability_desc": "Spin for 2.5 s, hitting everything within 4.5 m.", "cooldown": 10.0,
 		"unlock": {"type": "coins", "amount": 150},
 		"color": Color(1.0, 0.65, 0.2),
+		"gear": {"pauldrons": Color(1.0, 0.65, 0.2), "tint": Color(1.0, 0.82, 0.62)},
 	},
 	"witch": {
 		"name": "Spore Witch", "role": "Area control",
@@ -51,6 +54,7 @@ const ROSTER := {
 		"ability": "Bloom", "ability_desc": "Spore burst: 60 damage within 7 m and heal 20.", "cooldown": 14.0,
 		"unlock": {"type": "round", "amount": 10},
 		"color": Color(0.75, 0.35, 1.0),
+		"gear": {"cap": Color(0.75, 0.35, 1.0), "glow": Color(0.75, 0.35, 1.0), "tint": Color(0.85, 0.72, 1.0)},
 	},
 	"bulwark": {
 		"name": "Bulwark", "role": "Tank",
@@ -61,6 +65,7 @@ const ROSTER := {
 		"ability": "Shield wall", "ability_desc": "Can't be hurt for 3 seconds.", "cooldown": 15.0,
 		"unlock": {"type": "coins", "amount": 300},
 		"color": Color(0.35, 0.55, 1.0),
+		"gear": {"pauldrons": Color(0.35, 0.55, 1.0), "cape": Color(0.14, 0.22, 0.55), "cape_trim": Color(1.0, 0.78, 0.35)},
 	},
 	"emily": {
 		"name": "Emily", "role": "Starweaver (spells)",
@@ -82,6 +87,7 @@ const ROSTER := {
 		"ability": "Death mark", "ability_desc": "6 s of double damage and 30% faster swings.", "cooldown": 18.0,
 		"unlock": {"type": "bosses", "amount": 1},
 		"color": Color(1.0, 0.35, 0.7),
+		"gear": {"horns": Color(1.0, 0.35, 0.7), "cape": Color(0.07, 0.05, 0.09), "cape_trim": Color(1.0, 0.35, 0.7)},
 	},
 }
 

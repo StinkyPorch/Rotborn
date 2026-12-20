@@ -2,8 +2,8 @@ extends Node3D
 ## Builds the arena, HUD and menus, and runs the round system.
 
 # ---- Round tuning (edit freely) ----
-const ROUND_BASE := 3.0         # enemies in round 0
-const ROUND_GROWTH := 1.5       # extra enemies per round (round 1 = 4, round 2 = 6, round 3 = 7...)
+const ROUND_BASE := 4.0         # enemies in round 0 (2026-12-20: was 3)
+const ROUND_GROWTH := 2.0       # extra enemies per round (2026-12-20: was 1.5; round 1 = 6, round 5 = 14, round 10 = 24)
 const HOUND_EVERY := 5          # every 5th round is a hound round
 const BOSS_EVERY := 10          # every 10th round is a boss round (wins over hounds)
 const BOSS_HP_BASE := 80.0
@@ -168,8 +168,11 @@ func _ready() -> void:
 	scenery.sanctum.player = player
 	scenery.weather.player = player
 	scenery.weather.roll(false)
+	set_omen("", 0)   # (the multipliers are static: a restart starts clean)
 	if joined:
 		scenery.weather.set_current(str(Net.welcome.get("weather", "Clear")))
+		var om: Array = Net.welcome.get("omen", ["", 0])
+		set_omen(str(om[0]), int(om[1]))
 	_add_coin_markers()
 	_build_hud()
 	_banner_local(DungeonTheme.s("title"), 2.5)   # just the map's name (the controls list is in Pause > Controls)
@@ -207,7 +210,8 @@ func lobby_hero_id() -> String:
 ## Host: what a joining player needs to build the same map
 func net_welcome_data(_id: int) -> Dictionary:
 	return {"seed": map_seed, "theme": DungeonTheme.base_index(), "map_offset": map_tier, "map_tier": map_tier,
-		"ledge": scenery.ledge != null and scenery.ledge.unlocked, "weather": scenery.weather.current}
+		"ledge": scenery.ledge != null and scenery.ledge.unlocked, "weather": scenery.weather.current,
+		"omen": [omen, omen_rounds]}
 
 ## Hosting or joined: start the part of the game that talks to the other players (also from
 ## the title screen's Host button, after this run was already built)
@@ -224,13 +228,8 @@ func start_net() -> void:
 	net_world.main = self
 	add_child(net_world)
 	net_world.start.call_deferred()   # (once this scene is the current one)
-	if Net.is_host() and not Net.status_changed.is_connected(_on_host_status):
-		Net.status_changed.connect(_on_host_status)   # the UPnP answer arrives after the run starts
-
-## Hosting: the router's answer (port opened or not, the address for friends) on your screen only
-func _on_host_status(text: String) -> void:
-	if Net.is_host():
-		_banner_local(text, 9.0)
+	# (2026-12-20: the "Hosting on port 7000..." banner at the start of a run is gone: it was too
+	# much text over the game. The address is still in the lobby and the pause menu.)
 
 ## A hero left the run (its player disconnected)
 func remove_hero(p: Player) -> void:
@@ -546,7 +545,8 @@ func _apply_daylight() -> void:
 func day_text() -> String:
 	var left := (DAY_LEN - clock) if not is_night else (DAY_LEN + NIGHT_LEN - clock)
 	var w := scenery.weather.current if scenery != null and scenery.weather != null else "Clear"
-	return "%s %d:%02d%s" % ["NIGHT" if is_night else "DAY", floori(left / 60.0), int(left) % 60, "" if w == "Clear" else "   " + w.to_upper()]
+	var om := "" if omen == "" else "   OMEN: %s (%d)" % [omen.to_upper(), omen_rounds]
+	return "%s %d:%02d%s%s" % ["NIGHT" if is_night else "DAY", floori(left / 60.0), int(left) % 60, "" if w == "Clear" else "   " + w.to_upper(), om]
 
 ## Move the run to the next map: new look and layout, tougher enemies, everything else kept
 func _teleport() -> void:
@@ -648,6 +648,60 @@ func _start_round() -> void:
 		_:
 			Sfx.play("round_start")
 			_banner("Round %d" % round_num, 2.5)
+	_roll_omen()
+
+# ---- Omens (2026-12-20) ----
+# Rare weather-like events that change the fight for 1 or 2 rounds: some help the enemies,
+# some help the heroes, some weaken the heroes. Rolled by the host when a round starts (not on
+# boss rounds), shown in a banner and on the HUD next to the clock, and sent to joined players
+# (hero speed is applied on each player's own screen). Numbers are first guesses.
+const OMEN_CHANCE := 0.15   # chance a round starts one (when none is running)
+const OMEN_FROM := 3        # not before this round
+const OMENS := {
+	"Blood moon": {"desc": "Enemies are faster and hit harder", "e_speed": 1.2, "e_dmg": 1.3, "bad": true},
+	"Frenzied rot": {"desc": "Enemies are much faster", "e_speed": 1.35, "bad": true},
+	"Iron spores": {"desc": "Enemies hit much harder", "e_dmg": 1.5, "bad": true},
+	"Spore bloom": {"desc": "Heroes are faster and hit harder", "h_speed": 1.15, "h_dmg": 1.3},
+	"Hunter's wind": {"desc": "Heroes move much faster", "h_speed": 1.25},
+	"Leaden air": {"desc": "Heroes are slowed", "h_speed": 0.82, "bad": true},
+	"Withering": {"desc": "Heroes deal less damage", "h_dmg": 0.75, "bad": true},
+}
+var omen := ""          # the omen running now, "" for none
+var omen_rounds := 0    # rounds it still lasts, counting this one
+
+func _roll_omen() -> void:
+	if Net.is_client() or omen != "" or round_num < OMEN_FROM or round_kind == "boss" or randf() > OMEN_CHANCE:
+		return
+	set_omen(OMENS.keys().pick_random(), randi_range(1, 2))
+	var o: Dictionary = OMENS[omen]
+	var rounds := "this round" if omen_rounds == 1 else "%d rounds" % omen_rounds
+	get_tree().create_timer(2.8, false).timeout.connect(func():
+		if omen != "":
+			Sfx.play("howl" if o.get("bad", false) else "powerup", -6.0, 0.7)
+			_banner("OMEN: %s\n%s (%s)." % [omen.to_upper(), o["desc"], rounds], 3.5))
+
+## Start (or with "" end) an omen: sets the speed and damage numbers everyone uses
+func set_omen(o_name: String, rounds: int) -> void:
+	omen = o_name if OMENS.has(o_name) else ""
+	omen_rounds = rounds if omen != "" else 0
+	var o: Dictionary = OMENS.get(omen, {})
+	Enemy.omen_speed = o.get("e_speed", 1.0)
+	Enemy.omen_dmg = o.get("e_dmg", 1.0)
+	Player.omen_speed = o.get("h_speed", 1.0)
+	Player.omen_dmg = o.get("h_dmg", 1.0)
+	if Net.is_host():
+		Net.event_all("omen", [omen, omen_rounds])
+
+## A round was cleared: the omen has one round less to go
+func _omen_round_done() -> void:
+	if omen == "" or Net.is_client():
+		return
+	omen_rounds -= 1
+	if omen_rounds <= 0:
+		_banner("The %s passes." % omen.to_lower(), 2.5)
+		set_omen("", 0)
+	elif Net.is_host():
+		Net.event_all("omen", [omen, omen_rounds])
 
 func _update_round(delta: float) -> void:
 	var alive := get_tree().get_node_count_in_group("enemies")
@@ -713,7 +767,7 @@ func _alive_cap() -> int:
 		return int(16 * t)
 	if round_kind == "boss":
 		return int(4 * t) + 1   # boss counts as one
-	return mini(int((6 + round_num * 2) * t), CROWD_CAP)   # Crowd: was mini(6 + round_num, 30)
+	return mini(int((8 + round_num * 2.5) * t), CROWD_CAP)   # (2026-12-20: was 6 + 2 a round; first: 6 + round_num, up to 30)
 
 func _spawn_interval() -> float:
 	var g: float = _team(TEAM_GAP)
@@ -722,7 +776,7 @@ func _spawn_interval() -> float:
 	if round_kind == "boss":
 		return 5.0 * g
 	var gap_floor := maxf(SPAWN_GAP_FLOOR - LATE_GAP * _late_rounds(), SPAWN_GAP_LATE_MIN)
-	return maxf(gap_floor, 2.0 - round_num * 0.05) * (NIGHT_SPAWN_MULT if is_night else 1.0) * g
+	return maxf(gap_floor, 1.8 - round_num * 0.06) * (NIGHT_SPAWN_MULT if is_night else 1.0) * g
 
 func _round_clear() -> void:
 	round_active = false
@@ -730,6 +784,7 @@ func _round_clear() -> void:
 	scenery.sanctum.lock_for_boss(false)   # the room opens again after a boss
 	intermission = 4.0
 	Sfx.play("round_clear")
+	_omen_round_done()
 	for p in get_tree().get_nodes_in_group("pickups"):
 		p.attracted = true   # leftover loot flies to you
 	for p in players:   # heroes who went down get back up
@@ -779,9 +834,9 @@ func _difficulty(boss_kind: bool) -> Vector3:
 # Co-op: more heroes, more enemies that hit harder (2026-12-20: health no longer scales with
 # the team). Index = heroes in the run - 1, read when used, so a player who joins mid-run
 # counts from then on. Solo is 1.0 everywhere. First guesses.
-const TEAM_COUNT := [1.0, 1.7, 2.3, 2.9]   # enemies per round and alive at once (was 1.6, 2.1, 2.6)
-const TEAM_GAP := [1.0, 0.85, 0.75, 0.68]  # gap between spawns (smaller = faster)
-const TEAM_DMG := [1.0, 1.2, 1.35, 1.5]    # enemy damage (bosses too), as they hit (enemy.gd team_dmg)
+const TEAM_COUNT := [1.0, 1.9, 2.7, 3.4]   # enemies per round and alive at once (2026-12-20: was 1.7, 2.3, 2.9)
+const TEAM_GAP := [1.0, 0.8, 0.68, 0.6]    # gap between spawns, smaller = faster (was 0.85, 0.75, 0.68)
+const TEAM_DMG := [1.0, 1.25, 1.45, 1.65]   # enemy damage (bosses too), as they hit (enemy.gd team_dmg; was 1.2, 1.35, 1.5)
 func _team(table: Array) -> float:
 	return table[clampi(players.size(), 1, table.size()) - 1]
 

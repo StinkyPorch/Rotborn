@@ -71,6 +71,8 @@ var speed: float = 3.5
 var touch_damage: float = 8.0
 var power: float = 1.0          # damage multiplier from round and map scaling (main.gd _difficulty)
 static var team_dmg := 1.0      # co-op: on top of power, from main.gd TEAM_DMG (heroes in the run now)
+static var omen_speed := 1.0     # omens (main.gd OMENS): this round's enemy speed and damage
+static var omen_dmg := 1.0
 var rank := 0                   # 0 normal, 1 elite, 2 mini boss (main.gd; set before it's added)
 var title := ""                 # a mini boss's name
 var lead := 0.0                 # spitters: share of your movement they aim ahead for (main.gd)
@@ -575,7 +577,7 @@ func _physics_process(delta: float) -> void:
 			dir = _detour_dir
 		else:
 			dir = (dir + dir.cross(Vector3.UP) * side).normalized()
-	var move := 0.0 if (hold or _spit_wind > 0.0 or _tell_t > 0.0) else speed * _chill_mult() * _hop_speed()
+	var move := 0.0 if (hold or _spit_wind > 0.0 or _tell_t > 0.0) else speed * _chill_mult() * _hop_speed() * omen_speed
 	if kind == "boss2" and d > BOSS2_SURGE_FROM:
 		move *= BOSS2_SURGE
 	if _lunge_t > 0.0:   # Pack Alpha mid-leap: straight on, fast
@@ -779,7 +781,7 @@ func _cut_off_goal(d: float) -> Vector3:
 
 ## Damage per hit: round and map scaling, and co-op (more heroes, harder hits)
 func _hit_power() -> float:
-	return power * team_dmg
+	return power * team_dmg * omen_dmg
 
 ## Aim from origin at the target's chest, ahead of where it's running by `amount` (0..1)
 func _aim_at(origin: Vector3, shot_speed: float, amount: float) -> Vector3:

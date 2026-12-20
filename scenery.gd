@@ -31,6 +31,8 @@ var ledge: Ledge       # the raised upper level with its ramp (ledge.gd)
 var weather: Weather   # clouds, aurora, rain, mist and spores (weather.gd)
 const LavaRiver := preload("res://lava_river.gd")
 var lava: Node3D       # the forge's river of lava (lava_river.gd), null on the other maps
+const Tunnels := preload("res://tunnels.gd")
+var tunnels: Node3D    # burrow tunnels through earth mounds (tunnels.gd)
 var key_light: DirectionalLight3D
 var ground_body: Node3D
 const MAX_FLORA_LIGHTS := 18   # colored lights under caps and in crystals (caverns)
@@ -53,6 +55,9 @@ func build() -> void:
 	weather.env = env
 	_build_ground()
 	_build_landmarks()
+	tunnels = Tunnels.new()   # burrow tunnels with glowing mushrooms (tunnels.gd), before the pillars and props
+	add_child(tunnels)
+	tunnels.build(self)
 	_build_pillars()
 	_build_wall_dressing()
 	_build_cliffs()
@@ -770,7 +775,7 @@ func _pool(pos: Vector3, radius: float) -> void:
 # (embers), and by the stagnant pool, the altar and the braziers in the crypt.
 const SPORE_CELL := 7.0
 func _spore_spots() -> Array:
-	var out: Array = []
+	var out: Array = tunnels.vent_spots() if tunnels != null else []   # (first: weather.gd keeps only VENT_MAX)
 	match theme_id:
 		"caverns":
 			var cells := {}
@@ -790,7 +795,7 @@ func _spore_spots() -> Array:
 				out.append(c[0] / float(c[1]))
 		"forge":
 			if lava != null:
-				out = lava.vent_spots(11.0)
+				out.append_array(lava.vent_spots(11.0))
 		_:
 			out.append(Vector3(20, 0, 14))   # the stagnant pool
 			out.append(Vector3(0, 0, -20))   # the altar

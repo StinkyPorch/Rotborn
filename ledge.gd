@@ -414,6 +414,12 @@ func _on_ramp(p: Vector3) -> int:
 ## up the ramp, onto the ring. Both on the ring: round the corners instead of walking off
 ## into the drop. Anything else goes straight (enemies just drop off the edge).
 func waypoint(from: Vector3, goal: Vector3) -> Vector3:
+	# 2026-12-20: the player standing on a ramp (most of all its top landing, where you pay to
+	# open the ring) isn't "on the ring", so enemies used to walk straight at the spot under them
+	# and pile up at the cliff's foot. The ramps are there before the ring opens, so this is too.
+	var gr := _ramp_of(goal)
+	if gr >= 0:
+		return _to_ramp(from, goal, gr)
 	if not unlocked or not on_top(goal):
 		return goal
 	var r := _on_ramp(from)
@@ -427,6 +433,39 @@ func waypoint(from: Vector3, goal: Vector3) -> Vector3:
 			return side_point(r, RAMP_A1 + 1.0, 3.0, H)
 		return side_point(r, RAMP_A1 + 1.0, -RAMP_W * 0.5, H)
 	return _to_foot(from, best)
+
+## Which ramp p stands on, up off the ground (its slope or the flat landing at the top), -1 for none
+func _ramp_of(p: Vector3) -> int:
+	if p.y < 1.5:
+		return -1
+	var am := RAMP_A1 - RAMP_LANDING
+	for i in 4:
+		var along := p.dot(tangent(i))
+		var depth := p.dot(normal(i)) - FLOOR
+		if depth < -RAMP_W - 0.5 or depth > 0.5 or along < RAMP_A0 or along > RAMP_A1 + 0.5:
+			continue
+		var surface := H * clampf((along - RAMP_A0) / (am - RAMP_A0), 0.0, 1.0)
+		if p.y > surface - 1.2 and p.y < surface + 4.0:
+			return i
+	return -1
+
+## Getting to a player who stands on ramp `gr`: on that ramp (or at its foot) straight at them,
+## up on the ring round to its top landing and down, partway up another ramp carry on up to the
+## ring first, and on the ground to that ramp's foot.
+func _to_ramp(from: Vector3, goal: Vector3, gr: int) -> Vector3:
+	var r := _on_ramp(from)
+	if r == gr or _ramp_of(from) == gr:
+		return goal
+	if on_top(from) or (from.y > H - 0.8 and r < 0):
+		var beside := side_point(gr, RAMP_A1 - 1.0, 2.0, H)   # the ring, right next to its landing
+		if Vector2(from.x - beside.x, from.z - beside.z).length() < 2.5:
+			return goal
+		return _ring_route(from, beside)
+	if r >= 0 and from.y > 0.8:
+		if from.dot(tangent(r)) > RAMP_A1 - 0.3:
+			return side_point(r, RAMP_A1 + 1.0, 3.0, H)
+		return side_point(r, RAMP_A1 + 1.0, -RAMP_W * 0.5, H)
+	return _to_foot(from, gr)
 
 ## The ramp that gets an enemy at `from` to `goal` (up on the ring) soonest: walk to its foot,
 ## climb it, then round the ring. (2026-12-19: they used to take the ramp nearest themselves
