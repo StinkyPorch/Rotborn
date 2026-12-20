@@ -1,0 +1,874 @@
+class_name GameMenus
+extends CanvasLayer
+## Title screen, pause menu (Esc), settings and controls screens.
+## main.gd creates this and calls setup(self). Everything here keeps running while
+## the game is paused. Settings are stored by settings.gd.
+
+const TITLE := "ROTBORN"
+
+var main: Node   # main.gd (needs: hud, menu, player, scenery, game_over, round_num)
+var root: Control
+var dim: ColorRect
+var title_panel: Control
+var pause_panel: Control
+var settings_panel: Control
+var controls_panel: Control
+var upgrades_panel: Control
+var upgrades_list: VBoxContainer
+var upgrades_title_btn: Button
+var heroes_panel: Control
+var hero_preview: ModelPreview
+var hero_list: VBoxContainer
+var hero_info: RichTextLabel
+var hero_look_label: Label
+var hero_action: Button
+var hero_purse: Label
+var hero_sel := "delver"
+var stack: Array = []        # open screens, top one is shown
+var first_focus := {}        # screen -> control that gets keyboard focus
+var on_title := false
+var pause_stats: Label
+var fps_label: Label
+var show_fps := false
+
+# settings widgets that need refreshing when the screen opens
+var w := {}
+
+func setup(m: Node) -> void:
+	main = m
+	layer = 10   # above the HUD and the upgrade menu
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	root = Control.new()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = _make_theme()
+	add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	dim = ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.6)
+	dim.visible = false
+	root.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_build_settings()
+	_build_controls()
+	_build_upgrades()
+	_build_heroes()
+	_build_title()
+	_build_pause()
+
+	fps_label = Label.new()
+	fps_label.add_theme_font_size_override("font_size", 18)
+	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	fps_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	root.add_child(fps_label)
+	fps_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	fps_label.position += Vector2(-12, 8)
+	show_fps = Settings.get_value("show_fps")
+
+func is_open() -> bool:
+	return not stack.is_empty()
+
+# ---------------- Opening and closing ----------------
+func show_title() -> void:
+	on_title = true
+	main.hud.visible = false
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	dim.hide()
+	stack = [title_panel]
+	_show(title_panel)
+	_start_title_scene()
+	Sfx.set_mood("title")
+
+func open_pause() -> void:
+	if on_title or is_open() or main.game_over:
+		return
+	var p = main.player
+	pause_stats.text = "Round %d    Level %d    Kills %d    Coins %d" % [main.round_num, p.level, p.kills, p.coins]
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	dim.color = Color(0, 0, 0, 0.6)
+	dim.show()
+	stack = [pause_panel]
+	_show(pause_panel)
+	Sfx.play("pick", -6.0)
+
+func resume() -> void:
+	stack.clear()
+	_hide_all()
+	dim.hide()
+	if main.menu.visible:
+		return   # an upgrade menu is still waiting, leave the game paused
+	get_tree().paused = false
+	if not main.game_over:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _push(screen: Control) -> void:
+	stack.append(screen)
+	_show(screen)
+
+func _back() -> void:
+	stack.pop_back()
+	if stack.is_empty():
+		resume()
+	else:
+		_show(stack.back())
+
+func _show(screen: Control) -> void:
+	_hide_all()
+	if screen == settings_panel:
+		_sync_settings()
+	screen.show()
+	if first_focus.has(screen):
+		first_focus[screen].grab_focus.call_deferred()
+
+func _hide_all() -> void:
+	for s in [title_panel, pause_panel, settings_panel, controls_panel, upgrades_panel, heroes_panel]:
+		if s != null:
+			s.hide()
+
+func _unhandled_input(event: InputEvent) -> void:
+	# In a run only "pause" (Esc / Start) opens the pause menu: the controller's B button is
+	# ui_cancel too, and it's also slide. In menus, B / Esc / Start all go back.
+	var pause: bool = event.is_action_pressed("pause")
+	if stack.is_empty():
+		if pause:
+			get_viewport().set_input_as_handled()
+			open_pause()
+		return
+	if not (pause or event.is_action_pressed("ui_cancel")):
+		return
+	get_viewport().set_input_as_handled()
+	if stack.size() > 1:
+		_back()
+	elif not on_title:
+		resume()
+
+func _notification(what: int) -> void:
+	# Pause automatically when the window loses focus mid-run
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and main != null and not main.game_over:
+		open_pause()
+
+func _process(_delta: float) -> void:
+	if on_title:
+		_title_tick(_delta)
+	fps_label.visible = show_fps
+	if show_fps:
+		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+
+# ---------------- Actions ----------------
+func _on_play() -> void:
+	on_title = false
+	_end_title_scene()
+	Sfx.set_mood("run")
+	stack.clear()
+	_hide_all()
+	dim.hide()
+	main.hud.visible = true
+	Engine.set_meta("skip_title", true)   # restarts (R, T) go straight into a run
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	Sfx.play("round_start")
+
+func _reload(to_title: bool) -> void:
+	Engine.set_meta("skip_title", not to_title)
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+	get_tree().reload_current_scene()
+
+func _on_cycle_look() -> void:
+	DungeonTheme.cycle()
+	_reload(true)
+
+# ---------------- Screens ----------------
+## A centered panel with a heading. Returns [screen, column] so buttons can be added.
+func _screen(heading: String, with_panel: bool = true, pad: int = 28) -> Array:
+	var center := CenterContainer.new()
+	center.visible = false
+	root.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	if with_panel:
+		var panel := PanelContainer.new()
+		center.add_child(panel)
+		var margin := MarginContainer.new()
+		for side in ["left", "right", "top", "bottom"]:
+			margin.add_theme_constant_override("margin_" + side, pad if side in ["top", "bottom"] else 28)
+		panel.add_child(margin)
+		margin.add_child(col)
+	else:
+		center.add_child(col)
+	if heading != "":
+		var h := Label.new()
+		h.text = heading
+		h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		h.add_theme_font_size_override("font_size", 34)
+		h.add_theme_color_override("font_color", DungeonTheme.c("light").lightened(0.3))
+		col.add_child(h)
+	return [center, col]
+
+func _button(col: Container, text: String, action: Callable, screen: Control = null) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(320, 48)
+	b.pressed.connect(action)
+	col.add_child(b)
+	if screen != null and not first_focus.has(screen):
+		first_focus[screen] = b
+	return b
+
+func _build_title() -> void:
+	# Left-aligned menu over a slow cinematic camera (see _title_tick), with a dark
+	# gradient on the left for the text, letterbox bars, drifting spores and a
+	# breathing glow on the logo.
+	title_panel = Control.new()
+	title_panel.visible = false
+	title_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(title_panel)
+	title_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var shade := TextureRect.new()   # black on the left fading out by the middle of the screen
+	var g := Gradient.new()
+	g.set_color(0, Color(0, 0, 0, 0.85))
+	g.set_color(1, Color(0, 0, 0, 0.0))
+	g.add_point(0.45, Color(0, 0, 0, 0.55))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill_to = Vector2(0.75, 0.0)
+	gt.width = 256
+	gt.height = 4
+	shade.texture = gt
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_panel.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for top in [true, false]:   # letterbox bars
+		var bar := ColorRect.new()
+		bar.color = Color(0, 0, 0, 0.92)
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		title_panel.add_child(bar)
+		bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE if top else Control.PRESET_BOTTOM_WIDE)
+		bar.custom_minimum_size = Vector2(0, 54)
+		if not top:
+			bar.offset_top = -54
+
+	var spores := CPUParticles2D.new()   # slow glowing motes drifting up the screen
+	spores.amount = 60
+	spores.lifetime = 9.0
+	spores.preprocess = 9.0
+	spores.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	spores.emission_rect_extents = Vector2(1100, 20)
+	spores.position = Vector2(960, 1120)
+	spores.direction = Vector2(0, -1)
+	spores.spread = 25.0
+	spores.gravity = Vector2(6, -4)
+	spores.initial_velocity_min = 40.0
+	spores.initial_velocity_max = 110.0
+	spores.scale_amount_min = 2.0
+	spores.scale_amount_max = 6.0
+	var sg := Gradient.new()
+	sg.set_color(0, Color(1, 1, 1, 0))
+	sg.set_color(1, Color(1, 1, 1, 0))
+	sg.add_point(0.2, Color(1, 1, 1, 0.8))
+	sg.add_point(0.8, Color(1, 1, 1, 0.5))
+	spores.color_ramp = sg
+	spores.color = DungeonTheme.c("motes").lightened(0.2)
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	spores.material = mat
+	title_panel.add_child(spores)
+	title_panel.resized.connect(func():
+		spores.position = Vector2(title_panel.size.x * 0.5, title_panel.size.y + 20)
+		spores.emission_rect_extents = Vector2(title_panel.size.x * 0.6, 20))
+
+	# The column is placed by hand (_fit_title) and scaled down when the window is too
+	# short for it, so the menu always fits whatever the window size.
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	title_panel.add_child(col)
+	_title_col = col
+	title_panel.resized.connect(_fit_title)
+	col.minimum_size_changed.connect(_fit_title)
+
+	var accent: Color = DungeonTheme.c("light").lightened(0.25)
+	var t := Label.new()
+	t.text = TITLE
+	t.add_theme_font_size_override("font_size", 92)
+	t.add_theme_color_override("font_color", accent)
+	t.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	t.add_theme_constant_override("outline_size", 16)
+	t.add_theme_color_override("font_shadow_color", Color(accent.r, accent.g, accent.b, 0.55))
+	t.add_theme_constant_override("shadow_offset_x", 0)
+	t.add_theme_constant_override("shadow_offset_y", 0)
+	t.add_theme_constant_override("shadow_outline_size", 34)
+	col.add_child(t)
+	_title_logo = t
+	var rule := ColorRect.new()   # thin accent line under the logo
+	rule.color = Color(accent.r, accent.g, accent.b, 0.8)
+	rule.custom_minimum_size = Vector2(380, 3)
+	rule.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	col.add_child(rule)
+	var sub := Label.new()
+	sub.text = "Survive the rounds. %s awaits." % DungeonTheme.s("boss")
+	sub.add_theme_font_size_override("font_size", 22)
+	sub.add_theme_color_override("font_color", Color(0.85, 0.82, 0.78))
+	sub.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	sub.add_theme_constant_override("outline_size", 8)
+	col.add_child(sub)
+	var best := HighScores.best()
+	var best_label := Label.new()
+	best_label.text = ("Best run:  " + HighScores.format(best)) if not best.is_empty() else "No runs yet"
+	best_label.add_theme_font_size_override("font_size", 18)
+	best_label.add_theme_color_override("font_color", DungeonTheme.c("coin"))
+	best_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	best_label.add_theme_constant_override("outline_size", 6)
+	col.add_child(best_label)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 16)
+	col.add_child(gap)
+	var buttons := VBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 8)
+	buttons.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	col.add_child(buttons)
+	_button(buttons, "Play  (%s)" % Heroes.data(Heroes.current())["name"], _on_play, title_panel)
+	_button(buttons, "Heroes", func():
+		_open_heroes())
+	upgrades_title_btn = _button(buttons, "Upgrades (%d spores)" % Meta.spores(), func():
+		_refresh_upgrades()
+		_push(upgrades_panel))
+	_button(buttons, "Dungeon: %s" % DungeonTheme.s("title"), _on_cycle_look)
+	_button(buttons, "Settings", func(): _push(settings_panel))
+	_button(buttons, "Controls", func(): _push(controls_panel))
+	_button(buttons, "Quit", get_tree().quit)
+	for b in buttons.get_children():   # buttons nudge right when hovered or focused
+		var btn: Button = b
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.mouse_entered.connect(func(): _nudge(btn, true))
+		btn.mouse_exited.connect(func(): _nudge(btn, false))
+		btn.focus_entered.connect(func(): _nudge(btn, true))
+		btn.focus_exited.connect(func(): _nudge(btn, false))
+
+var _title_col: VBoxContainer
+var _title_logo: Label
+var _title_cam: Camera3D
+var _title_t := 0.0
+
+## Keep the title menu inside the window: centered vertically between the letterbox
+## bars, shrunk to fit when the window is short (it never grows past full size).
+func _fit_title() -> void:
+	if _title_col == null or title_panel == null:
+		return
+	var view := title_panel.size
+	if view.y < 10.0:
+		return
+	var need := _title_col.get_combined_minimum_size()
+	var bars := 54.0
+	var room := view.y - bars * 2.0 - 24.0
+	var k := clampf(room / maxf(need.y, 1.0), 0.4, 1.0)
+	_title_col.size = need
+	_title_col.scale = Vector2(k, k)
+	var left := clampf(view.x * 0.08, 24.0, 110.0)
+	_title_col.position = Vector2(left, maxf(bars + 12.0, (view.y - need.y * k) * 0.5))
+
+func _nudge(b: Button, on: bool) -> void:
+	var tw := b.create_tween()
+	tw.tween_property(b, "position:x", 14.0 if on else 0.0, 0.12).set_trans(Tween.TRANS_QUAD)
+
+## Title background: a camera that circles the hero slowly with a little drift, while
+## the hero idles (its animation keeps running although the game is paused).
+func _start_title_scene() -> void:
+	var p = main.player
+	if p == null:
+		return
+	if _title_cam == null:
+		_title_cam = Camera3D.new()
+		_title_cam.fov = 50.0
+		_title_cam.process_mode = Node.PROCESS_MODE_ALWAYS
+		main.add_child(_title_cam)
+	_title_cam.current = true
+	if p.model != null:
+		p.model.process_mode = Node.PROCESS_MODE_ALWAYS
+	_title_t = 0.0
+	_title_tick(0.0)
+	_fit_title.call_deferred()
+	title_panel.modulate.a = 0.0   # fade the menu in
+	var tw := title_panel.create_tween()
+	tw.tween_interval(0.3)
+	tw.tween_property(title_panel, "modulate:a", 1.0, 1.2)
+
+func _end_title_scene() -> void:
+	var p = main.player
+	if p != null:
+		p.cam.current = true
+		if p.model != null:
+			p.model.process_mode = Node.PROCESS_MODE_INHERIT
+	if _title_cam != null:
+		_title_cam.queue_free()
+		_title_cam = null
+
+func _title_tick(delta: float) -> void:
+	if _title_cam == null or not is_instance_valid(main.player):
+		return
+	_title_t += delta
+	var focus: Vector3 = main.player.global_position + Vector3(0, 1.3, 0)
+	var a := 2.4 + _title_t * 0.07                        # slow orbit
+	var r := 5.6 + 0.5 * sin(_title_t * 0.11)             # gentle push in and out
+	var h := 1.6 + 0.6 * sin(_title_t * 0.083 + 1.0)
+	_title_cam.global_position = focus + Vector3(cos(a) * r, h, sin(a) * r)
+	# frame the hero right of center so the menu on the left has room
+	var side := Vector3(-sin(a), 0, cos(a)) * 1.6
+	_title_cam.look_at(focus + side, Vector3.UP)
+	_title_cam.fov = 48.0 + 2.0 * sin(_title_t * 0.17)
+	if _title_logo != null:   # logo glow breathes
+		var k := 0.5 + 0.5 * sin(_title_t * 1.6)
+		var c: Color = _title_logo.get_theme_color("font_shadow_color")
+		c.a = 0.3 + 0.45 * k
+		_title_logo.add_theme_color_override("font_shadow_color", c)
+
+func _build_pause() -> void:
+	var s := _screen("Paused")
+	pause_panel = s[0]
+	var col: VBoxContainer = s[1]
+	pause_stats = Label.new()
+	pause_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pause_stats.add_theme_color_override("font_color", Color(0.8, 0.78, 0.72))
+	col.add_child(pause_stats)
+	_button(col, "Resume", resume, pause_panel)
+	_button(col, "Settings", func(): _push(settings_panel))
+	_button(col, "Controls", func(): _push(controls_panel))
+	_button(col, "Quit to title", _reload.bind(true))
+	_button(col, "Quit game", get_tree().quit)
+
+# Upgrades kept between runs (meta.gd)
+func _build_upgrades() -> void:
+	var s := _screen("Upgrades")
+	upgrades_panel = s[0]
+	var col: VBoxContainer = s[1]
+	upgrades_list = VBoxContainer.new()
+	upgrades_list.add_theme_constant_override("separation", 6)
+	col.add_child(upgrades_list)
+	_button(col, "Back", _back, upgrades_panel)
+
+func _refresh_upgrades() -> void:
+	for c in upgrades_list.get_children():
+		upgrades_list.remove_child(c)
+		c.queue_free()
+	var have := Label.new()
+	have.text = "Spores: %d   (earned when a run ends, about 3 per round reached)" % Meta.spores()
+	have.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	have.add_theme_color_override("font_color", DungeonTheme.c("coin"))
+	upgrades_list.add_child(have)
+	for id in Meta.UPGRADES:
+		var u: Array = Meta.UPGRADES[id]
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(560, 46)
+		var lv := Meta.level(id)
+		if Meta.is_maxed(id):
+			b.text = "%s  %d/%d   %s   (max)" % [u[0], lv, u[2], u[1]]
+			b.disabled = true
+		else:
+			b.text = "%s  %d/%d   %s   %d spores" % [u[0], lv, u[2], u[1], Meta.cost(id)]
+			b.disabled = Meta.spores() < Meta.cost(id)
+		b.pressed.connect(func():
+			if Meta.buy(id):
+				Sfx.play("powerup")
+				_refresh_upgrades()
+				upgrades_list.get_child(1).grab_focus())
+		upgrades_list.add_child(b)
+	if upgrades_title_btn != null:
+		upgrades_title_btn.text = "Upgrades (%d spores)" % Meta.spores()
+	first_focus[upgrades_panel] = upgrades_list.get_child(1)
+
+func _build_controls() -> void:
+	var s := _screen("Controls")
+	controls_panel = s[0]
+	var col: VBoxContainer = s[1]
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 32)
+	grid.add_theme_constant_override("v_separation", 6)
+	col.add_child(grid)
+	var rows := [
+		["", "Keyboard and mouse", "Controller"],
+		["Move", "W A S D", "Left stick or d-pad"], ["Camera", "Mouse or arrow keys", "Right stick"], ["Jump (twice)", "Space", "A"],
+		["Slide, or dash in mid air (Emily: Blink)", "Shift, Ctrl or C", "B or RB"], ["Fire", "Automatic", "Automatic"], ["Hero ability", "Q", "Y or RT"],
+		["Pick upgrade card", "1, 2, 3 or click", "D-pad and A"], ["Use altar / sealed room / ledge", "E", "X"], ["Pause menu", "Esc", "Start"],
+		["Back in menus", "Esc", "B"], ["Toggle music", "M", ""], ["Toggle heavy effects", "F", ""],
+		["Restart after death", "R", "Start or Back"],
+	]
+	for r in rows:
+		for i in 3:
+			var a := Label.new()
+			a.text = r[i]
+			if i == 0 or r[0] == "":
+				a.add_theme_color_override("font_color", Color(0.75, 0.72, 0.66))
+			grid.add_child(a)
+	_button(col, "Back", _back, controls_panel)
+
+func _build_settings() -> void:
+	var s := _screen("Settings", true, 16)
+	settings_panel = s[0]
+	var col: VBoxContainer = s[1]
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 28)
+	grid.add_theme_constant_override("v_separation", 4)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# scrolls: the list outgrew a 720 p screen (follows keyboard / controller focus)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(640, 500)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	col.add_child(scroll)
+	scroll.add_child(grid)
+
+	_section(grid, "Display")
+	var res_names := []
+	for r in Settings.RESOLUTIONS:
+		res_names.append("%d x %d" % [r.x, r.y])
+	var fps_names := []
+	for f in Settings.FPS_LIMITS:
+		fps_names.append("No limit" if f == 0 else str(f))
+	var scale_names := []
+	for sc in Settings.RENDER_SCALES:
+		scale_names.append("%d%%" % roundi(sc * 100.0))
+	_quality_row(grid)
+	_option(grid, "Window mode", "window_mode", Settings.WINDOW_MODES, func(_i): _sync_settings())
+	_option(grid, "Resolution", "resolution", res_names)
+	_check(grid, "VSync", "vsync")
+	_option(grid, "FPS limit", "fps_limit", fps_names)
+	_option(grid, "3D render scale", "render_scale", scale_names, func(_i): _sync_quality())
+	_check(grid, "Heavy effects (glow, fog, AO)", "fancy_fx", func(on):
+		main.scenery.fx_on = on
+		main.scenery._apply_fx()
+		_sync_quality())
+	_option(grid, "Shadows", "shadows", Settings.SHADOW_LEVELS, func(i):
+		main.scenery.apply_shadows(i)
+		_sync_quality())
+	_option(grid, "Anti-aliasing", "antialias", Settings.AA_MODES, func(_i): _sync_quality())
+	var ui_names := []
+	for k in Settings.UI_SCALES:
+		ui_names.append("%d%%" % roundi(k * 100.0))
+	_option(grid, "Interface size", "ui_scale", ui_names)
+	_check(grid, "Show FPS", "show_fps", func(on): show_fps = on)
+
+	_section(grid, "Visibility")
+	_slider(grid, "Outline strength (0% = off)", "outline_strength")
+	_color(grid, "Enemy outline color", "outline_enemy")
+	_color(grid, "Hero outline color", "outline_hero")
+
+	_section(grid, "Audio")
+	_check(grid, "Music", "music_on")
+	_slider(grid, "Music volume", "music_volume")
+	_slider(grid, "Sound volume", "sfx_volume")
+
+	var note := Label.new()
+	note.text = "Changes apply and save straight away."
+	note.add_theme_font_size_override("font_size", 16)
+	note.add_theme_color_override("font_color", Color(0.65, 0.62, 0.58))
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(note)
+	_button(col, "Back", _back)
+	first_focus[settings_panel] = w["window_mode"]
+
+func _section(grid: GridContainer, text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 22)
+	l.add_theme_color_override("font_color", DungeonTheme.c("light").lightened(0.3))
+	grid.add_child(l)
+	grid.add_child(Control.new())
+
+func _row_label(grid: GridContainer, text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	grid.add_child(l)
+
+## Quality preset: picking one sets the four heavy options; changing any of those by hand
+## shows "Custom"
+var _quality: OptionButton
+func _quality_row(grid: GridContainer) -> void:
+	_row_label(grid, "Quality preset")
+	_quality = OptionButton.new()
+	_quality.custom_minimum_size = Vector2(240, 38)
+	for n in Settings.QUALITY_NAMES:
+		_quality.add_item(n)
+	_quality.set_item_disabled(4, true)   # "Custom" is shown, not picked
+	_quality.item_selected.connect(func(i):
+		Settings.apply_quality(i)
+		main.scenery.fx_on = Settings.get_value("fancy_fx")
+		main.scenery._apply_fx()
+		main.scenery.apply_shadows(Settings.get_value("shadows"))
+		_sync_settings())
+	grid.add_child(_quality)
+
+func _sync_quality() -> void:
+	if _quality != null:
+		_quality.select(Settings.quality_now())
+
+func _option(grid: GridContainer, text: String, key: String, items: Array, after: Callable = Callable()) -> void:
+	_row_label(grid, text)
+	var o := OptionButton.new()
+	o.custom_minimum_size = Vector2(240, 38)
+	for it in items:
+		o.add_item(it)
+	o.item_selected.connect(func(i):
+		Settings.set_value(key, i)
+		if after.is_valid():
+			after.call(i))
+	grid.add_child(o)
+	w[key] = o
+
+func _check(grid: GridContainer, text: String, key: String, after: Callable = Callable()) -> void:
+	_row_label(grid, text)
+	var c := CheckButton.new()
+	c.toggled.connect(func(on):
+		Settings.set_value(key, on)
+		if after.is_valid():
+			after.call(on))
+	grid.add_child(c)
+	w[key] = c
+
+func _slider(grid: GridContainer, text: String, key: String) -> void:
+	_row_label(grid, text)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var sl := HSlider.new()
+	sl.min_value = 0.0
+	sl.max_value = 1.0
+	sl.step = 0.05
+	sl.custom_minimum_size = Vector2(190, 30)
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var pct := Label.new()   # the value as a percentage, next to the slider
+	pct.custom_minimum_size.x = 46
+	sl.value_changed.connect(func(v):
+		pct.text = "%d%%" % roundi(v * 100.0)
+		Settings.set_value(key, v))
+	row.add_child(sl)
+	row.add_child(pct)
+	grid.add_child(row)
+	w[key] = sl
+
+## Outline colors: a swatch button that opens a picker with a row of ready-made colors
+const OUTLINE_PRESETS := [Color(1.0, 0.55, 0.2), Color(1.0, 0.2, 0.15), Color(1.0, 0.9, 0.25), Color(0.4, 1.0, 0.35),
+	Color(0.55, 0.95, 1.0), Color(0.35, 0.55, 1.0), Color(0.75, 0.4, 1.0), Color(1.0, 0.45, 0.8), Color(1, 1, 1)]
+func _color(grid: GridContainer, text: String, key: String) -> void:
+	_row_label(grid, text)
+	var b := ColorPickerButton.new()
+	b.edit_alpha = false
+	b.custom_minimum_size = Vector2(240, 34)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var picker := b.get_picker()
+	picker.presets_visible = true
+	for c in OUTLINE_PRESETS:
+		picker.add_preset(c)
+	picker.sampler_visible = false
+	picker.color_modes_visible = false
+	b.color_changed.connect(func(c): Settings.set_value(key, Color(c.r, c.g, c.b)))
+	grid.add_child(b)
+	w[key] = b
+
+## Puts the saved values into the widgets (M and F can change them in game).
+func _sync_settings() -> void:
+	for key in w:
+		var v = Settings.get_value(key)
+		var ctl: Control = w[key]
+		if ctl is OptionButton:
+			ctl.select(int(v))
+		elif ctl is CheckButton:
+			ctl.set_pressed_no_signal(bool(v))
+		elif ctl is HSlider:
+			ctl.set_value_no_signal(float(v))
+			var pct = ctl.get_parent().get_child(1) if ctl.get_parent() is HBoxContainer else null
+			if pct is Label:
+				pct.text = "%d%%" % roundi(float(v) * 100.0)
+		elif ctl is ColorPickerButton:
+			ctl.color = v
+	_sync_quality()
+	# resolution only matters in windowed mode
+	w["resolution"].disabled = int(Settings.get_value("window_mode")) != 0
+
+# ---------------- Heroes: pick, unlock, choose a model ----------------
+func _build_heroes() -> void:
+	var s := _screen("Choose your hero", true, 16)
+	heroes_panel = s[0]
+	var col: VBoxContainer = s[1]
+	hero_purse = Label.new()
+	hero_purse.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hero_purse.add_theme_color_override("font_color", DungeonTheme.c("coin"))
+	col.add_child(hero_purse)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	col.add_child(row)
+	hero_list = VBoxContainer.new()
+	hero_list.add_theme_constant_override("separation", 6)
+	row.add_child(hero_list)
+	var mid := VBoxContainer.new()
+	mid.add_theme_constant_override("separation", 6)
+	row.add_child(mid)
+	hero_preview = ModelPreview.new()
+	hero_preview.custom_minimum_size = Vector2(300, 380)
+	mid.add_child(hero_preview)
+	var look_row := HBoxContainer.new()
+	look_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	mid.add_child(look_row)
+	var prev := Button.new()
+	prev.text = "<"
+	prev.custom_minimum_size = Vector2(44, 38)
+	prev.pressed.connect(_cycle_look.bind(-1))
+	look_row.add_child(prev)
+	hero_look_label = Label.new()
+	hero_look_label.custom_minimum_size = Vector2(200, 0)
+	hero_look_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hero_look_label.add_theme_font_size_override("font_size", 16)
+	look_row.add_child(hero_look_label)
+	var nxt := Button.new()
+	nxt.text = ">"
+	nxt.custom_minimum_size = Vector2(44, 38)
+	nxt.pressed.connect(_cycle_look.bind(1))
+	look_row.add_child(nxt)
+	var look_hint := Label.new()
+	look_hint.text = "Model option (saved per hero)"
+	look_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	look_hint.add_theme_font_size_override("font_size", 13)
+	look_hint.add_theme_color_override("font_color", Color(0.6, 0.62, 0.66))
+	mid.add_child(look_hint)
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 10)
+	row.add_child(right)
+	hero_info = RichTextLabel.new()
+	hero_info.bbcode_enabled = true
+	hero_info.fit_content = true
+	hero_info.custom_minimum_size = Vector2(360, 330)
+	hero_info.add_theme_font_size_override("normal_font_size", 16)
+	hero_info.add_theme_font_size_override("bold_font_size", 17)
+	right.add_child(hero_info)
+	hero_action = Button.new()
+	hero_action.custom_minimum_size = Vector2(360, 48)
+	hero_action.pressed.connect(_hero_action)
+	right.add_child(hero_action)
+	_button(right, "Back", _back)
+
+func _open_heroes() -> void:
+	hero_sel = Heroes.current()
+	_refresh_heroes()
+	_push(heroes_panel)
+	first_focus[heroes_panel] = hero_action
+	hero_action.grab_focus.call_deferred()
+
+func _refresh_heroes() -> void:
+	for c in hero_list.get_children():
+		hero_list.remove_child(c)
+		c.queue_free()
+	for id in Heroes.ids():
+		var d: Dictionary = Heroes.data(id)
+		var b := Button.new()
+		var open := Heroes.is_unlocked(id)
+		b.text = ("%s" if open else "%s  (locked)") % d["name"]
+		b.custom_minimum_size = Vector2(210, 44)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		if id == hero_sel:
+			b.add_theme_color_override("font_color", d["color"])
+			b.add_theme_color_override("font_focus_color", d["color"])
+		elif not open:
+			b.add_theme_color_override("font_color", Color(0.55, 0.55, 0.58))
+		b.pressed.connect(func():
+			hero_sel = id
+			_refresh_heroes())
+		hero_list.add_child(b)
+	hero_purse.text = "Coin purse: %d   (coins you still carry when a run ends are saved here)" % Heroes.coin_purse()
+	var d: Dictionary = Heroes.data(hero_sel)
+	var c: String = d["color"].to_html(false)
+	var t := "[font_size=26][color=#%s][b]%s[/b][/color][/font_size]   [color=#9aa]%s[/color]\n\n" % [c, d["name"], d["role"]]
+	t += "[b]Weapon: %s[/b]\n%s\n" % [d["weapon_name"], d["weapon_desc"]]
+	t += "[color=#aab]Range %d m   Damage %.1f   Every %.2fs[/color]\n\n" % [d["range"], d["damage"], d["delay"]]
+	t += "[b]Health[/b] %d     [b]Speed[/b] %.1f\n\n" % [d["hp"], d["speed"]]
+	t += "[b]Passive[/b]  %s\n\n" % d["passive"]
+	t += "[b]Q: %s[/b]  (%ds cooldown)\n%s\n" % [d["ability"], d["cooldown"], d["ability_desc"]]
+	if not Heroes.is_unlocked(hero_sel):
+		t += "\n[color=#f9a]Locked. %s[/color]" % Heroes.requirement(hero_sel)
+	hero_info.text = t
+	if Heroes.is_unlocked(hero_sel):
+		hero_action.text = "Start run as %s" % d["name"]
+		hero_action.disabled = false
+	elif d["unlock"]["type"] == "coins":
+		hero_action.text = "Unlock for %d coins" % d["unlock"]["amount"]
+		hero_action.disabled = not Heroes.can_buy(hero_sel)
+	else:
+		hero_action.text = "Locked"
+		hero_action.disabled = true
+	var look := Heroes.look(hero_sel)
+	hero_look_label.text = HeroModel.look_name(look)
+	hero_preview.show_hero(look, d["weapon"], d.get("hat", Color(0, 0, 0, 0)))
+
+func _cycle_look(dir: int) -> void:
+	var order: Array = HeroModel.LOOK_ORDER
+	var i := order.find(Heroes.look(hero_sel))
+	var nxt: String = order[(i + dir + order.size()) % order.size()]
+	Heroes.set_look(hero_sel, nxt)
+	_refresh_heroes()
+
+func _hero_action() -> void:
+	if Heroes.is_unlocked(hero_sel):
+		Heroes.set_current(hero_sel)
+		_reload(false)   # straight into a run with the new hero
+	elif Heroes.buy(hero_sel):
+		Sfx.play("mega")
+		_refresh_heroes()
+
+# ---------------- Look ----------------
+func _make_theme() -> Theme:
+	var accent := DungeonTheme.c("light")
+	var t := Theme.new()
+	t.default_font_size = 20
+	var base := DungeonTheme.c("bg").lerp(Color(0.1, 0.09, 0.08), 0.6)
+
+	var normal := _box(Color(base, 0.92), accent.darkened(0.45), 2)
+	var hover := _box(base.lerp(accent, 0.18), accent, 2)
+	var pressed := _box(base.lerp(accent, 0.35), accent.lightened(0.2), 2)
+	var disabled := _box(Color(base, 0.6), Color(0.3, 0.3, 0.3, 0.6), 1)
+	var focus := _box(Color(0, 0, 0, 0), accent.lightened(0.3), 2)
+	focus.draw_center = false
+	for type in ["Button", "OptionButton", "CheckButton"]:
+		t.set_stylebox("normal", type, normal)
+		t.set_stylebox("hover", type, hover)
+		t.set_stylebox("pressed", type, pressed)
+		t.set_stylebox("hover_pressed", type, pressed)
+		t.set_stylebox("disabled", type, disabled)
+		t.set_stylebox("focus", type, focus)
+		t.set_color("font_hover_color", type, accent.lightened(0.5))
+		t.set_color("font_focus_color", type, accent.lightened(0.5))
+	# CheckButton looks better without a box behind it
+	var clear := StyleBoxEmpty.new()
+	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		t.set_stylebox(st, "CheckButton", clear)
+
+	var panel := _box(Color(DungeonTheme.c("bg"), 0.94), accent.darkened(0.3), 2)
+	panel.shadow_color = Color(0, 0, 0, 0.6)
+	panel.shadow_size = 18
+	t.set_stylebox("panel", "PanelContainer", panel)
+	t.set_stylebox("panel", "PopupMenu", _box(Color(base, 0.98), accent.darkened(0.3), 2))
+	t.set_stylebox("hover", "PopupMenu", _box(base.lerp(accent, 0.3), Color(0, 0, 0, 0), 0))
+	t.set_stylebox("slider", "HSlider", _box(Color(0.15, 0.14, 0.13), Color(0, 0, 0, 0), 0, 3))
+	t.set_stylebox("grabber_area", "HSlider", _box(accent.darkened(0.2), Color(0, 0, 0, 0), 0, 3))
+	t.set_stylebox("grabber_area_highlight", "HSlider", _box(accent, Color(0, 0, 0, 0), 0, 3))
+	t.set_color("font_color", "Label", Color(0.93, 0.9, 0.84))
+	return t
+
+func _box(bg: Color, border: Color, bw: int, margin: int = -1) -> StyleBoxFlat:
+	var b := StyleBoxFlat.new()
+	b.bg_color = bg
+	b.border_color = border
+	b.set_border_width_all(bw)
+	b.set_corner_radius_all(4)
+	if margin < 0:
+		b.content_margin_left = 16
+		b.content_margin_right = 16
+		b.content_margin_top = 8
+		b.content_margin_bottom = 8
+	else:
+		b.content_margin_top = margin
+		b.content_margin_bottom = margin
+	return b

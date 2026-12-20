@@ -1,0 +1,168 @@
+class_name EnemySkins
+extends RefCounted
+## Enemy models. Each type uses its first OPTIONS entry as its standard model (no in-game picker).
+## "classic" = the shapes built in code (enemy.gd), now with a procedural run cycle per type.
+## The rest are animated CC0 models: Quaternius Ultimate Monsters / Animated Animals
+## (models/monsters/) and "Sporebound", a fungus-eaten human built from the same realistic
+## base character as the heroes, walking with the zombie clips from the animation library.
+## Collision, speed and damage never change with the model.
+
+const DIR := "res://models/monsters/"
+
+## kind -> ordered options. Each: [id, label, file ("" = built in code), height in meters]
+const OPTIONS := {
+	"grunt": [["miner", "Fungal miner (Meshy)", "@meshy:miner", 1.85],
+		["sporebound", "Sporebound (fungus-eaten human)", "@sporebound", 1.85],
+		["classic", "Shroomkin (classic shapes)", "", 0.0],
+		["mushnub", "Mushnub (cartoon)", "Mushnub", 1.5],
+		["mushnub_evolved", "Fanged Mushnub (cartoon)", "Mushnub_Evolved", 1.7]],
+	"hound": [["wolf", "Cave wolf", "Wolf", 1.15],
+		["fox", "Cave fox", "Fox", 1.0],
+		["classic", "Crawler (classic shapes)", "", 0.0]],
+	"spitter": [["frog", "Spore toad (cartoon)", "Frog", 1.5],
+		["wizard", "Spore wisp blob (cartoon)", "Wizard", 1.5],
+		["classic", "Spitter stalk (classic shapes)", "", 0.0]],
+	"bloater": [["spiky", "Spiky puffball (cartoon)", "Green_Spiky_Blob", 1.7],
+		["pink", "Pink slime (cartoon)", "Pink_Slime", 1.6],
+		["classic", "Bloater (classic shapes)", "", 0.0]],
+	"bug": [["classic", "Spore moth (classic shapes)", "", 0.0],
+		["glub", "Glub (winged, cartoon)", "Glub", 1.0],
+		["demon", "Imp bat (cartoon)", "Demon", 0.8],
+		["skull", "Ghost skull", "Ghost_Skull", 1.0]],
+	"boss": [["giant", "Fungal giant (Meshy)", "@meshy:giant", 5.6],
+		["mushroom_king", "Mushroom King (cartoon)", "Mushroom_King", 5.6],
+		["classic", "Spore Matriarch (classic shapes)", "", 0.0],
+		["yeti", "Cave yeti (cartoon)", "Yeti", 5.2]],
+	"boss2": [["orc", "Warden brute (cartoon)", "Orc", 5.6],
+		["classic", "Crystal golem (classic shapes)", "", 0.0]],
+}
+
+## Animation names to look for, in order (the files name them differently)
+const RUN := ["Run", "Gallop", "Fast_Flying", "Walk"]
+const IDLE := ["Idle", "Flying_Idle", "Idle_2"]
+const ATTACK := ["Punch", "Bite_Front", "Attack", "Headbutt", "Weapon"]
+const DEATH := ["Death"]
+
+static var _scenes: Dictionary = {}
+static var _fungus_mats: Dictionary = {}
+
+static func _cfg() -> ConfigFile:
+	return Heroes._c()
+
+## Each enemy type has one standard model: the first entry in OPTIONS. The other entries are kept
+## only as fallbacks to try in code; players can't switch them.
+static func choice(kind: String) -> String:
+	var opts: Array = OPTIONS.get(kind, [])
+	return "classic" if opts.is_empty() else opts[0][0]
+
+static func option(kind: String, id: String) -> Array:
+	for o in OPTIONS.get(kind, []):
+		if o[0] == id:
+			return o
+	return ["classic", "classic", "", 0.0]
+
+## Builds the chosen model for `kind`. Returns null for "classic" (or a missing file).
+## The result has meta "anim" (AnimationPlayer or null), "hero" (HeroModel or null) and the
+## clip names under "run", "idle", "attack", "death".
+static func build(kind: String, id: String = "") -> Node3D:
+	var o := option(kind, id if id != "" else choice(kind))
+	var file: String = o[2]
+	if file == "":
+		return null
+	var height: float = o[3]
+	if file == "@sporebound":
+		return _sporebound(height)
+	if file.begins_with("@meshy:"):
+		var rig := MeshyRig.new()
+		if not rig.setup(file.substr(7), height):
+			rig.free()   # model missing: fall back to the next option
+			return build(kind, OPTIONS[kind][1][0])
+		var h := Node3D.new()
+		h.add_child(rig)
+		h.set_meta("anim", null)
+		h.set_meta("hero", rig)
+		return h
+	var path := DIR + file + ".glb"
+	if not _scenes.has(path):
+		_scenes[path] = load(path) if ResourceLoader.exists(path) else null
+	if _scenes[path] == null:
+		return null
+	var holder := Node3D.new()
+	var m: Node3D = _scenes[path].instantiate()
+	holder.add_child(m)
+	var aabb := HeroModel._local_aabb(m)
+	var s := height / maxf(aabb.size.y, 0.01)
+	m.scale = Vector3.ONE * s
+	m.position.y = -aabb.position.y * s
+	var aps := m.find_children("*", "AnimationPlayer", true, false)
+	var ap: AnimationPlayer = aps[0] if not aps.is_empty() else null
+	holder.set_meta("anim", ap)
+	holder.set_meta("hero", null)
+	if ap != null:
+		holder.set_meta("run", _find(ap, RUN))
+		holder.set_meta("idle", _find(ap, IDLE))
+		holder.set_meta("attack", _find(ap, ATTACK))
+		holder.set_meta("death", _find(ap, DEATH))
+		for key in ["run", "idle"]:
+			var n: String = holder.get_meta(key)
+			if n != "":
+				ap.get_animation(n).loop_mode = Animation.LOOP_LINEAR
+		var r: String = holder.get_meta("run")
+		if r != "":
+			ap.play(r)
+	return holder
+
+static func _find(ap: AnimationPlayer, wanted: Array) -> String:
+	var all := ap.get_animation_list()
+	for w in wanted:
+		for a in all:
+			if a == w or a.ends_with("|" + w):
+				return a
+	return ""
+
+## Realistic human base + peasant clothes, tinted with fungus, a cap growing from the head
+static func _sporebound(height: float) -> Node3D:
+	var holder := Node3D.new()
+	var hm := HeroModel.new()
+	holder.add_child(hm)
+	var map := {"idle": "Zombie_Idle", "run": "Zombie_Walk_Fwd", "jump": "Zombie_Idle", "slide": "Zombie_Idle", "dead": "Death01"}
+	if not hm.setup("peasant_m" if randf() < 0.6 else "peasant_f", "", map, "Zombie_Scratch"):
+		return null
+	hm.scale = Vector3.ONE * (height / HeroModel.HEIGHT)
+	for mi in hm.find_children("*", "MeshInstance3D", true, false):
+		for i in mi.mesh.get_surface_count():
+			var src: Material = mi.get_active_material(i)
+			if src is StandardMaterial3D:
+				mi.set_surface_override_material(i, _fungus(src))
+	# mushroom cap and glowing spots growing out of the head
+	var head := hm.skeleton.find_bone("Head")
+	if head >= 0:
+		var att := BoneAttachment3D.new()
+		att.bone_name = "Head"
+		hm.skeleton.add_child(att)
+		var unit := 1.0 / maxf(hm._to_root(hm.skeleton).basis.get_scale().x * hm._root.scale.x, 0.0001)
+		# "up" seen from the head bone (bone axes differ between rigs)
+		var sk_up := (hm._to_root(hm.skeleton).basis.inverse() * Vector3.UP).normalized()
+		var up := (hm.skeleton.get_bone_global_rest(head).basis.inverse() * sk_up).normalized()
+		var side := up.cross(Vector3(0, 0, 1) if absf(up.z) < 0.9 else Vector3(1, 0, 0)).normalized()
+		var b := Basis(side, up, side.cross(up)).orthonormalized()
+		var cap := Gfx.part(Gfx.sphere(0.24 * unit), DungeonTheme.c("enemy_main"), up * 0.2 * unit, false, 0.4)
+		cap.basis = b * Basis.from_scale(Vector3(1.0, 0.5, 1.0))
+		att.add_child(cap)
+		for k in 4:
+			var a := k * TAU / 4.0
+			var off := (side * cos(a) + b.z * sin(a)) * 0.15 * unit + up * 0.27 * unit
+			att.add_child(Gfx.part(Gfx.sphere(0.035 * unit), DungeonTheme.c("boss_trim"), off, true))
+	holder.set_meta("anim", null)
+	holder.set_meta("hero", hm)
+	return holder
+
+static func _fungus(src: StandardMaterial3D) -> StandardMaterial3D:
+	if not _fungus_mats.has(src):
+		var m: StandardMaterial3D = src.duplicate()
+		m.albedo_color = src.albedo_color * Color(0.62, 0.72, 0.66)
+		m.rim_enabled = true
+		m.rim = 0.4
+		m.rim_tint = 0.6
+		_fungus_mats[src] = m
+	return _fungus_mats[src]

@@ -1,0 +1,271 @@
+class_name MeshyRig
+extends Node3D
+## Gives an unrigged model (the Meshy miner and giant) a simple skeleton in code and walks it
+## procedurally. Joint spots are measured from the mesh (it comes in about 1.9 units tall,
+## centred on the origin, facing +Z, arms slightly out). Each vertex follows its nearest bones,
+## blended near the joints, so knees and elbows bend instead of the model sliding along stiff.
+## Same calls as HeroModel: set_state("idle"/"run"/"dead") and attack(period).
+
+const BONES := ["hips", "chest", "head", "arm_l", "fore_l", "arm_r", "fore_r", "thigh_l", "shin_l", "thigh_r", "shin_r"]
+const PARENT := [-1, 0, 1, 1, 3, 1, 5, 0, 7, 0, 9]
+
+## Joint spots in mesh units, left side given (x > 0); the right side mirrors it.
+## "r" = how thick each body part is, so wide parts don't pull in their neighbours.
+const SPECS := {
+	"miner": {"file": "res://models/meshy/fungal_miner.glb",
+		"pelvis": Vector3(0, -0.22, 0), "chest": Vector3(0, 0.2, 0), "neck": Vector3(0, 0.6, 0), "top": Vector3(0, 0.95, 0),
+		"shoulder": Vector3(0.29, 0.36, -0.03), "elbow": Vector3(0.45, 0.08, 0.02), "hand": Vector3(0.51, -0.15, 0.05), "tip": Vector3(0.53, -0.22, 0.05),
+		"hip": Vector3(0.12, -0.25, 0.0), "knee": Vector3(0.23, -0.58, -0.04), "ankle": Vector3(0.27, -0.88, 0.0),
+		"r_torso": 0.22, "r_head": 0.12, "r_arm": 0.07, "r_leg": 0.09, "lean": 0.18, "arm_fwd": 0.55},
+	"giant": {"file": "res://models/meshy/fungal_giant.glb",
+		"pelvis": Vector3(0, -0.4, 0), "chest": Vector3(0, 0.15, 0), "neck": Vector3(0, 0.55, 0), "top": Vector3(0, 0.95, 0),
+		"shoulder": Vector3(0.45, 0.3, -0.03), "elbow": Vector3(0.56, -0.05, 0.04), "hand": Vector3(0.55, -0.35, 0.06), "tip": Vector3(0.51, -0.47, 0.07),
+		"hip": Vector3(0.2, -0.42, -0.03), "knee": Vector3(0.28, -0.68, -0.04), "ankle": Vector3(0.33, -0.88, -0.01),
+		"r_torso": 0.35, "r_head": 0.25, "r_arm": 0.12, "r_leg": 0.13, "lean": 0.1, "arm_fwd": 0.2},
+}
+
+static var _cache: Dictionary = {}   # id -> [ArrayMesh, Skin, rests(Array of Vector3 global)]
+
+var skeleton: Skeleton3D
+var spec: Dictionary
+var _state := "idle"
+var _phase := 0.0
+var _speed := 0.0
+var _last_pos := Vector3.ZERO
+var _attack_t := 0.0
+var _attack_len := 0.6
+var _dead_t := -1.0
+var _root: Node3D
+
+## Builds a model's skinned mesh ahead of time (the giant takes a moment), so the first
+## spawn doesn't stutter. Safe to call more than once.
+static func prewarm(id: String) -> void:
+	if _cache.has(id) or not SPECS.has(id) or not ResourceLoader.exists(SPECS[id]["file"]):
+		return
+	var built := _build(SPECS[id])
+	if not built.is_empty():
+		_cache[id] = built
+
+## height = how tall in metres. Returns false if the model file is missing.
+func setup(id: String, height: float) -> bool:
+	spec = SPECS.get(id, {})
+	if spec.is_empty() or not ResourceLoader.exists(spec["file"]):
+		return false
+	if not _cache.has(id):
+		var built := _build(spec)
+		if built.is_empty():
+			return false
+		_cache[id] = built
+	var c: Array = _cache[id]
+	_root = Node3D.new()
+	_root.scale = Vector3.ONE * (height / 1.9)
+	_root.position.y = 0.95 * height / 1.9   # feet on the ground
+	add_child(_root)
+	skeleton = Skeleton3D.new()
+	_root.add_child(skeleton)
+	var rests: Array = c[2]
+	for i in BONES.size():
+		skeleton.add_bone(BONES[i])
+		if PARENT[i] >= 0:
+			skeleton.set_bone_parent(i, PARENT[i])
+		var local: Vector3 = rests[i] - (rests[PARENT[i]] if PARENT[i] >= 0 else Vector3.ZERO)
+		skeleton.set_bone_rest(i, Transform3D(Basis(), local))
+	skeleton.reset_bone_poses()
+	var mi := MeshInstance3D.new()
+	mi.mesh = c[0]
+	mi.skin = c[1]
+	skeleton.add_child(mi)
+	mi.skeleton = mi.get_path_to(skeleton)
+	return true
+
+## Builds the skinned mesh once per model: weights from distance to each bone's segment.
+static func _build(s: Dictionary) -> Array:
+	var _t0 := Time.get_ticks_msec()
+	var scene: PackedScene = load(s["file"])
+	var inst := scene.instantiate()
+	var mis := inst.find_children("*", "MeshInstance3D", true, false)
+	if mis.is_empty():
+		inst.free()
+		return []
+	var src: MeshInstance3D = mis[0]
+	var xf := Transform3D()
+	var n: Node = src
+	while n != null and n != inst:
+		if n is Node3D:
+			xf = (n as Node3D).transform * xf
+		n = n.get_parent()
+	var mesh: Mesh = src.mesh
+	var arrays := mesh.surface_get_arrays(0)
+	var mat: Material = src.get_active_material(0)
+	inst.free()
+	# a headless run (no GPU) can't read mesh data back: fall back to the next model option
+	if arrays.size() < Mesh.ARRAY_MAX or arrays[Mesh.ARRAY_VERTEX] == null:
+		return []
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var norms := PackedVector3Array()
+	if arrays[Mesh.ARRAY_NORMAL] != null:
+		norms = arrays[Mesh.ARRAY_NORMAL]
+	for i in verts.size():
+		verts[i] = xf * verts[i]
+	if norms.size() == verts.size():
+		for i in norms.size():
+			norms[i] = (xf.basis * norms[i]).normalized()
+		arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	if arrays[Mesh.ARRAY_TANGENT] != null and (arrays[Mesh.ARRAY_TANGENT] as PackedFloat32Array).size() > 0:
+		var tan: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
+		for i in verts.size():
+			var t := (xf.basis * Vector3(tan[i * 4], tan[i * 4 + 1], tan[i * 4 + 2])).normalized()
+			tan[i * 4] = t.x; tan[i * 4 + 1] = t.y; tan[i * 4 + 2] = t.z
+		arrays[Mesh.ARRAY_TANGENT] = tan
+	# The normal map needs tangents; the import doesn't always keep them, so make them here
+	var tan0 = arrays[Mesh.ARRAY_TANGENT]
+	if (tan0 == null or (tan0 as PackedFloat32Array).size() != verts.size() * 4) and arrays[Mesh.ARRAY_TEX_UV] != null:
+		var st := SurfaceTool.new()
+		st.create_from_arrays(arrays)
+		if norms.size() != verts.size():
+			st.generate_normals()
+		st.generate_tangents()
+		arrays = st.commit_to_arrays()
+		verts = arrays[Mesh.ARRAY_VERTEX]
+	var m := Vector3(-1, 1, 1)
+	# bone heads (global, mesh units)
+	var rests: Array = [s["pelvis"], s["chest"], s["neck"], s["shoulder"], s["elbow"], s["shoulder"] * m, s["elbow"] * m,
+		s["hip"], s["knee"], s["hip"] * m, s["knee"] * m]
+	# segment ends and thickness per bone
+	var ends: Array = [s["chest"], s["neck"], s["top"], s["elbow"], s["tip"], s["elbow"] * m, s["tip"] * m,
+		s["knee"], s["ankle"] + Vector3(0, -0.07, 0), s["knee"] * m, (s["ankle"] + Vector3(0, -0.07, 0)) * m]
+	var radius: Array = [s["r_torso"], s["r_torso"], s["r_head"], s["r_arm"], s["r_arm"], s["r_arm"], s["r_arm"],
+		s["r_leg"], s["r_leg"], s["r_leg"], s["r_leg"]]
+	var side := [0, 0, 0, 1, 1, -1, -1, 1, 1, -1, -1]
+	var crotch: float = s["hip"].y + 0.04
+	var bones := PackedInt32Array(); bones.resize(verts.size() * 4)
+	var weights := PackedFloat32Array(); weights.resize(verts.size() * 4)
+	for i in verts.size():
+		var p := verts[i]
+		var d0 := 1e9; var d1 := 1e9; var d2 := 1e9
+		var b0 := 0; var b1 := 0; var b2 := 0
+		for b in BONES.size():
+			# limbs only take vertices on their own side; legs only below the crotch line
+			if side[b] != 0 and p.x * side[b] < -0.02:
+				continue
+			if b >= 7 and p.y > crotch:
+				continue
+			var a: Vector3 = rests[b]
+			var e: Vector3 = ends[b]
+			var ab := e - a
+			var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
+			var d := (p - (a + ab * t)).length() / float(radius[b])
+			if d < d0:
+				d2 = d1; b2 = b1; d1 = d0; b1 = b0; d0 = d; b0 = b
+			elif d < d1:
+				d2 = d1; b2 = b1; d1 = d; b1 = b
+			elif d < d2:
+				d2 = d; b2 = b
+		var w0 := 1.0 / pow(maxf(d0, 0.05), 4.0)
+		var w1 := 1.0 / pow(maxf(d1, 0.05), 4.0) if d1 < 1e8 else 0.0
+		var w2 := 1.0 / pow(maxf(d2, 0.05), 4.0) if d2 < 1e8 else 0.0
+		var tot := w0 + w1 + w2
+		bones[i * 4] = b0; bones[i * 4 + 1] = b1; bones[i * 4 + 2] = b2; bones[i * 4 + 3] = 0
+		weights[i * 4] = w0 / tot; weights[i * 4 + 1] = w1 / tot; weights[i * 4 + 2] = w2 / tot; weights[i * 4 + 3] = 0.0
+	if OS.get_environment("PROBE_RIG") != "":
+		var cnt := {}
+		for i in verts.size():
+			cnt[BONES[bones[i * 4]]] = cnt.get(BONES[bones[i * 4]], 0) + 1
+		print("RIG ", s["file"], " verts=", verts.size(), " ms=", Time.get_ticks_msec() - _t0, " main_bone=", cnt)
+	arrays[Mesh.ARRAY_BONES] = bones
+	arrays[Mesh.ARRAY_WEIGHTS] = weights
+	# Simplified versions (LODs) so distant enemies in a big crowd cost a fraction of the
+	# full 15k triangles (the giant: 42k); the engine picks one by on-screen size.
+	var im := ImporterMesh.new()
+	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, mat)
+	im.generate_lods(25.0, 60.0, [])
+	var out: ArrayMesh = im.get_mesh()
+	if out == null or out.get_surface_count() == 0:   # LODs failed: the plain mesh
+		out = ArrayMesh.new()
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		if mat != null:
+			out.surface_set_material(0, mat)
+	var skin := Skin.new()
+	for b in BONES.size():
+		skin.add_named_bind(BONES[b], Transform3D(Basis(), rests[b]).affine_inverse())
+	return [out, skin, rests]
+
+func set_state(st: String) -> void:
+	if st == _state:
+		return
+	_state = st
+	if st == "dead":
+		_dead_t = 0.0
+
+func attack(period: float = 0.6) -> void:
+	_attack_len = clampf(period, 0.3, 1.2)
+	_attack_t = _attack_len
+
+## Far-away and off-screen rigs pose themselves less often: every pose change makes the GPU
+## re-skin the whole 15k-triangle body, and in a crowd of 80 most are distant or behind you.
+var _acc := 0.0
+var _slot := randi() % 6
+func _process(delta: float) -> void:
+	if skeleton == null or not is_inside_tree():
+		return
+	_acc += delta
+	var cam := get_viewport().get_camera_3d()
+	if cam != null and _dead_t < 0.0:
+		var p := global_position
+		var every := 1
+		var d2 := cam.global_position.distance_squared_to(p)
+		if not cam.is_position_in_frustum(p + Vector3(0, 1.0, 0)) and d2 > 9.0:
+			every = 6
+		elif d2 > 40.0 * 40.0:
+			every = 3
+		elif d2 > 20.0 * 20.0:
+			every = 2
+		if (Engine.get_process_frames() + _slot) % every != 0:
+			return
+	delta = _acc
+	_acc = 0.0
+	var gp := global_position
+	var v := Vector2(gp.x - _last_pos.x, gp.z - _last_pos.z).length() / maxf(delta, 0.001)
+	_last_pos = gp
+	_speed = lerpf(_speed, minf(v, 12.0), minf(1.0, delta * 6.0))
+	var h: float = _root.scale.y * 1.9
+	if _dead_t >= 0.0:
+		_dead_t += delta
+		var k := clampf(_dead_t / 0.6, 0.0, 1.0)
+		_root.rotation.x = -k * k * 1.45   # falls back
+		_root.position.y = 0.95 * h / 1.9 * (1.0 - 0.75 * k)
+		return
+	var moving := _state == "run" and _speed > 0.3
+	# one stride ~1.1 body heights; legs cycle with ground speed so feet don't skate as much
+	_phase += delta * (TAU * _speed / maxf(h * 1.1, 0.5) if moving else 1.6)
+	var s := sin(_phase)
+	var c := cos(_phase)
+	var amt := clampf(_speed / 3.0, 0.0, 1.0) if moving else 0.0
+	var lean: float = spec["lean"] * amt
+	var arm_fwd: float = spec["arm_fwd"]
+	_rot(0, Vector3(lean * 0.4, s * 0.12 * amt, 0))
+	_rot(1, Vector3(lean + 0.03 * sin(_phase * 2.0), -s * 0.15 * amt, 0))
+	_rot(2, Vector3(-lean * 0.5 + 0.05 * sin(_phase * 0.7), 0, 0.05 * c * amt))
+	# legs: thigh swings, shin folds on the back swing (negative x angle = forward)
+	_rot(7, Vector3(-s * 0.6 * amt, 0, 0))
+	_rot(8, Vector3(maxf(0.0, c) * 0.9 * amt, 0, 0))
+	_rot(9, Vector3(s * 0.6 * amt, 0, 0))
+	_rot(10, Vector3(maxf(0.0, -c) * 0.9 * amt, 0, 0))
+	# arms: reach forward a bit (shambling) and swing against the legs, swung in towards the body
+	var atk := 0.0
+	if _attack_t > 0.0:
+		_attack_t -= delta
+		var k := 1.0 - _attack_t / _attack_len
+		atk = sin(k * PI)   # raise then slam down
+	var in_z := 0.25   # left arm hangs out to +x: a negative z turn brings it in
+	_rot(3, Vector3(-arm_fwd * amt + s * 0.45 * amt - atk * 1.7, 0, -in_z))
+	_rot(4, Vector3(-0.35 - 0.3 * amt + atk * 0.6, 0, 0))
+	_rot(5, Vector3(-arm_fwd * amt - s * 0.45 * amt - atk * 1.7, 0, in_z))
+	_rot(6, Vector3(-0.35 - 0.3 * amt + atk * 0.6, 0, 0))
+	_root.position.y = 0.95 * h / 1.9 + absf(s) * 0.025 * h * amt
+	if atk > 0.0:
+		_rot(1, Vector3(lean + 0.35 * atk, 0, 0))
+
+func _rot(i: int, e: Vector3) -> void:
+	skeleton.set_bone_pose_rotation(i, Quaternion.from_euler(e))

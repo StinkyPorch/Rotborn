@@ -1,0 +1,727 @@
+class_name HeroModel
+extends Node3D
+## A hero's 3D model with its weapon and animations, built from one of the LOOKS below.
+## Used by the player and by the hero picker's preview.
+##
+## Most looks are Quaternius Universal Base Characters (realistic proportions, CC0) wearing
+## Modular Character Outfits, animated with the Universal Animation Library (27 clips in
+## models/heroes/hero_anims.res). "kaykit_rogue" is the old cartoony model, kept to compare.
+##
+## Animation: an AnimationTree with a locomotion state (idle, run, jump, slide, dead) and two
+## upper-body one-shots on top (attack, ability), so a hero can swing while running.
+
+const DIR := "res://models/heroes/"
+const HEIGHT := 1.85   # meters, a normal adult (the old figure was 2.2 m and chunky)
+
+## Model options shown in the hero picker. body + outfit + hair are glTF files in DIR.
+const LOOKS := {
+	"ranger_m": {"name": "Ranger (male)", "body": "Superhero_Male", "outfit": "Male_Ranger", "hair": []},
+	"ranger_f": {"name": "Ranger (female)", "body": "Superhero_Female", "outfit": "Female_Ranger", "hair": []},
+	"peasant_m": {"name": "Militia (male)", "body": "Superhero_Male", "outfit": "Male_Peasant", "hair": ["Hair_SimpleParted", "Hair_Beard"]},
+	"peasant_f": {"name": "Militia (female)", "body": "Superhero_Female", "outfit": "Female_Peasant", "hair": ["Hair_Buns"]},
+	"hero_m": {"name": "Bodysuit (male)", "body": "Superhero_Male", "outfit": "", "hair": ["Hair_Buzzed"]},
+	"hero_f": {"name": "Bodysuit (female)", "body": "Superhero_Female", "outfit": "", "hair": ["Hair_Long"]},
+	# Emily's look: the dress outfit dyed lilac and plum, long hair, a pointed hat with a
+	# glowing star on the tip, a starry robe and a star wand (built in code, see _add_hat,
+	# _add_robe and WEAPONS)
+	"starweaver": {"name": "Starweaver", "body": "Superhero_Female", "outfit": "Female_Peasant", "hair": ["Hair_Long"],
+		"tint": Color(0.78, 0.6, 1.0), "hat": Color(0.32, 0.16, 0.5),
+		"robe": {"top": Color(0.4, 0.2, 0.62), "bottom": Color(0.07, 0.06, 0.2),
+			"trim": Color(1.0, 0.78, 0.35), "star": Color(1.0, 0.86, 0.62)}},
+	"mannequin": {"name": "Faceless mannequin", "body": "Mannequin_F", "outfit": "", "hair": []},
+	"kaykit_rogue": {"name": "KayKit rogue (old, cartoony)", "body": "", "outfit": "", "hair": []},
+}
+const LOOK_ORDER := ["ranger_m", "ranger_f", "peasant_m", "peasant_f", "hero_m", "hero_f", "starweaver", "mannequin", "kaykit_rogue"]
+
+## Weapons: model file, length in meters, grip point along the model's Y axis, hand.
+## The grip frame is worked out from the hand bones (index and pinky knuckles), so the
+## handle runs through the fist. If a weapon sits wrong in game, tweak "grip" or "roll" here.
+const WEAPONS := {
+	"bow": [{"file": "Bow_Wooden", "len": 1.35, "grip": 0.0, "hand": "r", "roll": PI}],   # right hand: the shoot clip raises the right arm. roll PI: it pointed backwards (2026-12-17)
+	"knives": [{"file": "Dagger", "len": 0.42, "grip": -0.1, "hand": "r", "roll": 0.0}],
+	"cleave": [{"file": "Claymore", "len": 1.45, "grip": 0.85, "hand": "r", "roll": 0.0}],
+	"orbs": [],
+	"stars": [{"proc": "wand", "len": 0.62, "grip": 0.15, "hand": "r", "roll": 0.0}],
+	"slam": [{"file": "Hammer_Double", "len": 1.15, "grip": -1.0, "hand": "r", "roll": 0.0},
+		{"file": "Shield_Round", "len": 0.75, "grip": 0.0, "hand": "l", "roll": 0.0, "shield": true}],
+	"spin": [{"file": "Scythe", "len": 1.9, "grip": -0.6, "hand": "r", "roll": 0.0}],
+}
+
+## Clip per weapon for the attack one-shot, and per ability
+const ATTACK_ANIM := {"bow": "Pistol_Shoot", "knives": "OverhandThrow", "cleave": "Sword_Regular_A",
+	"orbs": "Spell_Simple_Shoot", "slam": "Sword_Attack", "spin": "Sword_Regular_B", "stars": "Spell_Simple_Shoot"}
+const ABILITY_ANIM := {"bow": "Spell_Simple_Shoot", "knives": "Slide_Start", "cleave": "Sword_Regular_B",
+	"orbs": "Spell_Simple_Shoot", "slam": "Shield_OneShot", "spin": "Spell_Simple_Shoot", "stars": "Spell_Simple_Shoot"}
+
+const UAL := {"idle": "Idle", "run": "Jog_Fwd", "jump": "Jump", "slide": "Slide", "dead": "Death01"}
+const KAYKIT := {"idle": "Idle", "run": "Running_A", "jump": "Jump_Idle", "slide": "Dodge_Forward", "dead": "Death_A"}
+
+static var _scenes: Dictionary = {}
+static var _lib: AnimationLibrary
+static var _mannequin_mats: Array = []
+
+var look_id := "ranger_m"
+var weapon := "bow"
+var skeleton: Skeleton3D
+var player: AnimationPlayer
+var tree: AnimationTree
+var names: Dictionary = UAL
+var _state := ""
+var _attack_ts: AnimationNodeTimeScale
+var _root: Node3D
+var _custom_map: Dictionary = {}   # different clips for idle/run/... (the Sporebound enemy)
+var _custom_attack := ""
+var _outfit_meshes: Array = []
+var _hair_meshes: Array = []
+## A hero's own hat (Emily's), worn whatever the look; set before setup(). Alpha 0 = none.
+var hat_color := Color(0, 0, 0, 0)
+
+static func _scene(file: String) -> PackedScene:
+	var path := DIR + file + ".glb"
+	if not _scenes.has(path):
+		_scenes[path] = load(path) if ResourceLoader.exists(path) else null
+	return _scenes[path]
+
+static func look_name(id: String) -> String:
+	return LOOKS.get(id, LOOKS["ranger_m"])["name"]
+
+## Builds the model. Returns false if the files are missing (the caller can fall back).
+func setup(p_look: String, p_weapon: String, p_map: Dictionary = {}, p_attack: String = "") -> bool:
+	look_id = p_look if LOOKS.has(p_look) else "ranger_m"
+	weapon = p_weapon
+	_custom_map = p_map
+	_custom_attack = p_attack
+	if look_id == "kaykit_rogue":
+		return _setup_kaykit()
+	var L: Dictionary = LOOKS[look_id]
+	var ps := _scene(L["body"])
+	if ps == null:
+		return false
+	_root = ps.instantiate()
+	add_child(_root)
+	skeleton = _root.find_children("*", "Skeleton3D", true, false)[0]
+	# outfit and hair: move their skinned meshes onto our skeleton (skins bind by bone name)
+	var extra: Array = L["hair"].duplicate()
+	if L["outfit"] != "":
+		extra.push_front(L["outfit"])
+	for f in extra:
+		var eps := _scene(f)
+		if eps == null:
+			continue
+		var e: Node = eps.instantiate()
+		for mi in e.find_children("*", "MeshInstance3D", true, false):
+			if f == L["outfit"]:
+				_outfit_meshes.append(mi)
+			elif f in L["hair"]:
+				_hair_meshes.append(mi)
+			mi.owner = null
+			mi.get_parent().remove_child(mi)
+			skeleton.add_child(mi)
+			mi.skeleton = NodePath("..")
+		e.free()
+	if look_id == "mannequin":
+		_tint_mannequin()
+	if L.has("tint"):
+		_tint_outfit(L["tint"], L["outfit"])
+	if L.has("robe"):
+		_add_robe(L["robe"])
+	_fit_and_face()
+	var hat: Color = hat_color if hat_color.a > 0.0 else L.get("hat", hat_color)
+	if hat.a > 0.0:
+		_add_hat(hat)
+	_build_anim(_ual_lib(), UAL if _custom_map.is_empty() else _custom_map)
+	return true
+
+func _setup_kaykit() -> bool:
+	var path := "res://models/kaykit/Rogue_Hooded.glb"
+	if not ResourceLoader.exists(path):
+		return false
+	_root = load(path).instantiate()
+	add_child(_root)
+	skeleton = _root.find_children("*", "Skeleton3D", true, false)[0]
+	for mi in _root.find_children("*", "MeshInstance3D", true, false):
+		if not mi.name.begins_with("Rogue_"):
+			mi.visible = mi.name == "1H_Crossbow"
+	_fit_and_face(2.0)   # no hat here: the cartoon head would swallow it
+	var ap: AnimationPlayer = _root.find_children("*", "AnimationPlayer", true, false)[0]
+	var lib := ap.get_animation_library("")
+	for a in ["Idle", "Running_A", "Jump_Idle"]:
+		if lib.has_animation(a):
+			lib.get_animation(a).loop_mode = Animation.LOOP_LINEAR
+	ap.active = false
+	_build_anim(lib, KAYKIT, ap)
+	return true
+
+static func _ual_lib() -> AnimationLibrary:
+	if _lib == null:
+		_lib = load(DIR + "hero_anims.res")
+		for a in ["Idle", "Jog_Fwd", "Sprint", "Jump", "Slide", "Walk", "Sword_Idle", "Idle_Shield", "Zombie_Walk_Fwd", "Zombie_Idle"]:
+			if _lib.has_animation(a):
+				_lib.get_animation(a).loop_mode = Animation.LOOP_LINEAR
+	return _lib
+
+func _tint_mannequin() -> void:
+	if _mannequin_mats.is_empty():
+		var a := StandardMaterial3D.new()
+		a.albedo_color = Color(0.22, 0.24, 0.28)
+		a.roughness = 0.45
+		a.metallic = 0.3
+		var b := StandardMaterial3D.new()
+		b.albedo_color = Color(0.2, 0.9, 0.85)
+		b.emission_enabled = true
+		b.emission = Color(0.2, 0.9, 0.85)
+		b.emission_energy_multiplier = 1.2
+		_mannequin_mats = [a, b]
+	for mi in skeleton.find_children("*", "MeshInstance3D", true, false):
+		for i in mi.mesh.get_surface_count():
+			var m: Material = mi.mesh.surface_get_material(i)
+			var joints := m != null and "Joint" in m.resource_name
+			mi.set_surface_override_material(i, _mannequin_mats[1] if joints else _mannequin_mats[0])
+
+## Scale to HEIGHT and turn the model so it faces +Z (the direction player.gd moves "forward")
+func _fit_and_face(height: float = HEIGHT) -> void:
+	var head := _bone_pos(["Head", "head"])
+	var toe := _bone_pos(["ball_l", "toes.l", "toe.l"])
+	var foot := _bone_pos(["foot_l", "foot.l"])
+	var top := head.y + 0.12 * absf(head.y) if head != Vector3.INF else 0.0
+	if top <= 0.01:   # no head bone: use the mesh bounds
+		var aabb := AABB()
+		var first := true
+		for mi in _root.find_children("*", "MeshInstance3D", true, false):
+			if not mi.visible:
+				continue
+			var b: AABB = (_root.global_transform.affine_inverse() * mi.global_transform) * mi.get_aabb() if is_inside_tree() else mi.get_aabb()
+			aabb = b if first else aabb.merge(b)
+			first = false
+		top = aabb.end.y
+	if top > 0.01:
+		_root.scale = Vector3.ONE * (height / top)
+	if toe != Vector3.INF and foot != Vector3.INF:
+		var fwd := toe - foot
+		fwd.y = 0.0
+		if fwd.length() > 0.0001:
+			_root.rotation.y = atan2(fwd.x, fwd.z) * -1.0   # turn toes onto +Z
+
+## A bone's rest position in the model root's space (before our scaling), or INF
+func _bone_pos(candidates: Array) -> Vector3:
+	for n in candidates:
+		var i := skeleton.find_bone(n)
+		if i >= 0:
+			var xf := _to_root(skeleton) * skeleton.get_bone_global_rest(i)
+			return xf.origin
+	return Vector3.INF
+
+func _to_root(n: Node3D) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var cur: Node = n
+	while cur != _root and cur != null:
+		xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
+
+# ---------------- Animation ----------------
+func _build_anim(lib: AnimationLibrary, map: Dictionary, existing: AnimationPlayer = null) -> void:
+	names = map
+	if existing != null:
+		player = existing
+	else:
+		player = AnimationPlayer.new()
+		player.name = "HeroAnim"
+		_root.add_child(player)
+		player.add_animation_library("", lib)
+	tree = AnimationTree.new()
+	_root.add_child(tree)
+	tree.anim_player = tree.get_path_to(player)
+	tree.root_node = tree.get_path_to(_root)
+	tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+	var bt := AnimationNodeBlendTree.new()
+	var loco := AnimationNodeTransition.new()
+	loco.xfade_time = 0.18
+	var states := ["idle", "run", "jump", "slide", "dead"]
+	for i in states.size():
+		loco.add_input(states[i])
+		var an := AnimationNodeAnimation.new()
+		an.animation = map[states[i]]
+		bt.add_node(states[i], an, Vector2(0, i * 120))
+	bt.add_node("loco", loco, Vector2(300, 200))
+	for i in states.size():
+		bt.connect_node("loco", i, states[i])
+	# upper-body one-shots
+	var filter := _upper_body_paths()
+	var atk := AnimationNodeAnimation.new()
+	atk.animation = ATTACK_ANIM.get(weapon, "Spell_Simple_Shoot") if map != KAYKIT else "1H_Ranged_Shoot"
+	if _custom_attack != "":
+		atk.animation = _custom_attack
+	bt.add_node("atk_anim", atk, Vector2(300, 500))
+	_attack_ts = AnimationNodeTimeScale.new()
+	bt.add_node("atk_speed", _attack_ts, Vector2(450, 500))
+	bt.connect_node("atk_speed", 0, "atk_anim")
+	var shot := AnimationNodeOneShot.new()
+	shot.fadein_time = 0.06
+	shot.fadeout_time = 0.18
+	shot.filter_enabled = true
+	for p in filter:
+		shot.set_filter_path(p, true)
+	bt.add_node("attack", shot, Vector2(600, 300))
+	bt.connect_node("attack", 0, "loco")
+	bt.connect_node("attack", 1, "atk_speed")
+	var ab := AnimationNodeAnimation.new()
+	ab.animation = ABILITY_ANIM.get(weapon, "Spell_Simple_Shoot") if map != KAYKIT else "1H_Ranged_Shoot"
+	bt.add_node("ab_anim", ab, Vector2(600, 600))
+	var shot2 := AnimationNodeOneShot.new()
+	shot2.fadein_time = 0.08
+	shot2.fadeout_time = 0.2
+	shot2.filter_enabled = true
+	for p in filter:
+		shot2.set_filter_path(p, true)
+	bt.add_node("ability", shot2, Vector2(850, 300))
+	bt.connect_node("ability", 0, "attack")
+	bt.connect_node("ability", 1, "ab_anim")
+	bt.connect_node("output", 0, "ability")
+	tree.tree_root = bt
+	tree.active = true
+	set_state("idle")
+	_attach_weapons()
+
+## Spine and everything above it, as animation track paths
+func _upper_body_paths() -> Array:
+	var out: Array = []
+	var start := -1
+	for i in skeleton.get_bone_count():
+		var n := skeleton.get_bone_name(i).to_lower()
+		if n.begins_with("spine") or n == "chest":
+			start = i
+			break
+	if start < 0:
+		return out
+	var base := String(_root.get_path_to(skeleton))
+	var stack := [start]
+	while not stack.is_empty():
+		var b: int = stack.pop_back()
+		out.append(NodePath("%s:%s" % [base, skeleton.get_bone_name(b)]))
+		for c in skeleton.get_bone_children(b):
+			stack.append(c)
+	return out
+
+## locomotion: idle, run, jump, slide, dead
+func set_state(s: String) -> void:
+	if s == _state or tree == null:
+		return
+	_state = s
+	tree.set("parameters/loco/transition_request", s)
+
+## Plays the attack swing on the upper body, sped up to fit `period` seconds if needed
+func attack(period: float = 1.0) -> void:
+	if tree == null:
+		return
+	var anim_name: String = (tree.tree_root as AnimationNodeBlendTree).get_node("atk_anim").animation
+	var len := 0.6
+	if player.has_animation(anim_name):
+		len = player.get_animation(anim_name).length
+	tree.set("parameters/atk_speed/scale", clampf(len / maxf(period * 0.9, 0.05), 1.0, 4.0))
+	tree.set("parameters/attack/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+func ability() -> void:
+	if tree != null:
+		tree.set("parameters/ability/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+# ---------------- Emily's look ----------------
+## Dyes the outfit: multiplies its own colors, so the cloth pattern stays
+func _tint_outfit(tint: Color, _outfit: String) -> void:
+	for mi in _outfit_meshes:
+		for i in mi.mesh.get_surface_count():
+			var src: Material = mi.mesh.surface_get_material(i)
+			if src is BaseMaterial3D:
+				var m: BaseMaterial3D = src.duplicate()
+				m.albedo_color = (src as BaseMaterial3D).albedo_color * tint
+				mi.set_surface_override_material(i, m)
+
+## Pointed wizard hat with a slight droop and a glowing star on the tip, on the head bone
+func _add_hat(col: Color) -> void:
+	var head := skeleton.find_bone("Head")
+	if head < 0:
+		head = skeleton.find_bone("head")
+	if head < 0:
+		return
+	var att := BoneAttachment3D.new()
+	att.bone_name = skeleton.get_bone_name(head)
+	skeleton.add_child(att)
+	# work in meters, upright in model space, whatever the bone's own axes are
+	var to_m := (_to_root(skeleton).basis.get_scale().x) * _root.scale.x
+	var bone_rest := skeleton.get_bone_global_rest(head)
+	var sk := _to_root(skeleton).basis.orthonormalized().inverse()   # model space -> skeleton space
+	var toe := _bone_pos(["ball_l", "toes.l", "toe.l"])
+	var foot := _bone_pos(["foot_l", "foot.l"])
+	var face := Vector3(0, 0, 1)
+	if toe != Vector3.INF and foot != Vector3.INF and Vector2(toe.x - foot.x, toe.z - foot.z).length() > 0.0001:
+		face = Vector3(toe.x - foot.x, 0, toe.z - foot.z).normalized()
+	var rb := bone_rest.basis.orthonormalized().inverse()
+	var up_local := (rb * (sk * Vector3.UP)).normalized()
+	var fwd_local := (rb * (sk * -face)).normalized()   # the hat's -Z (where the tip bends) points back
+	var x := up_local.cross(fwd_local).normalized()
+	var basis := Basis(x, up_local, x.cross(up_local).normalized()).scaled(Vector3.ONE / maxf(to_m, 0.0001))
+	var hat := Node3D.new()
+	hat.transform = Transform3D(basis, up_local * (0.17 / maxf(to_m, 0.0001)))
+	att.add_child(hat)
+	var felt := Gfx.material(col, false, 0.15, 0.9)
+	var brim := CylinderMesh.new()
+	brim.top_radius = 0.27
+	brim.bottom_radius = 0.29
+	brim.height = 0.025
+	var b := MeshInstance3D.new()
+	b.mesh = brim
+	b.material_override = felt
+	hat.add_child(b)
+	var band := CylinderMesh.new()
+	band.top_radius = 0.15
+	band.bottom_radius = 0.155
+	band.height = 0.05
+	var bd := MeshInstance3D.new()
+	bd.mesh = band
+	bd.position.y = 0.03
+	bd.material_override = Gfx.material(Color(1.0, 0.78, 0.35), true)
+	hat.add_child(bd)
+	# the cone in two pieces, the top one bent back a little (a soft, floppy point)
+	var low := CylinderMesh.new()
+	low.top_radius = 0.085
+	low.bottom_radius = 0.15
+	low.height = 0.24
+	var l := MeshInstance3D.new()
+	l.mesh = low
+	l.position.y = 0.13
+	l.material_override = felt
+	hat.add_child(l)
+	var tip := Node3D.new()
+	tip.position.y = 0.25
+	tip.rotation.x = 0.45   # flops backwards
+	hat.add_child(tip)
+	var top := CylinderMesh.new()
+	top.top_radius = 0.0
+	top.bottom_radius = 0.085
+	top.height = 0.2
+	var t := MeshInstance3D.new()
+	t.mesh = top
+	t.position.y = 0.1
+	t.material_override = felt
+	tip.add_child(t)
+	var star := _star_mesh(0.06, Color(1.0, 0.85, 0.4))
+	star.position.y = 0.21
+	tip.add_child(star)
+
+## Emily's robe: a long starry gown from under the arms to just above the ankles, open at
+## the front below the waist so her legs can stride through. Made to fit her body and
+## skinned to her skeleton, so it bends at the waist and the skirt swings with her legs.
+## Deep purple at the top fading to night blue at the hem, little twinkling stars, and gold
+## trim on the neckline, waist, hem and opening (shaders/starweave.gdshader).
+const ROBE_TOP := 1.33     # meters in the body's rest pose: just under the arms
+const ROBE_WAIST := 1.06
+const ROBE_HIP := 0.95     # below this it only flares out, like a skirt
+const ROBE_HEM := 0.2      # just above the ankles
+const ROBE_RINGS := 40
+const ROBE_SIDES := 40
+const ROBE_CZ := -0.035    # the body's center line front to back
+const ROBE_GAP := 0.025    # how far the cloth sits off the body
+const ROBE_FLARE := 0.14   # meters wider per meter below the hips
+const ROBE_OPEN := 0.5     # half-width of the front opening at the hem (radians)
+const ROBE_OPEN_TOP := 0.98   # the opening starts here, just below the waist sash
+const ROBE_LEG := 0.72     # how much of a thigh's swing the skirt follows (1 = all of it)
+
+static var _robe_mesh: Dictionary = {}   # look id -> ArrayMesh (built once, shared)
+
+func _add_robe(cols: Dictionary) -> void:
+	for n in ["pelvis", "spine_01", "spine_02", "spine_03", "thigh_l", "thigh_r", "calf_l", "calf_r"]:
+		if skeleton.find_bone(n) < 0:
+			return   # not the Universal skeleton: no robe
+	if not _robe_mesh.has(look_id):
+		_robe_mesh[look_id] = _build_robe_mesh()
+	var mi := MeshInstance3D.new()
+	mi.name = "Robe"
+	mi.mesh = _robe_mesh[look_id]
+	skeleton.add_child(mi)
+	mi.skeleton = NodePath("..")
+	mi.skin = skeleton.create_skin_from_rest_transforms()
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/starweave.gdshader")
+	m.set_shader_parameter("top_col", cols["top"])
+	m.set_shader_parameter("bottom_col", cols["bottom"])
+	m.set_shader_parameter("trim_col", cols["trim"])
+	m.set_shader_parameter("star_col", cols["star"])
+	m.set_shader_parameter("waist_v", (ROBE_TOP - ROBE_WAIST) / (ROBE_TOP - ROBE_HEM))
+	m.set_shader_parameter("open_v", (ROBE_TOP - ROBE_OPEN_TOP) / (ROBE_TOP - ROBE_HEM))
+	mi.material_override = m
+
+## A mesh's transform relative to the skeleton
+func _to_skel(n: Node3D) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var cur: Node = n
+	while cur != skeleton and cur != null:
+		xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
+
+func _build_robe_mesh() -> ArrayMesh:
+	var R := ROBE_RINGS
+	var S := ROBE_SIDES
+	var dy := (ROBE_TOP - ROBE_HEM) / float(R - 1)
+	# 1. how far the body (and outfit) reaches out at each height and angle, in the rest pose
+	var rad := PackedFloat32Array()
+	rad.resize(R * S)
+	rad.fill(-1.0)
+	for mi in skeleton.find_children("*", "MeshInstance3D", true, false):
+		if mi in _hair_meshes or mi.mesh == null:
+			continue
+		var xf := _to_skel(mi)
+		for si in mi.mesh.get_surface_count():
+			var verts: PackedVector3Array = mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]
+			for v0 in verts:
+				var v: Vector3 = xf * v0
+				if v.y > ROBE_TOP + dy or v.y < ROBE_HEM - dy or absf(v.x) > 0.26:
+					continue   # outside the robe, or the arms (the rest pose is a T)
+				var ring := clampi(roundi((ROBE_TOP - v.y) / dy), 0, R - 1)
+				var side := posmod(roundi(atan2(v.x, v.z - ROBE_CZ) / TAU * S), S)
+				var k := ring * S + side
+				rad[k] = maxf(rad[k], Vector2(v.x, v.z - ROBE_CZ).length())
+	# 2. fill holes, add the gap, flare the skirt, smooth
+	for i in R:
+		var row := []
+		for j in S:
+			row.append(rad[i * S + j])
+		if row.max() < 0.0:   # nothing at this height: copy the ring above
+			for j in S:
+				rad[i * S + j] = rad[(i - 1) * S + j] if i > 0 else 0.15
+			continue
+		for j in S:
+			if row[j] >= 0.0:
+				continue
+			var best := 0.0
+			for step in range(1, S):   # nearest sample either way round
+				var a: float = row[(j + step) % S]
+				var b: float = row[posmod(j - step, S)]
+				if a >= 0.0 or b >= 0.0:
+					best = maxf(a, b)
+					break
+			rad[i * S + j] = best
+	for i in R:   # a little more room over the hips and thighs, which move the most
+		var extra := ROBE_GAP + (0.03 if ROBE_TOP - i * dy < ROBE_HIP else 0.0)
+		for j in S:
+			rad[i * S + j] += extra
+	var fit := rad.duplicate()
+	rad = _smooth_rings(rad, R, S, 3)
+	for k in rad.size():   # smoothing must never pull the cloth inside the body
+		rad[k] = maxf(rad[k], fit[k])
+	var hip := roundi((ROBE_TOP - ROBE_HIP) / dy)
+	for i in range(hip + 1, R):
+		var drop := (i - hip) * dy
+		for j in S:
+			var k := i * S + j
+			rad[k] = maxf(rad[k], maxf(rad[k - S], rad[hip * S + j] + drop * ROBE_FLARE))
+	var flared := rad.duplicate()
+	rad = _smooth_rings(rad, R, S, 2)
+	for k in rad.size():
+		rad[k] = maxf(rad[k], flared[k])
+	# 3. the surface: rings top to bottom, each one a strip that starts at the left edge of
+	# the front opening, goes round the back and ends at its right edge (no gap above it)
+	var pos := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var bones := PackedInt32Array()
+	var weights := PackedFloat32Array()
+	for i in R:
+		var y := ROBE_TOP - i * dy
+		var gap := ROBE_OPEN * smoothstep(ROBE_OPEN_TOP, ROBE_HEM, y) if y < ROBE_OPEN_TOP else 0.0
+		for j in S + 1:
+			var a := gap + float(j) / S * (TAU - 2.0 * gap)   # angle from the front, + is her left
+			var f := a / TAU * S
+			var j0 := int(floor(f))
+			var r := lerpf(rad[i * S + posmod(j0, S)], rad[i * S + posmod(j0 + 1, S)], f - j0)
+			pos.append(Vector3(sin(a) * r, y, ROBE_CZ + cos(a) * r))
+			uv.append(Vector2(float(j) / S, float(i) / (R - 1)))
+			var bw := _robe_weights(y, sin(a))
+			bones.append_array(bw[0])
+			weights.append_array(bw[1])
+	var W := S + 1
+	var nrm := PackedVector3Array()
+	nrm.resize(pos.size())
+	for i in R:
+		for j in W:
+			var jl := maxi(j - 1, 0)
+			var jr := mini(j + 1, S)
+			var tu := pos[i * W + jr] - pos[i * W + jl]
+			var tv := pos[mini(i + 1, R - 1) * W + j] - pos[maxi(i - 1, 0) * W + j]
+			nrm[i * W + j] = tv.cross(tu).normalized()
+	var idx := PackedInt32Array()
+	for i in R - 1:
+		for j in S:
+			var a0 := i * W + j
+			var b0 := a0 + W
+			idx.append_array([a0, a0 + 1, b0, a0 + 1, b0 + 1, b0])   # clockwise from outside: Godot's front face
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = pos
+	arr[Mesh.ARRAY_NORMAL] = nrm
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_BONES] = bones
+	arr[Mesh.ARRAY_WEIGHTS] = weights
+	arr[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return mesh
+
+## Blurs the radii around each ring, then a little between rings
+static func _smooth_rings(rad: PackedFloat32Array, R: int, S: int, passes: int) -> PackedFloat32Array:
+	for p in passes:
+		var o := rad.duplicate()
+		for i in R:
+			for j in S:
+				var c := rad[i * S + j] * 0.5 + (rad[i * S + (j + 1) % S] + rad[i * S + posmod(j - 1, S)]) * 0.25
+				if i > 0 and i < R - 1:
+					c = c * 0.6 + (rad[(i - 1) * S + j] + rad[(i + 1) * S + j]) * 0.2
+				o[i * S + j] = c
+		rad = o
+	return rad
+
+## 4 bones and weights for a robe point at height y; sx is -1 (her right side) to 1 (left).
+## Above the hips it follows the spine; the skirt goes over to the thighs (and a little to
+## the shins near the hem), left side to the left leg, right to the right, the front and
+## back middle half and half, so it parts and swings when she runs.
+func _robe_weights(y: float, sx: float) -> Array:
+	var w := {}
+	var torso := [["pelvis", ROBE_HIP], ["spine_01", 1.06], ["spine_02", 1.17], ["spine_03", 1.29]]
+	if y >= ROBE_HIP:
+		for k in torso.size() - 1:
+			var lo: float = torso[k][1]
+			var hi: float = torso[k + 1][1]
+			if y <= hi or k == torso.size() - 2:
+				var t := clampf((y - lo) / (hi - lo), 0.0, 1.0)
+				w[torso[k][0]] = 1.0 - t
+				w[torso[k + 1][0]] = t
+				break
+	else:
+		var leg := smoothstep(ROBE_HIP, 0.62, y) * ROBE_LEG
+		var calf := smoothstep(0.55, 0.25, y) * 0.35
+		var left := clampf(0.5 + sx * 0.9, 0.0, 1.0)
+		w["pelvis"] = 1.0 - leg
+		w["thigh_l"] = leg * left * (1.0 - calf)
+		w["calf_l"] = leg * left * calf
+		w["thigh_r"] = leg * (1.0 - left) * (1.0 - calf)
+		w["calf_r"] = leg * (1.0 - left) * calf
+	var list := []
+	for n in w:
+		if w[n] > 0.0001:
+			list.append([w[n], skeleton.find_bone(n)])
+	list.sort_custom(func(a, b): return a[0] > b[0])
+	list.resize(mini(list.size(), 4))
+	var total := 0.0
+	for e in list:
+		total += e[0]
+	var b := PackedInt32Array()
+	var ws := PackedFloat32Array()
+	for k in 4:
+		b.append(list[k][1] if k < list.size() else 0)
+		ws.append(list[k][0] / total if k < list.size() else 0.0)
+	return [b, ws]
+
+## A little five-pointed star (flat, glowing), for the hat tip and the wand
+static func _star_mesh(r: float, col: Color) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pts: Array = []
+	for k in 10:
+		var a := PI * 0.5 + k * TAU / 10.0
+		var rr := r if k % 2 == 0 else r * 0.45
+		pts.append(Vector3(cos(a) * rr, sin(a) * rr, 0.0))
+	for k in 10:
+		for zf in [1.0, -1.0]:   # both faces, a little thickness in the middle
+			st.set_normal(Vector3(0, 0, zf))
+			st.add_vertex(Vector3(0, 0, r * 0.25 * zf))
+			st.add_vertex(pts[k])
+			st.add_vertex(pts[(k + 1) % 10])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := Gfx.material(col, true).duplicate()
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	return mi
+
+## Emily's wand: a slim dark-wood rod with a gold cap and a star on the end.
+## Built along +Y (like the weapon models) so the hand code can size and grip it.
+static func _wand() -> Node3D:
+	var w := Node3D.new()
+	var rod := CylinderMesh.new()
+	rod.top_radius = 0.012
+	rod.bottom_radius = 0.018
+	rod.height = 0.5
+	var r := MeshInstance3D.new()
+	r.mesh = rod
+	r.position.y = 0.25
+	r.material_override = Gfx.material(Color(0.25, 0.14, 0.12), false, 0.0, 0.6)
+	w.add_child(r)
+	var cap := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.022
+	cm.bottom_radius = 0.016
+	cm.height = 0.04
+	cap.mesh = cm
+	cap.position.y = 0.5
+	cap.material_override = Gfx.material(Color(1.0, 0.78, 0.35), false, 0.0, 0.3, 0.8)
+	w.add_child(cap)
+	var star := _star_mesh(0.06, Color(1.0, 0.75, 0.95))
+	star.position.y = 0.56
+	w.add_child(star)
+	return w
+
+# ---------------- Weapons in the hands ----------------
+func _attach_weapons() -> void:
+	if look_id == "kaykit_rogue":
+		return
+	for w in WEAPONS.get(weapon, []):
+		var ps: PackedScene = null
+		if not w.has("proc"):
+			ps = _scene("weapons/" + w["file"])
+			if ps == null:
+				continue
+		var side: String = w["hand"]
+		var hand := skeleton.find_bone("hand_" + side)
+		var idx := skeleton.find_bone("index_01_" + side)
+		var pinky := skeleton.find_bone("pinky_01_" + side)
+		var mid := skeleton.find_bone("middle_01_" + side)
+		if hand < 0 or idx < 0 or pinky < 0 or mid < 0:
+			continue
+		var att := BoneAttachment3D.new()
+		att.bone_name = "hand_" + side
+		skeleton.add_child(att)
+		var inv := skeleton.get_bone_global_rest(hand).affine_inverse()
+		var i_l := inv * skeleton.get_bone_global_rest(idx).origin
+		var p_l := inv * skeleton.get_bone_global_rest(pinky).origin
+		var m_l := inv * skeleton.get_bone_global_rest(mid).origin
+		var y := (i_l - p_l).normalized()          # handle runs pinky -> index
+		var x := m_l - y * m_l.dot(y)              # blade edge / axe head toward the knuckles
+		x = x.normalized()
+		var z := x.cross(y).normalized()
+		var basis := Basis(x, y, z)
+		if w.get("shield", false):   # shield: face out from the back of the hand, rim along the grip
+			var back := -z if side == "l" else z
+			basis = Basis(y, back.cross(y), back)
+		basis = basis.rotated(basis.y, w.get("roll", 0.0))
+		var inst: Node3D = _wand() if w.has("proc") else ps.instantiate()
+		var aabb := _local_aabb(inst)
+		var model_len := maxf(aabb.size.y, 0.001)
+		# bone space units -> meters: the skeleton's own scale times our fit scale
+		var to_m := (_to_root(skeleton).basis.get_scale().x) * _root.scale.x
+		var s: float = w["len"] / model_len / maxf(to_m, 0.0001)
+		var grip := m_l * 0.55
+		inst.transform = Transform3D(basis.scaled(Vector3.ONE * s), grip - basis.scaled(Vector3.ONE * s) * Vector3(0, w["grip"], 0))
+		att.add_child(inst)
+
+static func _local_aabb(root: Node3D) -> AABB:
+	var out := AABB()
+	var first := true
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var xf := Transform3D.IDENTITY
+		var n: Node = mi
+		while n != root and n != null:
+			xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		var b: AABB = xf * mi.mesh.get_aabb()
+		out = b if first else out.merge(b)
+		first = false
+	return out

@@ -1,0 +1,95 @@
+# Playtest checklist
+
+Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
+
+## Feel and looks
+- Does the rogue model face the way you run, and do run, jump, slide and shoot animations look right?
+  (These were checked by script only, nobody has watched them yet.)
+- Is the player the right size next to enemies and pillars? Change MODEL_HEIGHT in player.gd if not.
+- Are the coin rings and price tags easy to spot, and are they too bright or too big?
+- Do the generated sounds fit? Any that are too loud, harsh or annoying when repeated (shoot, hit, xp)?
+- Does the music loop without an obvious seam?
+
+## Coins (main.gd and sanctum.gd)
+- Round you could first afford to unseal the room (UNSEAL_COST 40). Too early or too late?
+- Did you ever buy the gate (GATE_COST 5)? Did it hold long enough to matter?
+- Which altar item did you buy most? Is the blessing (25, then +15 each time) worth it?
+
+## Difficulty (main.gd and enemy.gd)
+- Spitters from round 3: are their shots easy to see and dodge? (SPIT_EVERY, SPIT_DAMAGE)
+- Bloaters from round 6: is the 18 damage burst fair? Can you tell when one is close?
+- Boss on round 10, and the second boss on round 20 if you get there: too easy or too hard?
+
+## Upgrades between runs (meta.gd)
+- Spores after each run, and how many runs until the first upgrade.
+- Did the upgrades make later runs feel noticeably better without trivializing them?
+
+## Performance
+- FPS with "Show FPS" on in Settings, in a busy round. Write down your PC's graphics card.
+- If it dips: try Shadows Medium, then Anti-aliasing MSAA 2x, then F (heavy effects off).
+
+## Overhaul (2026-12-15) - nobody has watched these yet
+- Heroes screen: do the 8 model options load and turn in the preview? Which look do you like?
+- Does each weapon sit right in the hand? (grip/roll in hero_model.gd if not)
+- Melee heroes (Sellsword, Bulwark, Reaper): fun or too risky? Ranges are in heroes.gd.
+- Q abilities: cooldowns too long or short?
+- Enemies: do they face the way they run? (If a model runs backwards, tell me which.)
+- Spore moths: can you see them coming, and is the dive fair? (BUG_* in enemy.gd and main.gd)
+- FPS in a busy round. The Sporebound grunts are the heaviest model; tell me if it drops.
+- New HUD and upgrade cards: readable at your resolution?
+- Map: are the new colours too much or too little? Palette is in dungeon_theme.gd ("palette").
+
+## Meshy grunt and boss (2026-12-16)
+- Do the miner and giant walk forward, or backwards? (Facing is assumed, not seen.)
+- Do arms and legs bend cleanly, or do they tear at the shoulders and hips? Joint spots are SPECS in meshy_rig.gd.
+- FPS with 30 miners on screen.
+
+## Day and night (2026-12-16)
+- Cycle: 150 s day, 75 s night, 12 s fades (DAY_LEN etc. in main.gd). Is night too dark, or not dark enough?
+- Night rules: enemies spawn 25% faster, twice the bugs, +1 coin per enemy. Worth the risk?
+- Light amounts per phase are in scenery.gd set_daylight().
+
+## Difficulty pass (2026-12-16)
+- Base range and damage lowered for every hero (heroes.gd). Whetstone is now +20% damage, not +1.
+- Enemies: +4% health, +3% damage, +1.5% speed per round (speed capped at +35%). Each new map: x1.6 health, x1.35 damage, x1.1 speed. Constants at the top of main.gd.
+- After the round 20 / 40 / ... boss you fall to the next map (next look, new layout). Too soon, too late?
+- Levels 5, 10, 15...: milestone picks. Any that feel broken (Glass cannon + Death blossom)?
+
+## Polish pass (2026-12-16) - nobody has played these yet
+- Outlines: too thick or thin? Width is in enemy.gd outline_mat (0.045 enemies, 0.09 bosses, 0.06 hero).
+- Do shots stopping at pillars feel fair, or does it feel like the weapon misfires?
+- Ice: is 7.0 grip (player.ICE_ACCEL) fun or annoying? Lower = slipperier.
+- Ledge: 40 coins and 150 kills are guesses. Is +20% damage up top worth it? Does the ramp become too easy a choke point?
+- Music: I picked the tracks by name, length and a rough tempo check, without hearing them. Swap any file in music/ if one doesn't fit.
+- Title camera: does it clip through anything near spawn?
+
+## Ring, hills and Emily (2026-12-17) - nobody has seen these yet
+- Emily: is she fun? Too strong or weak next to the Delver? Numbers in heroes.gd ("emily") and player.gd (STAR_DMG, WARD_EVERY, BLINK_DIST).
+- Emily's hat: it's attached to the head bone with a computed angle. Check it sits on her head and isn't tilted or floating.
+- Delver's bow: flipped by guesswork from the code. Check it points forward when shooting.
+- Ring: is 40 coins / 150 kills still right now that it's a whole floor? Does fall damage (about 12 hp off the ring) feel fair?
+- Ring: can you see the floor well enough from up there, or does the cliff edge block the view?
+- Hills: any spot where you or enemies get stuck on the edge?
+- Shading: better, or now too dark? Ambient and saturation are in dungeon_theme.gd (caverns).
+- Prompts: is the bar under the crosshair in the way?
+
+## Emily's robe (2026-12-16) - nobody has seen this in play yet
+- Starweaver is back in the "<" / ">" model list (it was missing, so the hat was lost for good once you switched away).
+- New starry robe. Check it while running, jumping, sliding and dying: a bit of leg showing through the front slit is expected; anything else poking through is not. Fit is ROBE_GAP / ROBE_FLARE / ROBE_LEG in hero_model.gd.
+
+## Cobbles, ruins and spore pouches (2026-12-18) - nobody has played these yet
+- Floor: wet river cobbles with moss in the gaps (floor.gdshader style 3; size is "tile" in dungeon_theme.gd caverns). Too busy at a distance? Puddles shine under lights on purpose.
+- Walls, cliffs and boulders: banded sediment rock (shaders/sediment.gdshader). Band thickness is band_h; colors are in band_color().
+- Look is a bit lighter and warmer (ambient and key light in dungeon_theme.gd caverns). Still dark enough?
+- Altar: stepped dais with broken pillars and a lantern (scenery.gd _ruin_altar). You can walk up it; the shop works from the top. Does the fallen column get in the way in a fight?
+- The Crystal Grotto is now the Buried Temple (sanctum.gd _build_temple): stone arch door, earth banked up the back and sides. Walls still squash down when you're inside.
+- Spore pouches (spore_pouch.gd): 4% drop from any enemy, bosses always drop one. Press E next to one. Odds are in TABLE: coins 36%, heal 22%, three 30 s buffs 11-12% each, free upgrade 8%. They rot after 45 s. Too rare? Too strong (double damage stacks with everything)?
+
+## Crystals, caves, bridge trees, weather and air dash (2026-12-18, later) - nobody has played these yet
+- Crystals: new 7-8 sided shape with a faceted point, thicker, with a faint inner shimmer. Crystal spires grow from a low rock collar and a bed of shards instead of sitting on a boulder.
+- Undergrowth: small mushrooms, ferns, plants and pebbles in patches over the ground floor (scenery.gd _build_undergrowth). Thinner on Low and Medium quality. Too busy? Too sparse?
+- Caves: the free-standing caves are gone. Three grottos are cut into the cliffs under the ring each map (crystal, spring, fungus), and one mountain has a tunnel through its foot.
+- Bridge trees: two giant trees with a platform at ring height and branch bridges to the ring on both sides of their corner. They open with the ring. Fun shortcut, or too safe a spot to stand?
+- Weather: clouds under the ceiling, an aurora every night, plus one weather per day/night (mist, dripping rain, spore drift, glowfall). Shown next to the DAY/NIGHT timer. Odds are at the top of weather.gd.
+- Air dash: Shift / Ctrl / C in mid air, once per jump, about 6 m. AIR_DASH_SPEED / AIR_DASH_TIME in player.gd.
+- Map build time went from ~13 s to ~3 s (Gfx.bake no longer reads meshes back from the GPU for every merged part).

@@ -1,0 +1,199 @@
+class_name Projectile
+extends Node3D
+## Bolts / shards / fireballs. Friendly ones hurt enemies, hostile ones (from the boss) hurt the player.
+
+var dir: Vector3 = Vector3.FORWARD
+var speed: float = 28.0
+var damage: float = 1.0
+var life: float = 2.0
+var hostile: bool = false
+var crit_chance: float = 0.0
+var crit_mult: float = 2.0
+var player_ref: Player
+var look: String = ""      # "arrow", "knife" or "" (the theme's shot)
+var pierce: int = 0        # how many extra enemies it can pass through
+var homing = null          # curves toward this enemy (Emily's star bolts)
+var turn: float = 7.0      # how hard it curves (radians per second, roughly)
+var on_hit: Callable       # called with the hit position (Emily's split bolts)
+var shooter: Player        # the hero who fired it: target-based upgrades (execute, boss damage, lifesteal...)
+var _hit_ids: Array = []
+
+# Enemy list shared by every shot in the same physics frame (was fetched once per shot)
+static var _enemies: Array = []
+static var _enemies_frame: int = -1
+
+func _ready() -> void:
+	var m: MeshInstance3D
+	if hostile and look == "spore":   # spitter's glob: glowing core in a wobbling membrane
+		var col := DungeonTheme.c("enemy_shot")
+		m = Gfx.part(Gfx.shared_sphere(0.17), col.lightened(0.45), Vector3.ZERO, true)
+		_membrane = MeshInstance3D.new()
+		_membrane.mesh = Gfx.shared_sphere(0.34, 12, 6)
+		_membrane.material_override = _membrane_mat(col)
+		_membrane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_membrane)
+		for k in 3:   # motes circling it
+			var mote := Gfx.part(Gfx.shared_sphere(0.06, 6, 3), col.lightened(0.6), Vector3(cos(k * TAU / 3.0), 0.3, sin(k * TAU / 3.0)) * 0.42, true)
+			mote.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_membrane.add_child(mote)
+		add_child(_trail(col, 18, 0.5, -3.0))
+	elif hostile:
+		m = Gfx.part(Gfx.shared_sphere(0.4), DungeonTheme.c("enemy_shot"), Vector3.ZERO, true)
+		add_child(_trail(DungeonTheme.c("enemy_shot"), 10, 0.3, -1.0))
+	elif look == "star":   # Emily: a little glowing star with a sparkly trail
+		var col: Color = Heroes.data("emily").get("color", Color(1.0, 0.7, 0.95))
+		m = Gfx.part(Gfx.shared_sphere(0.16), col.lightened(0.4), Vector3.ZERO, true)
+		for k in 2:   # four points
+			var pt := Gfx.part(Gfx.shared_box(Vector3(0.5, 0.06, 0.06)), col, Vector3.ZERO, true)
+			pt.rotation.z = k * PI * 0.5
+			m.add_child(pt)
+		var trail := CPUParticles3D.new()
+		trail.amount = 14
+		trail.lifetime = 0.35
+		trail.local_coords = false
+		trail.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		trail.emission_sphere_radius = 0.08
+		trail.gravity = Vector3(0, -1.5, 0)
+		trail.initial_velocity_min = 0.2
+		trail.initial_velocity_max = 0.8
+		trail.scale_amount_min = 0.5
+		trail.scale_amount_max = 1.0
+		var tm := SphereMesh.new()
+		tm.radius = 0.04
+		tm.height = 0.08
+		tm.radial_segments = 4
+		tm.rings = 2
+		trail.mesh = tm
+		trail.material_override = Gfx.material(col.lightened(0.5), true)
+		add_child(trail)
+	elif look == "arrow" or look == "knife":
+		var col := DungeonTheme.c("shot")
+		var sz := Vector3(0.06, 0.06, 0.9) if look == "arrow" else Vector3(0.16, 0.03, 0.42)
+		m = Gfx.part(Gfx.shared_box(sz), col, Vector3.ZERO, true)
+		m.basis = Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT)
+	else:
+		var col := DungeonTheme.c("shot")
+		if DungeonTheme.id() == "caverns":   # crystal shard
+			m = Gfx.part(Gfx.shared_box(Vector3(0.16, 0.16, 0.5)), col, Vector3.ZERO, true)
+			m.basis = Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT)
+		else:
+			m = Gfx.part(Gfx.shared_sphere(0.22), col, Vector3.ZERO, true)
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # glowing shot, shadow not needed
+	add_child(m)
+
+var _membrane: MeshInstance3D
+var _t := 0.0
+static var _membrane_mats := {}
+static func _membrane_mat(col: Color) -> StandardMaterial3D:
+	var key := col.to_html()
+	if not _membrane_mats.has(key):
+		var mm := StandardMaterial3D.new()
+		mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mm.albedo_color = Color(col.r, col.g, col.b, 0.35)
+		mm.emission_enabled = true
+		mm.emission = col
+		mm.emission_energy_multiplier = 0.6
+		mm.rim_enabled = true
+		mm.rim = 1.0
+		mm.roughness = 0.2
+		_membrane_mats[key] = mm
+	return _membrane_mats[key]
+
+## Small drip trail behind hostile shots
+static func _trail(col: Color, amount: int, life: float, grav: float) -> CPUParticles3D:
+	var tr := CPUParticles3D.new()
+	tr.amount = amount
+	tr.lifetime = life
+	tr.local_coords = false
+	tr.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	tr.emission_sphere_radius = 0.12
+	tr.gravity = Vector3(0, grav, 0)
+	tr.initial_velocity_min = 0.1
+	tr.initial_velocity_max = 0.5
+	tr.scale_amount_min = 0.5
+	tr.scale_amount_max = 1.2
+	tr.mesh = Gfx.shared_sphere(0.05, 4, 2)
+	tr.material_override = Gfx.material(col, true)
+	tr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return tr
+
+# Walls, pillars, rocks and cover (physics layer 1) stop every shot. The player and the
+# sanctum gate bars are left out of the check.
+static var _ray: PhysicsRayQueryParameters3D
+static var _ray_frame: int = -1
+
+func _blocked(from: Vector3, to: Vector3) -> bool:
+	var frame := Engine.get_physics_frames()
+	if _ray == null:
+		_ray = PhysicsRayQueryParameters3D.new()
+		_ray.collision_mask = 1
+	if frame != _ray_frame:   # refresh the skip list once per frame
+		_ray_frame = frame
+		var ex: Array[RID] = []
+		var p = get_tree().get_first_node_in_group("player")
+		if p == null and player_ref != null:
+			p = player_ref
+		if p != null:
+			ex.append(p.get_rid())
+		if Sanctum.current != null and is_instance_valid(Sanctum.current) and Sanctum.current.gate_body != null:
+			ex.append(Sanctum.current.gate_body.get_rid())
+		_ray.exclude = ex
+	_ray.from = from
+	_ray.to = to
+	return not get_world_3d().direct_space_state.intersect_ray(_ray).is_empty()
+
+func _physics_process(delta: float) -> void:
+	if _membrane != null:   # the glob wobbles and its motes spin
+		_t += delta
+		_membrane.scale = Vector3(1.0 + 0.12 * sin(_t * 17.0), 1.0 + 0.12 * sin(_t * 17.0 + 2.0), 1.0 + 0.12 * sin(_t * 17.0 + 4.0))
+		_membrane.rotation.y += delta * 6.0
+	if homing != null:
+		if is_instance_valid(homing) and not homing.dead:
+			var want: Vector3 = (homing.global_position + Vector3(0, homing.center_y, 0) - global_position).normalized()
+			dir = dir.slerp(want, clampf(turn * delta, 0.0, 1.0)).normalized()
+			if look == "star":
+				rotation.z += delta * 12.0   # spins as it flies
+		else:
+			homing = null
+	var step := dir * speed * delta
+	if _blocked(global_position, global_position + step):
+		Fx.burst(get_parent(), global_position, DungeonTheme.c("enemy_shot" if hostile else "shot"), 4, 2.5, 0.05)
+		queue_free()
+		return
+	global_position += step
+	life -= delta
+	if life <= 0.0:
+		queue_free()
+		return
+	if hostile:
+		if player_ref != null and not player_ref.is_dead \
+				and global_position.distance_squared_to(player_ref.global_position + Vector3(0, 1.0, 0)) < 0.81:
+			player_ref.hurt(damage)
+			queue_free()
+		return
+	var frame := Engine.get_physics_frames()
+	if frame != _enemies_frame:
+		_enemies_frame = frame
+		_enemies = get_tree().get_nodes_in_group("enemies")
+	var here := global_position
+	for e in _enemies:
+		if not is_instance_valid(e) or e.dead:   # killed earlier this frame: it left the group
+			continue
+		if here.distance_squared_to(e.global_position + Vector3(0, e.center_y, 0)) < e.hit_r * e.hit_r:
+			var id: int = e.get_instance_id()
+			if id in _hit_ids:
+				continue
+			var crit := randf() < crit_chance
+			var mult := 1.0
+			if shooter != null and is_instance_valid(shooter):
+				mult = shooter.hit_scale(e)
+			e.take_damage(damage * mult * (crit_mult if crit else 1.0), crit)
+			if shooter != null and is_instance_valid(shooter):
+				shooter.after_hit(e)
+			if on_hit.is_valid():
+				on_hit.call(here)
+			if pierce <= 0:
+				queue_free()
+				return
+			pierce -= 1
+			_hit_ids.append(id)

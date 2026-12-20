@@ -1,0 +1,10 @@
+Hero models, outfits, hair, weapons and animations in this folder are by Quaternius (quaternius.com),
+released under CC0 1.0 Universal (public domain): https://creativecommons.org/publicdomain/zero/1.0/
+
+- Superhero_Male/Female, Mannequin_F: Universal Base Characters / Universal Animation Library 2
+- Male/Female_Ranger, Male/Female_Peasant, Hair_*: Modular Character Outfits - Fantasy
+- hero_anims.res: 27 clips taken from Universal Animation Library 1 and 2 (UAL1.glb, UAL2.glb)
+- weapons/: Modular Weapons Pack
+
+Fetched 2026-12-15 from the GitHub mirror github.com/Dallolz/moorfall-assets, which states the same
+CC0 license and sources. Credit is optional; Quaternius has a Patreon if you want to support the work.

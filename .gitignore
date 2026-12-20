@@ -1,0 +1,20 @@
+# Godot 4 cache / imported assets (regenerated on open)
+.godot/
+.import/
+
+# Exports
+export/
+build/
+*.tmp
+
+# OS / editor
+.DS_Store
+Thumbs.db
+__pycache__/
+
+# Exported game builds (upload these to GitHub Releases instead)
+*.exe
+*.pck
+*.x86_64
+*.apk
+*.aab

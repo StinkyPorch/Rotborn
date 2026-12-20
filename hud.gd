@@ -1,0 +1,721 @@
+class_name GameHud
+extends CanvasLayer
+## In-run HUD, built into the edges of the screen instead of a floating top bar:
+## - corner brackets and dark edge bands frame the view
+## - bottom left: hero plate (name, level badge, segmented health bar, buff chips)
+## - bottom edge: experience bar across the full width
+## - top left: round, enemies left, time.  Top right: coins and kills
+## - top centre: boss bar.  Bottom right: ability slot (Q) with cooldown sweep
+## Also draws the upgrade / shop cards (show_cards).
+## main.gd owns the game logic; this file only draws.
+
+const BASE := Vector2(1280, 720)
+
+var accent: Color
+var gold: Color
+var bold: FontVariation
+var root: Control
+
+# widgets main.gd reads or writes
+var center_label: Label
+var prompt_label: Label
+var flash: ColorRect
+var menu: Control          # card overlay (visible while an upgrade/shop menu is open)
+
+var _frame: Control
+var _hp: HudBar
+var _xp: HudBar
+var _boss: HudBar
+var _boss_box: Control
+var _boss_name: Label
+var _round: Label
+var _round_sub: Label
+var _coins: Label
+var _kills: Label
+var _hero_name: Label
+var _level: Label
+var _hp_text: Label
+var _chips: HBoxContainer
+var _ability: AbilitySlot
+var _cards_row: HBoxContainer
+var _cards_title: Label
+var _cards_sub: Label
+var _cards_extra: HBoxContainer
+var _card_actions: Array = []   # callables for keys 1..4
+
+func build() -> void:
+	accent = DungeonTheme.c("light")
+	gold = DungeonTheme.c("coin")
+	bold = FontVariation.new()
+	bold.base_font = ThemeDB.fallback_font
+	bold.variation_embolden = 0.7
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	root = Control.new()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var vignette := ColorRect.new()
+	var vmat := ShaderMaterial.new()
+	vmat.shader = load("res://shaders/vignette.gdshader")
+	vmat.set_shader_parameter("tint", DungeonTheme.c("bg"))
+	vignette.material = vmat
+	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(vignette)
+	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	flash = ColorRect.new()
+	flash.color = Color(1, 0, 0, 0)
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(flash)
+	flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_frame = HudFrame.new()
+	_frame.accent = accent
+	_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_frame)
+	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_build_top_left()
+	_build_top_right()
+	_build_hero_plate()
+	_build_boss()
+	_build_ability()
+
+	_xp = HudBar.new()
+	_xp.fill = DungeonTheme.c("xp")
+	_xp.segments = 0
+	_xp.slant = 0.0
+	_xp.ghost_enabled = false
+	root.add_child(_xp)
+	_xp.anchor_left = 0.0
+	_xp.anchor_right = 1.0
+	_xp.anchor_top = 1.0
+	_xp.anchor_bottom = 1.0
+	_xp.offset_left = 0
+	_xp.offset_right = 0
+	_xp.offset_top = -7
+	_xp.offset_bottom = 0
+
+	center_label = _label(28, Color(0.95, 0.93, 0.88), 8)
+	center_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	center_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	center_label.grow_vertical = Control.GROW_DIRECTION_BOTH
+	root.add_child(center_label)
+	center_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+
+	# Interaction prompt, Call of Duty zombies style: white text on a dark strip just
+	# below the middle of the screen, only while you stand somewhere you can use.
+	prompt_label = _label(24, Color(0.97, 0.95, 0.9), 6)
+	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	prompt_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	prompt_label.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var strip := StyleBoxFlat.new()
+	strip.bg_color = Color(0, 0, 0, 0.55)
+	strip.set_corner_radius_all(4)
+	strip.content_margin_left = 22
+	strip.content_margin_right = 22
+	strip.content_margin_top = 8
+	strip.content_margin_bottom = 8
+	prompt_label.add_theme_stylebox_override("normal", strip)
+	prompt_label.visible = false
+	root.add_child(prompt_label)
+	prompt_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	prompt_label.position.y += 110
+
+	_build_cards()
+
+func _label(size: int, col: Color, outline: int = 6, use_bold: bool = false) -> Label:
+	var l := Label.new()
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	l.add_theme_constant_override("outline_size", outline)
+	if use_bold:
+		l.add_theme_font_override("font", bold)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+func _build_top_left() -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", -4)
+	box.position = Vector2(34, 22)
+	root.add_child(box)
+	_round = _label(30, accent.lightened(0.45), 8, true)
+	box.add_child(_round)
+	_round_sub = _label(16, Color(0.8, 0.82, 0.85), 5)
+	box.add_child(_round_sub)
+
+func _build_top_right() -> void:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 18)
+	box.alignment = BoxContainer.ALIGNMENT_END
+	box.anchor_left = 1.0
+	box.anchor_right = 1.0
+	box.offset_left = -420
+	box.offset_right = -34
+	box.offset_top = 22
+	box.offset_bottom = 60
+	root.add_child(box)
+	var ci := HudIcon.new()
+	ci.kind = "coin"
+	ci.color = gold
+	box.add_child(ci)
+	_coins = _label(26, gold.lightened(0.2), 7, true)
+	box.add_child(_coins)
+	var ki := HudIcon.new()
+	ki.kind = "skull"
+	ki.color = Color(0.9, 0.88, 0.82)
+	box.add_child(ki)
+	_kills = _label(26, Color(0.93, 0.9, 0.85), 7, true)
+	box.add_child(_kills)
+
+func _build_hero_plate() -> void:
+	var plate := HudPlate.new()
+	plate.accent = accent
+	root.add_child(plate)
+	plate.anchor_top = 1.0
+	plate.anchor_bottom = 1.0
+	plate.offset_left = 22
+	plate.offset_right = 22 + 420
+	plate.offset_top = -112
+	plate.offset_bottom = -18
+	# level badge (diamond) on the left
+	var badge := HudIcon.new()
+	badge.kind = "badge"
+	badge.color = accent
+	badge.position = Vector2(12, 18)
+	badge.size = Vector2(58, 58)
+	plate.add_child(badge)
+	_level = _label(24, Color.WHITE, 6, true)
+	_level.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_level.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_level.position = Vector2(12, 18)
+	_level.size = Vector2(58, 58)
+	plate.add_child(_level)
+	_hero_name = _label(18, accent.lightened(0.5), 5, true)
+	_hero_name.position = Vector2(84, 8)
+	plate.add_child(_hero_name)
+	_hp_text = _label(16, Color(1, 0.92, 0.92), 5, true)
+	_hp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_hp_text.position = Vector2(260, 10)
+	_hp_text.size = Vector2(140, 22)
+	plate.add_child(_hp_text)
+	_hp = HudBar.new()
+	_hp.fill = Color(0.9, 0.16, 0.22)
+	_hp.fill_hi = Color(1.0, 0.45, 0.4)
+	_hp.segments_every = 25.0
+	_hp.position = Vector2(84, 36)
+	_hp.size = Vector2(318, 24)
+	plate.add_child(_hp)
+	_chips = HBoxContainer.new()
+	_chips.add_theme_constant_override("separation", 8)
+	_chips.position = Vector2(84, 66)
+	plate.add_child(_chips)
+
+func _build_boss() -> void:
+	_boss_box = VBoxContainer.new()
+	_boss_box.visible = false
+	_boss_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_boss_box.anchor_left = 0.5
+	_boss_box.anchor_right = 0.5
+	_boss_box.offset_left = -300
+	_boss_box.offset_right = 300
+	_boss_box.offset_top = 24
+	_boss_box.offset_bottom = 80
+	root.add_child(_boss_box)
+	_boss_name = _label(22, DungeonTheme.c("boss_trim").lightened(0.4), 7, true)
+	_boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_boss_box.add_child(_boss_name)
+	_boss = HudBar.new()
+	_boss.fill = DungeonTheme.c("boss_trim")
+	_boss.fill_hi = DungeonTheme.c("boss_trim").lightened(0.5)
+	_boss.custom_minimum_size = Vector2(600, 18)
+	_boss.segments = 10
+	_boss_box.add_child(_boss)
+
+func _build_ability() -> void:
+	_ability = AbilitySlot.new()
+	_ability.accent = accent
+	root.add_child(_ability)
+	_ability.anchor_left = 1.0
+	_ability.anchor_right = 1.0
+	_ability.anchor_top = 1.0
+	_ability.anchor_bottom = 1.0
+	_ability.offset_left = -112
+	_ability.offset_right = -34
+	_ability.offset_top = -112
+	_ability.offset_bottom = -34
+	_ability.visible = false
+
+## Called every frame by main.gd
+var _night_shown := -1   # 0 day, 1 night, as last styled
+func refresh(m: Node) -> void:
+	var p: Player = m.player
+	var t := int(m.elapsed)
+	_round.text = "ROUND %d" % m.round_num
+	var left: int = m.to_spawn + m.get_tree().get_nodes_in_group("enemies").size()
+	_round_sub.text = ("%d left   " % left if m.round_active else "next round soon   ") + "%d:%02d   " % [floori(t / 60.0), t % 60] + m.day_text()
+	if int(m.is_night) != _night_shown:   # theme overrides re-layout the label: only on change
+		_night_shown = int(m.is_night)
+		_round_sub.add_theme_color_override("font_color", Color(0.62, 0.7, 1.0) if m.is_night else Color(0.8, 0.82, 0.85))
+	_coins.text = str(p.coins)
+	_kills.text = str(p.kills)
+	_level.text = str(p.level)
+	_hero_name.text = p.hero_name.to_upper()
+	_hp.max_value = p.max_hp
+	_hp.value = maxf(0.0, p.hp)
+	_hp_text.text = "%d / %d" % [ceili(maxf(0.0, p.hp)), int(p.max_hp)]
+	_xp.max_value = p.xp_needed
+	_xp.value = p.xp
+	# buff chips
+	var chips: Array = []
+	if p.rush_time > 0.0:
+		chips.append(["%s %.0fs" % [DungeonTheme.s("rush_name"), ceilf(p.rush_time)], DungeonTheme.c("rush")])
+	var s: Sanctum = m.scenery.sanctum
+	if s.player_inside():
+		chips.append(["WARDED +%d/s" % int(Sanctum.WARD_REGEN), DungeonTheme.c("accent")])
+	if s.gate_down:
+		chips.append(["%s %d" % [Sanctum.gate_name().to_upper(), ceili(s.gate_hp)], Color(0.75, 0.72, 0.68)])
+	for extra in p.status_chips():
+		chips.append(extra)
+	_set_chips(chips)
+	# boss
+	var b = m.boss
+	var show_boss: bool = m.round_active and m.round_kind == "boss" and b != null and is_instance_valid(b) and not b.dead
+	_boss_box.visible = show_boss
+	if show_boss:
+		_boss_name.text = m.boss_title.to_upper()
+		_boss.max_value = b.max_hp
+		_boss.value = maxf(0.0, b.hp)
+	# ability
+	var ab: Dictionary = p.ability_info()
+	_ability.visible = not ab.is_empty()
+	if _ability.visible:
+		_ability.set_state(ab["name"], ab["ready"], ab["cd_frac"], ab.get("active", false))
+
+func _set_chips(chips: Array) -> void:
+	var kids := _chips.get_children()
+	for i in maxi(kids.size(), chips.size()):
+		if i >= chips.size():
+			kids[i].visible = false
+			continue
+		var chip: Label
+		if i < kids.size():
+			chip = kids[i]
+		else:
+			chip = _label(13, Color.WHITE, 4, true)
+			var sb := StyleBoxFlat.new()
+			sb.set_corner_radius_all(3)
+			sb.content_margin_left = 8
+			sb.content_margin_right = 8
+			sb.content_margin_top = 1
+			sb.content_margin_bottom = 1
+			sb.set_border_width_all(1)
+			chip.add_theme_stylebox_override("normal", sb)
+			_chips.add_child(chip)
+		chip.visible = true
+		chip.text = chips[i][0]
+		var col: Color = chips[i][1]
+		if chip.get_meta("col", Color(0, 0, 0, 0)) != col:   # restyle only when the color changes
+			chip.set_meta("col", col)
+			var sb2: StyleBoxFlat = chip.get_theme_stylebox("normal")
+			sb2.bg_color = Color(col.darkened(0.6), 0.85)
+			sb2.border_color = col
+
+# ---------------- Upgrade / shop cards ----------------
+func _build_cards() -> void:
+	menu = Control.new()
+	menu.visible = false
+	root.add_child(menu)
+	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.02, 0.62)
+	menu.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	menu.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 14)
+	center.add_child(col)
+	_cards_title = _label(38, accent.lightened(0.5), 10, true)
+	_cards_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_cards_title)
+	_cards_sub = _label(17, Color(0.82, 0.84, 0.88), 6)
+	_cards_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_cards_sub)
+	_cards_row = HBoxContainer.new()
+	_cards_row.add_theme_constant_override("separation", 22)
+	_cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(_cards_row)
+	_cards_extra = HBoxContainer.new()
+	_cards_extra.add_theme_constant_override("separation", 14)
+	_cards_extra.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(_cards_extra)
+
+## cards: [{name, desc, tag, icon, color, price (optional, -1 = none), disabled, action}]
+## extras: [[text, callable, disabled]] small buttons under the cards (reroll, leave)
+func show_cards(title: String, sub: String, cards: Array, extras: Array) -> void:
+	for c in _cards_row.get_children():
+		_cards_row.remove_child(c)
+		c.queue_free()
+	for c in _cards_extra.get_children():
+		_cards_extra.remove_child(c)
+		c.queue_free()
+	_cards_title.text = title
+	_cards_sub.text = sub
+	_card_actions.clear()
+	var first: Control = null
+	for i in cards.size():
+		var d: Dictionary = cards[i]
+		var card := UpgradeCard.new()
+		card.setup(d, i + 1, bold)
+		card.picked.connect(d["action"])
+		_cards_row.add_child(card)
+		_card_actions.append(d["action"] if not d.get("disabled", false) else Callable())
+		if first == null and not d.get("disabled", false):
+			first = card
+		# deal-in animation
+		card.modulate.a = 0.0
+		var tw := card.create_tween()
+		tw.tween_interval(0.06 * i)
+		tw.tween_property(card, "modulate:a", 1.0, 0.18)
+	for e in extras:
+		var b := Button.new()
+		b.text = e[0]
+		b.disabled = e[2]
+		b.custom_minimum_size = Vector2(240, 42)
+		b.add_theme_font_override("font", bold)
+		b.add_theme_stylebox_override("normal", _flat(Color(0.05, 0.06, 0.08, 0.92), accent.darkened(0.35), 2))
+		b.add_theme_stylebox_override("hover", _flat(Color(0.08, 0.12, 0.14, 0.95), accent, 2))
+		b.add_theme_stylebox_override("pressed", _flat(Color(0.1, 0.16, 0.18, 0.95), accent.lightened(0.3), 2))
+		b.add_theme_stylebox_override("focus", _flat(Color(0.08, 0.12, 0.14, 0.95), accent.lightened(0.3), 2))
+		b.add_theme_stylebox_override("disabled", _flat(Color(0.04, 0.04, 0.05, 0.7), Color(0.3, 0.3, 0.3, 0.6), 1))
+		b.pressed.connect(e[1])
+		_cards_extra.add_child(b)
+	menu.show()
+	if first != null:
+		var f := first
+		(func(): if is_instance_valid(f) and f.is_inside_tree(): f.grab_focus()).call_deferred()
+
+func _flat(bg: Color, border: Color, bw: int) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(bw)
+	s.set_corner_radius_all(3)
+	s.skew = Vector2(0.12, 0)
+	s.content_margin_left = 14
+	s.content_margin_right = 14
+	return s
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not menu.visible or not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	var idx: int = event.physical_keycode - KEY_1
+	if idx >= 0 and idx < _card_actions.size() and _card_actions[idx].is_valid():
+		get_viewport().set_input_as_handled()
+		_card_actions[idx].call()
+
+# =====================================================================
+# Small drawing helpers (inner classes, so the HUD stays in one file)
+# =====================================================================
+
+## Corner brackets plus dark bands along the top and bottom edges
+class HudFrame extends Control:
+	var accent: Color
+	func _draw() -> void:
+		var s := size
+		var band := Color(0, 0, 0, 0.0)
+		# soft dark bands so the HUD sits in the frame, not on top of the scene
+		draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(s.x, 0), Vector2(s.x, 70), Vector2(0, 70)]),
+			PackedColorArray([Color(0, 0, 0, 0.55), Color(0, 0, 0, 0.55), band, band]))
+		draw_polygon(PackedVector2Array([Vector2(0, s.y - 130), Vector2(s.x, s.y - 130), Vector2(s.x, s.y), Vector2(0, s.y)]),
+			PackedColorArray([band, band, Color(0, 0, 0, 0.6), Color(0, 0, 0, 0.6)]))
+		var c := Color(accent, 0.75)
+		var L := 46.0
+		var m := 12.0
+		for corner in [Vector2(0, 0), Vector2(1, 0), Vector2(0, 1), Vector2(1, 1)]:
+			var o := Vector2(m + corner.x * (s.x - 2.0 * m), m + corner.y * (s.y - 2.0 * m))
+			var dx := -1.0 if corner.x > 0.5 else 1.0
+			var dy := -1.0 if corner.y > 0.5 else 1.0
+			draw_polyline(PackedVector2Array([o + Vector2(0, dy * L), o, o + Vector2(dx * L, 0)]), c, 2.0, true)
+			draw_rect(Rect2(o + Vector2(dx * 5.0 - 2.0, dy * 5.0 - 2.0), Vector2(4, 4)), c)
+
+## Angled backing plate for the hero panel
+class HudPlate extends Control:
+	var accent: Color
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var s := size
+		var cut := 18.0
+		var pts := PackedVector2Array([Vector2(0, 0), Vector2(s.x - cut, 0), Vector2(s.x, cut), Vector2(s.x, s.y), Vector2(cut, s.y), Vector2(0, s.y - cut)])
+		draw_colored_polygon(pts, Color(0.02, 0.03, 0.045, 0.78))
+		var outline := pts.duplicate()
+		outline.append(pts[0])
+		draw_polyline(outline, Color(accent, 0.55), 1.5, true)
+		draw_line(Vector2(cut, 3), Vector2(s.x * 0.55, 3), Color(accent, 0.9), 2.0)
+
+## Bar with a bevel, slanted ends, segment ticks and a delayed "ghost" when it drops
+class HudBar extends Control:
+	var fill := Color(0.9, 0.2, 0.2)
+	var fill_hi := Color(-1, 0, 0)   # top highlight; default = fill lightened
+	var max_value := 1.0
+	var value := 1.0
+	var segments := 0          # fixed number of ticks, or...
+	var segments_every := 0.0  # ...one tick per this much value
+	var slant := 8.0
+	var ghost_enabled := true
+	var _ghost := 1.0
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var _drawn := Vector3(-1, -1, -1)   # (fill, ghost, max) last drawn
+	func _process(delta: float) -> void:
+		var f := clampf(value / maxf(max_value, 0.001), 0.0, 1.0)
+		if f >= _ghost or not ghost_enabled:
+			_ghost = f
+		else:
+			_ghost = move_toward(_ghost, f, delta * 0.6)
+		var now := Vector3(f, _ghost, max_value)
+		if not now.is_equal_approx(_drawn) or size != _drawn_size:
+			_drawn = now
+			_drawn_size = size
+			queue_redraw()
+	var _drawn_size := Vector2.ZERO
+	func _shape(x0: float, x1: float) -> PackedVector2Array:
+		var h := size.y
+		return PackedVector2Array([Vector2(x0 + slant, 0), Vector2(x1 + slant, 0), Vector2(x1, h), Vector2(x0, h)])
+	func _draw() -> void:
+		var w := size.x - slant
+		var h := size.y
+		var f := clampf(value / maxf(max_value, 0.001), 0.0, 1.0)
+		draw_colored_polygon(_shape(0, w), Color(0.0, 0.0, 0.0, 0.7))
+		if ghost_enabled and _ghost > f:
+			draw_colored_polygon(_shape(w * f, w * _ghost), Color(1.0, 0.95, 0.85, 0.55))
+		if f > 0.0:
+			draw_colored_polygon(_shape(0, w * f), fill)
+			var hi := fill.lightened(0.35) if fill_hi.r < 0.0 else fill_hi
+			var top := PackedVector2Array([Vector2(slant, 0), Vector2(w * f + slant, 0), Vector2(w * f + slant * 0.65, h * 0.35), Vector2(slant * 0.65, h * 0.35)])
+			draw_colored_polygon(top, Color(hi, 0.55))
+		var n := segments
+		if segments_every > 0.0:
+			# one tick per segments_every, but never more than about one per 6 px: with a big
+			# health pool (or a billion in a test) it used to draw thousands of lines
+			var step := segments_every
+			while max_value / step > maxf(w / 6.0, 4.0):
+				step *= 2.0
+			n = int(max_value / step)
+		if n > 1:
+			for i in range(1, n):
+				var x := w * float(i) / n
+				draw_line(Vector2(x + slant, 0), Vector2(x, h), Color(0, 0, 0, 0.55), 2.0)
+		var border := _shape(0, w)
+		border.append(border[0])
+		draw_polyline(border, Color(1, 1, 1, 0.35), 1.5, true)
+
+## Little vector icons: coin, skull, level badge
+class HudIcon extends Control:
+	var kind := "coin"
+	var color := Color.WHITE
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if custom_minimum_size == Vector2.ZERO:
+			custom_minimum_size = Vector2(30, 30)
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5
+		match kind:
+			"coin":
+				draw_circle(c, r * 0.8, color.darkened(0.25))
+				draw_circle(c, r * 0.62, color)
+				draw_arc(c, r * 0.8, 0, TAU, 24, Color(0, 0, 0, 0.6), 2.0, true)
+				draw_rect(Rect2(c - Vector2(r * 0.12, r * 0.35), Vector2(r * 0.24, r * 0.7)), color.darkened(0.4))
+			"skull":
+				draw_circle(c + Vector2(0, -r * 0.12), r * 0.62, color)
+				draw_rect(Rect2(c + Vector2(-r * 0.35, r * 0.2), Vector2(r * 0.7, r * 0.45)), color)
+				draw_circle(c + Vector2(-r * 0.25, -r * 0.1), r * 0.17, Color(0.05, 0.05, 0.08))
+				draw_circle(c + Vector2(r * 0.25, -r * 0.1), r * 0.17, Color(0.05, 0.05, 0.08))
+			"badge":
+				var pts := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)])
+				draw_colored_polygon(pts, Color(color.darkened(0.55), 0.95))
+				var o := pts.duplicate()
+				o.append(pts[0])
+				draw_polyline(o, color, 2.5, true)
+				var inner := PackedVector2Array()
+				for p in pts:
+					inner.append(c + (p - c) * 0.78)
+				inner.append(inner[0])
+				draw_polyline(inner, Color(color, 0.45), 1.0, true)
+
+## Bottom-right ability slot: key hint, name, radial cooldown sweep
+class AbilitySlot extends Control:
+	var accent: Color
+	var _name := ""
+	var _ready_now := true
+	var _cd := 0.0
+	var _active := false
+	var _t := 0.0
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func set_state(n: String, ready: bool, cd_frac: float, active: bool) -> void:
+		_name = n
+		_ready_now = ready
+		_cd = cd_frac
+		_active = active
+	func _process(delta: float) -> void:
+		_t += delta
+		queue_redraw()
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5
+		draw_circle(c, r, Color(0.02, 0.03, 0.05, 0.85))
+		var col := accent if _ready_now else Color(0.45, 0.47, 0.5)
+		if _active:
+			col = accent.lightened(0.4)
+		if not _ready_now and _cd > 0.0:
+			var pts := PackedVector2Array([c])
+			var steps := 32
+			for i in steps + 1:
+				var a := -PI * 0.5 + TAU * (1.0 - _cd) * float(i) / steps
+				pts.append(c + Vector2(cos(a), sin(a)) * (r - 3.0))
+			if pts.size() > 2:
+				draw_colored_polygon(pts, Color(accent, 0.25))
+		var pulse := 0.5 + 0.5 * sin(_t * 4.0) if _ready_now else 0.0
+		draw_arc(c, r - 1.5, 0, TAU, 40, Color(col, 0.7 + 0.3 * pulse), 3.0, true)
+		var font := ThemeDB.fallback_font
+		draw_string_outline(font, Vector2(0, c.y + 9), "Q", HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, 6, Color(0, 0, 0, 0.9))
+		draw_string(font, Vector2(0, c.y + 9), "Q", HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, col.lightened(0.3))
+		draw_string_outline(font, Vector2(-60, size.y + 18), _name.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, size.x + 120, 13, 4, Color(0, 0, 0, 0.9))
+		draw_string(font, Vector2(-60, size.y + 18), _name.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, size.x + 120, 13, Color(0.9, 0.92, 0.95))
+
+## One upgrade / shop card. Coloured header band, vector icon, name, text, price.
+class UpgradeCard extends Button:
+	signal picked
+	var d: Dictionary
+	var num := 1
+	var col := Color.WHITE
+	var bold_font: Font
+	var _hover := 0.0
+	func setup(data: Dictionary, n: int, f: Font) -> void:
+		d = data
+		num = n
+		col = data.get("color", Color(0.4, 0.9, 0.9))
+		bold_font = f
+		custom_minimum_size = Vector2(250, 330)
+		disabled = data.get("disabled", false)
+		flat = true
+		focus_mode = Control.FOCUS_ALL
+		var empty := StyleBoxEmpty.new()
+		for st in ["normal", "hover", "pressed", "focus", "disabled", "hover_pressed"]:
+			add_theme_stylebox_override(st, empty)
+		pressed.connect(func(): picked.emit())
+		mouse_entered.connect(grab_focus)
+	func _process(delta: float) -> void:
+		var target := 1.0 if (has_focus() or is_hovered()) and not disabled else 0.0
+		_hover = move_toward(_hover, target, delta * 7.0)
+		pivot_offset = size * 0.5
+		scale = Vector2.ONE * (1.0 + 0.04 * _hover)
+		queue_redraw()
+	func _draw() -> void:
+		var s := size
+		var cut := 16.0
+		var dim := 0.45 if disabled else 1.0
+		var c := Color(col.r * dim, col.g * dim, col.b * dim)
+		var body := PackedVector2Array([Vector2(cut, 0), Vector2(s.x, 0), Vector2(s.x, s.y - cut), Vector2(s.x - cut, s.y), Vector2(0, s.y), Vector2(0, cut)])
+		# glow behind when hovered
+		if _hover > 0.01:
+			var glow := PackedVector2Array()
+			for p in body:
+				glow.append((p - s * 0.5) * (1.0 + 0.05 * _hover) + s * 0.5)
+			draw_colored_polygon(glow, Color(c, 0.18 * _hover))
+		draw_colored_polygon(body, Color(0.03, 0.04, 0.06, 0.96))
+		# header band with diagonal stripes
+		var band_h := 104.0
+		var band := PackedVector2Array([Vector2(cut, 0), Vector2(s.x, 0), Vector2(s.x, band_h), Vector2(0, band_h), Vector2(0, cut)])
+		draw_colored_polygon(band, Color(c.darkened(0.55), 0.95))
+		var x := -band_h
+		while x < s.x:
+			draw_line(Vector2(maxf(x, 0.0), band_h - maxf(0.0, -x) * 0.0), Vector2(x + band_h, 0), Color(c, 0.07), 6.0)
+			x += 22.0
+		draw_line(Vector2(0, band_h), Vector2(s.x, band_h), Color(c, 0.9), 2.0)
+		# icon
+		_icon(Vector2(s.x * 0.5, band_h * 0.52), 30.0, c.lightened(0.25))
+		var outline := body.duplicate()
+		outline.append(body[0])
+		draw_polyline(outline, Color(c, 0.55 + 0.45 * _hover), 2.0 + _hover, true)
+		# corner key number
+		var font := ThemeDB.fallback_font
+		draw_string(bold_font, Vector2(10, s.y - 10), str(num), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(c, 0.8))
+		# text
+		var tag: String = d.get("tag", "")
+		draw_string(bold_font, Vector2(0, band_h + 26), tag.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, s.x, 12, Color(c.lightened(0.2), 0.9))
+		var name_y := band_h + 58
+		draw_string_outline(bold_font, Vector2(0, name_y), d["name"], HORIZONTAL_ALIGNMENT_CENTER, s.x, 22, 5, Color(0, 0, 0, 0.9))
+		draw_string(bold_font, Vector2(0, name_y), d["name"], HORIZONTAL_ALIGNMENT_CENTER, s.x, 22, Color(1, 1, 1, dim + 0.3))
+		draw_line(Vector2(s.x * 0.3, name_y + 14), Vector2(s.x * 0.7, name_y + 14), Color(c, 0.5), 1.0)
+		var lines := _wrap(font, d["desc"], s.x - 36, 16)
+		for i in lines.size():
+			draw_string(font, Vector2(0, name_y + 42 + i * 22), lines[i], HORIZONTAL_ALIGNMENT_CENTER, s.x, 16, Color(0.85, 0.87, 0.9, dim + 0.2))
+		var price: int = d.get("price", -1)
+		if price >= 0:
+			var ptxt := "%d coins" % price
+			draw_string(bold_font, Vector2(0, s.y - 18), ptxt, HORIZONTAL_ALIGNMENT_CENTER, s.x, 18, Color(1.0, 0.82, 0.3) if not disabled else Color(0.6, 0.55, 0.45))
+	func _wrap(font: Font, text: String, width: float, fs: int) -> Array:
+		var out: Array = []
+		for para in text.split("\n"):
+			var line := ""
+			for word in para.split(" "):
+				var test := word if line == "" else line + " " + word
+				if font.get_string_size(test, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > width and line != "":
+					out.append(line)
+					line = word
+				else:
+					line = test
+			out.append(line)
+		return out
+	func _icon(c: Vector2, r: float, ic: Color) -> void:
+		var k: String = d.get("icon", "star")
+		match k:
+			"damage":   # blade
+				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r * 0.22, r * 0.45), c + Vector2(-r * 0.22, r * 0.45)]), ic)
+				draw_line(c + Vector2(-r * 0.5, r * 0.5), c + Vector2(r * 0.5, r * 0.5), ic, 4.0)
+				draw_line(c + Vector2(0, r * 0.5), c + Vector2(0, r * 0.95), ic, 5.0)
+			"rate":   # stacked chevrons
+				for i in 3:
+					var y := -r * 0.6 + i * r * 0.5
+					draw_polyline(PackedVector2Array([c + Vector2(-r * 0.6, y + r * 0.3), c + Vector2(0, y - r * 0.1), c + Vector2(r * 0.6, y + r * 0.3)]), ic, 5.0, true)
+			"multi":   # three shards
+				for i in 3:
+					var off := Vector2((i - 1) * r * 0.55, 0)
+					draw_colored_polygon(PackedVector2Array([c + off + Vector2(0, -r * 0.8), c + off + Vector2(r * 0.18, r * 0.6), c + off + Vector2(-r * 0.18, r * 0.6)]), ic)
+			"speed":   # arrows
+				for i in 2:
+					var y := (i - 0.5) * r * 0.7
+					draw_line(c + Vector2(-r * 0.8, y), c + Vector2(r * 0.6, y), ic, 4.0)
+					draw_colored_polygon(PackedVector2Array([c + Vector2(r * 0.9, y), c + Vector2(r * 0.45, y - r * 0.28), c + Vector2(r * 0.45, y + r * 0.28)]), ic)
+			"health":   # cross
+				draw_rect(Rect2(c - Vector2(r * 0.22, r * 0.75), Vector2(r * 0.44, r * 1.5)), ic)
+				draw_rect(Rect2(c - Vector2(r * 0.75, r * 0.22), Vector2(r * 1.5, r * 0.44)), ic)
+			"magnet":
+				draw_arc(c, r * 0.6, PI, TAU, 20, ic, 8.0, true)
+				draw_line(c + Vector2(-r * 0.6, 0), c + Vector2(-r * 0.6, r * 0.6), ic, 8.0)
+				draw_line(c + Vector2(r * 0.6, 0), c + Vector2(r * 0.6, r * 0.6), ic, 8.0)
+			"jump":
+				draw_polyline(PackedVector2Array([c + Vector2(-r * 0.7, r * 0.1), c + Vector2(0, -r * 0.6), c + Vector2(r * 0.7, r * 0.1)]), ic, 6.0, true)
+				draw_polyline(PackedVector2Array([c + Vector2(-r * 0.7, r * 0.7), c + Vector2(0, 0), c + Vector2(r * 0.7, r * 0.7)]), ic, 6.0, true)
+			"crit":   # four-point star
+				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r * 0.2, -r * 0.2), c + Vector2(r, 0), c + Vector2(r * 0.2, r * 0.2),
+					c + Vector2(0, r), c + Vector2(-r * 0.2, r * 0.2), c + Vector2(-r, 0), c + Vector2(-r * 0.2, -r * 0.2)]), ic)
+			"coin":
+				draw_circle(c, r * 0.75, ic.darkened(0.2))
+				draw_circle(c, r * 0.55, ic)
+			"potion":
+				draw_circle(c + Vector2(0, r * 0.2), r * 0.6, ic)
+				draw_rect(Rect2(c + Vector2(-r * 0.18, -r * 0.8), Vector2(r * 0.36, r * 0.6)), ic)
+			"area":   # rings
+				draw_arc(c, r * 0.35, 0, TAU, 20, ic, 4.0, true)
+				draw_arc(c, r * 0.8, 0, TAU, 28, ic, 3.0, true)
+			_:   # diamond
+				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r * 0.7, 0), c + Vector2(0, r), c + Vector2(-r * 0.7, 0)]), ic)
