@@ -13,25 +13,35 @@ const LIFETIME := 45.0      # seconds before an unopened pouch rots away
 const REACH := 2.4          # how close you must stand to open it (m)
 const BUFF_TIME := 30.0     # length of the spore buffs (s)
 const HEAL_FRAC := 0.4      # "Healing spores" heal this share of max health
+# Gloweye spores (night vision, 2026-12-20): nights are dark, map 2's most of all. They come
+# from pouches (far likelier at night) and from glowcaps, a drop only night kills leave.
+# player.gd brightens your own screen while they last (Player.NIGHTSIGHT_*).
+const NIGHTSIGHT_TIME := 45.0          # length of Gloweye spores (s): most of a night
+const NIGHTSIGHT_NIGHT_WEIGHT := 3     # at night its pouch weight is multiplied by this
+const GLOWCAP_DROP_CHANCE := 0.03      # per normal enemy killed at night (Scavenger raises it)
 
-const TABLE := [   # [result, weight]: weights add up to 100, so each is its % chance
-	["coins", 36],     # common: a spray of coins (6-14, more in later rounds)
+const TABLE := [   # [result, weight]: weights add up to 100, so each is its % chance (by day)
+	["coins", 30],     # common: a spray of coins (6-14, more in later rounds)
 	["heal", 22],      # uncommon: heal 40% of max health
 	["might", 12],     # rare: Mighty spores, double damage for 30 s
 	["magnet", 11],    # rare: Drifting spores, every drop on the map drifts to you for 30 s
 	["haste", 11],     # rare: Quickening spores, +35% move speed for 30 s
 	["upgrade", 8],    # epic: a free upgrade card
+	["nightsight", 6], # rare: Gloweye spores, see in the dark for 45 s (x3 as likely at night)
 ]
 const RARITY := {
 	"coins": Color(0.92, 0.9, 0.86), "heal": Color(0.35, 1.0, 0.4),
 	"might": Color(0.35, 0.6, 1.0), "magnet": Color(0.35, 0.6, 1.0), "haste": Color(0.35, 0.6, 1.0),
+	"nightsight": Color(0.35, 0.6, 1.0),
 	"upgrade": Color(0.75, 0.4, 1.0),
 }
-## The three timed buffs (player.gd keeps the timers; the HUD shows them as chips)
+## The timed buffs (player.gd keeps the timers; the HUD shows them as chips).
+## "time" (optional) overrides BUFF_TIME.
 const BUFFS := {
 	"might": {"name": "MIGHTY SPORES", "desc": "double damage", "color": Color(1.0, 0.45, 0.3)},
 	"magnet": {"name": "DRIFTING SPORES", "desc": "every drop drifts to you", "color": Color(0.45, 0.8, 1.0)},
 	"haste": {"name": "QUICKENING SPORES", "desc": "+35% speed", "color": Color(0.6, 1.0, 0.35)},
+	"nightsight": {"name": "GLOWEYE SPORES", "desc": "see in the dark", "color": Color(0.7, 1.0, 0.55), "time": NIGHTSIGHT_TIME},
 }
 const HIDE := Color(0.42, 0.22, 0.46)   # the pouch's purple fungal hide
 const CORD := Color(0.95, 0.75, 0.3)
@@ -48,16 +58,23 @@ var net_id := 0
 var net_puppet := false
 static var _next_net_id := 0
 
-static func roll() -> String:
+static func roll(night := false) -> String:
 	var total := 0
 	for e in TABLE:
-		total += e[1]
+		total += _weight(e, night)
 	var r := randi() % total
 	for e in TABLE:
-		r -= e[1]
+		r -= _weight(e, night)
 		if r < 0:
 			return e[0]
 	return TABLE[0][0]
+
+static func _weight(e: Array, night: bool) -> int:
+	return int(e[1]) * (NIGHTSIGHT_NIGHT_WEIGHT if night and e[0] == "nightsight" else 1)
+
+## How long a timed buff lasts (s)
+static func buff_time(id: String) -> float:
+	return float(BUFFS[id].get("time", BUFF_TIME)) if BUFFS.has(id) else BUFF_TIME
 
 func _ready() -> void:
 	add_to_group("pouches")
@@ -174,7 +191,7 @@ func in_reach(pos: Vector3) -> bool:
 func burst() -> String:
 	opened = true
 	remove_from_group("pouches")
-	var res := roll()
+	var res := roll(get_parent() != null and get_parent().get("is_night") == true)
 	var at := global_position + Vector3(0, 0.5, 0)
 	Fx.burst(get_parent(), at, glow, 30, 6.0, 0.1)
 	Fx.burst(get_parent(), at, HIDE, 10, 3.5, 0.12)

@@ -1087,6 +1087,8 @@ func die() -> void:
 			_drop("potion")
 		elif randf() < 0.04 * luck:
 			_drop("rush")
+		if night and randf() < SporePouch.GLOWCAP_DROP_CHANCE * luck:
+			_drop("glowcap")   # night vision (Gloweye spores), only from night kills
 	_leave_corpse()
 	queue_free()
 

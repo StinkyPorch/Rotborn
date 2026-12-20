@@ -51,7 +51,11 @@ const ALTAR_POS := Vector3(0, 0, -20)   # same spot as the centerpiece in scener
 const ALTAR_RANGE := 7.0
 const SHOP_HEAL_COST := 10       # heal 40
 const SHOP_HEAL_AMOUNT := 40.0
-const SHOP_RUSH_COST := 8        # rush buff
+const SHOP_RUSH_COST := 8        # rush buff (how long and strong it is grows with the round: Player.RUSH_*)
+# Healing draught scaling (2026-12-20), so it stays worth buying late in a run:
+# heal = SHOP_HEAL_AMOUNT + SHOP_HEAL_MAX_HP_FRAC x max health + SHOP_HEAL_PER_ROUND x round
+const SHOP_HEAL_MAX_HP_FRAC := 0.25
+const SHOP_HEAL_PER_ROUND := 3.0
 const SHOP_BLESS_COST := 25      # pick 1 of 3 upgrades...
 const SHOP_BLESS_STEP := 15      # ...and each one costs this much more than the last
 
@@ -1051,9 +1055,13 @@ func _open_pouch(p: SporePouch, who: Player = null) -> void:
 			_offer(who, "pouch")
 		_:   # one of the timed spore buffs
 			var b: Dictionary = SporePouch.BUFFS[res]
-			who.add_spore_buff(res, SporePouch.BUFF_TIME)
+			who.add_spore_buff(res, SporePouch.buff_time(res))
 			Sfx.play("powerup")
-			Fx.popup(self, at, "%s\n%s, %ds" % [b["name"], b["desc"], int(SporePouch.BUFF_TIME)], col, 52, 1.2)
+			Fx.popup(self, at, "%s\n%s, %ds" % [b["name"], b["desc"], int(SporePouch.buff_time(res))], col, 52, 1.2)
+
+## Health a Healing draught gives hero p now (SHOP_HEAL_* above)
+func draught_heal(p: Player) -> float:
+	return SHOP_HEAL_AMOUNT + SHOP_HEAL_MAX_HP_FRAC * p.max_hp + SHOP_HEAL_PER_ROUND * round_num
 
 func _bless_cost() -> int:
 	return SHOP_BLESS_COST + SHOP_BLESS_STEP * blessings_bought
@@ -1066,9 +1074,9 @@ func _build_shop() -> void:
 func _shop_items() -> Array:
 	var gold := DungeonTheme.c("coin")
 	return [
-		{"name": "Healing draught", "desc": "Heal %d health" % int(SHOP_HEAL_AMOUNT), "tag": "restore", "icon": "potion",
+		{"name": "Healing draught", "desc": "Heal %d health" % int(draught_heal(player)), "tag": "restore", "icon": "potion",
 			"color": Color(1.0, 0.35, 0.45), "price": SHOP_HEAL_COST, "disabled": player.coins < SHOP_HEAL_COST, "action": _buy_heal},
-		{"name": "%s vial" % DungeonTheme.s("rush_name").capitalize(), "desc": "Fire much faster for 8 seconds", "tag": "boost", "icon": "rate",
+		{"name": "%s vial" % DungeonTheme.s("rush_name").capitalize(), "desc": Player.rush_desc(round_num), "tag": "boost", "icon": "rate",
 			"color": DungeonTheme.c("rush"), "price": SHOP_RUSH_COST, "disabled": player.coins < SHOP_RUSH_COST, "action": _buy_rush},
 		{"name": "Blessing", "desc": "Pick 1 of 3 upgrades.\nCosts %d more each time." % SHOP_BLESS_STEP, "tag": "upgrade", "icon": "star",
 			"color": gold, "price": _bless_cost(), "disabled": player.coins < _bless_cost(), "action": _buy_blessing},
@@ -1170,13 +1178,13 @@ func buy_for(p: Player, what: String) -> bool:
 			if p.coins < SHOP_HEAL_COST:
 				return false
 			p.coins -= SHOP_HEAL_COST
-			p.hp = minf(p.max_hp, p.hp + SHOP_HEAL_AMOUNT)
+			p.hp = minf(p.max_hp, p.hp + draught_heal(p))
 			_sound_for(p, "powerup")
 		"rush":
 			if p.coins < SHOP_RUSH_COST:
 				return false
 			p.coins -= SHOP_RUSH_COST
-			p.rush_time = 8.0
+			p.start_rush(round_num)
 			_sound_for(p, "powerup")
 		"blessing":
 			var cost := _bless_cost()
