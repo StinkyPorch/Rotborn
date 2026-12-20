@@ -242,39 +242,43 @@ func _ready() -> void:
 func _add_motes() -> void:
 	var col: Color = DungeonTheme.c("motes")
 	var rise: float = DungeonTheme.get_data()["motes_rise"]
+	# 2026-12-20: toned down (was 900 specks 0.11 across at double brightness, hanging all round
+	# you), tinted in the map's spore colors, and rising up off the floor where the map's motes
+	# rise (the crypt's dust still drifts down). Thicker plumes come from weather.gd build_vents.
 	var p := GPUParticles3D.new()
-	p.amount = 900
+	p.amount = 240
 	p.lifetime = 9.0
 	p.preprocess = 9.0
 	p.local_coords = false
 	p.visibility_aabb = AABB(Vector3(-40, -25, -40), Vector3(80, 50, 80))
 	var m := ParticleProcessMaterial.new()
 	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	m.emission_box_extents = Vector3(24, 6, 24)
+	m.emission_box_extents = Vector3(24, 6, 24) if rise < 0.0 else Vector3(24, 0.5, 24)
 	m.direction = Vector3(0, signf(rise), 0)
-	m.spread = 60.0
+	m.spread = 60.0 if rise < 0.0 else 20.0
 	m.initial_velocity_min = absf(rise) * 0.5
 	m.initial_velocity_max = absf(rise) * 1.5
 	m.gravity = Vector3(0.15, rise * 0.2, 0.1)
 	m.turbulence_enabled = true
 	m.turbulence_noise_strength = 0.6
 	m.scale_min = 0.4
-	m.scale_max = 1.2
+	m.scale_max = 1.0
+	m.color_initial_ramp = Weather.spore_ramp(DungeonTheme.get_data())
 	p.process_material = m
 	var q := QuadMesh.new()
-	q.size = Vector2(0.11, 0.11)   # a bit bigger than the old square: the dot fades at its edge
+	q.size = Vector2(0.065, 0.065)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	mat.billboard_keep_scale = true
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.albedo_texture = Gfx.dot_texture()   # soft round speck (was a hard square)
-	mat.albedo_color = col
-	if DungeonTheme.id() != "crypt":   # spores and embers glow
-		mat.albedo_color = Color(col.r * 2.0, col.g * 2.0, col.b * 2.0, col.a)
+	mat.vertex_color_use_as_albedo = true    # (the ramp's color)
+	var glow := 1.0 if DungeonTheme.id() == "crypt" else 1.3   # spores and embers glow a little
+	mat.albedo_color = Color(glow, glow, glow, col.a * 0.8)
 	q.material = mat
 	p.draw_pass_1 = q
-	p.position = Vector3(0, 4, 0)
+	p.position = Vector3(0, 4, 0) if rise < 0.0 else Vector3(0, 0.3, 0)
 	add_child(p)
 
 # Placeholder models built from shapes, one per theme. Same size as the old one.

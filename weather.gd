@@ -5,8 +5,12 @@ extends Node3D
 ## - Aurora: glowing curtains rippling under the ceiling, every night.
 ## - One weather per day and per night, rolled when the phase changes (main.gd calls roll()):
 ##   Mist (ground fog banks, thicker fog), Dripping rain (water falling from the ceiling),
-##   Spore drift (day: glowing spores rising) or Glowfall (night: glowing spores drifting down).
+##   Spore drift (day: glowing spores rising off the floor) or Glowfall (night: glowing spores drifting down).
 ## Everything fades in and out over a few seconds. Scenery.set_daylight drives the day/night mix.
+## 2026-12-20: spores toned down (fewer, smaller, dimmer), tinted in the map's own colors
+## (DungeonTheme "spores"), and they rise from the ground: the weather ones from the floor around
+## you, and always-on little plumes (build_vents) round the mushrooms (caverns), along the lava
+## river (forge: embers) and by the pool, altar and braziers (crypt). The forge's aurora is red.
 
 const DAY_WEATHER := [["Clear", 35], ["Mist", 25], ["Dripping rain", 20], ["Spore drift", 20]]
 const NIGHT_WEATHER := [["Clear", 30], ["Mist", 25], ["Glowfall", 30], ["Dripping rain", 15]]
@@ -54,12 +58,18 @@ func build(theme: Dictionary) -> void:
 		_mist.append([mi, mi.material_override, Vector3(randf_range(-0.5, 0.5), 0, randf_range(-0.5, 0.5))])
 	# Aurora: three long wavy ribbons crossing the map under the ceiling
 	var pal: Array = T.get("palette", [Color(0.3, 1.0, 0.6), Color(0.6, 0.3, 1.0)])
+	var aur: Array = T.get("aurora", [])   # a map's own aurora colors (the forge's is red)
 	for i in 3:
 		var mat := ShaderMaterial.new()
 		mat.shader = load("res://shaders/aurora.gdshader")
 		mat.set_shader_parameter("seed", randf() * 100.0)
-		mat.set_shader_parameter("low_color", [Color(0.25, 1.0, 0.6), Color(0.3, 0.95, 0.9), Color(0.45, 1.0, 0.4)][i])
-		mat.set_shader_parameter("high_color", [Color(0.6, 0.3, 1.0), Color(1.0, 0.35, 0.7), pal[randi() % pal.size()]][i])
+		var low: Color = [Color(0.25, 1.0, 0.6), Color(0.3, 0.95, 0.9), Color(0.45, 1.0, 0.4)][i]
+		var high: Color = [Color(0.6, 0.3, 1.0), Color(1.0, 0.35, 0.7), pal[randi() % pal.size()]][i]
+		if i < aur.size():
+			low = aur[i][0]
+			high = aur[i][1]
+		mat.set_shader_parameter("low_color", low)
+		mat.set_shader_parameter("high_color", high)
 		var mi := MeshInstance3D.new()
 		mi.mesh = _ribbon(i)
 		mi.material_override = mat
@@ -151,35 +161,56 @@ func _particles_rain() -> GPUParticles3D:
 	add_child(p)
 	return p
 
+## The map's spore colors as a ramp each particle picks one color from (DungeonTheme "spores")
+static func spore_ramp(theme: Dictionary) -> GradientTexture1D:
+	var cols: Array = theme.get("spores", theme.get("palette", [Color(0.5, 1.0, 0.8)]))
+	var g := Gradient.new()
+	g.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
+	g.offsets = PackedFloat32Array([0.0])
+	g.colors = PackedColorArray([cols[0]])
+	for k in range(1, cols.size()):
+		g.add_point(float(k) / cols.size(), cols[k])
+	var gt := GradientTexture1D.new()
+	gt.gradient = g
+	gt.width = 64
+	return gt
+
+static func _fade_curve() -> CurveTexture:
+	var fade := Curve.new()
+	fade.add_point(Vector2(0.0, 0.0))
+	fade.add_point(Vector2(0.15, 1.0))
+	fade.add_point(Vector2(0.75, 1.0))
+	fade.add_point(Vector2(1.0, 0.0))
+	var ct := CurveTexture.new()
+	ct.curve = fade
+	return ct
+
+const SPORE_AMOUNT := 220     # weather spores (was 500)
+const SPORE_SIZE := 0.055     # (was 0.09)
+const SPORE_GLOW := 1.1       # brightness (was 1.3 by day, 1.6 at night)
 func _particles_spores() -> GPUParticles3D:
 	var p := GPUParticles3D.new()
-	p.amount = 500
+	p.amount = SPORE_AMOUNT
 	p.lifetime = 10.0
 	p.local_coords = false
 	p.visibility_aabb = AABB(Vector3(-40, -20, -40), Vector3(80, 40, 80))
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	pm.emission_box_extents = Vector3(32, 7, 32)
+	pm.emission_box_extents = Vector3(30, 0.4, 30)   # set_current: a thin layer on the floor, or high up for Glowfall
 	pm.direction = Vector3(0, 1, 0)
-	pm.spread = 60.0
-	pm.initial_velocity_min = 0.1
-	pm.initial_velocity_max = 0.4
+	pm.spread = 25.0
+	pm.initial_velocity_min = 0.3
+	pm.initial_velocity_max = 0.7
 	pm.turbulence_enabled = true
-	pm.turbulence_noise_strength = 0.6
+	pm.turbulence_noise_strength = 0.4
 	pm.turbulence_noise_scale = 6.0
-	pm.scale_min = 0.6
-	pm.scale_max = 1.3
-	var fade := Curve.new()
-	fade.add_point(Vector2(0.0, 0.0))
-	fade.add_point(Vector2(0.15, 1.0))
-	fade.add_point(Vector2(0.85, 1.0))
-	fade.add_point(Vector2(1.0, 0.0))
-	var ct := CurveTexture.new()
-	ct.curve = fade
-	pm.scale_curve = ct
+	pm.scale_min = 0.5
+	pm.scale_max = 1.1
+	pm.scale_curve = _fade_curve()
+	pm.color_initial_ramp = spore_ramp(T)
 	p.process_material = pm
 	var q := QuadMesh.new()
-	q.size = Vector2(0.09, 0.09)
+	q.size = Vector2(SPORE_SIZE, SPORE_SIZE)
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -225,16 +256,81 @@ func roll(night: bool) -> String:
 ## Show this weather (joined players get the host's pick)
 func set_current(w: String) -> String:
 	current = w if _mix.has(w) or w == "Clear" else "Clear"
-	# spores: rising and pale-green by day, falling and in the map's colors by night
+	# spores, in the map's own colors: rising up off the floor by day, drifting down at night
 	var pm: ParticleProcessMaterial = _spores.process_material
-	var pal: Array = T.get("palette", [Color(0.5, 1.0, 0.8)])
 	if current == "Glowfall":
-		pm.gravity = Vector3(0, -0.35, 0)
-		pm.color = pal[randi() % pal.size()] * 1.6
+		pm.emission_box_extents = Vector3(30, 2.0, 30)
+		pm.direction = Vector3(0, -1, 0)
+		pm.initial_velocity_min = 0.1
+		pm.initial_velocity_max = 0.3
+		pm.gravity = Vector3(0, -0.3, 0)
+		pm.color = Color(1, 1, 1) * SPORE_GLOW * 1.15
 	else:
-		pm.gravity = Vector3(0, 0.12, 0)
-		pm.color = Color(0.75, 1.0, 0.6) * 1.3
+		pm.emission_box_extents = Vector3(30, 0.4, 30)
+		pm.direction = Vector3(0, 1, 0)
+		pm.initial_velocity_min = 0.3
+		pm.initial_velocity_max = 0.7
+		pm.gravity = Vector3(0, 0.05, 0)
+		pm.color = Color(1, 1, 1) * SPORE_GLOW
 	return current
+
+# ---------------- Spore vents (2026-12-20) ----------------
+# Little plumes of spores always rising from the ground at the spots Scenery picks (round the
+# mushrooms, along the lava river, ...). Each is a small particle ring that only draws near you.
+const VENT_MAX := 22          # plumes per map
+const VENT_AMOUNT := 12       # spores in each
+const VENT_RADIUS := 2.2      # spread round the spot (m)
+const VENT_RANGE := 45.0      # drawn only this close to the camera
+var _vents: Array = []
+func build_vents(spots: Array, embers: bool = false) -> void:
+	if spots.is_empty():
+		return
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	pm.emission_ring_axis = Vector3.UP
+	pm.emission_ring_radius = VENT_RADIUS
+	pm.emission_ring_inner_radius = 0.4
+	pm.emission_ring_height = 0.3
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 12.0
+	pm.initial_velocity_min = 0.6 if embers else 0.25
+	pm.initial_velocity_max = 1.4 if embers else 0.55
+	pm.gravity = Vector3(0, 0.08 if embers else 0.03, 0)
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 0.3
+	pm.turbulence_noise_scale = 3.0
+	pm.scale_min = 0.6
+	pm.scale_max = 1.2
+	pm.scale_curve = _fade_curve()
+	pm.color_initial_ramp = spore_ramp(T)
+	pm.color = Color(1, 1, 1) * (1.6 if embers else 1.25)
+	var q := QuadMesh.new()
+	q.size = Vector2(0.06, 0.06) if embers else Vector2(0.05, 0.05)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.billboard_keep_scale = true
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = _dot_texture()
+	q.material = m
+	var life := 4.0 if embers else 7.0
+	for k in mini(spots.size(), VENT_MAX):
+		var p := GPUParticles3D.new()
+		p.amount = VENT_AMOUNT
+		p.lifetime = life
+		p.preprocess = life
+		p.randomness = 0.4
+		p.local_coords = false
+		p.process_material = pm
+		p.draw_pass_1 = q
+		p.visibility_aabb = AABB(Vector3(-5, -1, -5), Vector3(10, 10, 10))
+		p.visibility_range_end = VENT_RANGE
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		p.position = (spots[k] as Vector3) + Vector3(0, 0.15, 0)
+		add_child(p)
+		_vents.append(p)
 
 ## How misty it is right now (Scenery multiplies its fog by this)
 func fog_mult() -> float:
@@ -291,4 +387,4 @@ func _process(delta: float) -> void:
 	var sp: float = maxf(_mix["Spore drift"], _mix["Glowfall"])
 	_spores.emitting = sp > 0.3
 	_spores.amount_ratio = clampf(sp, 0.05, 1.0)
-	_spores.global_position = Vector3(center.x, center.y + 5.0, center.z)
+	_spores.global_position = Vector3(center.x, center.y + (9.0 if current == "Glowfall" else 0.2), center.z)   # (from the floor up, or drifting down)

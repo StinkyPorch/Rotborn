@@ -29,6 +29,8 @@ var theme_id: String
 var sanctum: Sanctum   # coin-locked room (replaces the old solid building)
 var ledge: Ledge       # the raised upper level with its ramp (ledge.gd)
 var weather: Weather   # clouds, aurora, rain, mist and spores (weather.gd)
+const LavaRiver := preload("res://lava_river.gd")
+var lava: Node3D       # the forge's river of lava (lava_river.gd), null on the other maps
 var key_light: DirectionalLight3D
 var ground_body: Node3D
 const MAX_FLORA_LIGHTS := 18   # colored lights under caps and in crystals (caverns)
@@ -60,10 +62,14 @@ func build() -> void:
 	if theme_id == "caverns":
 		under = _build_undergrowth()
 		_texture_rock(self)
+	weather.build_vents(_spore_spots(), theme_id == "forge")   # (before the merge below: it looks for the mushrooms)
 	# ~600-900 separate static parts -> a few merged meshes per 50 m square of the map
 	# (one per material; plain colors share one vertex-color material, see Gfx.bake).
 	# The sanctum is left as is because its walls and roof move.
-	Gfx.bake(self, 50.0, [sanctum, ground_body, ledge, weather, under] if under != null else [sanctum, ground_body, ledge, weather])
+	var keep: Array = [sanctum, ground_body, ledge, weather, under] if under != null else [sanctum, ground_body, ledge, weather]
+	if lava != null:
+		keep.append(lava)
+	Gfx.bake(self, 50.0, keep)
 	sanctum.merge_parts()
 	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
 		print("map: undergrowth parts ", under.get_child_count() if under != null else 0, ", built before merge in ", Time.get_ticks_msec() - t_build, " ms")
@@ -395,7 +401,12 @@ func _build_landmarks() -> void:
 	_reserve(Vector3.ZERO, 6.0, false)   # keep the player's start area open
 	_centerpiece(Vector3(0, 0, -20))
 	_add_sanctum(Vector3(-34, 0, 2))
-	_pool(Vector3(20, 0, 14), 8.0)
+	if theme_id == "forge":   # 2026-12-20: a river of lava across the map instead of the round lava pool
+		lava = LavaRiver.new()
+		add_child(lava)
+		lava.build(self)
+	else:
+		_pool(Vector3(20, 0, 14), 8.0)
 	_add_ring()
 	_build_hills()
 	_build_formations()
@@ -752,6 +763,41 @@ func _pool(pos: Vector3, radius: float) -> void:
 		l.position = pos + Vector3(0, 1.5, 0)
 		add_child(l)
 	_reserve(pos, radius + 1.0, false)
+
+# ---------------- Spore vents (2026-12-20) ----------------
+# Where little plumes of spores rise from the ground (weather.gd build_vents): round the big
+# mushrooms in the caverns (grouped, busiest spots first), along the lava river in the forge
+# (embers), and by the stagnant pool, the altar and the braziers in the crypt.
+const SPORE_CELL := 7.0
+func _spore_spots() -> Array:
+	var out: Array = []
+	match theme_id:
+		"caverns":
+			var cells := {}
+			for n in find_children("*", "Node3D", true, false):
+				if not n.has_meta("model_name"):
+					continue
+				var nm := str(n.get_meta("model_name"))
+				if not nm.begins_with("Mushroom") or nm == "Mushroom_Laetiporus":   # (shelf fungus sits high on trunks)
+					continue
+				var p: Vector3 = (n as Node3D).global_position
+				var key := Vector3i(floori(p.x / SPORE_CELL), floori(p.y / 4.0), floori(p.z / SPORE_CELL))
+				var c: Array = cells.get(key, [Vector3.ZERO, 0])
+				cells[key] = [c[0] + p, c[1] + 1]
+			var list: Array = cells.values()
+			list.sort_custom(func(a, b): return a[1] > b[1])
+			for c in list:
+				out.append(c[0] / float(c[1]))
+		"forge":
+			if lava != null:
+				out = lava.vent_spots(11.0)
+		_:
+			out.append(Vector3(20, 0, 14))   # the stagnant pool
+			out.append(Vector3(0, 0, -20))   # the altar
+			for i in 8:   # the braziers
+				var a := i * TAU / 8.0 + 0.2
+				out.append(Vector3(cos(a) * 34.0, 0, sin(a) * 34.0))
+	return out
 
 # ---------------- Bridge trees: giant trees that join the upper ring (2026-12-18) ----------------
 # Two huge trees near opposite corners of the ground floor. Each rises to ring height, where a
