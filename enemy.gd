@@ -13,9 +13,42 @@ const SPIT_EVERY := 2.6
 const SPIT_DAMAGE := 8.0
 const BURST_RADIUS := 3.2      # bloater explosion reach
 const BURST_DAMAGE := 18.0
-const BOSS2_RING_EVERY := 4.0  # seconds between rings of shots
-const BOSS2_RING_SHOTS := 10
 const BOSS2_SUMMON_EVERY := 9.0
+# Second boss (the Crystal Warden in the caverns; same moves in every theme). 2026-12-20: it
+# was far too slow and easy to dodge. It now surges when you're far, winds up each volley
+# (stands still, flashes, rumbles: BOSS2_TELL), fires rings in pairs and aims shard fans
+# ahead of where you're running. (Its walk speed is in main.gd _spawn_enemy.)
+const BOSS2_RING_EVERY := 3.2  # seconds between rings of shots (was 4.0)
+const BOSS2_RING_SHOTS := 14   # (was 10)
+const BOSS2_RING_SPEED := 14.0 # (was 11)
+const BOSS2_RING_FOLLOW := 0.45   # a second ring, turned half a gap, this long after the first
+const BOSS2_AIM_EVERY := 2.4   # aimed shard fan between the rings
+const BOSS2_AIM_SHOTS := 5
+const BOSS2_AIM_SPREAD := 0.15 # radians between shards
+const BOSS2_AIM_SPEED := 21.0
+const BOSS2_AIM_DAMAGE := 12.0
+const BOSS2_LEAD := 0.8        # share of your movement it aims ahead for (1 = perfect lead)
+const BOSS2_TELL := 0.45       # wind-up before each volley
+const BOSS2_SURGE := 1.5       # walks this much faster while its target is far...
+const BOSS2_SURGE_FROM := 11.0 # ...more than this many metres away
+
+# Elites and mini bosses (rank 1 and 2, set by main.gd): bigger copies of a normal kind.
+# Their health, speed and damage come from main.gd; these are looks and moves.
+const ELITE_SCALE := 1.22
+const MINI_SCALE := 1.75
+const MINI_NAMES := {"hound": "The Pack Alpha", "grunt": "The Rot Brute", "spitter": "The Spore Matron"}
+const MINI_TELL := 0.45        # wind-up before a mini boss's slam or lunge
+const MINI_SLAM_EVERY := 4.0   # Rot Brute: ground slam...
+const MINI_SLAM_RADIUS := 4.5  # ...this far round it (a ring shows the reach during the wind-up)...
+const MINI_SLAM_MULT := 1.3    # ...for this many times its touch damage
+const MINI_LUNGE_EVERY := 3.0  # Pack Alpha: leaps at where you're going...
+const MINI_LUNGE_RANGE := 11.0 # ...from up to this far...
+const MINI_LUNGE_SPEED := 2.4  # ...at this many times its speed...
+const MINI_LUNGE_TIME := 0.45  # ...for this long
+const MINI_SPIT_SHOTS := 3     # Spore Matron: globs per spit...
+const MINI_SPIT_SPREAD := 0.22 # ...this many radians apart
+const MINI_COINS := 8
+const MINI_XP := 6
 
 # Flying bugs
 const BUG_ALT := 3.2           # cruising height
@@ -37,6 +70,10 @@ var max_hp: float = 3.0
 var speed: float = 3.5
 var touch_damage: float = 8.0
 var power: float = 1.0          # damage multiplier from round and map scaling (main.gd _difficulty)
+static var team_dmg := 1.0      # co-op: on top of power, from main.gd TEAM_DMG (heroes in the run now)
+var rank := 0                   # 0 normal, 1 elite, 2 mini boss (main.gd; set before it's added)
+var title := ""                 # a mini boss's name
+var lead := 0.0                 # spitters: share of your movement they aim ahead for (main.gd)
 var attack_range: float = 1.7
 var attack_delay: float = 0.8
 var center_y: float = 1.0   # height shots aim at
@@ -126,8 +163,35 @@ func _ready() -> void:
 			_hero_skin.set_state("run")
 	else:
 		_bake_visual()
+	if rank > 0:
+		_apply_rank()
 	set_process(false)
 	_flash.call_deferred(false)   # puts the outline on once the model is in place
+
+## Elites and mini bosses: the same model and moves, scaled up (body, reach and hit box).
+## Elites get a gold outline, mini bosses the bosses' red one and a glow.
+func _apply_rank() -> void:
+	var s := MINI_SCALE if rank == 2 else ELITE_SCALE
+	base_scale *= s
+	visual.scale = base_scale
+	center_y *= s
+	hit_r *= s
+	attack_range *= s
+	for c in get_children():
+		if c is CollisionShape3D and c.shape is CapsuleShape3D:
+			var cap: CapsuleShape3D = c.shape.duplicate()
+			cap.radius *= s
+			cap.height *= s
+			c.shape = cap
+			c.position *= s
+	if rank == 2:
+		var glow := OmniLight3D.new()
+		glow.light_color = DungeonTheme.c("boss_trim").lightened(0.35)
+		glow.light_energy = 1.6
+		glow.omni_range = 5.5
+		glow.position.y = maxf(center_y, 1.0)
+		add_child(glow)
+		shoot_cd = 2.0
 
 # Swap the separate parts for one shared merged mesh (same look, far fewer draw calls)
 func _bake_visual() -> void:
@@ -475,8 +539,10 @@ func _physics_process(delta: float) -> void:
 	var to_player := target.global_position - global_position
 	to_player.y = 0.0
 	var d := to_player.length()
-	# Walk to the player, or around the sanctum walls and through its door
-	var goal := target.global_position
+	# Walk to the player (or cut them off if they run in circles), or around the sanctum
+	# walls and through its door
+	_track_kiting(get_tree())
+	var goal := _cut_off_goal(d)
 	var sanctum := Sanctum.current
 	if sanctum != null:
 		goal = sanctum.waypoint(global_position, goal)
@@ -509,7 +575,13 @@ func _physics_process(delta: float) -> void:
 			dir = _detour_dir
 		else:
 			dir = (dir + dir.cross(Vector3.UP) * side).normalized()
-	var move := 0.0 if (hold or _spit_wind > 0.0) else speed * _chill_mult() * _hop_speed()
+	var move := 0.0 if (hold or _spit_wind > 0.0 or _tell_t > 0.0) else speed * _chill_mult() * _hop_speed()
+	if kind == "boss2" and d > BOSS2_SURGE_FROM:
+		move *= BOSS2_SURGE
+	if _lunge_t > 0.0:   # Pack Alpha mid-leap: straight on, fast
+		_lunge_t -= delta
+		dir = _lunge_dir
+		move = speed * MINI_LUNGE_SPEED * _chill_mult()
 	_check_stuck(delta, dir, move, d, at_gate)
 	velocity.x = dir.x * move
 	velocity.z = dir.z * move
@@ -528,13 +600,19 @@ func _physics_process(delta: float) -> void:
 	elif dir.length() > 0.01:
 		rotation.y = atan2(dir.x, dir.z)
 	attack_cd -= delta
-	if d < attack_range and attack_cd <= 0.0 and absf(target.global_position.y - global_position.y) < 1.6:
-		target.hurt(power * touch_damage, self)
+	if d < attack_range and attack_cd <= 0.0 and absf(target.global_position.y - global_position.y) < (2.2 if rank == 2 else 1.6):
+		target.hurt(_hit_power() * touch_damage, self)
 		attack_cd = attack_delay
 		_play_attack()
 	elif at_gate and attack_cd <= 0.0:
 		sanctum.hit_gate(touch_damage * power)
 		attack_cd = attack_delay
+	if _tell_t > 0.0:   # winding up a slam, a lunge or a volley
+		_tell_t -= delta
+		if _tell_t <= 0.0:
+			_release(_tell_act)
+	if rank == 2 and kind != "spitter":
+		_mini_attacks(delta, d)
 	match kind:
 		"boss":
 			shoot_cd -= delta
@@ -542,18 +620,11 @@ func _physics_process(delta: float) -> void:
 				shoot_cd = 3.5
 				_shoot_fan()
 		"boss2":
-			shoot_cd -= delta
-			if shoot_cd <= 0.0:
-				shoot_cd = BOSS2_RING_EVERY
-				_shoot_ring()
-			summon_cd -= delta
-			if summon_cd <= 0.0:
-				summon_cd = BOSS2_SUMMON_EVERY
-				_summon()
+			_boss2_attacks(delta)
 		"spitter":
 			shoot_cd -= delta
 			if shoot_cd <= 0.0 and d < SPIT_RANGE + 2.0:
-				shoot_cd = SPIT_EVERY
+				shoot_cd = SPIT_EVERY * (0.7 if rank == 2 else 1.0)
 				_spit()
 		"bloater":
 			if d < 2.2 and absf(target.global_position.y - global_position.y) < 1.6:
@@ -612,8 +683,209 @@ func _separation() -> Vector2:
 				found += 1
 				if found >= SEP_MAX_NEIGHBORS:
 					break
-	_sep_push = push * SEP_STRENGTH * (0.3 if is_boss() else 1.0)
+	_sep_push = push * SEP_STRENGTH * (0.3 if is_boss() or rank == 2 else 1.0)
 	return _sep_push
+
+# ---- Circle kiting (2026-12-20): heroes who run round in circles get cut off ----
+# Each hero's heading is sampled every KITE_SAMPLE s. A steady turn one way (smoothed turn
+# rate over KITE_TURN rad/s while moving faster than KITE_SPEED) counts as circling. Then a
+# share of the enemies after that hero (CUT_SHARE_*) stop chasing its back and head for the
+# spot on its circle where they'd meet it; the rest keep chasing, so it gets flanked.
+# Zigzags and single sharp turns cancel out or fade (the turn rate is capped per sample).
+const KITE_SAMPLE := 0.1
+const KITE_SMOOTH := 2.5       # seconds of smoothing on the turn rate
+const KITE_RATE_CAP := 1.2     # rad/s: a single sample counts for at most this
+const KITE_TURN := 0.22        # rad/s of steady turning that counts as circling
+const KITE_SPEED := 3.5        # m/s: slower than this isn't kiting
+const CUT_SHARE_SOLO := 0.4    # share of enemies that cut you off (bosses always do)...
+const CUT_SHARE_TEAM := 0.6    # ...with two or more heroes up
+const CUT_NEAR := 4.5          # this close, everyone just goes for you
+const CUT_MAX_ANGLE := 2.0     # radians: furthest round the circle a cutter aims ahead
+static var _kite: Dictionary = {}   # hero instance id -> heading tracker
+static var _kite_frame := -1
+static var _kite_team := 1          # living heroes
+
+static func _track_kiting(tree: SceneTree) -> void:
+	var f := Engine.get_physics_frames()
+	if f == _kite_frame:
+		return
+	var stale := _kite_frame < 0 or f - _kite_frame > 30   # nobody walked for a while: start over
+	var dt := float(f - _kite_frame) / float(Engine.physics_ticks_per_second)
+	_kite_frame = f
+	var heroes := Player.living(tree)
+	_kite_team = heroes.size()
+	var keep := {}
+	for p in heroes:
+		var id: int = p.get_instance_id()
+		var pos: Vector3 = p.global_position
+		var k = null if stale else _kite.get(id)
+		if k == null:
+			k = {"from": pos, "acc": 0.0, "head": 0.0, "moving": false, "turn": 0.0, "spd": 0.0, "vel": Vector3.ZERO}
+		else:
+			k["acc"] += dt
+			if k["acc"] >= KITE_SAMPLE:
+				var v: Vector3 = (pos - k["from"]) / k["acc"]
+				v.y = 0.0
+				var spd := v.length()
+				var a := 1.0 - exp(-k["acc"] / KITE_SMOOTH)
+				if spd > 1.0 and spd < 20.0:   # (faster: a dash or a teleport, not running)
+					var head := atan2(v.x, v.z)
+					var rate := 0.0
+					if k["moving"]:
+						rate = clampf(wrapf(head - k["head"], -PI, PI) / k["acc"], -KITE_RATE_CAP, KITE_RATE_CAP)
+					k["turn"] = lerpf(k["turn"], rate, a)
+					k["head"] = head
+					k["moving"] = true
+					k["vel"] = v
+				elif spd <= 1.0:
+					k["turn"] = lerpf(k["turn"], 0.0, a)
+					k["moving"] = false
+				k["spd"] = lerpf(k["spd"], minf(spd, 12.0), a)
+				k["from"] = pos
+				k["acc"] = 0.0
+		keep[id] = k
+	_kite = keep
+
+## Where to walk: the target itself, or (cutters, while it circles) the spot on its circle
+## where we'd meet it
+func _cut_off_goal(d: float) -> Vector3:
+	var tp := target.global_position
+	if kind == "spitter" or d < CUT_NEAR or tp.y > 3.0 or absf(global_position.y - tp.y) > 2.0:
+		return tp
+	if Sanctum.current != null and Sanctum.current.holds(target):
+		return tp
+	var k = _kite.get(target.get_instance_id())
+	if k == null or not k["moving"] or k["spd"] < KITE_SPEED or absf(k["turn"]) < KITE_TURN:
+		return tp
+	var role := float(posmod(net_id * 7919 + 13, 100)) / 100.0   # fixed per enemy
+	var share := CUT_SHARE_TEAM if _kite_team > 1 else CUT_SHARE_SOLO
+	if not is_boss() and role >= share:
+		return tp   # a chaser
+	var w: float = k["turn"]
+	var v: Vector3 = k["vel"]
+	var radius: float = k["spd"] / absf(w)
+	var center := tp + Vector3(v.z, 0, -v.x).normalized() * signf(w) * radius
+	var reach := maxf(speed, 1.0)
+	var ahead := 0.8 + role   # cutters spread out: some meet it sooner, some further round
+	var fut := tp
+	var t := d / reach * ahead
+	for i in 2:   # aim, then aim again from where that put it
+		fut = center + (tp - center).rotated(Vector3.UP, clampf(w * t, -CUT_MAX_ANGLE, CUT_MAX_ANGLE))
+		t = Vector2(fut.x - global_position.x, fut.z - global_position.z).length() / reach * ahead
+	fut.x = clampf(fut.x, -Scenery.FLOOR + 2.0, Scenery.FLOOR - 2.0)
+	fut.z = clampf(fut.z, -Scenery.FLOOR + 2.0, Scenery.FLOOR - 2.0)
+	fut.y = tp.y
+	return fut
+
+## Damage per hit: round and map scaling, and co-op (more heroes, harder hits)
+func _hit_power() -> float:
+	return power * team_dmg
+
+## Aim from origin at the target's chest, ahead of where it's running by `amount` (0..1)
+func _aim_at(origin: Vector3, shot_speed: float, amount: float) -> Vector3:
+	var chest := target.global_position + Vector3(0, 1.0, 0)
+	var at := chest
+	if amount > 0.0:
+		var v := Vector3(target.velocity.x, 0, target.velocity.z).limit_length(12.0)
+		for i in 2:
+			at = chest + v * (origin.distance_to(at) / maxf(shot_speed, 1.0)) * amount
+	return (at - origin).normalized()
+
+# ---- Wind-ups: stand still and show it's coming, then do it ----
+var _tell_t := 0.0
+var _tell_act := ""
+var _lunge_t := 0.0
+var _lunge_dir := Vector3.ZERO
+var _aim_cd := 1.5
+var _ring2_t := 0.0
+var _ring_off := 0.0
+
+func _tell(act: String, secs: float) -> void:
+	_tell_t = secs
+	_tell_act = act
+	var col := DungeonTheme.c("boss_trim").lightened(0.3)
+	Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), col, 14, 3.0, 0.12)
+	Sfx.play("boss_shoot", -9.0, 0.55)
+	match act:
+		"slam":   # the ring shows how far it reaches
+			Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), MINI_SLAM_RADIUS, col)
+		"ring":
+			Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 4.0, col)
+	var tw := create_tween()   # swells up while it winds up
+	tw.tween_property(visual, "scale", base_scale * 1.12, secs * 0.8)
+	tw.tween_property(visual, "scale", base_scale, 0.12)
+
+func _release(act: String) -> void:
+	match act:
+		"ring":
+			_ring_off = randf() * TAU
+			_shoot_ring(_ring_off)
+			_ring2_t = BOSS2_RING_FOLLOW
+		"aim":
+			_shoot_aimed()
+		"slam":
+			_slam()
+		"lunge":
+			var aim := _aim_at(global_position + Vector3(0, 1.0, 0), speed * MINI_LUNGE_SPEED, 0.6)
+			_lunge_dir = Vector3(aim.x, 0, aim.z).normalized()
+			_lunge_t = MINI_LUNGE_TIME
+			Sfx.play("howl", -6.0, 1.5)
+
+## Second boss: paired rings, aimed shard fans between them, and summons
+func _boss2_attacks(delta: float) -> void:
+	if _ring2_t > 0.0:
+		_ring2_t -= delta
+		if _ring2_t <= 0.0:
+			_shoot_ring(_ring_off + PI / BOSS2_RING_SHOTS)   # into the gaps of the first
+	summon_cd -= delta
+	if summon_cd <= 0.0:
+		summon_cd = BOSS2_SUMMON_EVERY
+		_summon()
+	if _tell_t > 0.0:
+		return
+	shoot_cd -= delta
+	_aim_cd -= delta
+	if shoot_cd <= 0.0:
+		shoot_cd = BOSS2_RING_EVERY
+		_aim_cd = maxf(_aim_cd, BOSS2_TELL + BOSS2_RING_FOLLOW + 0.4)   # not right on top of a ring
+		_tell("ring", BOSS2_TELL)
+	elif _aim_cd <= 0.0:
+		_aim_cd = BOSS2_AIM_EVERY
+		_tell("aim", BOSS2_TELL * 0.8)
+
+func _shoot_aimed() -> void:
+	Sfx.play("boss_shoot", -2.0, 1.2)
+	var origin := global_position + Vector3(0, center_y, 0)
+	var aim := _aim_at(origin, BOSS2_AIM_SPEED, BOSS2_LEAD)
+	for i in BOSS2_AIM_SHOTS:
+		var ang := (i - (BOSS2_AIM_SHOTS - 1) * 0.5) * BOSS2_AIM_SPREAD
+		_hostile_shot(origin, aim.rotated(Vector3.UP, ang), BOSS2_AIM_DAMAGE, BOSS2_AIM_SPEED, 2.5)
+
+## Mini bosses' own moves (the Spore Matron spits instead: _spit_fire)
+func _mini_attacks(delta: float, d: float) -> void:
+	if _tell_t > 0.0 or _lunge_t > 0.0:
+		return
+	shoot_cd -= delta
+	if shoot_cd > 0.0:
+		return
+	match kind:
+		"hound":
+			if d > 3.5 and d < MINI_LUNGE_RANGE:
+				shoot_cd = MINI_LUNGE_EVERY
+				_tell("lunge", MINI_TELL)
+		"grunt":
+			if d < MINI_SLAM_RADIUS + 1.5:
+				shoot_cd = MINI_SLAM_EVERY
+				_tell("slam", MINI_TELL + 0.15)
+
+func _slam() -> void:
+	Sfx.play("boss_shoot", 0.0, 0.6)
+	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), MINI_SLAM_RADIUS, DungeonTheme.c("hit"))
+	for p in Player.living(get_tree()):
+		var to: Vector3 = p.global_position - global_position
+		if Vector2(to.x, to.z).length() < MINI_SLAM_RADIUS and absf(to.y) < 2.0:
+			p.add_trauma(0.4)
+			p.hurt(_hit_power() * touch_damage * MINI_SLAM_MULT, self)
 
 # Slowed (Emily's Moon ward): moves at CHILL_SPEED for a moment, tinted pale blue
 const CHILL_SPEED := 0.55
@@ -796,7 +1068,7 @@ func _fly(delta: float) -> void:
 		goal = aim
 		spd = speed * BUG_DIVE_SPEED
 		if me.distance_to(aim) < attack_range:
-			target.hurt(power * touch_damage, self)
+			target.hurt(_hit_power() * touch_damage, self)
 			_play_attack()
 			_dive = 0.0
 			_retreat = 1.1
@@ -844,7 +1116,7 @@ func _hostile_shot(origin: Vector3, dir: Vector3, dmg: float, spd: float, life: 
 	pr.look = look
 	pr.hostile = true
 	pr.player_ref = target
-	pr.damage = dmg * power
+	pr.damage = dmg * _hit_power()
 	pr.speed = spd
 	pr.life = life
 	pr.dir = dir
@@ -866,9 +1138,14 @@ func _spit() -> void:
 
 func _spit_fire() -> void:
 	Sfx.play("boss_shoot", -10.0, 1.8)
-	var origin := global_position + Vector3(0, 1.0, 0) + Basis(Vector3.UP, rotation.y) * Vector3(0, 0, 0.6)
-	var aim := ((target.global_position + Vector3(0, 1.0, 0)) - origin).normalized()
-	_hostile_shot(origin, aim, SPIT_DAMAGE, 10.0, 2.5, "spore")
+	var origin := global_position + Vector3(0, center_y, 0) + Basis(Vector3.UP, rotation.y) * Vector3(0, 0, 0.6 * base_scale.z)
+	var aim := _aim_at(origin, 10.0, maxf(lead, 0.5) if rank == 2 else lead)   # (lead grows late in a run: main.gd)
+	if rank == 2:   # the Spore Matron spits a fan
+		for i in MINI_SPIT_SHOTS:
+			var ang := (i - (MINI_SPIT_SHOTS - 1) * 0.5) * MINI_SPIT_SPREAD
+			_hostile_shot(origin, aim.rotated(Vector3.UP, ang), SPIT_DAMAGE, 11.0, 2.5, "spore")
+	else:
+		_hostile_shot(origin, aim, SPIT_DAMAGE, 10.0, 2.5, "spore")
 	_recoil_t = 0.32
 	var tw := create_tween()   # recoil: snaps long and thin, then settles
 	tw.tween_property(visual, "scale", base_scale * Vector3(0.85, 1.1, 1.25), 0.06)
@@ -883,14 +1160,13 @@ func _frog_clip(n: String) -> String:
 			return a
 	return ""
 
-func _shoot_ring() -> void:
+func _shoot_ring(off: float) -> void:
 	Sfx.play("boss_shoot", 0.0, 0.8)
 	target.add_trauma(0.15)
 	var origin := global_position + Vector3(0, 1.5, 0)
-	var off := randf() * TAU
 	for i in BOSS2_RING_SHOTS:
 		var a := off + i * TAU / BOSS2_RING_SHOTS
-		_hostile_shot(origin, Vector3(cos(a), 0, sin(a)), 10.0, 11.0, 3.5)
+		_hostile_shot(origin, Vector3(cos(a), 0, sin(a)), 10.0, BOSS2_RING_SPEED, 3.5)
 
 func _summon() -> void:
 	var m := get_parent()
@@ -908,7 +1184,7 @@ func _burst() -> void:
 		if to.length() < BURST_RADIUS + 3.0:
 			p.add_trauma(0.35)
 		if to.length() < BURST_RADIUS and absf(to.y) < 2.0:
-			p.hurt(power * BURST_DAMAGE)
+			p.hurt(_hit_power() * BURST_DAMAGE)
 
 func _shoot_fan() -> void:
 	Sfx.play("boss_shoot")
@@ -919,7 +1195,7 @@ func _shoot_fan() -> void:
 		var pr := Projectile.new()
 		pr.hostile = true
 		pr.player_ref = target
-		pr.damage = 12.0 * power
+		pr.damage = 12.0 * _hit_power()
 		pr.speed = 14.0
 		pr.life = 3.0
 		pr.dir = aim.rotated(Vector3.UP, ang)
@@ -949,7 +1225,7 @@ func take_damage(amount: float, crit: bool = false) -> void:
 # the rim thinner and dimmer, so it helps you spot them without shouting.
 static var _outlines := {}
 static var _strength := -1.0
-const OUTLINE_WIDTH := {"hero": 0.06, "boss": 0.09, "enemy": 0.045}   # at full strength
+const OUTLINE_WIDTH := {"hero": 0.06, "boss": 0.09, "elite": 0.06, "enemy": 0.045}   # at full strength
 
 static func outline_strength() -> float:
 	if _strength < 0.0:
@@ -961,8 +1237,8 @@ static func outline_strength() -> float:
 ## The hero uses stencil mark 2 and enemies 1, so overlapping hero and enemy outlines both show.
 static var _masks := {}
 static var _stencil_shaders := {}
-static func outline_mat(boss: bool = false, hero: bool = false) -> ShaderMaterial:
-	var key := "hero" if hero else ("boss" if boss else "enemy")
+static func outline_mat(boss: bool = false, hero: bool = false, elite: bool = false) -> ShaderMaterial:
+	var key := "hero" if hero else ("boss" if boss else ("elite" if elite else "enemy"))
 	if not _outlines.has(key):
 		var ref := 2 if hero else 1
 		var m := ShaderMaterial.new()
@@ -997,6 +1273,7 @@ static func _style_outline(key: String) -> void:
 	match key:   # colors from Settings > Visibility (bosses keep their red so they stand apart)
 		"hero": m.set_shader_parameter("color", Settings.get_value("outline_hero"))
 		"boss": m.set_shader_parameter("color", Color(1.0, 0.2, 0.15))
+		"elite": m.set_shader_parameter("color", Color(1.0, 0.75, 0.2))   # elites: gold
 		_: m.set_shader_parameter("color", Settings.get_value("outline_enemy"))
 	m.set_shader_parameter("width", OUTLINE_WIDTH[key] * lerpf(0.3, 1.0, s))
 	m.set_shader_parameter("brightness", lerpf(0.4, 1.0, s))
@@ -1033,7 +1310,7 @@ func _flash(on: bool) -> void:
 		_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_flash_mat.albedo_color = Color(1, 1, 1, 0.75)
-	var rest := outline_mat(is_boss()) if outline_strength() > 0.0 else null
+	var rest := outline_mat(is_boss() or rank == 2, false, rank == 1) if outline_strength() > 0.0 else null
 	for c in visual.find_children("*", "GeometryInstance3D", true, false):
 		c.material_overlay = _flash_mat if on else (rest if c is MeshInstance3D else null)
 	if on:
@@ -1061,7 +1338,7 @@ func die() -> void:
 	Sfx.play("boss_die" if is_boss() else ("hound_die" if kind == "hound" else "enemy_die"))
 	if kind == "bloater":
 		_burst()
-	var boom := is_boss()
+	var boom := is_boss() or rank == 2
 	Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), DungeonTheme.c("hit"),
 		45 if boom else 18, 8.0 if boom else 5.0, 0.2 if boom else 0.1)
 	if boom:
@@ -1075,7 +1352,20 @@ func die() -> void:
 			_drop("xp")
 		_drop("relic")
 		_drop_pouch()   # bosses always drop a spore pouch
+	elif rank == 2:   # mini boss: a rich drop
+		for i in MINI_COINS:
+			_drop("coin")
+		for i in MINI_XP:
+			_drop("xp")
+		_drop("potion")
+		_drop_pouch()
+		var m := get_parent()
+		if title != "" and m != null and m.has_method("_banner"):
+			m._banner("%s is slain!" % title, 2.5)
 	else:
+		if rank == 1:   # elite: a little extra
+			_drop("coin")
+			_drop("xp")
 		var night: bool = get_parent() != null and get_parent().get("is_night") == true
 		for i in randi_range(1, 2) + (1 if night else 0):
 			_drop("coin")
