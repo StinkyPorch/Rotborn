@@ -234,6 +234,7 @@ func _apply_heroes(list: Array) -> void:
 				p.net_puppet = true
 				p.sim_combat = false
 				p.global_position = h[2]
+				p.reset_physics_interpolation()
 				_heroes[peer] = p
 			p.player_name = str(_names.get(peer, ""))   # (the host's "names" event)
 			p.net_pos = h[2]

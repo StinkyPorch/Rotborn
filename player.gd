@@ -200,6 +200,7 @@ var trauma: float = 0.0   # camera shake amount, 0 to 1
 
 func _ready() -> void:
 	add_to_group("player")
+	reset_physics_interpolation.call_deferred()   # (once it's been put in place)
 	collision_layer = HERO_LAYER   # its own layer: heroes pass through each other (co-op)
 	collision_mask = 1 | Ledge.RIM_LAYER   # the world, plus the low wall round the ring's inner edge (enemies pass it)
 	var shape := CollisionShape3D.new()
@@ -232,6 +233,13 @@ func _ready() -> void:
 	cam.fov = BASE_FOV
 	pivot.add_child(cam)
 	cam.current = is_local
+	# Smooth at high refresh rates (2026-12-20): the hero is drawn between physics ticks
+	# (physics interpolation, project.godot), and the camera is placed every rendered frame
+	# from that smoothed position and the current mouse angle (_process -> _update_cam),
+	# not 60 times a second with everything else: that judder read as lag even at 240 fps.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+	cam.top_level = true
+	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
 	if model != null and DungeonTheme.id() == "caverns":   # headlamp
 		var lamp := SpotLight3D.new()
@@ -446,7 +454,7 @@ func _physics_process(delta: float) -> void:
 		var shake := trauma * trauma
 		cam.h_offset = randf_range(-1.0, 1.0) * shake * 0.5
 		cam.v_offset = randf_range(-1.0, 1.0) * shake * 0.5
-		cam.rotation.z = randf_range(-1.0, 1.0) * shake * 0.06
+		_roll = randf_range(-1.0, 1.0) * shake * 0.06
 		var fov_target := BASE_FOV + (12.0 if sliding or _dash_t > 0.0 else 0.0) + (6.0 if rush_time > 0.0 else 0.0)
 		cam.fov = lerpf(cam.fov, fov_target, 8.0 * delta)
 	muzzle.light_energy = maxf(0.0, muzzle.light_energy - delta * 30.0)
@@ -545,6 +553,7 @@ func _physics_process(delta: float) -> void:
 	if global_position.y < -9.0:   # fell through something: put back on the floor (the tunnels go down to -5)
 		var safe := Scenery.FLOOR - 8.0
 		global_position = Vector3(clampf(global_position.x, -safe, safe), 1.0, clampf(global_position.z, -safe, safe))
+		reset_physics_interpolation()
 		velocity = Vector3.ZERO
 	_update_anim(delta, Vector2(velocity.x, velocity.z).length() > 0.8)
 	_clear_wants()
@@ -607,6 +616,7 @@ func place_at(pos: Vector3) -> void:
 	global_position = pos
 	net_pos = pos
 	velocity = Vector3.ZERO
+	reset_physics_interpolation()   # (a jump, not a move: no smoothing across it)
 	if net_puppet and Net.is_host() and net_peer > 1:
 		Net.event_to(net_peer, "warp", [pos])
 
@@ -817,6 +827,23 @@ var _aim_yaw := 0.0
 # behind them at the edge of the map and a wall filled the view as a big black slab.
 const CAM_DIST := 8.0
 var _cam_d := CAM_DIST
+var _roll := 0.0   # camera shake tilt
+
+func _process(_delta: float) -> void:
+	if is_local and cam != null:
+		_update_cam()
+
+## The camera, every rendered frame: from the hero's position as drawn (between physics ticks),
+## turned by the current yaw and pitch (the mouse moves them as it moves), pulled in by walls
+## (_place_camera works _cam_d out each tick). While spectating it trails the pivot instead.
+func _update_cam() -> void:
+	var origin: Vector3
+	if pivot.top_level:
+		origin = pivot.global_position
+	else:
+		origin = get_global_transform_interpolated() * pivot.position
+	var look := Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0.0)), origin)
+	cam.global_transform = look * Transform3D(Basis.from_euler(Vector3(0.0, 0.0, _roll)), Vector3(0, 0, _cam_d))
 func _place_camera(delta: float) -> void:
 	var from := pivot.global_position
 	var back := pivot.global_transform.basis.z.normalized()
@@ -836,7 +863,7 @@ func _place_camera(delta: float) -> void:
 		want = maxf(from.distance_to(hit.position) - 0.4, 0.8)
 	# pull in fast, ease back out
 	_cam_d = want if want < _cam_d else lerpf(_cam_d, want, minf(1.0, delta * 4.0))
-	cam.position = Vector3(0, 0, _cam_d)
+	# (the camera itself is placed every frame in _update_cam)
 
 # Fall damage: dropping more than FALL_SAFE metres (say off the upper ring) hurts,
 # FALL_DMG per metre past that. A jump on flat ground is about 1.7 m, a double jump 3.4 m.

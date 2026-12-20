@@ -33,6 +33,8 @@ static var _enemies: Array = []
 static var _enemies_frame: int = -1
 
 func _ready() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON   # drawn smoothly between ticks
+	reset_physics_interpolation.call_deferred()   # (once it's been put in place: no streak from the origin)
 	var m: MeshInstance3D
 	if hostile and look == "spore":   # spitter's glob: glowing core in a wobbling membrane
 		var col := DungeonTheme.c("enemy_shot")

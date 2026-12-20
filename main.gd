@@ -140,6 +140,10 @@ var dev: Node
 var dev_force_kind := ""   # set by dev_tools.gd: the next round's kind (normal, hounds, swarm, boss, boss2)
 
 func _ready() -> void:
+	# Physics interpolation (project.godot) is for what moves on the physics tick: heroes,
+	# enemies, shots (they turn it on themselves). The map, pickups and effects move every
+	# frame or not at all, so they stay as they are.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	Engine.set_meta("map_offset", 0)   # every run starts on the look picked on the title screen
 	var joined := Net.is_client() and not Net.welcome.is_empty()
 	if joined:   # joining someone's run: their map, as far along as they are
@@ -218,6 +222,7 @@ func swap_local_hero(id: String) -> void:
 	player = _add_hero(true, "")
 	player.global_position = pos
 	player.yaw = yaw
+	player.reset_physics_interpolation()
 	scenery.sanctum.player = player
 	scenery.weather.player = player
 	for mk in _markers:

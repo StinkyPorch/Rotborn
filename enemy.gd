@@ -118,6 +118,8 @@ static var _flash_mat: StandardMaterial3D   # white overlay shown for a moment w
 var _flash_t := 0.0
 
 func _ready() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON   # drawn smoothly between ticks
+	reset_physics_interpolation.call_deferred()   # (once it's been put in place: no streak from the origin)
 	add_to_group("enemies")
 	collision_layer = 2
 	# Crowd: enemies no longer collide with each other in the physics engine

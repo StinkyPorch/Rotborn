@@ -149,3 +149,6 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 
 ## HUD G1 (2026-12-20)
 - Top: one tracker strip (round, enemies left or next-round countdown, run time, a day/night arc with the sun or moon moving across it, the day/night clock and weather, coins, kills). Left: party list of teammates (colour, name, hero, level, health; DOWN with the revive filling in; the one you watch while down is outlined; hidden alone). Bottom centre: your plate with the ability beside it. Boss bar moved under the strip. Check it over a real network game, and at 1080p+.
+
+## Smoothness at high refresh rates (2026-12-20)
+- Physics interpolation is on (project.godot) for heroes, enemies and shots, and the camera is placed every rendered frame from the hero's smoothed position and the current mouse angle (player.gd _update_cam). Before, everything moved 60 times a second, so at 240 Hz three frames in four repeated the last one: it read as lag. Check: does it feel smooth at 144/240 Hz now? Any streaks when enemies spawn or heroes teleport?
