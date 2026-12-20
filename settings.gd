@@ -8,7 +8,25 @@ const PATH := "user://settings.cfg"
 
 const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
 const WINDOW_MODES := ["Windowed", "Fullscreen", "Exclusive fullscreen"]
-const FPS_LIMITS := [30, 60, 90, 120, 144, 165, 240, 0]   # 0 = no limit
+const FPS_LIMITS := [30, 60, 90, 120, 144, 165, 240, 0]   # the old "fps_limit" list; only read to carry old saves over
+## Refresh rate (Hz): the game's frame rate cap. -1 = match the monitor, 0 = no limit.
+## (Godot can't change the monitor's own refresh rate: that's set in the OS display settings.)
+const REFRESH_RATES := [-1, 30, 60, 75, 90, 100, 120, 144, 165, 180, 240, 360, 0]
+const MOUSE_SENS_MIN := 0.1
+const MOUSE_SENS_MAX := 3.0
+static var mouse_sens := 1.0   # cached for player.gd, which reads it on every mouse move
+
+## The monitor's refresh rate in Hz (60 if the system doesn't say)
+static func monitor_hz() -> int:
+	if DisplayServer.get_name() == "headless":
+		return 60
+	var hz := DisplayServer.screen_get_refresh_rate(DisplayServer.window_get_current_screen())
+	return roundi(hz) if hz > 0.0 else 60
+
+## Frames per second the "refresh" setting allows (0 = no limit)
+static func refresh_fps() -> int:
+	var r: int = REFRESH_RATES[clampi(get_value("refresh"), 0, REFRESH_RATES.size() - 1)]
+	return monitor_hz() if r < 0 else r
 const RENDER_SCALES := [0.5, 0.67, 0.75, 0.85, 1.0]        # 3D resolution, lower = faster
 const SHADOW_LEVELS := ["High", "Medium", "Off"]
 const UI_SCALES := [0.8, 0.9, 1.0, 1.15, 1.3, 1.5]   # on top of the automatic window scaling
@@ -45,7 +63,8 @@ const DEFAULTS := {
 	"window_mode": 0,        # index into WINDOW_MODES
 	"resolution": 0,         # index into RESOLUTIONS (used in windowed mode)
 	"vsync": true,
-	"fps_limit": 7,          # index into FPS_LIMITS (7 = no limit)
+	"refresh": 0,            # index into REFRESH_RATES (0 = match the monitor)
+	"mouse_sens": 1.0,       # camera turn speed from the mouse, MOUSE_SENS_MIN..MAX (1 = the old speed)
 	"render_scale": 4,       # index into RENDER_SCALES (4 = 100%)
 	"fancy_fx": true,        # glow, ambient occlusion, volumetric fog (F in game)
 	"shadows": 0,            # index into SHADOW_LEVELS
@@ -80,6 +99,12 @@ static func get_value(key: String) -> Variant:
 	if key == "outline_strength" and not _cfg.has_section_key("settings", key) \
 			and not _cfg.get_value("settings", "outlines", true):
 		return 0.0
+	# the old "FPS limit" setting carries over to the nearest refresh rate entry
+	if key == "refresh" and not _cfg.has_section_key("settings", key) and _cfg.has_section_key("settings", "fps_limit"):
+		var old: int = FPS_LIMITS[clampi(int(_cfg.get_value("settings", "fps_limit")), 0, FPS_LIMITS.size() - 1)]
+		var i := REFRESH_RATES.find(old)
+		if i >= 0:
+			return i
 	return _cfg.get_value("settings", key, DEFAULTS[key])
 
 static func set_value(key: String, value: Variant) -> void:
@@ -103,8 +128,10 @@ static func apply(key: String) -> void:
 				tree.root.content_scale_factor = UI_SCALES[clampi(get_value("ui_scale"), 0, UI_SCALES.size() - 1)]
 		"vsync":
 			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if get_value("vsync") else DisplayServer.VSYNC_DISABLED)
-		"fps_limit":
-			Engine.max_fps = FPS_LIMITS[clampi(get_value("fps_limit"), 0, FPS_LIMITS.size() - 1)]
+		"refresh":
+			Engine.max_fps = refresh_fps()
+		"mouse_sens":
+			mouse_sens = clampf(float(get_value("mouse_sens")), MOUSE_SENS_MIN, MOUSE_SENS_MAX)
 		"render_scale":
 			var tree := Engine.get_main_loop() as SceneTree
 			if tree != null:
@@ -146,3 +173,4 @@ static func _apply_window() -> void:
 			size = size.min(usable.size)   # never bigger than the monitor
 			win.size = size
 			win.position = usable.position + (usable.size - size) / 2
+	Engine.max_fps = refresh_fps()   # "match monitor" follows the screen the window is on

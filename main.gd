@@ -85,29 +85,34 @@ var menus: GameMenus   # title screen, pause menu, settings (menus.gd)
 
 func _ready() -> void:
 	Engine.set_meta("map_offset", 0)   # every run starts on the look picked on the title screen
+	var joined := Net.is_client() and not Net.welcome.is_empty()
+	if joined:   # joining someone's run: their map, as far along as they are
+		map_tier = int(Net.welcome["map_tier"])
+		Engine.set_meta("map_offset", map_tier)
 	for id in MeshyRig.SPECS:   # rig the Meshy enemy models now rather than mid-fight
 		MeshyRig.prewarm(id)
 	randomize()
+	map_seed = int(Net.welcome["seed"]) if joined else randi()
 	_setup_input()
 	Settings.apply_all()
 	scenery = Scenery.new()
 	scenery.fx_on = Settings.get_value("fancy_fx")
 	add_child(scenery)
-	scenery.build()
+	_build_map()
 	# anti-aliasing is set by Settings ("antialias"; default MSAA 4x + FXAA as before)
-	player = Player.new()
-	add_child(player)
-	player.died.connect(_on_died)
-	player.damaged.connect(_on_damaged)
-	player.leveled_up.connect(_on_level_up)
-	player.bonus_picked.connect(_on_bonus)
-	Meta.apply(player)   # upgrades kept between runs (meta.gd)
+	player = _add_hero(true, "")
+	for i in (0 if Net.is_client() else _bot_count()):   # test teammates (player_bot.gd)
+		var ids := Heroes.ids().filter(func(id): return id != player.hero_id)
+		var bot := _add_hero(false, ids[i % ids.size()] if not ids.is_empty() else "")
+		bot.global_position = Vector3(2.5 * (i + 1), 0.5, 1.5)
 	scenery.sanctum.player = player
 	scenery.weather.player = player
 	scenery.weather.roll(false)
+	if joined:
+		scenery.weather.set_current(str(Net.welcome.get("weather", "Clear")))
 	_add_coin_markers()
 	_build_hud()
-	_banner(DungeonTheme.s("title"), 2.5)   # just the map's name (the controls list is in Pause > Controls)
+	_banner_local(DungeonTheme.s("title"), 2.5)   # just the map's name (the controls list is in Pause > Controls)
 	menus = GameMenus.new()
 	add_child(menus)
 	menus.setup(self)
@@ -117,6 +122,52 @@ func _ready() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED   # restart: straight into the run
 	else:
 		menus.show_title()
+	if Net.is_host() or joined:   # online co-op (net.gd): the part of the game that talks to the others
+		start_net()
+		if joined and Net.welcome.get("ledge", false) and scenery.ledge != null:
+			scenery.ledge.unlock()
+
+# ---- Online co-op (step 3) ----
+const NET_WORLD := preload("res://net_world.gd")   # (by path: a new class_name needs the editor to register it)
+var net_world: Node        # net_world.gd while hosting or joined, else null
+var map_seed := 0          # the map's layout comes from this, so a joined player builds the same one
+
+## Build the map from the seed (each new map adds its number), then go back to real dice
+func _build_map() -> void:
+	seed(map_seed + map_tier * 7919)
+	scenery.build()
+	randomize()
+
+## Host: what a joining player needs to build the same map
+func net_welcome_data(_id: int) -> Dictionary:
+	return {"seed": map_seed, "theme": DungeonTheme.base_index(), "map_offset": map_tier, "map_tier": map_tier,
+		"ledge": scenery.ledge != null and scenery.ledge.unlocked, "weather": scenery.weather.current}
+
+## Hosting or joined: start the part of the game that talks to the other players (also from
+## the title screen's Host button, after this run was already built)
+func start_net() -> void:
+	if net_world != null or not Net.online():
+		return
+	player.net_peer = Net.my_id()
+	player.sim_combat = not Net.is_client()
+	for i in players.size():
+		if not players[i].is_local and players[i].net_peer == 0:   # test bots
+			players[i].net_peer = 100 + i
+	net_world = NET_WORLD.new()
+	net_world.main = self
+	add_child(net_world)
+	net_world.start.call_deferred()   # (once this scene is the current one)
+
+## A hero left the run (its player disconnected)
+func remove_hero(p: Player) -> void:
+	players.erase(p)
+	if scenery.sanctum.player == p:
+		scenery.sanctum.player = player
+	p.queue_free()
+
+## A joined player's hero on the host: moved by its player, fighting here
+func is_remote(p: Player) -> bool:
+	return p != null and p.net_puppet and p.net_peer > 1
 
 func _setup_input() -> void:
 	# action name: list of keys that trigger it
@@ -188,20 +239,97 @@ const PADS := {
 }
 
 # ---------------- Rounds ----------------
+# ---------------- Heroes (co-op step 1, see COOP_PLAN.md) ----------------
+# `player` is always your own hero (camera, HUD, prompts, shop). `players` is every hero in
+# the run, yours first. For now the others can only be test bots.
+var players: Array[Player] = []
+const BOT_SCRIPT := preload("res://player_bot.gd")   # (by path: a new class_name needs the editor to register it)
+
+## bot: give a hero that isn't yours a test bot to drive it (false: the network drives it).
+## meta_levels: a joined player's own between-run upgrades (null: this computer's)
+func _add_hero(local: bool, hero_id: String, bot: bool = true, meta_levels = null) -> Player:
+	var p := Player.new()
+	p.is_local = local
+	p.hero_override = hero_id
+	add_child(p)
+	players.append(p)
+	p.died.connect(_on_hero_down.bind(p))
+	p.leveled_up.connect(_on_level_up.bind(p))
+	p.bonus_picked.connect(_on_bonus.bind(p))
+	if local:
+		p.damaged.connect(_on_damaged)
+	elif bot:
+		var b = BOT_SCRIPT.new()
+		b.hero = p
+		b.leader = player
+		p.add_child(b)
+		if Net.online():
+			p.net_peer = 100 + players.size()
+	Meta.apply(p, meta_levels)   # upgrades kept between runs (meta.gd)
+	return p
+
+## Test bots: run the game with  -- --bots=N  (N = 1 to 3) after Godot's own arguments
+func _bot_count() -> int:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--bots="):
+			return clampi(a.trim_prefix("--bots=").to_int(), 0, 3)
+	return 0
+
+## A hero went down. The run only ends when every hero is down; anyone still down gets back
+## up when the round is cleared (_round_clear).
+func _on_hero_down(p: Player) -> void:
+	if not Player.living(get_tree()).is_empty():
+		var mine := "You're down!\nYou'll get back up when the round is cleared."
+		var theirs := "%s is down!" % p.hero_name
+		if p.is_local:
+			_banner_local(mine, 4.0)
+		else:
+			_banner_local(theirs, 2.5)
+		if Net.is_host():   # the same news on joined players' screens
+			var who := p.net_peer if is_remote(p) else 1
+			if who > 1:
+				Net.event_to(who, "banner", [mine, 4.0])
+			Net.event_others(who, "banner", [theirs, 2.5])
+		return
+	_on_died()
+
+## The hero to put things in front of (the hound chest): yours, or a teammate still standing
+func _lead_hero() -> Player:
+	if not player.is_dead:
+		return player
+	var team := Player.living(get_tree())
+	return team[0] if not team.is_empty() else player
+
+func _team_kills() -> int:
+	var n := 0
+	for p in players:
+		n += p.kills
+	return n
+
 func _process(delta: float) -> void:
+	if Net.is_client():   # joined: the host runs the rounds, the clock and the drops
+		banner_t -= delta
+		if banner_t <= 0.0 and _banner_on:
+			_banner_on = false
+			hud.show_banner("")
+		_update_menu_hold(delta)
+		_update_hud()
+		return
 	if not game_over:
 		elapsed += delta
 		_update_day(delta)
 		_check_ledge()
 		banner_t -= delta
-		if banner_t <= 0.0 and center_label.text != "":
-			center_label.text = ""
+		if banner_t <= 0.0 and _banner_on:
+			_banner_on = false
+			hud.show_banner("")
 		if round_active:
 			_update_round(delta)
 		else:
 			intermission -= delta
 			if intermission <= 0.0:
 				_start_round()
+	_update_menu_hold(delta)
 	_update_hud()
 
 func _update_day(delta: float) -> void:
@@ -209,6 +337,23 @@ func _update_day(delta: float) -> void:
 	if clock >= DAY_LEN + NIGHT_LEN:
 		clock -= DAY_LEN + NIGHT_LEN
 		day_num += 1
+	_apply_daylight()
+	var night := clock >= DAY_LEN
+	if night != is_night:
+		is_night = night
+		var w := scenery.weather.roll(night)
+		if Net.is_host():
+			Net.event_all("weather", [w])
+		var line: String = {"Mist": "A mist rolls in.", "Dripping rain": "Water drips from the ceiling.",
+			"Spore drift": "Spores drift up from the moss.", "Glowfall": "Glowing spores drift down."}.get(w, "")
+		if night:
+			line = ("An aurora ripples overhead. " + line).strip_edges()
+		if not (round_active and round_kind == "boss"):
+			_banner(("Night falls. The spores wake: more enemies, double coins." if night else "Dawn. Light seeps back through the cracks.")
+				+ ("\n" + line if line != "" else ""), 3.0)
+
+## The light for the time of day (joined players call this with the host's clock)
+func _apply_daylight() -> void:
 	# daylight: 1 through the day, fades down at dusk, 0 at night, fades up before dawn
 	var d := 1.0
 	if clock >= DAY_LEN - DUSK_LEN and clock < DAY_LEN:
@@ -218,17 +363,6 @@ func _update_day(delta: float) -> void:
 		d = 0.0 if into < NIGHT_LEN - DUSK_LEN else (into - (NIGHT_LEN - DUSK_LEN)) / DUSK_LEN
 	d = smoothstep(0.0, 1.0, d)
 	scenery.set_daylight(d)
-	var night := clock >= DAY_LEN
-	if night != is_night:
-		is_night = night
-		var w := scenery.weather.roll(night)
-		var line: String = {"Mist": "A mist rolls in.", "Dripping rain": "Water drips from the ceiling.",
-			"Spore drift": "Spores drift up from the moss.", "Glowfall": "Glowing spores drift down."}.get(w, "")
-		if night:
-			line = ("An aurora ripples overhead. " + line).strip_edges()
-		if not (round_active and round_kind == "boss"):
-			_banner(("Night falls. The spores wake: more enemies, double coins." if night else "Dawn. Light seeps back through the cracks.")
-				+ ("\n" + line if line != "" else ""), 3.0)
 
 ## "DAY 1:20" / "NIGHT 0:45": time left in the current phase, for the HUD
 func day_text() -> String:
@@ -242,6 +376,8 @@ func _teleport() -> void:
 		return
 	map_tier += 1
 	Engine.set_meta("map_offset", map_tier)
+	if Net.is_host():   # joined players build the same new map
+		Net.event_all("teleport", [map_tier])
 	for g in ["enemies", "pickups", "pouches"]:
 		for n in get_tree().get_nodes_in_group(g):
 			n.queue_free()
@@ -259,18 +395,23 @@ func _teleport() -> void:
 	scenery.fx_on = Settings.get_value("fancy_fx")
 	add_child(scenery)
 	move_child(scenery, 0)
-	scenery.build()
+	_build_map()
 	scenery.sanctum.player = player
 	scenery.weather.player = player
-	scenery.weather.roll(is_night)
+	var w := scenery.weather.roll(is_night)
+	if Net.is_host():
+		Net.event_all("weather", [w])
 	scenery.daylight = -1.0
 	_add_coin_markers()
-	player.global_position = Vector3(0, 0.5, 0)
-	player.velocity = Vector3.ZERO
-	player.invuln = 2.0
-	Fx.shockwave(self, Vector3(0, 0.1, 0), 8.0, DungeonTheme.c("light"))
+	for i in players.size():   # everyone lands together in the middle of the new map
+		var p := players[i]
+		if not (Net.is_client() and p.net_puppet):   # (others' heroes are placed by their own players)
+			p.place_at(Vector3(2.5 * i, 0.5, 0))
+		p.invuln = 2.0
+	if not Net.is_client():   # (a joined screen gets these from the host)
+		Fx.shockwave(self, Vector3(0, 0.1, 0), 8.0, DungeonTheme.c("light"))
+		Sfx.play("mega")
 	player.add_trauma(0.5)
-	Sfx.play("mega")
 	_banner("You fall deeper: %s\nMap %d. Enemies hit %d%% harder and have %d%% more health." % [
 		DungeonTheme.s("title"), map_tier + 1, roundi((pow(MAP_DMG, map_tier) - 1.0) * 100.0), roundi((pow(MAP_HP, map_tier) - 1.0) * 100.0)], 5.0)
 
@@ -281,7 +422,7 @@ func _round_count() -> int:
 		n = int(base * 1.3)
 	elif round_kind == "boss":
 		n = maxi(3, int(base * 0.3))   # only a few grunts so the boss is the main event
-	return n
+	return int(n * _team(TEAM_COUNT))
 
 func _start_round() -> void:
 	round_num += 1
@@ -304,7 +445,8 @@ func _start_round() -> void:
 			_banner("Round %d: %s!\nFast but fragile. Clear them for a treasure chest." % [round_num, DungeonTheme.s("hounds")], 3.5)
 		"boss":
 			Sfx.play("boss_roar")
-			player.add_trauma(0.6)
+			for p in players:
+				p.add_trauma(0.6)
 			var second := round_num % BOSS2_EVERY == 0
 			var bname: String = Enemy.boss2_name() if second else DungeonTheme.s("boss")
 			boss_title = bname
@@ -348,11 +490,12 @@ func _pick_normal_kind() -> String:
 	return "grunt"
 
 func _alive_cap() -> int:
+	var t: float = _team(TEAM_COUNT)
 	if round_kind == "hounds":
-		return 16
+		return int(16 * t)
 	if round_kind == "boss":
-		return 5   # boss counts as one
-	return mini(6 + round_num * 2, CROWD_CAP)   # Crowd: was mini(6 + round_num, 30)
+		return int(4 * t) + 1   # boss counts as one
+	return mini(int((6 + round_num * 2) * t), CROWD_CAP)   # Crowd: was mini(6 + round_num, 30)
 
 func _spawn_interval() -> float:
 	if round_kind == "hounds":
@@ -369,6 +512,9 @@ func _round_clear() -> void:
 	Sfx.play("round_clear")
 	for p in get_tree().get_nodes_in_group("pickups"):
 		p.attracted = true   # leftover loot flies to you
+	for p in players:   # heroes who went down get back up
+		if p.is_dead:
+			p.revive(0.5)
 	if round_kind == "boss":
 		for e in get_tree().get_nodes_in_group("enemies"):
 			e.remove_from_group("enemies")
@@ -378,7 +524,8 @@ func _round_clear() -> void:
 			intermission = 7.0
 			get_tree().create_timer(3.0, false).timeout.connect(_teleport)
 	elif round_kind == "hounds":
-		_spawn_pickup("chest", player.global_position + Basis(Vector3.UP, player.yaw) * Vector3(0, 1.2, -3.0))
+		var lead := _lead_hero()
+		_spawn_pickup("chest", lead.global_position + Basis(Vector3.UP, lead.yaw) * Vector3(0, 1.2, -3.0))
 		_banner("Hound round cleared! Grab the treasure chest.", 3.0)
 	else:
 		_banner("Round %d cleared" % round_num, 2.0)
@@ -386,8 +533,7 @@ func _round_clear() -> void:
 func _spawn_pickup(kind: String, pos: Vector3) -> void:
 	var p := Pickup.new()
 	p.kind = kind
-	p.player = player
-	add_child(p)
+	add_child(p)   # (it flies to the nearest hero by itself)
 	p.global_position = pos
 
 func _spot_is_clear(pos: Vector3, margin: float = 1.2) -> bool:
@@ -404,7 +550,20 @@ func _difficulty(boss_kind: bool) -> Vector3:
 		hp = pow(MAP_HP, map_tier)   # boss health already grows per round (BOSS_HP_PER_ROUND)
 	var spd := minf(1.0 + SPEED_PER_ROUND * r, SPEED_ROUND_CAP) * pow(MAP_SPEED, map_tier)
 	var dmg := (1.0 + DMG_PER_ROUND * r) * pow(MAP_DMG, map_tier)
-	return Vector3(hp, spd, dmg)
+	return Vector3(hp * _team(TEAM_HP), spd, dmg)
+
+# Co-op: more heroes, more and tougher enemies. Index = heroes in the run - 1. First guesses.
+const TEAM_COUNT := [1.0, 1.6, 2.1, 2.6]   # enemies per round and alive at once
+const TEAM_HP := [1.0, 1.3, 1.45, 1.6]     # enemy health (bosses too)
+func _team(table: Array) -> float:
+	return table[clampi(players.size(), 1, table.size()) - 1]
+
+## No hero standing within dist of pos (heroes who are down don't count)
+func _clear_of_heroes(pos: Vector3, dist: float) -> bool:
+	for p in Player.living(get_tree()):
+		if pos.distance_to(p.global_position) < dist:
+			return false
+	return true
 
 func _spawn_enemy(kind: String) -> Enemy:
 	var pos := Vector3.ZERO
@@ -413,22 +572,25 @@ func _spawn_enemy(kind: String) -> Enemy:
 	var dist_min := 18.0 if big else 22.0
 	# Once the upper ring is open, about a third of the small fry come in up there
 	var on_ring: bool = not big and Ledge.current != null and Ledge.current.unlocked and randf() < 0.33
+	# ground spawns come in round one hero picked at random (round you, when you're alone)
+	var team := Player.living(get_tree())
+	var anchor: Vector3 = team.pick_random().global_position if not team.is_empty() else player.global_position
 	for attempt in 20:   # keep trying until the spot isn't inside a pillar
 		if on_ring:
 			var side := randi() % 4
 			pos = Ledge.side_point(side, randf_range(-Scenery.ARENA + 3.0, Scenery.ARENA - 3.0),
 				randf_range(2.5, 8.0), Scenery.RING_H + 0.3)   # depth past the cliff edge: the walkway, clear of the outer-wall rock (Scenery.RING_CLEAR)
-			if pos.distance_to(player.global_position) > dist_min:
+			if _clear_of_heroes(pos, dist_min):
 				ok = true
 				break
 			continue
 		var ang := randf() * TAU
 		var r := randf_range(dist_min, dist_min + 8.0)
-		pos = Vector3(player.global_position.x, 0.0, player.global_position.z) + Vector3(cos(ang) * r, 0.3, sin(ang) * r)
+		pos = Vector3(anchor.x, 0.0, anchor.z) + Vector3(cos(ang) * r, 0.3, sin(ang) * r)
 		# ground floor only: the ring band (FLOOR..ARENA) is solid rock down here
 		pos.x = clampf(pos.x, -Scenery.FLOOR + 3.0, Scenery.FLOOR - 3.0)
 		pos.z = clampf(pos.z, -Scenery.FLOOR + 3.0, Scenery.FLOOR - 3.0)
-		if _spot_is_clear(pos, 2.6 if big else 1.2):   # a boss is 3 m across
+		if _spot_is_clear(pos, 2.6 if big else 1.2) and _clear_of_heroes(pos, dist_min * 0.6):   # a boss is 3 m across
 			ok = true
 			break
 	if not ok and not big:
@@ -437,12 +599,12 @@ func _spawn_enemy(kind: String) -> Enemy:
 		# last random spot tried, which could be inside a pillar or the sealed room)
 		for attempt in 200:
 			var p2 := Vector3(randf_range(-Scenery.FLOOR + 5.0, Scenery.FLOOR - 5.0), 0.3, randf_range(-Scenery.FLOOR + 5.0, Scenery.FLOOR - 5.0))
-			if _spot_is_clear(p2, 2.6) and p2.distance_to(player.global_position) > 12.0:
+			if _spot_is_clear(p2, 2.6) and _clear_of_heroes(p2, 12.0):
 				pos = p2
 				break
 	var e := Enemy.new()
 	e.kind = kind
-	e.target = player
+	e.target = Player.nearest_living(get_tree(), pos)
 	match kind:
 		"hound":
 			e.hp = 1.0 + round_num * 0.15
@@ -477,9 +639,18 @@ func _spawn_enemy(kind: String) -> Enemy:
 	return e
 
 # ---------------- HUD ----------------
+var _banner_on := false
+## A message across the top of the screen. Hosting, the joined players see it too.
 func _banner(text: String, secs: float) -> void:
-	if center_label != null:
-		center_label.text = text
+	_banner_local(text, secs)
+	if Net.is_host():
+		Net.event_all("banner", [text, secs])
+
+## Only on this screen
+func _banner_local(text: String, secs: float) -> void:
+	if hud != null:
+		hud.show_banner(text)
+		_banner_on = text != ""
 	banner_t = secs
 
 func _build_hud() -> void:
@@ -503,7 +674,10 @@ func _on_damaged() -> void:
 
 func _on_died() -> void:
 	game_over = true
-	Sfx.play("game_over")
+	if Net.is_host():   # everyone's run ends (each player keeps their own scores and spores)
+		Net.event_all("over")
+	if not Net.is_client():   # (a joined screen hears the host's)
+		Sfx.play("game_over")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var t := int(elapsed)
 	var place := HighScores.submit({"round": round_num, "kills": player.kills, "level": player.level,
@@ -511,8 +685,7 @@ func _on_died() -> void:
 	Heroes.record_run(round_num, player.kills, player.bosses_killed, player.coins)
 	var earned := Meta.reward(round_num, player.kills)
 	Meta.add_spores(earned)
-	center_label.text = ""
-	banner_t = 0.0
+	_banner_local("", 0.0)
 	# the end-of-run screen (run_end.gd)
 	var screen := RunEnd.new()
 	screen.accent = DungeonTheme.c("light")
@@ -520,6 +693,9 @@ func _on_died() -> void:
 	screen.bold = hud.bold
 	hud.root.add_child(screen)
 	screen.play_again.connect(func():
+		if Net.is_client():   # the host starts the next run; it loads here on its own
+			_banner_local("Waiting for the host to start the next run...", 600.0)
+			return
 		Engine.set_meta("skip_title", true)
 		Engine.time_scale = 1.0
 		get_tree().reload_current_scene())
@@ -541,10 +717,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F:
 		scenery.toggle_fx()
 		Settings.set_value("fancy_fx", scenery.fx_on)
-	elif not game_over and not menu.visible and event.is_action_pressed("interact"):
+	elif not game_over and not menu.visible and not menus.is_open() and event.is_action_pressed("interact"):
 		_interact()
 	elif game_over and (event.is_action_pressed("restart") or event.is_action_pressed("pause")):
-		get_tree().reload_current_scene()
+		if not Net.is_client():   # (joined: the host starts the next run)
+			get_tree().reload_current_scene()
 	elif event is InputEventMouseButton and event.pressed and not game_over and not menu.visible and not menus.is_open():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -566,6 +743,8 @@ func _add_coin_markers() -> void:
 	door.ring_radius = 2.2
 	door.tag_height = Sanctum.WALL_H + 1.6
 	door.info = func():
+		if not is_instance_valid(s) or not s.is_inside_tree():
+			return ["", -1]   # (its map is being swapped for a new one)
 		if s.sealed:
 			return ["Unseal the %s (E)" % Sanctum.room_name(), Sanctum.UNSEAL_COST]
 		if s.boss_lock:
@@ -581,16 +760,19 @@ func _add_coin_markers() -> void:
 		for i in 4:
 			var foot := CoinMarker.new()
 			foot.player = player
-			foot.ring_radius = 2.6
+			foot.ring_radius = 2.0   # on the landing at the ramp top, in front of the rubble
 			foot.info = func():
 				return ["", -1] if lg.unlocked else ["Upper ring", Ledge.UNLOCK_COST]
 			add_child(foot)
 			_markers.append(foot)
-			foot.global_position = lg.foot_of(i)
+			foot.global_position = lg.gate_of(i)
 
-func _near_altar() -> bool:
-	var p := player.global_position
-	return Vector2(p.x - ALTAR_POS.x, p.z - ALTAR_POS.z).length() < ALTAR_RANGE
+# Interaction for any hero p (yours by default). A joined player's E press reaches the host
+# as a request (net_world.gd) and runs here for their hero; their altar shop opens on their
+# own screen, and only the purchases go to the host.
+func _near_altar(p: Player = null) -> bool:
+	var at := (p if p != null else player).global_position
+	return Vector2(at.x - ALTAR_POS.x, at.z - ALTAR_POS.z).length() < ALTAR_RANGE
 
 func _current_prompt() -> String:
 	var s := scenery.sanctum.prompt()
@@ -601,16 +783,18 @@ func _current_prompt() -> String:
 	if _near_altar():
 		return "Press {key} to use the altar"
 	if _near_ledge():
-		return "Press {key} to open the upper ring  [Cost: %d]\nor free at %d kills (%d/%d)" % [Ledge.UNLOCK_COST, Ledge.FREE_AT_KILLS, player.kills, Ledge.FREE_AT_KILLS]
+		return "Press {key} to open the upper ring  [Cost: %d]\nor free at %d kills (%d/%d)" % [Ledge.UNLOCK_COST, Ledge.FREE_AT_KILLS, _team_kills(), Ledge.FREE_AT_KILLS]
 	return ""
 
-func _near_ledge() -> bool:
+func _near_ledge(p: Player = null) -> bool:
 	var lg := scenery.ledge
-	return lg != null and not lg.unlocked and lg.near_foot(player.global_position)
+	return lg != null and not lg.unlocked and lg.near_gate((p if p != null else player).global_position)
 
 func _open_ledge(paid: bool) -> void:
 	if scenery.ledge == null or not scenery.ledge.unlock():
 		return
+	if Net.is_host():
+		Net.event_all("ledge")
 	Sfx.play("mega")
 	_banner(("The upper ring is open." if paid else "%d kills: the upper ring opens on its own." % Ledge.FREE_AT_KILLS)
 		+ "\nHigh ground: +%d%% damage up on the ring. Mind the drop." % roundi((Ledge.HIGH_GROUND_DMG - 1.0) * 100.0), 4.0)
@@ -618,72 +802,95 @@ func _open_ledge(paid: bool) -> void:
 ## Free unlock once you have enough kills (checked from _process)
 func _check_ledge() -> void:
 	var lg := scenery.ledge
-	if lg != null and not lg.unlocked and player.kills >= Ledge.FREE_AT_KILLS:
+	if lg != null and not lg.unlocked and _team_kills() >= Ledge.FREE_AT_KILLS:   # the whole team's kills
 		_open_ledge(false)
 
 func _interact() -> void:
+	if Net.is_client():
+		if scenery.sanctum.prompt() == "" and _near_pouch() == null and _near_altar():
+			_queue_menu("shop")   # the shop opens here; what you buy is sent to the host
+		else:
+			Net.request("interact")
+		return
+	interact_for(player)
+
+## Hero p pressed interact (E / X)
+func interact_for(p: Player) -> void:
 	var sanctum := scenery.sanctum
-	if sanctum.prompt() != "":
+	if sanctum.prompt_for(p) != "":
 		var was_sealed := sanctum.sealed
-		if sanctum.interact():
+		if sanctum.interact_for(p):
 			if was_sealed:
 				_banner("The %s is open.\nStand inside to heal. Press E at the door to drop the %s." % [Sanctum.room_name(), Sanctum.gate_name()], 4.0)
 		else:
-			Sfx.play("hurt", -8.0, 1.5)   # can't afford it (or standing in the doorway)
+			_sound_for(p, "hurt", -8.0, 1.5)   # can't afford it (or standing in the doorway)
 		return
-	var pouch := _near_pouch()
+	var pouch := _near_pouch(p)
 	if pouch != null:
-		_open_pouch(pouch)
+		_open_pouch(pouch, p)
 		return
-	if _near_altar():
-		_queue_menu("shop")
+	if _near_altar(p):
+		if p.is_local:
+			_queue_menu("shop")
 		return
-	if _near_ledge():
-		if player.coins >= Ledge.UNLOCK_COST:
-			player.coins -= Ledge.UNLOCK_COST
+	if _near_ledge(p):
+		if p.coins >= Ledge.UNLOCK_COST:
+			p.coins -= Ledge.UNLOCK_COST
 			_open_ledge(true)
 		else:
-			Sfx.play("hurt", -8.0, 1.5)
+			_sound_for(p, "hurt", -8.0, 1.5)
+
+## A sound only hero p's player hears (yours here, or on a joined player's screen)
+func _sound_for(p: Player, sound: String, db: float = 0.0, pitch: float = 1.0) -> void:
+	if p.is_local:
+		Net.quiet = true
+		Sfx.play(sound, db, pitch)
+		Net.quiet = false
+	elif is_remote(p):
+		Net.event_to(p.net_peer, "sound", [sound, db, pitch], false)
 
 # ---------------- Loot: spore pouches (spore_pouch.gd has the drop table) ----------------
-func _near_pouch() -> SporePouch:
+func _near_pouch(who: Player = null) -> SporePouch:
+	var at := (who if who != null else player).global_position
 	var best: SporePouch = null
 	var best_d := INF
 	for p in get_tree().get_nodes_in_group("pouches"):
-		var d: float = p.global_position.distance_squared_to(player.global_position)
-		if d < best_d and p.in_reach(player.global_position):
+		var d: float = p.global_position.distance_squared_to(at)
+		if d < best_d and p.in_reach(at):
 			best = p
 			best_d = d
 	return best
 
-func _open_pouch(p: SporePouch) -> void:
+func _open_pouch(p: SporePouch, who: Player = null) -> void:
+	if who == null:
+		who = player
 	var res := p.burst()
 	var at := p.global_position + Vector3(0, 1.5, 0)
 	var col: Color = SporePouch.RARITY[res]
 	match res:
-		"coins":   # a spray of coins that fly straight to you
+		"coins":   # a spray of coins that fly straight to whoever opened it
 			var n := randi_range(6, 14) + round_num / 3
 			for i in n:
 				var c := Pickup.new()
 				c.kind = "coin"
-				c.player = player
+				c.player = who
 				c.attracted = true
 				add_child(c)
 				c.global_position = p.global_position + Vector3(randf_range(-1.2, 1.2), randf_range(0.6, 2.0), randf_range(-1.2, 1.2))
-			Fx.popup(self, at, "+%d coins" % (n * player.coin_mult), DungeonTheme.c("coin"), 52, 0.8)
+			Fx.popup(self, at, "+%d coins" % (n * who.coin_mult), DungeonTheme.c("coin"), 52, 0.8)
 		"heal":
-			var amount := player.max_hp * SporePouch.HEAL_FRAC
-			player.hp = minf(player.max_hp, player.hp + amount)
+			var amount := who.max_hp * SporePouch.HEAL_FRAC
+			who.hp = minf(who.max_hp, who.hp + amount)
 			Sfx.play("powerup")
-			Fx.burst(self, player.global_position + Vector3(0, 1.0, 0), col, 16, 3.0, 0.08)
+			Fx.burst(self, who.global_position + Vector3(0, 1.0, 0), col, 16, 3.0, 0.08)
 			Fx.popup(self, at, "Healing spores  +%d" % roundi(amount), col, 52, 0.8)
 		"upgrade":
 			Sfx.play("mega")
 			Fx.popup(self, at, "FREE UPGRADE", col, 60, 0.8)
-			_queue_menu("pouch")
+			_offer(who, "pouch")
 		_:   # one of the timed spore buffs
 			var b: Dictionary = SporePouch.BUFFS[res]
-			player.add_spore_buff(res, SporePouch.BUFF_TIME)
+			who.add_spore_buff(res, SporePouch.BUFF_TIME)
 			Sfx.play("powerup")
 			Fx.popup(self, at, "%s\n%s, %ds" % [b["name"], b["desc"], int(SporePouch.BUFF_TIME)], col, 52, 1.2)
 
@@ -704,55 +911,138 @@ func _build_shop() -> void:
 		[["Leave", _close_current_menu, false]])
 
 func _buy_heal() -> void:
-	if player.coins < SHOP_HEAL_COST:
-		return
-	player.coins -= SHOP_HEAL_COST
-	player.hp = minf(player.max_hp, player.hp + SHOP_HEAL_AMOUNT)
-	Sfx.play("powerup")
-	_rebuild_menu()
+	if _buy("heal"):
+		_rebuild_menu()
 
 func _buy_rush() -> void:
-	if player.coins < SHOP_RUSH_COST:
-		return
-	player.coins -= SHOP_RUSH_COST
-	player.rush_time = 8.0
-	Sfx.play("powerup")
-	_rebuild_menu()
+	if _buy("rush"):
+		_rebuild_menu()
 
 func _buy_blessing() -> void:
-	var cost := _bless_cost()
+	if _buy("blessing"):
+		pending[0] = "blessing"   # the shop turns into an upgrade pick
+		_roll_choices()
+		_rebuild_menu()
+
+## Your purchase at the altar. Joined, it's sent to the host (your coins there pay for it)
+## and the coins come off here until the host's next report.
+func _buy(what: String) -> bool:
+	var cost: int = {"heal": SHOP_HEAL_COST, "rush": SHOP_RUSH_COST, "blessing": _bless_cost()}[what]
 	if player.coins < cost:
-		return
-	player.coins -= cost
-	blessings_bought += 1
-	Sfx.play("mega")
-	pending[0] = "blessing"   # the shop turns into an upgrade pick
-	_roll_choices()
-	_rebuild_menu()
+		return false
+	if Net.is_client():
+		Net.request("buy", [what])
+		player.coins -= cost
+		Sfx.play("mega" if what == "blessing" else "powerup")
+		return true
+	return buy_for(player, what)
+
+## Hero p buys from the altar (the host runs this for everyone)
+func buy_for(p: Player, what: String) -> bool:
+	match what:
+		"heal":
+			if p.coins < SHOP_HEAL_COST:
+				return false
+			p.coins -= SHOP_HEAL_COST
+			p.hp = minf(p.max_hp, p.hp + SHOP_HEAL_AMOUNT)
+			_sound_for(p, "powerup")
+		"rush":
+			if p.coins < SHOP_RUSH_COST:
+				return false
+			p.coins -= SHOP_RUSH_COST
+			p.rush_time = 8.0
+			_sound_for(p, "powerup")
+		"blessing":
+			var cost := _bless_cost()
+			if p.coins < cost:
+				return false
+			p.coins -= cost
+			blessings_bought += 1
+			_sound_for(p, "mega")
+		_:
+			return false
+	return true
 
 const MILESTONE_EVERY := 5   # levels 5, 10, 15... get a milestone pick instead of a normal one
 
-func _on_level_up() -> void:
-	_queue_menu("milestone" if player.level % MILESTONE_EVERY == 0 else "level")
+func _on_level_up(p: Player) -> void:
+	_offer(p, "milestone" if p.level % MILESTONE_EVERY == 0 else "level")
 
-func _on_bonus(kind: String) -> void:
-	_queue_menu("relic" if kind == "relic" else "chest")
+func _on_bonus(kind: String, p: Player) -> void:
+	_offer(p, "relic" if kind == "relic" else "chest")
+
+## Hero p gets an upgrade pick: your cards here; a joined player's open on their screen (and
+## their hero is kept safe for the first MENU_GRACE seconds, as yours is); a bot picks at random
+func _offer(p: Player, kind: String) -> void:
+	if p.is_local:
+		_queue_menu(kind)
+	elif is_remote(p):
+		Net.event_to(p.net_peer, "menu", [kind])
+		p.invuln = maxf(p.invuln, MENU_GRACE)
+	else:
+		_auto_pick(p, kind)
+
+## A teammate's upgrade. A test bot takes one of its three at random; over the network (step 3
+## of COOP_PLAN.md) the three names go to that player's screen and their pick comes back.
+func _auto_pick(p: Player, kind: String) -> void:
+	var names := _roll_names(kind, p)
+	if not names.is_empty():
+		_apply_pick(p, kind, names.pick_random())
+
+## The list a pick comes from: relics, milestones, or the normal list (level-ups, chests,
+## spore pouches and altar blessings), built for hero p.
+func _pool(kind: String, p: Player) -> Array:
+	return _epic_pool(p) if kind == "relic" else (_milestone_pool(p) if kind == "milestone" else _upgrade_pool(p))
+
+## Three choices for hero p, by name (names are unique within a list)
+func _roll_names(kind: String, p: Player) -> Array:
+	var pool := _pool(kind, p)
+	pool.shuffle()
+	return pool.slice(0, 3).map(func(ch): return ch["name"])
+
+## Give hero p the upgrade with this name. It's looked up again in p's own list, so a pick
+## that arrives as a name (from a bot now, over the network later) works the same as a click.
+func _apply_pick(p: Player, kind: String, upgrade_name: String) -> bool:
+	for ch in _pool(kind, p):
+		if ch["name"] == upgrade_name:
+			ch["apply"].call()
+			return true
+	return false
+
+# ---- Pausing (co-op step 2) ----
+# Alone, menus pause the game as they always have. With teammates the fight goes on: your
+# cards open on your screen only, your hero stands still while any menu is open, and an
+# upgrade pick keeps you safe for its first MENU_GRACE seconds (not the shop or pause menu).
+const MENU_GRACE := 4.0
+var _menu_grace := 0.0
+
+func can_pause() -> bool:
+	return players.size() <= 1 and not Net.online()   # (online someone can join any time)
 
 func _queue_menu(kind: String) -> void:
 	pending.append(kind)
 	if not menu.visible:
+		_menu_grace = 0.0 if kind == "shop" else MENU_GRACE
 		_show_menu()
 
 func _show_menu() -> void:
-	get_tree().paused = true
+	if can_pause():
+		get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if pending[0] != "shop":
 		_roll_choices()
 	_rebuild_menu()
 	menu.show()
 
+## Your hero, while a menu is open in co-op: hold still, and stay safe for the grace time
+func _update_menu_hold(delta: float) -> void:
+	player.input_blocked = menu.visible or menus.is_open()
+	if menu.visible and _menu_grace > 0.0 and not can_pause():
+		_menu_grace -= delta
+		player.invuln = maxf(player.invuln, 0.1)
+
 func _roll_choices() -> void:
-	var pool := _epic_pool() if pending[0] == "relic" else (_milestone_pool() if pending[0] == "milestone" else _upgrade_pool())
+	var pool := _pool(pending[0], player)
 	pool.shuffle()
 	choices = pool.slice(0, 3)
 
@@ -791,6 +1081,8 @@ func _rebuild_menu() -> void:
 			tag = "blessing"
 		_:
 			title = "LEVEL %d" % player.level
+	if not can_pause():
+		sub += "  The fight goes on while you choose!"
 	var cards: Array = []
 	for ch in choices:
 		cards.append({"name": ch["name"], "desc": ch["desc"], "tag": ch.get("tag", tag), "icon": ch.get("icon", "star"),
@@ -799,7 +1091,10 @@ func _rebuild_menu() -> void:
 		[["Reroll (%d coins)" % REROLL_COST, _on_reroll, player.coins < REROLL_COST]])
 
 func _on_pick(ch: Dictionary) -> void:
-	ch["apply"].call()
+	if Net.is_client():   # the host gives it to your hero there
+		Net.request("pick", [pending[0], ch["name"]])
+	else:
+		_apply_pick(player, pending[0], ch["name"])
 	Sfx.play("pick")
 	_close_current_menu()
 
@@ -809,145 +1104,154 @@ func _close_current_menu() -> void:
 		_show_menu()
 	else:
 		menu.hide()
-		get_tree().paused = false
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		_menu_grace = 0.0
+		if not menus.is_open():   # (the pause menu may be open on top)
+			get_tree().paused = false
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+## A joined player rerolled their cards (the host takes the coins)
+func reroll_for(p: Player) -> void:
+	if p.coins >= REROLL_COST:
+		p.coins -= REROLL_COST
 
 func _on_reroll() -> void:
 	if player.coins < REROLL_COST:
 		return
 	player.coins -= REROLL_COST
+	if Net.is_client():   # the host takes the coins there
+		Net.request("reroll")
 	_roll_choices()
 	_rebuild_menu()
 
-# Add your own upgrades: a name, a description, and a function that changes the player.
-func _upgrade_pool() -> Array:
+# Add your own upgrades: a name, a description, and a function that changes the hero (p).
+func _upgrade_pool(p: Player) -> Array:
 	var shots := DungeonTheme.s("shots")
 	return [
-		{"name": "Whetstone", "desc": "+20% damage", "apply": _up_damage, "icon": "damage"},
-		{"name": "Quick hands", "desc": "Attack 12% faster", "apply": _up_rate, "icon": "rate"},
-		{"name": "Twin " + shots, "desc": "+1 %s per volley" % DungeonTheme.s("shot_name"), "apply": _up_multi, "icon": "multi"},
-		{"name": "Swift boots", "desc": "+15% move speed", "apply": _up_speed, "icon": "speed"},
-		{"name": "Stout heart", "desc": "+25 max health and heal 25", "apply": _up_health, "icon": "health"},
-		{"name": "Lodestone", "desc": "+50% pickup range", "apply": _up_magnet, "icon": "magnet"},
-		{"name": "Feather cloak", "desc": "+1 extra jump", "apply": _up_jump, "icon": "jump"},
-		{"name": "Lucky charm", "desc": "+10% critical hit chance", "apply": _up_crit, "icon": "crit"},
-		{"name": "Long reach", "desc": "+12% attack range", "apply": func(): player.attack_range *= 1.12, "icon": "area"},
-		{"name": "Leech moss", "desc": "Heal 1 health per kill", "apply": func(): player.heal_per_kill += 1.0, "icon": "health"},
-		{"name": "Spore lungs", "desc": "Regenerate 0.6 health per second", "apply": func(): player.regen += 0.6, "icon": "potion"},
-		{"name": "Thick hide", "desc": "Take 10% less damage", "apply": func(): player.dmg_taken *= 0.9, "icon": "jump"},
-		{"name": "Focus", "desc": "Q ability recharges 15% faster", "apply": func(): player.ability_cd_mult *= 0.85, "icon": "rate"},
-		{"name": "Prospector", "desc": "25% chance of a bonus coin per kill", "apply": func(): player.coin_luck += 0.25, "icon": "coin"},
+		{"name": "Whetstone", "desc": "+20% damage", "apply": _up_damage.bind(p), "icon": "damage"},
+		{"name": "Quick hands", "desc": "Attack 12% faster", "apply": _up_rate.bind(p), "icon": "rate"},
+		{"name": "Twin " + shots, "desc": "+1 %s per volley" % DungeonTheme.s("shot_name"), "apply": _up_multi.bind(p), "icon": "multi"},
+		{"name": "Swift boots", "desc": "+15% move speed", "apply": _up_speed.bind(p), "icon": "speed"},
+		{"name": "Stout heart", "desc": "+25 max health and heal 25", "apply": _up_health.bind(p), "icon": "health"},
+		{"name": "Lodestone", "desc": "+50% pickup range", "apply": _up_magnet.bind(p), "icon": "magnet"},
+		{"name": "Feather cloak", "desc": "+1 extra jump", "apply": _up_jump.bind(p), "icon": "jump"},
+		{"name": "Lucky charm", "desc": "+10% critical hit chance", "apply": _up_crit.bind(p), "icon": "crit"},
+		{"name": "Long reach", "desc": "+12% attack range", "apply": func(): p.attack_range *= 1.12, "icon": "area"},
+		{"name": "Leech moss", "desc": "Heal 1 health per kill", "apply": func(): p.heal_per_kill += 1.0, "icon": "health"},
+		{"name": "Spore lungs", "desc": "Regenerate 0.6 health per second", "apply": func(): p.regen += 0.6, "icon": "potion"},
+		{"name": "Thick hide", "desc": "Take 10% less damage", "apply": func(): p.dmg_taken *= 0.9, "icon": "jump"},
+		{"name": "Focus", "desc": "Q ability recharges 15% faster", "apply": func(): p.ability_cd_mult *= 0.85, "icon": "rate"},
+		{"name": "Prospector", "desc": "25% chance of a bonus coin per kill", "apply": func(): p.coin_luck += 0.25, "icon": "coin"},
 		# 2026-12-18 batch
-		{"name": "Barbed tips", "desc": "Shots pass through 1 more enemy", "apply": func(): player.pierce_bonus += 1, "icon": "multi"},
-		{"name": "Executioner", "desc": "+40% damage to enemies under 30% health", "apply": func(): player.execute_bonus += 0.4, "icon": "damage"},
-		{"name": "Giant slayer", "desc": "+30% damage to bosses", "apply": func(): player.boss_dmg *= 1.3, "icon": "damage"},
-		{"name": "Blood moss", "desc": "8% chance per hit to heal 2", "apply": func(): player.lifesteal_chance += 0.08, "icon": "health"},
-		{"name": "Frost rime", "desc": "12% chance per hit to slow the enemy", "apply": func(): player.chill_chance += 0.12, "icon": "area"},
-		{"name": "Bloodrush", "desc": "Attack 25% faster for 3 s after each kill" if player.frenzy <= 0.0 else "Bloodrush lasts 1.5 s longer",
-			"apply": func(): player.frenzy = 3.0 if player.frenzy <= 0.0 else player.frenzy + 1.5, "icon": "rate"},
-		{"name": "Iron skin", "desc": "Every hit you take is 3 lower", "apply": func(): player.flat_armor += 3.0, "icon": "jump"},
-		{"name": "Second wind", "desc": "Regenerate 3 health per second while under 30%" if not player.second_wind else "+15 max health",
-			"apply": _up_second_wind, "icon": "potion"},
-		{"name": "Scavenger", "desc": "Potions, rush vials and spore pouches drop 50% more often", "apply": func(): player.drop_luck *= 1.5, "icon": "potion"},
-		{"name": "Fleet foot", "desc": "Slide or blink cooldown 25% shorter", "apply": func(): player.slide_cd_mult *= 0.75, "icon": "speed"},
-		{"name": "Scholar", "desc": "+20% experience", "apply": func(): player.xp_mult *= 1.2, "icon": "star"},
-		{"name": "Static field", "desc": "Zap enemies within 3.5 m for 30% damage twice a second" if player.aura_dmg <= 0.0 else "Static field hits 30% harder",
-			"apply": func(): player.aura_dmg = 0.3 if player.aura_dmg <= 0.0 else player.aura_dmg * 1.3, "icon": "area"},
+		{"name": "Barbed tips", "desc": "Shots pass through 1 more enemy", "apply": func(): p.pierce_bonus += 1, "icon": "multi"},
+		{"name": "Executioner", "desc": "+40% damage to enemies under 30% health", "apply": func(): p.execute_bonus += 0.4, "icon": "damage"},
+		{"name": "Giant slayer", "desc": "+30% damage to bosses", "apply": func(): p.boss_dmg *= 1.3, "icon": "damage"},
+		{"name": "Blood moss", "desc": "8% chance per hit to heal 2", "apply": func(): p.lifesteal_chance += 0.08, "icon": "health"},
+		{"name": "Frost rime", "desc": "12% chance per hit to slow the enemy", "apply": func(): p.chill_chance += 0.12, "icon": "area"},
+		{"name": "Bloodrush", "desc": "Attack 25% faster for 3 s after each kill" if p.frenzy <= 0.0 else "Bloodrush lasts 1.5 s longer",
+			"apply": func(): p.frenzy = 3.0 if p.frenzy <= 0.0 else p.frenzy + 1.5, "icon": "rate"},
+		{"name": "Iron skin", "desc": "Every hit you take is 3 lower", "apply": func(): p.flat_armor += 3.0, "icon": "jump"},
+		{"name": "Second wind", "desc": "Regenerate 3 health per second while under 30%" if not p.second_wind else "+15 max health",
+			"apply": _up_second_wind.bind(p), "icon": "potion"},
+		{"name": "Scavenger", "desc": "Potions, rush vials and spore pouches drop 50% more often", "apply": func(): p.drop_luck *= 1.5, "icon": "potion"},
+		{"name": "Fleet foot", "desc": "Slide cooldown 25% shorter", "apply": func(): p.slide_cd_mult *= 0.75, "icon": "speed"},
+		{"name": "Scholar", "desc": "+20% experience", "apply": func(): p.xp_mult *= 1.2, "icon": "star"},
+		{"name": "Static field", "desc": "Zap enemies within 3.5 m for 30% damage twice a second" if p.aura_dmg <= 0.0 else "Static field hits 30% harder",
+			"apply": func(): p.aura_dmg = 0.3 if p.aura_dmg <= 0.0 else p.aura_dmg * 1.3, "icon": "area"},
 	]
 
 # Milestones (every 5th level): build-changing picks that the normal level-ups never offer
-func _milestone_pool() -> Array:
-	var orb_word := "orbs" if player.weapon == "orbs" else "blades"
+func _milestone_pool(p: Player) -> Array:
+	var orb_word := "orbs" if p.weapon == "orbs" else "blades"
 	return [
-		{"name": "Spore nova", "desc": "Every 5 s a pulse hits everything within 6 m for 2x damage" if player.nova_every <= 0.0 else "Your pulse fires 30% more often",
-			"apply": func(): player.nova_every = 5.0 if player.nova_every <= 0.0 else player.nova_every * 0.7, "icon": "area"},
-		{"name": "Death blossom", "desc": "Kills burst for 1.5x damage around the body" if not player.blossom else "+25% damage (you already burst)",
-			"apply": _ms_blossom, "icon": "multi"},
+		{"name": "Spore nova", "desc": "Every 5 s a pulse hits everything within 6 m for 2x damage" if p.nova_every <= 0.0 else "Your pulse fires 30% more often",
+			"apply": func(): p.nova_every = 5.0 if p.nova_every <= 0.0 else p.nova_every * 0.7, "icon": "area"},
+		{"name": "Death blossom", "desc": "Kills burst for 1.5x damage around the body" if not p.blossom else "+25% damage (you already burst)",
+			"apply": _ms_blossom.bind(p), "icon": "multi"},
 		{"name": "Orbiting " + orb_word, "desc": "+2 %s circle you and cut what they touch" % orb_word,
-			"apply": func(): player.blades += 2, "icon": "crit"},
+			"apply": func(): p.blades += 2, "icon": "crit"},
 		{"name": "Glass cannon", "desc": "+60% damage, but 30% less max health",
-			"apply": _ms_glass, "icon": "damage"},
+			"apply": _ms_glass.bind(p), "icon": "damage"},
 		{"name": "Second heart", "desc": "Once, survive a killing blow with 40% health",
-			"apply": func(): player.revives += 1, "icon": "health"},
+			"apply": func(): p.revives += 1, "icon": "health"},
 		{"name": "Overcharge", "desc": "Q ability recharges twice as fast",
-			"apply": func(): player.ability_cd_mult *= 0.5, "icon": "rate"},
+			"apply": func(): p.ability_cd_mult *= 0.5, "icon": "rate"},
 		{"name": "Gilded touch", "desc": "Every coin you pick up counts double",
-			"apply": func(): player.coin_mult *= 2, "icon": "coin"},
-		{"name": "Chain spark", "desc": "Every 3rd attack arcs lightning to 3 more enemies" if player.chain_every <= 0 else "Chain spark every 2nd attack",
-			"apply": func(): player.chain_every = 3 if player.chain_every <= 0 else 2, "icon": "multi"},
-		{"name": "Thornhide", "desc": "Enemies that hit you take 3x your damage" if player.thorns <= 0.0 else "Thorns hit twice as hard",
-			"apply": func(): player.thorns = 3.0 if player.thorns <= 0.0 else player.thorns * 2.0, "icon": "jump"},
+			"apply": func(): p.coin_mult *= 2, "icon": "coin"},
+		{"name": "Chain spark", "desc": "Every 3rd attack arcs lightning to 3 more enemies" if p.chain_every <= 0 else "Chain spark every 2nd attack",
+			"apply": func(): p.chain_every = 3 if p.chain_every <= 0 else 2, "icon": "multi"},
+		{"name": "Thornhide", "desc": "Enemies that hit you take 3x your damage" if p.thorns <= 0.0 else "Thorns hit twice as hard",
+			"apply": func(): p.thorns = 3.0 if p.thorns <= 0.0 else p.thorns * 2.0, "icon": "jump"},
 	]
 
 # Relics (boss loot): much bigger than the normal pool
-func _epic_pool() -> Array:
+func _epic_pool(p: Player) -> Array:
 	return [
-		{"name": "Runeforged " + DungeonTheme.s("shots"), "desc": "+60% damage", "apply": _epic_damage, "icon": "damage"},
-		{"name": DungeonTheme.s("barrage"), "desc": "+3 %s per volley" % DungeonTheme.s("shots"), "apply": _epic_multi, "icon": "multi"},
-		{"name": "Berserker's rhythm", "desc": "Fire almost twice as fast", "apply": _epic_rate, "icon": "rate"},
-		{"name": "Troll blood", "desc": "+60 max health and full heal", "apply": _epic_health, "icon": "health"},
-		{"name": "Boots of the gale", "desc": "+30% speed and an extra jump", "apply": _epic_speed, "icon": "speed"},
-		{"name": "Dragon's hoard", "desc": "+25 coins and double pickup range", "apply": _epic_sack, "icon": "coin"},
-		{"name": "Assassin's eye", "desc": "+25% crit chance, crits deal 3x", "apply": _epic_crit, "icon": "crit"},
-		{"name": "Hydra fangs", "desc": "Shots pass through 2 more enemies and +25% damage", "apply": _epic_hydra, "icon": "multi"},
-		{"name": "Heart of the mountain", "desc": "Take 25% less damage and +40 max health", "apply": _epic_mountain, "icon": "health"},
+		{"name": "Runeforged " + DungeonTheme.s("shots"), "desc": "+60% damage", "apply": _epic_damage.bind(p), "icon": "damage"},
+		{"name": DungeonTheme.s("barrage"), "desc": "+3 %s per volley" % DungeonTheme.s("shots"), "apply": _epic_multi.bind(p), "icon": "multi"},
+		{"name": "Berserker's rhythm", "desc": "Fire almost twice as fast", "apply": _epic_rate.bind(p), "icon": "rate"},
+		{"name": "Troll blood", "desc": "+60 max health and full heal", "apply": _epic_health.bind(p), "icon": "health"},
+		{"name": "Boots of the gale", "desc": "+30% speed and an extra jump", "apply": _epic_speed.bind(p), "icon": "speed"},
+		{"name": "Dragon's hoard", "desc": "+25 coins and double pickup range", "apply": _epic_sack.bind(p), "icon": "coin"},
+		{"name": "Assassin's eye", "desc": "+25% crit chance, crits deal 3x", "apply": _epic_crit.bind(p), "icon": "crit"},
+		{"name": "Hydra fangs", "desc": "Shots pass through 2 more enemies and +25% damage", "apply": _epic_hydra.bind(p), "icon": "multi"},
+		{"name": "Heart of the mountain", "desc": "Take 25% less damage and +40 max health", "apply": _epic_mountain.bind(p), "icon": "health"},
 	]
 
-func _ms_blossom() -> void:
-	if player.blossom:
-		player.damage *= 1.25
-	player.blossom = true
-func _ms_glass() -> void:
-	player.damage *= 1.6
-	player.max_hp *= 0.7
-	player.hp = minf(player.hp, player.max_hp)
+func _ms_blossom(p: Player) -> void:
+	if p.blossom:
+		p.damage *= 1.25
+	p.blossom = true
+func _ms_glass(p: Player) -> void:
+	p.damage *= 1.6
+	p.max_hp *= 0.7
+	p.hp = minf(p.hp, p.max_hp)
 
-func _up_damage() -> void:
-	player.damage *= 1.2
-func _up_rate() -> void:
-	player.fire_delay *= 0.88
-func _up_multi() -> void:
-	player.projectiles += 1
-func _up_speed() -> void:
-	player.speed *= 1.15
-func _up_health() -> void:
-	player.max_hp += 25.0
-	player.hp = minf(player.max_hp, player.hp + 25.0)
-func _up_magnet() -> void:
-	player.pickup_range *= 1.5
-func _up_jump() -> void:
-	player.max_jumps += 1
+func _up_damage(p: Player) -> void:
+	p.damage *= 1.2
+func _up_rate(p: Player) -> void:
+	p.fire_delay *= 0.88
+func _up_multi(p: Player) -> void:
+	p.projectiles += 1
+func _up_speed(p: Player) -> void:
+	p.speed *= 1.15
+func _up_health(p: Player) -> void:
+	p.max_hp += 25.0
+	p.hp = minf(p.max_hp, p.hp + 25.0)
+func _up_magnet(p: Player) -> void:
+	p.pickup_range *= 1.5
+func _up_jump(p: Player) -> void:
+	p.max_jumps += 1
 
-func _up_second_wind() -> void:
-	if player.second_wind:
-		player.max_hp += 15.0
-		player.hp += 15.0
-	player.second_wind = true
-func _epic_hydra() -> void:
-	player.pierce_bonus += 2
-	player.damage *= 1.25
-func _epic_mountain() -> void:
-	player.dmg_taken *= 0.75
-	player.max_hp += 40.0
-	player.hp += 40.0
+func _up_second_wind(p: Player) -> void:
+	if p.second_wind:
+		p.max_hp += 15.0
+		p.hp += 15.0
+	p.second_wind = true
+func _epic_hydra(p: Player) -> void:
+	p.pierce_bonus += 2
+	p.damage *= 1.25
+func _epic_mountain(p: Player) -> void:
+	p.dmg_taken *= 0.75
+	p.max_hp += 40.0
+	p.hp += 40.0
 
-func _epic_damage() -> void:
-	player.damage *= 1.6
-func _epic_multi() -> void:
-	player.projectiles += 3
-func _epic_rate() -> void:
-	player.fire_delay *= 0.55
-func _epic_health() -> void:
-	player.max_hp += 60.0
-	player.hp = player.max_hp
-func _epic_speed() -> void:
-	player.speed *= 1.3
-	player.max_jumps += 1
-func _epic_sack() -> void:
-	player.coins += 25
-	player.pickup_range *= 2.0
-func _up_crit() -> void:
-	player.crit_chance = minf(1.0, player.crit_chance + 0.1)
-func _epic_crit() -> void:
-	player.crit_chance = minf(1.0, player.crit_chance + 0.25)
-	player.crit_mult = maxf(player.crit_mult, 3.0)
+func _epic_damage(p: Player) -> void:
+	p.damage *= 1.6
+func _epic_multi(p: Player) -> void:
+	p.projectiles += 3
+func _epic_rate(p: Player) -> void:
+	p.fire_delay *= 0.55
+func _epic_health(p: Player) -> void:
+	p.max_hp += 60.0
+	p.hp = p.max_hp
+func _epic_speed(p: Player) -> void:
+	p.speed *= 1.3
+	p.max_jumps += 1
+func _epic_sack(p: Player) -> void:
+	p.coins += 25
+	p.pickup_range *= 2.0
+func _up_crit(p: Player) -> void:
+	p.crit_chance = minf(1.0, p.crit_chance + 0.1)
+func _epic_crit(p: Player) -> void:
+	p.crit_chance = minf(1.0, p.crit_chance + 0.25)
+	p.crit_mult = maxf(p.crit_mult, 3.0)

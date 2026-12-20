@@ -17,6 +17,9 @@ var upgrades_panel: Control
 var upgrades_list: VBoxContainer
 var upgrades_title_btn: Button
 var heroes_panel: Control
+var coop_panel: Control      # Play together: host or join an online game (net.gd)
+var coop_status: Label
+var coop_address: LineEdit
 var hero_preview: ModelPreview
 var hero_list: VBoxContainer
 var hero_info: RichTextLabel
@@ -54,6 +57,7 @@ func setup(m: Node) -> void:
 	_build_controls()
 	_build_upgrades()
 	_build_heroes()
+	_build_coop()
 	_build_title()
 	_build_pause()
 
@@ -86,7 +90,10 @@ func open_pause() -> void:
 		return
 	var p = main.player
 	pause_stats.text = "Round %d    Level %d    Kills %d    Coins %d" % [main.round_num, p.level, p.kills, p.coins]
-	get_tree().paused = true
+	if main.can_pause():   # alone: the game stops. With teammates it goes on (your hero stands still).
+		get_tree().paused = true
+	else:
+		pause_stats.text += "\nThe game keeps going while this menu is open."
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	dim.color = Color(0, 0, 0, 0.6)
 	dim.show()
@@ -124,7 +131,7 @@ func _show(screen: Control) -> void:
 		first_focus[screen].grab_focus.call_deferred()
 
 func _hide_all() -> void:
-	for s in [title_panel, pause_panel, settings_panel, controls_panel, upgrades_panel, heroes_panel]:
+	for s in [title_panel, pause_panel, settings_panel, controls_panel, upgrades_panel, heroes_panel, coop_panel]:
 		if s != null:
 			s.hide()
 
@@ -172,6 +179,8 @@ func _on_play() -> void:
 	Sfx.play("round_start")
 
 func _reload(to_title: bool) -> void:
+	if to_title and Net.online():   # back to the title: stop hosting, or leave the host's game
+		Net.leave()
 	Engine.set_meta("skip_title", not to_title)
 	get_tree().paused = false
 	Engine.time_scale = 1.0
@@ -266,8 +275,9 @@ func _build_title() -> void:
 	spores.gravity = Vector2(6, -4)
 	spores.initial_velocity_min = 40.0
 	spores.initial_velocity_max = 110.0
-	spores.scale_amount_min = 2.0
-	spores.scale_amount_max = 6.0
+	spores.texture = Gfx.dot_texture()   # 32 px soft dot (was a hard 1 px square scaled up)
+	spores.scale_amount_min = 0.15
+	spores.scale_amount_max = 0.45
 	var sg := Gradient.new()
 	sg.set_color(0, Color(1, 1, 1, 0))
 	sg.set_color(1, Color(1, 1, 1, 0))
@@ -333,6 +343,7 @@ func _build_title() -> void:
 	buttons.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	col.add_child(buttons)
 	_button(buttons, "Play  (%s)" % Heroes.data(Heroes.current())["name"], _on_play, title_panel)
+	_button(buttons, "Play together (online)", func(): _push(coop_panel))
 	_button(buttons, "Heroes", func():
 		_open_heroes())
 	upgrades_title_btn = _button(buttons, "Upgrades (%d spores)" % Meta.spores(), func():
@@ -493,7 +504,7 @@ func _build_controls() -> void:
 	var rows := [
 		["", "Keyboard and mouse", "Controller"],
 		["Move", "W A S D", "Left stick or d-pad"], ["Camera", "Mouse or arrow keys", "Right stick"], ["Jump (twice)", "Space", "A"],
-		["Slide, or dash in mid air (Emily: Blink)", "Shift, Ctrl or C", "B or RB"], ["Fire", "Automatic", "Automatic"], ["Hero ability", "Q", "Y or RT"],
+		["Slide, or dash in mid air", "Shift, Ctrl or C", "B or RB"], ["Fire", "Automatic", "Automatic"], ["Hero ability", "Q", "Y or RT"],
 		["Pick upgrade card", "1, 2, 3 or click", "D-pad and A"], ["Use altar / sealed room / ledge", "E", "X"], ["Pause menu", "Esc", "Start"],
 		["Back in menus", "Esc", "B"], ["Toggle music", "M", ""], ["Toggle heavy effects", "F", ""],
 		["Restart after death", "R", "Start or Back"],
@@ -528,9 +539,9 @@ func _build_settings() -> void:
 	var res_names := []
 	for r in Settings.RESOLUTIONS:
 		res_names.append("%d x %d" % [r.x, r.y])
-	var fps_names := []
-	for f in Settings.FPS_LIMITS:
-		fps_names.append("No limit" if f == 0 else str(f))
+	var hz_names := []
+	for f in Settings.REFRESH_RATES:
+		hz_names.append("Match monitor (%d Hz)" % Settings.monitor_hz() if f < 0 else ("No limit" if f == 0 else "%d Hz" % f))
 	var scale_names := []
 	for sc in Settings.RENDER_SCALES:
 		scale_names.append("%d%%" % roundi(sc * 100.0))
@@ -538,7 +549,7 @@ func _build_settings() -> void:
 	_option(grid, "Window mode", "window_mode", Settings.WINDOW_MODES, func(_i): _sync_settings())
 	_option(grid, "Resolution", "resolution", res_names)
 	_check(grid, "VSync", "vsync")
-	_option(grid, "FPS limit", "fps_limit", fps_names)
+	_option(grid, "Refresh rate (frame cap)", "refresh", hz_names)
 	_option(grid, "3D render scale", "render_scale", scale_names, func(_i): _sync_quality())
 	_check(grid, "Heavy effects (glow, fog, AO)", "fancy_fx", func(on):
 		main.scenery.fx_on = on
@@ -553,6 +564,10 @@ func _build_settings() -> void:
 		ui_names.append("%d%%" % roundi(k * 100.0))
 	_option(grid, "Interface size", "ui_scale", ui_names)
 	_check(grid, "Show FPS", "show_fps", func(on): show_fps = on)
+
+	_section(grid, "Controls")
+	_slider(grid, "Mouse sensitivity", "mouse_sens", Settings.MOUSE_SENS_MIN, Settings.MOUSE_SENS_MAX, 0.05,
+		func(v: float) -> String: return "%.2fx" % v)
 
 	_section(grid, "Visibility")
 	_slider(grid, "Outline strength (0% = off)", "outline_strength")
@@ -631,20 +646,26 @@ func _check(grid: GridContainer, text: String, key: String, after: Callable = Ca
 	grid.add_child(c)
 	w[key] = c
 
-func _slider(grid: GridContainer, text: String, key: String) -> void:
+## Slider row. By default 0..1 shown as a percentage; fmt turns the value into the label text.
+static func _pct_text(v: float) -> String:
+	return "%d%%" % roundi(v * 100.0)
+
+func _slider(grid: GridContainer, text: String, key: String, lo: float = 0.0, hi: float = 1.0,
+		step: float = 0.05, fmt: Callable = _pct_text) -> void:
 	_row_label(grid, text)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	var sl := HSlider.new()
-	sl.min_value = 0.0
-	sl.max_value = 1.0
-	sl.step = 0.05
+	sl.min_value = lo
+	sl.max_value = hi
+	sl.step = step
 	sl.custom_minimum_size = Vector2(190, 30)
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var pct := Label.new()   # the value as a percentage, next to the slider
-	pct.custom_minimum_size.x = 46
+	sl.set_meta("fmt", fmt)
+	var pct := Label.new()   # the value as text, next to the slider
+	pct.custom_minimum_size.x = 54
 	sl.value_changed.connect(func(v):
-		pct.text = "%d%%" % roundi(v * 100.0)
+		pct.text = fmt.call(v)
 		Settings.set_value(key, v))
 	row.add_child(sl)
 	row.add_child(pct)
@@ -683,7 +704,7 @@ func _sync_settings() -> void:
 			ctl.set_value_no_signal(float(v))
 			var pct = ctl.get_parent().get_child(1) if ctl.get_parent() is HBoxContainer else null
 			if pct is Label:
-				pct.text = "%d%%" % roundi(float(v) * 100.0)
+				pct.text = (ctl.get_meta("fmt", _pct_text) as Callable).call(float(v))
 		elif ctl is ColorPickerButton:
 			ctl.color = v
 	_sync_quality()
@@ -783,7 +804,7 @@ func _refresh_heroes() -> void:
 	var c: String = d["color"].to_html(false)
 	var t := "[font_size=26][color=#%s][b]%s[/b][/color][/font_size]   [color=#9aa]%s[/color]\n\n" % [c, d["name"], d["role"]]
 	t += "[b]Weapon: %s[/b]\n%s\n" % [d["weapon_name"], d["weapon_desc"]]
-	t += "[color=#aab]Range %d m   Damage %.1f   Every %.2fs[/color]\n\n" % [d["range"], d["damage"], d["delay"]]
+	t += "[color=#aab]Range %d m   Damage %s   Every %.2fs[/color]\n\n" % [d["range"], Fx.dmg_text(d["damage"]), d["delay"]]
 	t += "[b]Health[/b] %d     [b]Speed[/b] %.1f\n\n" % [d["hp"], d["speed"]]
 	t += "[b]Passive[/b]  %s\n\n" % d["passive"]
 	t += "[b]Q: %s[/b]  (%ds cooldown)\n%s\n" % [d["ability"], d["cooldown"], d["ability_desc"]]
@@ -872,3 +893,56 @@ func _box(bg: Color, border: Color, bw: int, margin: int = -1) -> StyleBoxFlat:
 		b.content_margin_top = margin
 		b.content_margin_bottom = margin
 	return b
+
+# ---------------- Play together (online co-op, net.gd) ----------------
+# Host: your run starts and friends can join it at any time. Join: type the host's address
+# (on the same network, the one the host's screen shows; over the internet their public
+# address, with port 7000 UDP forwarded on their router).
+func _build_coop() -> void:
+	var s := _screen("Play together")
+	coop_panel = s[0]
+	var col: VBoxContainer = s[1]
+	var info := Label.new()
+	info.text = "Up to 4 players. One hosts; the others join with the host's address.\nEveryone plays the hero they picked under Heroes."
+	info.add_theme_font_size_override("font_size", 18)
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(info)
+	var host_btn := _button(col, "Host a game", func():
+		if Net.host():
+			main.start_net()
+			_on_play())
+	first_focus[coop_panel] = host_btn
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	col.add_child(row)
+	coop_address = LineEdit.new()
+	coop_address.text = str(Engine.get_meta("join_address", "127.0.0.1"))
+	coop_address.placeholder_text = "Host's address"
+	coop_address.custom_minimum_size = Vector2(220, 48)
+	row.add_child(coop_address)
+	var join_btn := Button.new()
+	join_btn.text = "Join"
+	join_btn.custom_minimum_size = Vector2(92, 48)
+	join_btn.pressed.connect(_on_join)
+	coop_address.text_submitted.connect(func(_t): _on_join())
+	row.add_child(join_btn)
+	coop_status = Label.new()
+	coop_status.text = Net.status
+	coop_status.add_theme_font_size_override("font_size", 16)
+	coop_status.add_theme_color_override("font_color", DungeonTheme.c("coin"))
+	coop_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	coop_status.custom_minimum_size = Vector2(420, 0)
+	col.add_child(coop_status)
+	Net.status_changed.connect(_on_net_status)
+	_button(col, "Back", _back)
+
+func _on_net_status(text: String) -> void:
+	if is_instance_valid(coop_status):
+		coop_status.text = text
+
+func _on_join() -> void:
+	var addr := coop_address.text.strip_edges()
+	if addr == "":
+		return
+	Engine.set_meta("join_address", addr)
+	Net.join(addr)   # once connected, the host's map loads by itself (net.gd)

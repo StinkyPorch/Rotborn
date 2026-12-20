@@ -93,3 +93,34 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - Weather: clouds under the ceiling, an aurora every night, plus one weather per day/night (mist, dripping rain, spore drift, glowfall). Shown next to the DAY/NIGHT timer. Odds are at the top of weather.gd.
 - Air dash: Shift / Ctrl / C in mid air, once per jump, about 6 m. AIR_DASH_SPEED / AIR_DASH_TIME in player.gd.
 - Map build time went from ~13 s to ~3 s (Gfx.bake no longer reads meshes back from the GPU for every merged part).
+
+## Polish batch 1 (2026-12-19) - checked in recorded frames, not played by hand
+- Hero silhouette behind mushrooms and trees: easy to spot without being distracting? (strength / margin in shaders/xray.gdshader)
+- Does any faint cyan wash show on the hero's own body in close camera shots? If so, raise margin.
+- Round banner in the upper third: too big, or in the way of enemies coming at you?
+- Hit numbers are now x10 (8, 15, 32...). Feels better, or would you rather keep the small numbers?
+- Outlines: a clean rim only, no lines across the body? Check the hero while shooting and sliding, and the boss.
+- Where the hero and an enemy overlap, do both outlines still show?
+- Refresh rate: does "Match monitor" show your monitor's real Hz? Mouse sensitivity: is 0.1x-3x a wide enough range?
+- Ring rubble at the ramp tops: does it read as "blocked"? Does the crumble look right when you pay?
+- Inner ring wall: in the way when you want to jump down, or fine? Enemies pass through it when they drop off: noticeable?
+- Solo after the co-op groundwork: does everything still feel the same (enemies, pickups, sealed room, boss slow-mo)?
+- With `-- --bots=1`: does the bot keep up and stay out of the way? Is 1.6x enemies / 1.3x health about right for two?
+- With a bot, level up mid-fight: is 4 seconds of safety enough to read the cards? Does standing still while choosing feel fair?
+
+## Online co-op (2026-12-19) - tested with two copies on one PC, not over a real network yet
+- Host from the title screen, join from a second PC on the same network with the address the host's Play together screen shows. Does it connect? (Windows may ask to allow Godot through the firewall.)
+- Moving your own hero when joined: as smooth as solo? Do the host's hero and enemies glide, or jitter?
+- Joined: do your attacks show up promptly, and do hit numbers appear where you hit?
+- Joined: level-up cards while the fight goes on; pick, reroll, altar purchases, the sanctum door, spore pouches, the ring gate. Do they all work?
+- Does the Huntress dash feel right when joined?
+- Join mid-run, leave mid-run, host quits: does everyone end up somewhere sensible?
+- Game over: does each player get their own end screen, and does the host's Play again bring everyone into the next run?
+- Over the internet (port 7000 UDP forwarded): playable?
+
+## Model hitboxes and Emily's slide (2026-12-19) - checked headless, not played by hand
+- Jump and dash onto mountains, hill mushrooms, crystal outcrops and boulders: you should stand on top of them now, never inside. Any spot left where you sink in?
+- Do enemies still find their way round mountains and boulders, or do they snag on the new shapes?
+- Can you still walk through the mountain tunnel, and under the big mushroom caps?
+- Any slowdown in big caverns fights (the new shapes add physics work)?
+- Emily: does the normal slide feel right for her, or do you miss the Blink?

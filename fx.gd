@@ -6,6 +6,8 @@ extends RefCounted
 static var _idle: Array = []
 
 static func burst(parent: Node, pos: Vector3, color: Color, amount: int = 10, speed: float = 5.0, size: float = 0.12) -> void:
+	if Net.is_host():   # joined players see it too (net.gd)
+		Net.fx_all("burst", [pos, color, amount, speed, size])
 	var p: CPUParticles3D = null
 	# reuse a finished burst under the same parent (others stay in the pool for their own
 	# parent; they used to be dropped from it and sat idle in the scene for good)
@@ -50,7 +52,16 @@ static func burst(parent: Node, pos: Vector3, color: Color, amount: int = 10, sp
 	p.global_position = pos
 	p.restart()
 
+## Damage you deal is stored in small units (a basic shot is about 0.7). Everything the player
+## reads (hit numbers, hero stats, ability text) shows it times DMG_SHOWN so hits are whole
+## numbers ("8", not "0.8"). Display only: no balance number changes.
+const DMG_SHOWN := 10.0
+static func dmg_text(amount: float) -> String:
+	return str(maxi(1, roundi(amount * DMG_SHOWN)))
+
 static func popup(parent: Node, pos: Vector3, text: String, color: Color, font_size: int = 44, hold: float = 0.0) -> void:
+	if Net.is_host():
+		Net.fx_all("popup", [pos, text, color, font_size, hold])
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = font_size
@@ -71,6 +82,8 @@ static func popup(parent: Node, pos: Vector3, text: String, color: Color, font_s
 
 # Brief slow-motion freeze for big moments
 static func hitstop(tree: SceneTree, duration: float = 0.07) -> void:
+	if tree.get_nodes_in_group("player").size() > 1:
+		return   # co-op: slowing the whole game for one hero's big moment would slow everyone's
 	Engine.time_scale = 0.15
 	tree.create_timer(duration, true, false, true).timeout.connect(func(): Engine.time_scale = 1.0)
 
@@ -79,6 +92,8 @@ static var _arcs: Dictionary = {}
 
 ## Flat glowing sweep (annular sector) that fades out. arc in radians, TAU = full circle.
 static func slash(parent: Node, pos: Vector3, yaw: float, radius: float, arc: float, color: Color) -> void:
+	if Net.is_host():
+		Net.fx_all("slash", [pos, yaw, radius, arc, color])
 	var key := "%.2f|%.2f" % [radius, arc]
 	if not _arcs.has(key):
 		var st := SurfaceTool.new()
@@ -118,6 +133,8 @@ static func slash(parent: Node, pos: Vector3, yaw: float, radius: float, arc: fl
 
 ## A glowing bolt between two points that fades fast (Chain spark)
 static func beam(parent: Node, a: Vector3, b: Vector3, color: Color) -> void:
+	if Net.is_host():
+		Net.fx_all("beam", [a, b, color])
 	var len := a.distance_to(b)
 	if len < 0.05:
 		return
@@ -131,11 +148,16 @@ static func beam(parent: Node, a: Vector3, b: Vector3, color: Color) -> void:
 	var tw := mi.create_tween()
 	tw.tween_property(mi, "transparency", 1.0, 0.25)
 	tw.tween_callback(mi.queue_free)
+	var q: bool = Net.quiet   # (the beam already shows this on joined screens)
+	Net.quiet = true
 	burst(parent, b, color, 6, 3.0, 0.06)
+	Net.quiet = q
 
 ## Ring that races outward along the floor (slams, bursts)
 static var _ring_mesh: TorusMesh   # one shared ring (it was rebuilt for every shockwave)
 static func shockwave(parent: Node, pos: Vector3, radius: float, color: Color) -> void:
+	if Net.is_host():
+		Net.fx_all("shockwave", [pos, radius, color])
 	if _ring_mesh == null:
 		_ring_mesh = TorusMesh.new()
 		_ring_mesh.inner_radius = 0.85

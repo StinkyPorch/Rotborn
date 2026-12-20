@@ -55,11 +55,19 @@ static func buy(id: String) -> bool:
 	return true
 
 ## Applies the bought upgrades to a fresh player at the start of a run
-static func apply(p: Player) -> void:
-	p.max_hp += 10.0 * level("vitality")
+static func apply(p: Player, levels = null) -> void:
+	var lv: Dictionary = levels if levels is Dictionary else my_levels()   # a joined player sends theirs
+	p.max_hp += 10.0 * int(lv.get("vitality", 0))
 	p.hp = p.max_hp
-	p.damage *= 1.0 + 0.08 * level("power")
-	p.speed *= 1.0 + 0.04 * level("swift")
-	p.coins += 8 * level("greed")
-	p.pickup_range *= 1.0 + 0.15 * level("magnet")
-	p.fire_delay /= 1.0 + 0.04 * level("haste")
+	p.damage *= 1.0 + 0.08 * int(lv.get("power", 0))
+	p.speed *= 1.0 + 0.04 * int(lv.get("swift", 0))
+	p.coins += 8 * int(lv.get("greed", 0))
+	p.pickup_range *= 1.0 + 0.15 * int(lv.get("magnet", 0))
+	p.fire_delay /= 1.0 + 0.04 * int(lv.get("haste", 0))
+
+## Every upgrade's level on this computer (a joined player sends these to the host)
+static func my_levels() -> Dictionary:
+	var out := {}
+	for id in UPGRADES:
+		out[id] = level(id)
+	return out

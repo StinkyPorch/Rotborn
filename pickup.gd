@@ -4,11 +4,22 @@ extends Node3D
 ## "chest" (hound-round reward: full heal + free upgrade), "relic" (boss reward: mega upgrade).
 
 var kind: String = "xp"
-var player: Player
+var player: Player        # the hero it's flying to (with several heroes: the nearest living one)
 var attracted: bool = false
+var _pick_t := 0.0
+const SHARE_XP_RANGE := 25.0   # co-op: soul orbs count for every teammate this close too
+# Online co-op: joined players see the host's drops as copies (net_puppet) that only move
+# where the host says; the host does the collecting
+var net_id := 0
+var net_puppet := false
+var net_pos := Vector3.ZERO
+static var _next_net_id := 0
 
 func _ready() -> void:
 	add_to_group("pickups")
+	if not net_puppet:
+		_next_net_id += 1
+		net_id = _next_net_id
 	match kind:
 		"xp":
 			var o := Gfx.part(Gfx.shared_sphere(0.18), DungeonTheme.c("xp"), Vector3.ZERO, true)
@@ -55,7 +66,16 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	rotation.y += delta * 3.0
-	if player == null or player.is_dead:
+	if net_puppet:
+		global_position = global_position.lerp(net_pos, 1.0 - exp(-14.0 * delta))
+		return
+	# with several heroes, look again a few times a second for the nearest one still standing
+	# (once flying it keeps its hero unless they go down)
+	_pick_t -= delta
+	if player == null or not is_instance_valid(player) or player.is_dead or (not attracted and _pick_t <= 0.0):
+		_pick_t = 0.25
+		player = Player.nearest_living(get_tree(), global_position)
+	if player == null:
 		return
 	var to := (player.global_position + Vector3(0, 1.0, 0)) - global_position
 	if not attracted and player.spore_buff("magnet") > 0.0:
@@ -76,4 +96,8 @@ func _process(delta: float) -> void:
 		global_position += to.normalized() * 16.0 * delta
 	if d < 1.2:
 		player.collect(kind)
+		if kind == "xp":   # so a support hero isn't left behind on levels
+			for p in Player.living(get_tree()):
+				if p != player and p.global_position.distance_to(player.global_position) < SHARE_XP_RANGE:
+					p.collect("xp")
 		queue_free()

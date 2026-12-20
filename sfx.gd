@@ -38,7 +38,13 @@ func _get_stream(sound: String) -> AudioStream:
 			cache[sound] = null
 	return cache[sound]
 
+## Menu sounds stay on the screen they were made on (the rest, when hosting, is heard by
+## the joined players too: net.gd)
+const LOCAL_ONLY := ["pick", "name", "click"]
+
 func play(sound: String, vol_db: float = 0.0, pitch: float = 1.0) -> void:
+	if Net.is_host() and not Net.quiet and not sound in LOCAL_ONLY:
+		Net.sound_all(sound, vol_db, pitch)
 	var now := Time.get_ticks_msec()
 	if now - int(last_ms.get(sound, -9999)) < int(MIN_GAP.get(sound, 0)):
 		return
@@ -80,6 +86,8 @@ func start_music() -> void:
 
 ## Switch music mood ("title", "run", "boss"). Crossfades unless it's already playing.
 func set_mood(m: String, force: bool = false) -> void:
+	if Net.is_host() and not Net.quiet:   # joined players hear the boss music too
+		Net.event_all("mood", [m])
 	if m == mood and not force and (music.playing or not music_on):
 		return
 	mood = m

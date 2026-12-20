@@ -43,6 +43,10 @@ var _t := 0.0
 var _landed := false
 var _body: Node3D
 var _light: OmniLight3D
+# Online co-op: joined players see a copy (net_puppet) that the host opens for them
+var net_id := 0
+var net_puppet := false
+static var _next_net_id := 0
 
 static func roll() -> String:
 	var total := 0
@@ -57,6 +61,11 @@ static func roll() -> String:
 
 func _ready() -> void:
 	add_to_group("pouches")
+	if net_puppet:
+		_landed = true   # (the host already dropped it to the floor)
+	else:
+		_next_net_id += 1
+		net_id = _next_net_id
 	scale = Vector3.ONE * 1.4   # read clearly next to a hero
 	glow = CavernFlora.palette(DungeonTheme.get_data()) if DungeonTheme.id() == "caverns" else DungeonTheme.c("accent")
 	_body = Node3D.new()
@@ -145,7 +154,7 @@ func _process(delta: float) -> void:
 	_t += delta
 	if opened:
 		return
-	if _t > LIFETIME:
+	if _t > LIFETIME and not net_puppet:
 		Fx.burst(get_parent(), global_position + Vector3(0, 0.4, 0), HIDE, 8, 2.0, 0.08)
 		queue_free()
 		return

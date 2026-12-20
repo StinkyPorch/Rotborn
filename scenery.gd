@@ -297,6 +297,77 @@ func _solid(pos: Vector3, shape: Shape3D, shape_y: float) -> StaticBody3D:
 	add_child(b)
 	return b
 
+# ---- Model hitboxes (2026-12-19) ----
+# The boxes and cylinders under the rocks, mushrooms and crystals were smaller than the models
+# (a mountain's box stopped below the top of its rock, a hill's mushroom had a 3 m post for a
+# 7 m cap), so you could jump into the top of one and stand there hidden inside it. Now every
+# model under `root` that is at least HULL_MIN m across also gets a collision copy of its own
+# surface. The old shapes stay (they keep you out of the insides). Mark a node with
+# set_meta("no_hull", true) to leave it and its children out (wall fungus: no ladders).
+const HULL_MIN := 0.7
+var _faces_cache := {}   # mesh -> its triangles (mushrooms)
+var _hull_cache := {}    # mesh -> the points of its simplified wrap (the same rocks and crystals repeat a lot)
+func _solidify(root: Node3D, skip: Array = []) -> void:
+	var body := StaticBody3D.new()
+	body.name = "ModelHitboxes"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	root.add_child(body)
+	var inv := root.global_transform.affine_inverse()
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		if mi in skip or mi.mesh == null or _no_hull(mi, root):
+			continue
+		var xf: Transform3D = inv * mi.global_transform
+		var ab: AABB = xf * mi.mesh.get_aabb()
+		if maxf(ab.size.x, maxf(ab.size.y, ab.size.z)) < HULL_MIN:
+			continue   # pebbles, small mushrooms, shards: still walk-through
+		var cs := CollisionShape3D.new()
+		if _model_name(mi, root).begins_with("Mushroom"):
+			# caps hang out over their stems: an exact copy of the surface, so you can stand
+			# on the cap and still walk under it
+			if not _faces_cache.has(mi.mesh):
+				_faces_cache[mi.mesh] = mi.mesh.get_faces()
+			var faces: PackedVector3Array = _faces_cache[mi.mesh]
+			if faces.is_empty():
+				continue
+			var moved := PackedVector3Array()
+			moved.resize(faces.size())
+			for i in faces.size():
+				moved[i] = xf * faces[i]
+			var shape := ConcavePolygonShape3D.new()
+			shape.backface_collision = true   # solid from both sides: no slipping in through a gap
+			shape.set_faces(moved)
+			cs.shape = shape
+			hull_faces += faces.size() / 3
+		else:
+			# rocks, crystals, boxes: a simplified wrap round the model (much cheaper than its
+			# every triangle, and these shapes have no overhangs to walk under)
+			if not _hull_cache.has(mi.mesh):
+				var cvx: ConvexPolygonShape3D = mi.mesh.create_convex_shape(true, true)
+				_hull_cache[mi.mesh] = cvx.points if cvx != null else PackedVector3Array()
+			var pts: PackedVector3Array = _hull_cache[mi.mesh]
+			if pts.size() < 4:
+				continue
+			var moved := PackedVector3Array()
+			moved.resize(pts.size())
+			for i in pts.size():
+				moved[i] = xf * pts[i]
+			var shape := ConvexPolygonShape3D.new()
+			shape.points = moved
+			cs.shape = shape
+			hull_points += pts.size()
+		body.add_child(cs)
+
+var hull_faces := 0    # exact triangles added this map (for checking the cost)
+var hull_points := 0   # wrap points added this map
+
+func _no_hull(n: Node, root: Node) -> bool:
+	while n != null and n != root:
+		if n.has_meta("no_hull"):
+			return true
+		n = n.get_parent()
+	return false
+
 func _reserve(pos: Vector3, radius: float, block_spawns: bool) -> void:
 	keepout.append(Vector3(pos.x, pos.z, radius))
 	if block_spawns:
@@ -330,6 +401,7 @@ func _build_landmarks() -> void:
 	_build_formations()
 	if theme_id == "caverns":
 		_build_bridge_trees()
+	ledge.build_rim()   # after the bridges: the inner wall leaves gaps where they meet the ring
 	for i in 8:
 		var a := i * TAU / 8.0 + 0.2
 		var lp := Vector3(cos(a) * 34.0, 0, sin(a) * 34.0)
@@ -1277,6 +1349,7 @@ func _mountain(pos: Vector3, r: float, tunnel: bool = false) -> void:
 		for k in 3:
 			var a := randf() * TAU
 			CavernFlora.crystal_cluster(body, Vector3(cos(a), 0, sin(a)) * (r * 0.85), CavernFlora.palette(T), randi_range(3, 5), randf_range(1.5, 3.0), 0.6)
+	_solidify(body)   # (the boxes alone stopped below the rocks' tops)
 	_reserve(pos, r + 1.5, true)
 	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
 		print("map: mountain at ", pos)
@@ -1324,6 +1397,7 @@ func _cave(pos: Vector3, yaw: float) -> void:
 	if theme_id == "caverns":
 		for side in [-1.0, 1.0]:
 			CavernFlora.crystal_cluster(body, Vector3(randf_range(-4.0, 4.0), 0, side * (W * 0.5 - 0.5)), glow, randi_range(3, 4), randf_range(0.8, 1.4), 0.3)
+	_solidify(body)   # the mound and the rocks round the mouths
 	_reserve(pos, CAVE_R, true)
 	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
 		print("map: cave at ", pos)
@@ -1478,6 +1552,7 @@ func _hill_rest(pos: Vector3, radius: float, height: float, flat: bool, mesh: Ar
 			var rk := CavernFlora.placed("Rock_Medium_%d" % randi_range(1, 4), randf_range(0.4, 1.0), rp, randf() * TAU)
 			if rk != null:
 				body.add_child(rk)
+	_solidify(body, [mi])   # the mushroom or crystals on top and the rocks (the hill itself already fits)
 
 # Upper level: a raised ring around the whole map (ledge.gd), with a ramp on each side
 func _add_ring() -> void:
@@ -1635,12 +1710,15 @@ func _build_wall_dressing() -> void:
 						for k in 4:
 							var shelf := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.6, 0.9), Vector3(-1.5 + sin(k * 1.3) * 0.5, 1.0 + k * 1.6, 0.6), 0.0)
 							if shelf != null:
+								shelf.set_meta("no_hull", true)   # (solid shelves would make a ladder up the wall)
 								CavernFlora.glow_model(shelf, vc, 0.6)
 								n.add_child(shelf)
 				"forge":   # pillar with a lava fall down the wall
 					n.add_child(Gfx.part(Gfx.box(Vector3(1.6, CEILING_Y, 0.8)), T["floor_b"], Vector3(0, CEILING_Y * 0.5, 0.0)))
 					if i % 3 == 1:
 						n.add_child(Gfx.part(Gfx.box(Vector3(1.4, CEILING_Y, 0.1)), T["accent"], Vector3(2.6, CEILING_Y * 0.5, 0.06), true))
+			if theme_id == "caverns":
+				_solidify(n)   # boulders and crystals against the wall
 			if i % 3 == 1:
 				_omni(n, Vector3(0, 4.0, 2.0), T["light"], T["light_energy"] * 0.8, 10.0)
 
@@ -1749,6 +1827,8 @@ func _cover(pos: Vector3, size: float, solid: bool) -> void:
 					body.add_child(collar)
 				CavernFlora.crystal_cluster(body, Vector3(0, size * 0.2, 0), cc, randi_range(4, 6), size * 1.6, size * 0.3)
 				CavernFlora.crystal_shards(body, Vector3(0, 0.05, 0), cc, randi_range(4, 6), size * 0.6, size * 0.45)
+				if solid:
+					_solidify(body)   # (the crystals stood well above the box)
 				return
 			var rk := CavernFlora.placed("Rock_Medium_%d" % randi_range(1, 4), size * 1.05, Vector3.ZERO, randf() * TAU)
 			if rk != null:
@@ -1770,3 +1850,13 @@ func _cover(pos: Vector3, size: float, solid: bool) -> void:
 			body.add_child(Gfx.part(Gfx.box(Vector3(size * 1.03, size * 0.12, size * 1.03)), iron, Vector3(0, size * 0.8, 0), false, 0.0, 0.4, 0.8))
 			if randf() < 0.3:
 				body.add_child(Gfx.part(Gfx.box(Vector3(size * 0.7, size * 0.1, size * 0.7)), T["accent"], Vector3(0, size * 1.01, 0), true))
+	if solid:
+		_solidify(body)   # boulders, crystal outcrops, crates: the model itself is solid
+
+## The cavern model a mesh belongs to ("Rock_Big_1", "Mushroom_Common"...), or ""
+func _model_name(n: Node, root: Node) -> String:
+	while n != null and n != root:
+		if n.has_meta("model_name"):
+			return str(n.get_meta("model_name"))
+		n = n.get_parent()
+	return ""

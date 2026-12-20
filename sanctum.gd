@@ -315,8 +315,13 @@ func is_inside_local(l: Vector3) -> bool:
 func is_inside(pos: Vector3) -> bool:
 	return is_inside_local(to_local(pos))
 
+## Your own hero is inside (prompts, the roof cutaway, the HUD)
 func player_inside() -> bool:
-	return player != null and not sealed and is_inside(player.global_position)
+	return holds(player)
+
+## This hero is inside (any hero: enemies ask about the one they're after)
+func holds(p: Player) -> bool:
+	return p != null and is_instance_valid(p) and not sealed and is_inside(p.global_position)
 
 func door_pos() -> Vector3:
 	return to_global(Vector3(0, 0, HD))
@@ -372,37 +377,44 @@ func hit_gate(amount: float) -> void:
 # ---------------- Interaction (main.gd calls these) ----------------
 # Text for the on-screen prompt, or "" when nothing to do here
 func prompt() -> String:
-	if player == null or player.is_dead or not near_door(player.global_position) or boss_lock:
+	return prompt_for(player)
+
+## The prompt for one hero (a joined player's hero asks through the host)
+func prompt_for(p: Player) -> String:
+	if p == null or p.is_dead or not near_door(p.global_position) or boss_lock:
 		return ""
 	if sealed:
 		return "Press {key} to unseal the %s  [Cost: %d]%s" % [room_name(), UNSEAL_COST,
-			"" if player.coins >= UNSEAL_COST else "   need %d more" % (UNSEAL_COST - player.coins)]
+			"" if p.coins >= UNSEAL_COST else "   need %d more" % (UNSEAL_COST - p.coins)]
 	if gate_down:
 		return "Press {key} to raise the %s" % gate_name()
-	if not player_inside():
+	if not holds(p):
 		return ""   # you drop the gate from inside (from outside it would only lock you out)
 	return "Press {key} to drop the %s  [Cost: %d]%s" % [gate_name(), GATE_COST,
-		"" if player.coins >= GATE_COST else "   need %d more" % (GATE_COST - player.coins)]
+		"" if p.coins >= GATE_COST else "   need %d more" % (GATE_COST - p.coins)]
 
 func interact() -> bool:
-	if prompt() == "":
+	return interact_for(player)
+
+func interact_for(p: Player) -> bool:
+	if prompt_for(p) == "":
 		return false
 	if sealed:
-		if player.coins < UNSEAL_COST:
+		if p.coins < UNSEAL_COST:
 			return false
-		player.coins -= UNSEAL_COST
+		p.coins -= UNSEAL_COST
 		_unseal()
 		return true
 	if gate_down:
 		_set_gate(false)
 		return true
-	if player.coins < GATE_COST:
+	if p.coins < GATE_COST:
 		return false
 	# Standing in the doorway: step them inside rather than drop the bars on them
-	var l := to_local(player.global_position)
+	var l := to_local(p.global_position)
 	if absf(l.z - (HD - WALL_T * 0.5)) < 0.8 and absf(l.x) < DOOR_HW:
-		player.global_position = to_global(Vector3(l.x, l.y, HD - WALL_T - 1.0))
-	player.coins -= GATE_COST
+		p.place_at(to_global(Vector3(l.x, l.y, HD - WALL_T - 1.0)))
+	p.coins -= GATE_COST
 	gate_max = (GATE_HP_BASE + GATE_HP_PER_ROUND * round_num) * dmg_scale
 	gate_hp = gate_max
 	_set_gate(true)
@@ -418,9 +430,12 @@ func lock_for_boss(on: bool) -> void:
 		if gate_down:
 			_set_gate(false)
 		var out := to_global(Vector3(0, 0.3, HD + 2.5))
-		if player != null and player_inside():
-			player.global_position = out
-			player.velocity = Vector3.ZERO
+		var k := 0
+		for p in Player.all_heroes(get_tree()):   # every hero inside is put out by the door
+			if holds(p):
+				p.place_at(out + Vector3((k % 3 - 1) * 1.6, 0, (k / 3) * 1.6))
+				p.velocity = Vector3.ZERO
+				k += 1
 		for e in get_tree().get_nodes_in_group("enemies"):
 			if is_inside(e.global_position):
 				e.global_position = out + Vector3(randf_range(-2.0, 2.0), 0, randf_range(0.5, 2.5))
@@ -461,5 +476,24 @@ func _process(delta: float) -> void:
 	# Cutaway while you're inside: hide the roof and squash the walls so the camera can see you
 	roof.visible = not inside
 	walls_vis.scale.y = lerpf(walls_vis.scale.y, 0.3 if inside else 1.0, minf(1.0, 10.0 * delta))
-	if inside and not player.is_dead and not boss_lock:
-		player.hp = minf(player.max_hp, player.hp + WARD_REGEN * delta)
+	if not boss_lock and not sealed and not Net.is_client():   # the ward heals every hero inside (the host does it)
+		for p in Player.all_heroes(get_tree()):
+			if not p.is_dead and holds(p):
+				p.hp = minf(p.max_hp, p.hp + WARD_REGEN * delta)
+
+## Joined screens: match the host's room (unsealed, shut for a boss, gate up or down). The
+## host's sounds and sparks for the change arrive on their own, so these stay quiet.
+func net_sync(n_sealed: bool, n_lock: bool, n_gate: bool, n_hp: float, n_max: float) -> void:
+	Net.quiet = true
+	var was_quiet := Sfx.fx_db
+	Sfx.fx_db = -80.0
+	if sealed and not n_sealed:
+		_unseal()
+	if n_lock != boss_lock:
+		lock_for_boss(n_lock)
+	if n_gate != gate_down:
+		_set_gate(n_gate)
+	Sfx.fx_db = was_quiet
+	Net.quiet = false
+	gate_hp = n_hp
+	gate_max = n_max

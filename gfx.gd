@@ -81,6 +81,24 @@ static func box(size: Vector3) -> BoxMesh:
 	b.size = size
 	return b
 
+## Soft round dot (bright centre fading to clear edges) for motes and spores, so they read as
+## glowing specks instead of hard squares. One shared texture.
+static var _dot: GradientTexture2D
+static func dot_texture() -> GradientTexture2D:
+	if _dot == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		g.add_point(0.35, Color(1, 1, 1, 0.55))
+		_dot = GradientTexture2D.new()
+		_dot.gradient = g
+		_dot.fill = GradientTexture2D.FILL_RADIAL
+		_dot.fill_from = Vector2(0.5, 0.5)
+		_dot.fill_to = Vector2(0.5, 0.0)
+		_dot.width = 32
+		_dot.height = 32
+	return _dot
+
 # ---------------- Performance helpers ----------------
 # Shared meshes for things spawned many times a second (shots, drops, hit sparks).
 # Never change a mesh you get from here: every user shares it.

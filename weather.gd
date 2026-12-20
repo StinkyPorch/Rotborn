@@ -220,6 +220,11 @@ func roll(night: bool) -> String:
 		if r < 0:
 			current = e[0]
 			break
+	return set_current(current)
+
+## Show this weather (joined players get the host's pick)
+func set_current(w: String) -> String:
+	current = w if _mix.has(w) or w == "Clear" else "Clear"
 	# spores: rising and pale-green by day, falling and in the map's colors by night
 	var pm: ParticleProcessMaterial = _spores.process_material
 	var pal: Array = T.get("palette", [Color(0.5, 1.0, 0.8)])

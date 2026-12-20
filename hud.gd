@@ -97,12 +97,28 @@ func build() -> void:
 	_xp.offset_top = -7
 	_xp.offset_bottom = 0
 
-	center_label = _label(28, Color(0.95, 0.93, 0.88), 8)
+	# Banner (round starts, boss names, night falls...): upper third of the screen so it never
+	# sits on the hero. First line is the headline, the rest a smaller line under it.
+	_banner_box = VBoxContainer.new()
+	_banner_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_banner_box.add_theme_constant_override("separation", 2)
+	_banner_box.anchor_left = 0.5
+	_banner_box.anchor_right = 0.5
+	_banner_box.offset_left = -560
+	_banner_box.offset_right = 560
+	_banner_box.offset_top = 104
+	_banner_box.offset_bottom = 230
+	_banner_box.modulate.a = 0.0
+	root.add_child(_banner_box)
+	center_label = _label(54, accent.lightened(0.55), 10, true)
 	center_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	center_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	center_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	root.add_child(center_label)
-	center_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	center_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_banner_box.add_child(center_label)
+	_banner_sub = _label(22, Color(0.95, 0.93, 0.88), 7)
+	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_banner_box.add_child(_banner_sub)
 
 	# Interaction prompt, Call of Duty zombies style: white text on a dark strip just
 	# below the middle of the screen, only while you stand somewhere you can use.
@@ -124,6 +140,32 @@ func build() -> void:
 	prompt_label.position.y += 110
 
 	_build_cards()
+
+## Shows a banner (first line big, the rest small under it) with a quick punch-in, or fades the
+## current one out when text is "". main.gd decides how long it stays.
+var _banner_box: VBoxContainer
+var _banner_sub: Label
+var _banner_tw: Tween
+func show_banner(text: String) -> void:
+	if _banner_tw != null and _banner_tw.is_valid():
+		_banner_tw.kill()
+	_banner_tw = create_tween()
+	if text == "":
+		_banner_tw.tween_property(_banner_box, "modulate:a", 0.0, 0.35)
+		return
+	var lines := text.split("\n", true, 1)
+	var head: String = lines[0]
+	center_label.text = head
+	# short headlines ("Round 4", boss names) get the big type; sentences stay readable
+	center_label.add_theme_font_size_override("font_size", 54 if head.length() <= 30 else 32)
+	_banner_sub.text = lines[1] if lines.size() > 1 else ""
+	_banner_sub.visible = _banner_sub.text != ""
+	_banner_box.pivot_offset = Vector2(560, 60)
+	_banner_box.scale = Vector2(1.18, 1.18)
+	_banner_box.modulate.a = 0.0
+	_banner_tw.set_parallel(true)
+	_banner_tw.tween_property(_banner_box, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_banner_tw.tween_property(_banner_box, "modulate:a", 1.0, 0.18)
 
 func _label(size: int, col: Color, outline: int = 6, use_bold: bool = false) -> Label:
 	var l := Label.new()
@@ -253,9 +295,14 @@ var _night_shown := -1   # 0 day, 1 night, as last styled
 func refresh(m: Node) -> void:
 	var p: Player = m.player
 	var t := int(m.elapsed)
-	_round.text = "ROUND %d" % m.round_num
 	var left: int = m.to_spawn + m.get_tree().get_nodes_in_group("enemies").size()
-	_round_sub.text = ("%d left   " % left if m.round_active else "next round soon   ") + "%d:%02d   " % [floori(t / 60.0), t % 60] + m.day_text()
+	var wait := ceili(maxf(0.0, m.intermission))
+	if m.round_num == 0 and not m.round_active:   # before the first round: no "ROUND 0"
+		_round.text = "GET READY"
+		_round_sub.text = "first round in %d   " % wait + m.day_text()
+	else:
+		_round.text = "ROUND %d" % m.round_num
+		_round_sub.text = ("%d left   " % left if m.round_active else "next round in %d   " % wait) + "%d:%02d   " % [floori(t / 60.0), t % 60] + m.day_text()
 	if int(m.is_night) != _night_shown:   # theme overrides re-layout the label: only on change
 		_night_shown = int(m.is_night)
 		_round_sub.add_theme_color_override("font_color", Color(0.62, 0.7, 1.0) if m.is_night else Color(0.8, 0.82, 0.85))

@@ -2,8 +2,9 @@ class_name Ledge
 extends Node3D
 ## The upper level: a raised ring that runs all the way round the map, between the cliff
 ## at FLOOR and the outer walls at ARENA (14 m wide, 6.5 m up). One ramp climbs the
-## cliff on each side. Until it is opened (40 coins with E at a ramp foot, or free at 150
-## kills) an invisible barrier along the cliff edge keeps everyone off it.
+## cliff on each side. Until it is opened (40 coins with E on the landing at a ramp top, or
+## free at 150 kills) a heap of rubble blocks each ramp top and an invisible barrier along the
+## cliff edge keeps everyone off it. A low rock wall runs along the whole inner edge.
 ## Once open you can walk to the edge, look down on the ground floor and jump down
 ## (fall damage, player.gd). Up top you hit harder (high ground). Enemies follow you up
 ## the nearest ramp and walk round the ring's corners; flyers just fly up.
@@ -30,7 +31,19 @@ static var current: Ledge
 var unlocked := false
 var T: Dictionary
 var _barriers: Array = []    # collision bodies along the cliff edge (removed on unlock)
-var _veils: Array = []       # glowing film over each ramp top
+var _piles: Array = []       # rubble barricade at each ramp top (crumbles on unlock)
+
+## The way onto the ring from a ramp: the stretch of cliff edge (along) beside the ramp's top,
+## where the ramp is close enough to ring height to step or jump across. The rubble pile
+## blocks it while the ring is shut; the inner rim wall leaves it open.
+const GATE_A0 := RAMP_A1 - 7.0
+const GATE_A1 := RAMP_A1 + 0.6
+## Low rock wall along the ring's inner edge (2026-12-19), so it's plain you can't hop from a
+## ramp onto the ring round the barricade. Only the player bumps into it (physics layer 4), so
+## enemies still drop off the edge to chase you, and once the ring is open you can jump it.
+const RIM_H := 1.2
+const RIM_T := 0.6
+const RIM_LAYER := 1 << 3
 var _top_mat: Material       # the floor look, also used on the ramps' walking surface
 
 func _enter_tree() -> void:
@@ -144,6 +157,63 @@ func _build_ramp(side: int) -> void:
 	curb.basis = Basis(dir, z.cross(dir), z)
 	body.add_child(curb)
 
+## The low rock wall along the inner edge of the ring (RIM_H high, RIM_T thick), broken into
+## uneven blocks so it reads as rough rock, with gaps at each ramp top (GATE_A0..GATE_A1) and
+## where the bridge-tree branches meet the ring. Called by scenery.gd once the bridges exist.
+func build_rim() -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = RIM_LAYER   # only the player's mask has this layer (player.gd)
+	body.collision_mask = 0
+	add_child(body)
+	for side in 4:
+		# all of a side's blocks go into one mesh (the ring isn't merged by Gfx.bake): 4 draws in all
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var gaps: Array = [Vector2(GATE_A0, GATE_A1)]
+		for b in bridges:
+			var a: Vector3 = b[0]
+			var e: Vector3 = b[1]
+			if a.is_equal_approx(e):
+				continue   # a tree platform, not a branch
+			var depth := e.dot(normal(side)) - FLOOR   # the branch's ring end, measured on this side
+			var along := e.dot(tangent(side))
+			if depth > -0.5 and depth < 4.0 and absf(along) < FLOOR + 1.0:
+				gaps.append(Vector2(along - b[2] - 0.9, along + b[2] + 0.9))
+		gaps.sort_custom(func(x, y): return x.x < y.x)
+		# the runs of wall between the gaps, from corner to corner (corners overlap by RIM_T)
+		var runs: Array = []
+		var start := -FLOOR - RIM_T
+		for g: Vector2 in gaps:
+			if g.x > start:
+				runs.append(Vector2(start, g.x))
+			start = maxf(start, g.y)
+		if start < FLOOR + RIM_T:
+			runs.append(Vector2(start, FLOOR + RIM_T))
+		for run: Vector2 in runs:
+			# collision: one box for the run, a little taller than it looks
+			var cs := CollisionShape3D.new()
+			var bs := BoxShape3D.new()
+			var length := run.y - run.x
+			bs.size = Vector3(length, RIM_H + 0.2, RIM_T) if side % 2 == 0 else Vector3(RIM_T, RIM_H + 0.2, length)
+			cs.shape = bs
+			cs.position = side_point(side, (run.x + run.y) * 0.5, RIM_T * 0.5, H + (RIM_H + 0.2) * 0.5)
+			body.add_child(cs)
+			# looks: uneven blocks of wall rock along the run
+			var a := run.x
+			while a < run.y - 0.05:
+				var w := minf(randf_range(1.6, 3.2), run.y - a)
+				var h := RIM_H * randf_range(0.85, 1.12)
+				var t := RIM_T * randf_range(0.9, 1.25)
+				var xf := Transform3D(Basis(tangent(side), Vector3.UP, -normal(side)) * Basis(Vector3.UP, randf_range(-0.04, 0.04)),
+					side_point(side, a + w * 0.5, RIM_T * 0.5 + randf_range(-0.08, 0.08), H + h * 0.5 - 0.05))
+				st.append_from(Gfx.box(Vector3(w + 0.15, h, t)), 0, xf)
+				a += w
+		# plain wall color: scenery.gd's _texture_rock turns it into the cliffs' sediment rock
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = Gfx.material(T["wall"])
+		body.add_child(mi)
+
 ## The chosen faces of the wedge, each wound so it faces out (Godot draws clockwise faces)
 func _wedge_mesh(p: PackedVector3Array, tris: Array) -> ArrayMesh:
 	var center := Vector3.ZERO
@@ -198,22 +268,56 @@ func _build_barrier(side: int, len: float) -> void:
 		cs.shape = bs
 		cs.position = side_point(side, (x[0] + x[1]) * 0.5, (x[2] + x[3]) * 0.5, (x[4] + x[5]) * 0.5)
 		b.add_child(cs)
-	var glow: Color = T.get("accent", Color(0.4, 1.0, 0.7))
-	var film := MeshInstance3D.new()
-	var q := QuadMesh.new()
-	q.size = Vector2(6.0, 3.2)
-	film.mesh = q
-	var fm := StandardMaterial3D.new()
-	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	fm.albedo_color = Color(glow.r, glow.g, glow.b, 0.3)
-	film.material_override = fm
-	film.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var n := normal(side)
-	film.transform = Transform3D(Basis(tangent(side), Vector3.UP, n), side_point(side, RAMP_A1 - 3.0, 0.2, H + 1.6))
-	add_child(film)
-	_veils.append(film)
+	_build_barricade(side)
+
+## Rubble heaped across the way onto the ring at a ramp top (2026-12-19: replaces the glowing
+## film). Big boulders at the bottom, smaller ones stacked on top, two planks wedged across
+## and a few mushrooms growing out of it. Looks only: the barrier above does the blocking.
+## In the caverns the boulders are the nature-kit rocks (scenery.gd gives them sediment rock);
+## other looks use blocks in the wall color.
+func _build_barricade(side: int) -> void:
+	var pile := Node3D.new()
+	add_child(pile)
+	_piles.append(pile)
+	var caverns := DungeonTheme.id() == "caverns"
+	var span := GATE_A1 - GATE_A0
+	# rows: [count, height range, depth range, y lift]
+	var rows := [[5, Vector2(1.7, 2.3), Vector2(0.6, 2.0), 0.0],
+		[4, Vector2(1.1, 1.5), Vector2(0.8, 1.8), 1.3],
+		[3, Vector2(0.7, 1.0), Vector2(0.9, 1.6), 2.2]]
+	for r in rows:
+		var n: int = r[0]
+		var hr: Vector2 = r[1]
+		var dr: Vector2 = r[2]
+		for k in n:
+			var a := GATE_A0 + span * (k + 0.5) / n + randf_range(-0.4, 0.4)
+			var h := randf_range(hr.x, hr.y)
+			var p := side_point(side, a, randf_range(dr.x, dr.y), H - 0.15 + float(r[3]))
+			var rk: Node3D = null
+			if caverns:
+				rk = CavernFlora.placed(("Rock_Big_%d" % randi_range(1, 2)) if h > 1.6 else ("Rock_Medium_%d" % randi_range(1, 4)), h, p, randf() * TAU)
+			if rk == null:
+				rk = Gfx.part(Gfx.box(Vector3(h * 1.3, h, h * 1.1)), T["wall"], p + Vector3(0, h * 0.5, 0))
+				rk.rotation = Vector3(randf_range(-0.15, 0.15), randf() * TAU, randf_range(-0.15, 0.15))
+			pile.add_child(rk)
+	# two planks wedged across the face of the heap, crossed, so it reads as "barred"
+	var wood := Color(0.36, 0.25, 0.16)
+	for k in 2:
+		var mid := side_point(side, GATE_A0 + span * 0.5, 0.1 + 0.12 * k, H + 1.4)   # same centre: an X
+		var plank := Gfx.part(Gfx.box(Vector3(span * 0.75, 0.32, 0.12)), wood, mid)
+		# (tangent, up, -normal) is right-handed; with +normal the box would be mirrored inside out
+		plank.basis = Basis(tangent(side), Vector3.UP, -normal(side)) * Basis(Vector3(0, 0, 1), 0.45 if k == 0 else -0.45)
+		pile.add_child(plank)
+	if caverns:   # a few glowing caps sprouting from the rubble
+		var col := CavernFlora.palette(T)
+		for k in 3:
+			var m := CavernFlora.placed(["Mushroom_RedCap", "Mushroom_Common", "Mushroom_Oyster"][k], randf_range(0.5, 0.9),
+				side_point(side, GATE_A0 + span * randf_range(0.15, 0.85), randf_range(0.4, 1.2), H + randf_range(1.6, 2.6)), randf() * TAU)
+			if m != null:
+				CavernFlora.glow_model(m, col, 0.4)
+				pile.add_child(m)
+	for mi in pile.find_children("*", "GeometryInstance3D", true, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 ## Opens the ring (paid or free). Returns false if it was already open.
 func unlock() -> bool:
@@ -223,12 +327,22 @@ func unlock() -> bool:
 	for b in _barriers:
 		b.queue_free()
 	_barriers.clear()
-	for v in _veils:
-		Fx.burst(get_parent(), v.global_position, T.get("accent", Color.WHITE), 25, 6.0, 0.12)
-		var tw: Tween = v.create_tween()
-		tw.tween_property(v, "scale", Vector3(1, 0.01, 1), 0.6)
-		tw.tween_callback(v.queue_free)
-	_veils.clear()
+	# the rubble crumbles: each piece shrinks and sinks into the ring top, in a cloud of dust
+	for pile: Node3D in _piles:
+		var k := 0
+		for c in pile.get_children():
+			if not (c is Node3D):
+				continue
+			var piece := c as Node3D
+			if k % 3 == 0:
+				Fx.burst(get_parent(), piece.global_position + Vector3(0, 0.6, 0), T.get("wall", Color(0.4, 0.35, 0.3)).lightened(0.25), 10, 5.0, 0.14)
+			var tw: Tween = piece.create_tween()
+			tw.set_parallel(true)
+			tw.tween_property(piece, "position:y", piece.position.y - 2.2, 0.7).set_delay(k * 0.03).set_ease(Tween.EASE_IN)
+			tw.tween_property(piece, "scale", piece.scale * 0.2, 0.7).set_delay(k * 0.03)
+			k += 1
+		get_tree().create_timer(1.2, false).timeout.connect(pile.queue_free)
+	_piles.clear()
 	return true
 
 ## Foot of a ramp (where E opens the ring): the nearest one to p
@@ -249,6 +363,18 @@ func foot_of(side: int) -> Vector3:
 func near_foot(p: Vector3) -> bool:
 	var f := foot(p)
 	return Vector2(p.x - f.x, p.z - f.z).length() < 3.0 and p.y < 1.5
+
+## Where you pay to open the ring (2026-12-19: moved from the ramp foot to the top): the flat
+## landing at the head of each ramp, right in front of the rubble.
+func gate_of(side: int) -> Vector3:
+	return side_point(side, RAMP_A1 - 1.1, -RAMP_W * 0.5, H)
+
+func near_gate(p: Vector3) -> bool:
+	for i in 4:
+		var g := gate_of(i)
+		if Vector2(p.x - g.x, p.z - g.z).length() < 3.0 and p.y > H - 1.5:
+			return true
+	return false
 
 ## Walkable branch bridges out from the ring (scenery.gd _bridge_tree): [from, to, half width],
 ## both ends at ring height. They count as ring for high ground and enemy routing.

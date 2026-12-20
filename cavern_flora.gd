@@ -47,6 +47,7 @@ static func placed(name: String, height: float, pos: Vector3, yaw: float = 0.0) 
 	m.scale = Vector3.ONE * s
 	m.position = pos - Vector3(0, aabb.position.y * s, 0)
 	m.rotation.y = yaw
+	m.set_meta("model_name", name)   # (scenery.gd _solidify: mushrooms get an exact hitbox)
 	return m
 
 ## Like placed(), but squeezed to a footprint `width` wide: the mushroom models are wide clumps,
@@ -61,6 +62,7 @@ static func placed_fit(name: String, height: float, width: float, pos: Vector3, 
 	m.scale = Vector3(sx, sy, sx)
 	m.position = pos - Vector3((aabb.position.x + aabb.size.x * 0.5) * sx, aabb.position.y * sy, (aabb.position.z + aabb.size.z * 0.5) * sx)
 	m.rotation.y = yaw
+	m.set_meta("model_name", name)   # (scenery.gd _solidify: mushrooms get an exact hitbox)
 	return m
 
 ## The bare mesh of a single-mesh model, as a new MeshInstance3D scaled to `height`, feet on

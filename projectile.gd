@@ -17,6 +17,16 @@ var turn: float = 7.0      # how hard it curves (radians per second, roughly)
 var on_hit: Callable       # called with the hit position (Emily's split bolts)
 var shooter: Player        # the hero who fired it: target-based upgrades (execute, boss damage, lifesteal...)
 var _hit_ids: Array = []
+# Online co-op: the host tells joined players about each shot when it starts flying; they
+# show a copy (net_ghost) that hurts nothing and goes when the host's shot does
+var net_id := 0
+var net_ghost := false
+var _net_sent := false
+static var _next_net_id := 0
+
+func _exit_tree() -> void:
+	if net_id != 0 and Net.is_host():
+		Net.event_all("shot_end", [net_id], false)
 
 # Enemy list shared by every shot in the same physics frame (was fetched once per shot)
 static var _enemies: Array = []
@@ -129,12 +139,7 @@ func _blocked(from: Vector3, to: Vector3) -> bool:
 		_ray.collision_mask = 1
 	if frame != _ray_frame:   # refresh the skip list once per frame
 		_ray_frame = frame
-		var ex: Array[RID] = []
-		var p = get_tree().get_first_node_in_group("player")
-		if p == null and player_ref != null:
-			p = player_ref
-		if p != null:
-			ex.append(p.get_rid())
+		var ex: Array[RID] = Player.hero_rids(get_tree()).duplicate()   # every hero (hostile shots hit them below)
 		if Sanctum.current != null and is_instance_valid(Sanctum.current) and Sanctum.current.gate_body != null:
 			ex.append(Sanctum.current.gate_body.get_rid())
 		_ray.exclude = ex
@@ -143,6 +148,12 @@ func _blocked(from: Vector3, to: Vector3) -> bool:
 	return not get_world_3d().direct_space_state.intersect_ray(_ray).is_empty()
 
 func _physics_process(delta: float) -> void:
+	if not _net_sent:   # first frame: it has its place and heading now
+		_net_sent = true
+		if Net.is_host() and not Net.ready_peers.is_empty():
+			_next_net_id += 1
+			net_id = _next_net_id
+			Net.event_all("shot", [net_id, global_position, dir, speed, life, hostile, look], false)
 	if _membrane != null:   # the glob wobbles and its motes spin
 		_t += delta
 		_membrane.scale = Vector3(1.0 + 0.12 * sin(_t * 17.0), 1.0 + 0.12 * sin(_t * 17.0 + 2.0), 1.0 + 0.12 * sin(_t * 17.0 + 4.0))
@@ -157,7 +168,8 @@ func _physics_process(delta: float) -> void:
 			homing = null
 	var step := dir * speed * delta
 	if _blocked(global_position, global_position + step):
-		Fx.burst(get_parent(), global_position, DungeonTheme.c("enemy_shot" if hostile else "shot"), 4, 2.5, 0.05)
+		if not net_ghost:   # (the host's own shot shows the splash)
+			Fx.burst(get_parent(), global_position, DungeonTheme.c("enemy_shot" if hostile else "shot"), 4, 2.5, 0.05)
 		queue_free()
 		return
 	global_position += step
@@ -165,11 +177,14 @@ func _physics_process(delta: float) -> void:
 	if life <= 0.0:
 		queue_free()
 		return
-	if hostile:
-		if player_ref != null and not player_ref.is_dead \
-				and global_position.distance_squared_to(player_ref.global_position + Vector3(0, 1.0, 0)) < 0.81:
-			player_ref.hurt(damage)
-			queue_free()
+	if net_ghost:
+		return
+	if hostile:   # hits whichever hero it reaches, not only the one it was aimed at
+		for p in Player.all_heroes(get_tree()):
+			if not p.is_dead and global_position.distance_squared_to(p.global_position + Vector3(0, 1.0, 0)) < 0.81:
+				p.hurt(damage)
+				queue_free()
+				return
 		return
 	var frame := Engine.get_physics_frames()
 	if frame != _enemies_frame:
@@ -187,6 +202,7 @@ func _physics_process(delta: float) -> void:
 			var mult := 1.0
 			if shooter != null and is_instance_valid(shooter):
 				mult = shooter.hit_scale(e)
+				e.last_hit_by = shooter
 			e.take_damage(damage * mult * (crit_mult if crit else 1.0), crit)
 			if shooter != null and is_instance_valid(shooter):
 				shooter.after_hit(e)

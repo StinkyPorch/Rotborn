@@ -44,7 +44,10 @@ var hit_r: float = 1.1      # size of the area shots can hit
 var attack_cd: float = 0.0
 var shoot_cd: float = 2.0
 var summon_cd: float = 5.0
-var target: Player
+var target: Player            # the hero it's after: the nearest living one, looked at again every RETARGET_EVERY s
+var last_hit_by: Player       # who gets the kill (and its coins, healing and on-kill upgrades)
+var _retarget_t := 0.0
+const RETARGET_EVERY := 2.0
 var dead: bool = false
 var blocked: bool = false   # stopped by something last frame?
 var side: float = 1.0       # which way to sidestep around obstacles
@@ -59,6 +62,15 @@ var _attack_anim_t := 0.0
 var _dive := 0.0      # >0 while diving
 var _retreat := 0.0   # >0 while pulling up after a dive
 var _weave := 0.0
+# Online co-op: on a joined player's screen enemies are copies (net_puppet) that move,
+# turn and attack as the host reports; the host runs the real ones
+var net_id := 0
+var net_puppet := false
+var net_pos := Vector3.ZERO
+var net_yaw := 0.0
+var net_attacks := 0
+var net_missing := 0   # snapshots in a row it was left out of (joined screens)
+static var _next_net_id := 0
 
 # Baked body mesh per look + kind (see Gfx.bake). Built from the parts the first time.
 static var _baked: Dictionary = {}
@@ -70,7 +82,13 @@ func _ready() -> void:
 	collision_layer = 2
 	# Crowd: enemies no longer collide with each other in the physics engine
 	# (that cost grew with the square of the crowd). Spacing comes from _separation() instead.
-	collision_mask = 1   # ground/pillars/player only
+	collision_mask = 1 | Player.HERO_LAYER   # ground, pillars and heroes only
+	if net_puppet:   # a copy: nothing to bump into
+		collision_layer = 0
+		collision_mask = 0
+	else:
+		_next_net_id += 1
+		net_id = _next_net_id
 	side = 1.0 if randf() < 0.5 else -1.0
 	max_hp = hp
 	visual = Node3D.new()
@@ -404,9 +422,52 @@ func _build_boss2() -> void:
 	visual.add_child(Gfx.actor(Gfx.sphere(0.22), eye, Vector3(0, 1.45, 0.42), true))   # glowing core
 	_make_shape(1.5, 5.5)
 
-func _physics_process(delta: float) -> void:
-	if target == null or target.is_dead:
+## A joined player's copy: glide to where the host has it, play its walk and attacks
+func _net_follow(delta: float) -> void:
+	var k := 1.0 - exp(-12.0 * delta)
+	var before := global_position
+	if global_position.distance_to(net_pos) > 10.0:
+		global_position = net_pos
+	else:
+		global_position = global_position.lerp(net_pos, k)
+	rotation.y = lerp_angle(rotation.y, net_yaw, k)
+	var moved := Vector2(global_position.x - before.x, global_position.z - before.z).length() / maxf(delta, 0.001)
+	if kind == "bug":
+		_attack_anim_t -= delta
+		if _anim != null and _attack_anim_t <= 0.0:
+			var want: String = skin.get_meta("run", "")
+			if want != "" and _anim.current_animation != want:
+				_anim.play(want, 0.2)
+	else:
+		_animate(delta, moved > 0.3)
+
+## Joined screens: the host says it took a hit (numbers and sparks come from the host)
+func net_hit_flash() -> void:
+	var tw := create_tween()
+	tw.tween_property(visual, "scale", base_scale, 0.12).from(base_scale * 1.15)
+	_flash(true)
+
+## Joined screens: the host says it died (its sound, sparks and drops come from the host)
+func net_die() -> void:
+	if dead:
 		return
+	dead = true
+	remove_from_group("enemies")
+	_leave_corpse()
+	queue_free()
+
+func _physics_process(delta: float) -> void:
+	if net_puppet:
+		_net_follow(delta)
+		return
+	_retarget_t -= delta
+	if target == null or not is_instance_valid(target) or target.is_dead or _retarget_t <= 0.0:
+		_retarget_t = RETARGET_EVERY
+		var t := Player.nearest_living(get_tree(), global_position)
+		if t != null:
+			target = t
+	if target == null or not is_instance_valid(target) or target.is_dead:
+		return   # everyone is down
 	if kind == "bug":
 		_fly(delta)
 		_animate(delta, true)
@@ -426,7 +487,7 @@ func _physics_process(delta: float) -> void:
 	var gd := to.length()
 	var dir := to / gd if gd > 0.01 else Vector3.ZERO
 	var hold := kind == "spitter" and d < SPIT_RANGE and goal == target.global_position and _sees_player(delta)
-	var at_gate := sanctum != null and sanctum.player_inside() and sanctum.gate_blocks(global_position)
+	var at_gate := sanctum != null and sanctum.holds(target) and sanctum.gate_blocks(global_position)
 	if at_gate:   # stand at the bars and claw at them
 		dir = to.normalized() * 0.15 if gd > 0.01 else Vector3.ZERO
 	elif _detour_t > 0.0:   # keep sliding along whatever was in the way for a moment
@@ -573,7 +634,7 @@ func _sees_player(delta: float) -> bool:
 	if _sees_t <= 0.0:
 		_sees_t = 0.5
 		var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, center_y, 0),
-			target.global_position + Vector3(0, 1.0, 0), 1, [target.get_rid()])
+			target.global_position + Vector3(0, 1.0, 0), 1, Player.hero_rids(get_tree()))
 		_sees = get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 	return _sees
 
@@ -708,6 +769,7 @@ func _hop_speed() -> float:
 	return 1.45 if ph < 0.62 else 0.25
 
 func _play_attack() -> void:
+	net_attacks += 1   # (joined screens play it when the count goes up)
 	if _hero_skin != null:
 		_hero_skin.attack(0.6)
 	elif _anim != null and skin.get_meta("attack", "") != "":
@@ -841,10 +903,12 @@ func _summon() -> void:
 func _burst() -> void:
 	Fx.burst(get_parent(), global_position + Vector3(0, 1.0, 0), DungeonTheme.c("boss_trim"), 30, 7.0, 0.14)
 	Sfx.play("boss_shoot", -2.0, 1.3)
-	target.add_trauma(0.35)
-	var to := target.global_position - global_position
-	if to.length() < BURST_RADIUS and absf(to.y) < 2.0:
-		target.hurt(power * BURST_DAMAGE)
+	for p in Player.living(get_tree()):   # hurts every hero close enough, not just its target
+		var to: Vector3 = p.global_position - global_position
+		if to.length() < BURST_RADIUS + 3.0:
+			p.add_trauma(0.35)
+		if to.length() < BURST_RADIUS and absf(to.y) < 2.0:
+			p.hurt(power * BURST_DAMAGE)
 
 func _shoot_fan() -> void:
 	Sfx.play("boss_shoot")
@@ -870,7 +934,7 @@ func take_damage(amount: float, crit: bool = false) -> void:
 	if kind == "spitter":
 		_flinch_t = 0.15
 	var top := global_position + Vector3(randf_range(-0.4, 0.4), center_y + hit_r * 0.6, 0)
-	var num := ("%.1f" % amount) if amount < 9.95 and absf(amount - roundf(amount)) > 0.05 else str(roundi(amount))
+	var num := Fx.dmg_text(amount)
 	Fx.popup(get_parent(), top, num + ("!" if crit else ""),
 		Color(1.0, 0.85, 0.25) if crit else Color.WHITE, 64 if crit else 44)
 	Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), DungeonTheme.c("hit"), 6, 4.0, 0.07)
@@ -892,14 +956,40 @@ static func outline_strength() -> float:
 		_strength = clampf(float(Settings.get_value("outline_strength")), 0.0, 1.0)
 	return _strength
 
+## The overlay to put on a model: a stencil mask pass (shaders/outline_mask.gdshader) with the
+## outline itself chained after it as next_pass, so the rim only draws outside the silhouette.
+## The hero uses stencil mark 2 and enemies 1, so overlapping hero and enemy outlines both show.
+static var _masks := {}
+static var _stencil_shaders := {}
 static func outline_mat(boss: bool = false, hero: bool = false) -> ShaderMaterial:
 	var key := "hero" if hero else ("boss" if boss else "enemy")
 	if not _outlines.has(key):
+		var ref := 2 if hero else 1
 		var m := ShaderMaterial.new()
-		m.shader = load("res://shaders/outline.gdshader")
+		m.shader = _stencil_shader("res://shaders/outline.gdshader", ref)
+		m.render_priority = 1   # after every mask (transparent pass, sorted by priority first)
 		_outlines[key] = m
+		var mask := ShaderMaterial.new()
+		mask.shader = _stencil_shader("res://shaders/outline_mask.gdshader", ref)
+		mask.render_priority = 0
+		mask.next_pass = m
+		_masks[key] = mask
 		_style_outline(key)
-	return _outlines[key]
+	return _masks[key]
+
+## A copy of a stencil shader with its reference swapped ("compare_..., 1;" in the file -> ref)
+static func _stencil_shader(path: String, ref: int) -> Shader:
+	var k := "%s|%d" % [path, ref]
+	if not _stencil_shaders.has(k):
+		var src: Shader = load(path)
+		if ref == 1:
+			_stencil_shaders[k] = src
+		else:
+			var s := Shader.new()
+			var re := RegEx.create_from_string("(stencil_mode[^;]*compare_\\w+,\\s*)1;")
+			s.code = re.sub(src.code, "${1}%d;" % ref)
+			_stencil_shaders[k] = s
+	return _stencil_shaders[k]
 
 static func _style_outline(key: String) -> void:
 	var s := outline_strength()
@@ -932,8 +1022,7 @@ static func set_outlines(main: Node, on: bool) -> void:
 		return
 	for e in main.get_tree().get_nodes_in_group("enemies"):
 		e._flash(false)
-	var p = main.get("player")
-	if p != null and p.has_method("apply_outline"):
+	for p in Player.all_heroes(main.get_tree()):
 		p.apply_outline(on)
 
 # Hit flash: a white overlay on the body for a few frames (visual only)
@@ -957,12 +1046,18 @@ func _process(delta: float) -> void:
 			_flash(false)
 
 func die() -> void:
+	if Net.is_host():   # joined screens drop their copy as a corpse
+		Net.event_all("edie", [net_id])
 	dead = true
 	remove_from_group("enemies")
-	target.kills += 1
-	target.on_kill(global_position)
-	if is_boss():
-		target.bosses_killed += 1
+	# the kill goes to whoever landed the last hit (bloater bursts and the like: its target)
+	var killer: Player = last_hit_by if last_hit_by != null and is_instance_valid(last_hit_by) else target
+	if killer != null and is_instance_valid(killer):
+		killer.kills += 1
+		killer.on_kill(global_position)
+		if is_boss():
+			killer.bosses_killed += 1
+		last_hit_by = killer
 	Sfx.play("boss_die" if is_boss() else ("hound_die" if kind == "hound" else "enemy_die"))
 	if kind == "bloater":
 		_burst()
@@ -970,7 +1065,8 @@ func die() -> void:
 	Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), DungeonTheme.c("hit"),
 		45 if boom else 18, 8.0 if boom else 5.0, 0.2 if boom else 0.1)
 	if boom:
-		target.add_trauma(0.8)
+		for p in Player.all_heroes(get_tree()):   # a boss going down shakes everyone
+			p.add_trauma(0.8)
 		Fx.hitstop(get_tree(), 0.12)
 	if is_boss():
 		for i in 10:
@@ -984,7 +1080,7 @@ func die() -> void:
 		for i in randi_range(1, 2) + (1 if night else 0):
 			_drop("coin")
 		_drop("xp")
-		var luck: float = target.drop_luck
+		var luck: float = last_hit_by.drop_luck if last_hit_by != null else 1.0   # the killer's luck
 		if randf() < SporePouch.DROP_CHANCE * luck:
 			_drop_pouch()
 		if randf() < 0.05 * luck:

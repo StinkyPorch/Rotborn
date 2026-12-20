@@ -1,6 +1,5 @@
 # Rotborn
-
-Formerly "Dungeon Panic 3D". Old saves are copied over on first start (save_migrate.gd).
+\nFormerly "Dungeon Panic 3D". Old saves are copied over on first start (save_migrate.gd).
 
 Godot 4 project (made with 4.8). Open it in the Godot editor and press F5.
 
@@ -157,6 +156,76 @@ Ultimate Monsters, Animated Animals and Stylized Nature MegaKit. License notes a
 - Screen scaling: stretch mode canvas_items / expand is now set in project.godot too (it was only set at runtime before). The UI is laid out for 1280x720 and scales up with the window (2x at 1440p, 3x at 4K). Settings > Interface size (80% to 150%) on top of that.
 - Controller: left stick or d-pad move, right stick camera, A jump, B or RB slide, X interact, Y or RT ability, Start pause, B back in menus, Back or Start restart after death. Menus and upgrade cards work with d-pad/stick and A. Controls screen lists both layouts.
 
+## Polish batch 1 (2026-12-19)
+- Hero silhouette: when scenery (mushrooms, trees, ferns: decor with no collision, so the camera
+  doesn't dodge it) hides the hero, a faint cyan silhouette shows through (shaders/xray.gdshader,
+  chained after the outline in Player.apply_outline; on even with outlines off). Opacity and the
+  self-overlap margin are uniforms at the top of the shader.
+- Floating motes and title-screen spores are soft round dots (Gfx.dot_texture) instead of hard squares.
+- Banners (round start, bosses, night falls...) moved from dead centre (on top of the hero) to the
+  upper third: big headline, smaller line under it, quick punch-in and fade-out (GameHud.show_banner).
+- Before round 1 the top left reads "GET READY / first round in N" instead of "ROUND 0"; between
+  rounds it counts down "next round in N".
+- Damage you deal is shown x10 (Fx.DMG_SHOWN) so hit numbers are whole ("8", not "0.8"). Hero
+  stats and the Bloom / Starfall descriptions use the same scale. Display only: no balance change.
+- Outlines only draw outside the silhouette now. The inverted-hull rim used to leak across the
+  model as stray lines wherever an arm, leg or the bow crossed the body. A stencil mask pass
+  (shaders/outline_mask.gdshader) marks the model's pixels first and the outline skips them
+  (Enemy.outline_mat returns mask -> outline). Hero mark 2, enemies 1, so where the hero and an
+  enemy overlap both outlines still show. The outline is now drawn in the transparent pass.
+- Settings > Display: "Refresh rate (frame cap)" replaces "FPS limit". Default "Match monitor (N Hz)"
+  caps the frame rate at the monitor's refresh rate; 30-360 Hz or No limit can be picked. A saved FPS
+  limit carries over. (Godot can't switch the monitor's own refresh rate; that's the OS display settings.)
+- Settings > Controls: Mouse sensitivity slider, 0.1x to 3x (1x = the old speed, 0.003 rad per pixel).
+- Upper ring: the glowing veils are gone. Each ramp top is blocked by a heap of rubble (boulders,
+  two crossed planks, a few glowing mushrooms) that crumbles when the ring opens (Ledge._build_barricade).
+  You pay on the flat landing at the ramp top, right in front of it, not at the ramp foot
+  (Ledge.gate_of / near_gate). A low rock wall (1.2 m, Ledge.build_rim) runs along the ring's whole
+  inner edge with gaps at the ramp tops and the bridge-tree branches. Only the player collides with
+  it (physics layer 4): enemies still drop off to chase you, and you can hop over it once the ring is open.
+- Known asset problem (not fixed): the Meshy fungal miner and fungal giant models have holes all
+  over them; the floor shows through. It's in the .glb files themselves (the reduction from
+  1.8M / 6M triangles tore the mesh), not in the rig or the outline. The orange specks still
+  seen on miners are the outline showing through those holes.
+
+## Co-op groundwork (2026-12-19)
+
+Step 1 of COOP_PLAN.md: the game can now run several heroes at once (no networking yet).
+`main.player` is still your own hero; `main.players` is everyone. Enemies chase the nearest
+hero, kills go to whoever landed the last hit, the run ends when every hero is down, and a downed
+hero gets back up when the round is cleared. Solo play is unchanged. Try it with test bots:
+run with `-- --bots=1` (up to 3; see COOP_PLAN.md). Heroes are now on physics layer 5
+(`Player.HERO_LAYER`) instead of layer 1. Backup of every script from before this change:
+`../scripts_backup_2026-12-19_before_coop/` (next to this folder).
+
+Step 2: with teammates the game no longer pauses for menus (level-up cards, chests, relics, the
+altar, the pause menu). Your hero stands still while a menu is open and is safe for the first 4
+seconds of an upgrade pick. Solo still pauses as before. Upgrade picks now go by name
+(`_roll_names` / `_apply_pick` in main.gd), and every upgrade function takes the hero it applies
+to. Backup from before step 2: `../scripts_backup_2026-12-19_before_coop_step2/`.
+
+Step 3: online co-op works. On the title screen pick "Play together (online)": one player
+hosts, the others type the host's address and join (port 7000, UDP; over the internet the host
+needs that port forwarded on their router). Up to 4 players, joining mid-run is fine. The host's
+game runs the fights; each player moves their own hero. New files: `net.gd` (autoload `Net`,
+connections and messages) and `net_world.gd` (what the messages do). For testing on one PC run
+one copy with `-- --host --bind=127.0.0.1` and another with `-- --join=127.0.0.1`. Details in
+COOP_PLAN.md. Also fixed: the sanctum's price tag checked the old room once during a map change
+(an error in the log). Backup from before step 3: `../scripts_backup_2026-12-19_before_coop_step3/`.
+
+## Model hitboxes and Emily's slide (2026-12-19)
+
+- Map models now have hitboxes that follow the models themselves (scenery.gd `_solidify`). The
+  old boxes and cylinders under them were smaller than the models, so you could jump into the
+  top of a mountain rock, a hill's mushroom or a crystal outcrop and stand hidden inside it (on
+  a caverns mountain the box stopped 4.4 m below the rock's top). Now you land on the surface.
+  Covers mountains, the tunnel mound, boulders and crystal outcrops, hill tops, and the rocks
+  and crystals on the ring wall. Rocks and crystals get a simplified wrap (cheap); mushrooms
+  get an exact copy of their surface, so you can stand on a cap and still walk under it. Wall
+  fungus shelves stay walk-through so they can't be climbed like a ladder. The old shapes stay.
+  Pebbles, small mushrooms and shards (under 0.7 m) stay walk-through.
+- Emily's slide key is a normal slide now (and the air dash in mid air), like the other heroes,
+  instead of Blink. `_blink()` is still in player.gd, unused.
 ## Ring, hills and Emily (2026-12-17)
 - Upper ring (ledge.gd, rewritten): a 6.5 m high walkway all the way round the map, 14 m deep, so it's close to the ground floor in area. Four ramps, one per side. Pay 40 coins at any ramp foot (E / X), or it opens free at 150 kills. Until then a glowing veil blocks the ramp tops and an invisible rail stops jumps off the edge. Up there you get +20% damage and can look down on the floor, or jump off.
 - Fall damage (player.gd): drops over 4 m hurt, 5 hp per metre past that. Jumping off the ring costs about 12 hp.
@@ -168,4 +237,4 @@ Ultimate Monsters, Animated Animals and Stylized Nature MegaKit. License notes a
 - Shading: lower ambient light, less saturation (0.92, was 1.25), more contrast and stronger ambient occlusion. Glowing models glow less.
 - Prompts: "Press E to ..." now shows as a bar on screen under the crosshair (X on a controller) instead of floating 3D text. The rings on the floor stay.
 - Delver bow flipped 180 degrees.
-- New hero: Emily, the Starweaver (free). Basic attack: homing star bolts that curve in from the wand; every 4th one bursts into 3 little stars. Q / Y: Starfall, 7 shooting stars rain on the biggest crowd within 16 m (11 s cooldown). Moon ward: every 9 s a ring of moonlight slows everything within 6 m for 2.5 s and shoves non-bosses back (no damage). Slide becomes Blink: a 7 m teleport that stops short of walls with a moment of invulnerability. 90 hp, quick on her feet, low damage per bolt. Look: purple tinted, long hair, a bent witch hat with a gold band and a star on top, a star-tipped wand, a little star that circles her, and sparkles when she runs.
+- New hero: Emily, the Starweaver (free). Basic attack: homing star bolts that curve in from the wand; every 4th one bursts into 3 little stars. Q / Y: Starfall, 7 shooting stars rain on the biggest crowd within 16 m (11 s cooldown). Moon ward: every 9 s a ring of moonlight slows everything within 6 m for 2.5 s and shoves non-bosses back (no damage). Slide became Blink, a 7 m teleport (back to a normal slide since 2026-12-19). 90 hp, quick on her feet, low damage per bolt. Look: purple tinted, long hair, a bent witch hat with a gold band and a star on top, a star-tipped wand, a little star that circles her, and sparkles when she runs.

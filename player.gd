@@ -8,6 +8,34 @@ signal damaged
 signal leveled_up
 signal bonus_picked(kind: String)   # "chest" or "relic"
 
+# ---- Who controls this hero (co-op step 1, 2026-12-19: see COOP_PLAN.md) ----
+# There can be several heroes in a run. The local one is yours: it reads the keyboard, mouse
+# and controller, owns the camera and plays its own sounds. Any other hero is driven through
+# the same input fields below, by a test bot (player_bot.gd) now and by the network later.
+var is_local := true
+const HERO_LAYER := 1 << 4       # physics layer 5: heroes only. Enemies collide with it; heroes
+                                 # don't (teammates pass through each other) and world rays skip it.
+var hero_override := ""          # play this hero instead of the one picked on the title screen
+var move_input := Vector2.ZERO   # -1..1 per axis, like Input.get_vector("left", "right", "fwd", "back")
+var want_jump := false           # "just pressed" flags: set by whoever drives the hero, used up here
+var want_slide := false
+var want_ability := false
+var input_blocked := false       # your hero while a menu is open in co-op (main.gd): stands still
+
+# ---- Online co-op (step 3: net.gd, net_world.gd) ----
+# net_peer: which player this hero belongs to (1 = the host, a joined player's id, 100+ for
+# test bots; 0 = offline). net_puppet: its position comes over the network instead of from
+# its own movement (the other players' heroes). sim_combat: it attacks, uses abilities and
+# runs its upgrades here. Only the host fights: on a joined player's screen every hero,
+# your own included, shows the attacks the host reports.
+var net_peer := 0
+var net_puppet := false
+var sim_combat := true
+var net_pos := Vector3.ZERO
+var net_body_yaw := 0.0
+var net_anim := "idle"
+var net_attacks := 0             # host: attacks made (snapshots carry it); joined: the last count seen
+
 # ---- Stats (edit freely) ----
 var max_hp: float = 100.0
 var hp: float = 100.0
@@ -75,7 +103,7 @@ var flat_armor: float = 0.0      # taken off every hit (never below a third of i
 var second_wind: bool = false    # regenerate 3 hp/s while under 30% health
 var drop_luck: float = 1.0       # potion / rush vial / spore pouch drop chances multiplied by this
 var spore_buffs: Dictionary = {}  # spore pouch buffs (spore_pouch.gd): id -> seconds left
-var slide_cd_mult: float = 1.0   # slide / blink cooldown
+var slide_cd_mult: float = 1.0   # slide cooldown
 var xp_mult: float = 1.0
 var aura_dmg: float = 0.0        # Static field: damage per pulse (x damage) to enemies within 3.5 m
 var _aura_t := 0.0
@@ -105,7 +133,7 @@ func ability_info() -> Dictionary:
 		"active": ability_time > 0.0}
 
 func _apply_hero() -> void:
-	hero_id = Heroes.current()
+	hero_id = hero_override if hero_override != "" else Heroes.current()
 	hero = Heroes.data(hero_id)
 	hero_name = hero["name"]
 	weapon = hero["weapon"]
@@ -150,8 +178,8 @@ var trauma: float = 0.0   # camera shake amount, 0 to 1
 
 func _ready() -> void:
 	add_to_group("player")
-	collision_layer = 1
-	collision_mask = 1
+	collision_layer = HERO_LAYER   # its own layer: heroes pass through each other (co-op)
+	collision_mask = 1 | Ledge.RIM_LAYER   # the world, plus the low wall round the ring's inner edge (enemies pass it)
 	var shape := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.45
@@ -180,7 +208,7 @@ func _ready() -> void:
 	cam.position = Vector3(0, 0, 8)
 	cam.fov = BASE_FOV
 	pivot.add_child(cam)
-	cam.current = true
+	cam.current = is_local
 
 	if model != null and DungeonTheme.id() == "caverns":   # headlamp
 		var lamp := SpotLight3D.new()
@@ -234,11 +262,13 @@ func _add_motes() -> void:
 	m.scale_max = 1.2
 	p.process_material = m
 	var q := QuadMesh.new()
-	q.size = Vector2(0.07, 0.07)
+	q.size = Vector2(0.11, 0.11)   # a bit bigger than the old square: the dot fades at its edge
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.billboard_keep_scale = true
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_texture = Gfx.dot_texture()   # soft round speck (was a hard square)
 	mat.albedo_color = col
 	if DungeonTheme.id() != "crypt":   # spores and embers glow
 		mat.albedo_color = Color(col.r * 2.0, col.g * 2.0, col.b * 2.0, col.a)
@@ -312,9 +342,23 @@ func _build_model() -> void:
 			ember.position = Vector3(0.67, 2.45, 0.1)
 			body.add_child(ember)
 
-## Cyan rim around the hero's model (Settings > Outline strength).
+## Cyan rim around the hero's model (Settings > Outline strength), plus a faint see-through
+## silhouette wherever scenery hides the hero (shaders/xray.gdshader). The silhouette stays on
+## even with outlines off, so you never lose yourself behind a mushroom.
+static var _xray: ShaderMaterial
+static func xray_mat() -> ShaderMaterial:
+	if _xray == null:
+		_xray = ShaderMaterial.new()
+		_xray.shader = load("res://shaders/xray.gdshader")
+		_xray.render_priority = 10   # after the decor it shows through
+	_xray.set_shader_parameter("color", Settings.get_value("outline_hero"))
+	return _xray
+
 func apply_outline(on: bool) -> void:
-	var mat: Material = Enemy.outline_mat(false, true) if on else null
+	var mat: Material = xray_mat()
+	if on:
+		mat = Enemy.outline_mat(false, true)   # stencil mask -> outline -> (this) silhouette
+		mat.next_pass.next_pass = xray_mat()
 	for c in body.find_children("*", "MeshInstance3D", true, false):
 		c.material_overlay = mat
 
@@ -337,11 +381,14 @@ func _update_anim(delta: float, moving: bool) -> void:
 
 func add_trauma(amount: float) -> void:
 	trauma = minf(1.0, trauma + amount)
+	if net_puppet and Net.is_host() and net_peer > 1:   # their camera shakes
+		Net.event_to(net_peer, "shake", [amount], false)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		yaw -= event.relative.x * 0.003
-		pitch = clampf(pitch - event.relative.y * 0.003, -1.3, 0.1)
+	if is_local and event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var sens := 0.003 * Settings.mouse_sens   # Settings > Mouse sensitivity (1x = 0.003 rad per pixel)
+		yaw -= event.relative.x * sens
+		pitch = clampf(pitch - event.relative.y * sens, -1.3, 0.1)
 
 func _physics_process(delta: float) -> void:
 	invuln -= delta
@@ -352,43 +399,51 @@ func _physics_process(delta: float) -> void:
 			spore_buffs[id] -= delta
 			if spore_buffs[id] <= 0.0:
 				spore_buffs.erase(id)
-	_update_ability(delta)
-	if Input.is_action_just_pressed("ability"):
-		_use_ability()
+	if is_local:
+		_read_local_input(delta)
+	if sim_combat:
+		_update_ability(delta)
+		if want_ability:
+			_use_ability()
+	else:
+		_net_cosmetic(delta)
 
-	# Arrow keys move the camera (the mouse still works too)
-	yaw -= Input.get_axis("look_left", "look_right") * LOOK_SPEED * delta
-	pitch = clampf(pitch + Input.get_axis("look_down", "look_up") * LOOK_SPEED * 0.6 * delta, -1.3, 0.1)
 	pivot.rotation = Vector3(pitch, yaw, 0.0)
-	_place_camera(delta)
-
-	# Camera shake, FOV kick when sliding or rushing, muzzle flash fade
-	trauma = maxf(0.0, trauma - delta * 1.4)
-	var shake := trauma * trauma
-	cam.h_offset = randf_range(-1.0, 1.0) * shake * 0.5
-	cam.v_offset = randf_range(-1.0, 1.0) * shake * 0.5
-	cam.rotation.z = randf_range(-1.0, 1.0) * shake * 0.06
-	var fov_target := BASE_FOV + (12.0 if sliding or _dash_t > 0.0 else 0.0) + (6.0 if rush_time > 0.0 else 0.0)
-	cam.fov = lerpf(cam.fov, fov_target, 8.0 * delta)
+	if is_local:
+		_place_camera(delta)
+		# Camera shake, FOV kick when sliding or rushing
+		trauma = maxf(0.0, trauma - delta * 1.4)
+		var shake := trauma * trauma
+		cam.h_offset = randf_range(-1.0, 1.0) * shake * 0.5
+		cam.v_offset = randf_range(-1.0, 1.0) * shake * 0.5
+		cam.rotation.z = randf_range(-1.0, 1.0) * shake * 0.06
+		var fov_target := BASE_FOV + (12.0 if sliding or _dash_t > 0.0 else 0.0) + (6.0 if rush_time > 0.0 else 0.0)
+		cam.fov = lerpf(cam.fov, fov_target, 8.0 * delta)
 	muzzle.light_energy = maxf(0.0, muzzle.light_energy - delta * 30.0)
 	if is_dead:
+		_clear_wants()
 		_update_anim(delta, false)
 		return
+	if net_puppet:   # another player's hero: follow where the network says it is
+		_net_follow(delta)
+		_clear_wants()
+		if sim_combat:
+			_try_fire(delta)
+		return
 
-	var v := Input.get_vector("left", "right", "fwd", "back")
+	var v := move_input.limit_length(1.0)
 	var cam_basis := Basis(Vector3.UP, yaw)
 	var dir := cam_basis * Vector3(v.x, 0.0, v.y)
 
 	# Slide: Shift, Ctrl or C. Works while standing still too (slides where the camera faces).
-	if hero_id == "emily" and Input.is_action_just_pressed("slide") and slide_cd <= 0.0:
-		_blink(dir.normalized() if dir.length() > 0.1 else cam_basis * Vector3(0, 0, -1))
-	elif hero_id != "emily" and Input.is_action_just_pressed("slide") and not is_on_floor() and air_dash_ready:   # once per jump, even right after a slide
+	# (Emily slides like everyone since 2026-12-19; her old Blink, _blink(), is no longer used)
+	if want_slide and not is_on_floor() and air_dash_ready:   # once per jump, even right after a slide
 		_air_dash(dir.normalized() if dir.length() > 0.1 else cam_basis * Vector3(0, 0, -1))
-	elif Input.is_action_just_pressed("slide") and is_on_floor() and not sliding and slide_cd <= 0.0:
+	elif want_slide and is_on_floor() and not sliding and slide_cd <= 0.0:
 		sliding = true
 		slide_time = SLIDE_LEN
 		slide_cd = (SLIDE_LEN + 0.3) * slide_cd_mult
-		Sfx.play("slide", -4.0)
+		_sfx("slide", -4.0)
 		slide_dir = dir.normalized() if dir.length() > 0.1 else cam_basis * Vector3(0, 0, -1)
 
 	var target := dir * speed
@@ -433,11 +488,11 @@ func _physics_process(delta: float) -> void:
 		velocity.y = maxf(velocity.y - gravity * 0.15 * delta, 0.0)
 	else:
 		velocity.y -= gravity * delta
-	if Input.is_action_just_pressed("jump") and jumps_left > 0:
+	if want_jump and jumps_left > 0:
 		velocity.y = jump_speed
 		jumps_left -= 1
 		sliding = false   # jumping out of a slide keeps your momentum
-		Sfx.play("jump", -6.0)
+		_sfx("jump", -6.0)
 	var was_air := not is_on_floor()
 	move_and_slide()
 	_fall_check(was_air)
@@ -451,8 +506,155 @@ func _physics_process(delta: float) -> void:
 		global_position = Vector3(clampf(global_position.x, -safe, safe), 1.0, clampf(global_position.z, -safe, safe))
 		velocity = Vector3.ZERO
 	_update_anim(delta, Vector2(velocity.x, velocity.z).length() > 0.8)
+	_clear_wants()
 
-	_try_fire(delta)
+	if sim_combat:
+		_try_fire(delta)
+
+# ---- Online co-op ----
+## The pose name the model is in (sent with the hero's position)
+func anim_now() -> String:
+	if is_dead:
+		return "dead"
+	if sliding:
+		return "slide"
+	if _air_t > 0.12:
+		return "jump"
+	return "run" if Vector2(velocity.x, velocity.z).length() > 0.8 else "idle"
+
+## Another player's hero: glide to the reported spot, face and pose as reported
+func _net_follow(delta: float) -> void:
+	var k := 1.0 - exp(-14.0 * delta)
+	if global_position.distance_to(net_pos) > 8.0:
+		global_position = net_pos   # big jump (blink, teleport): don't slide across the map
+	else:
+		global_position = global_position.lerp(net_pos, k)
+	body.rotation.y = lerp_angle(body.rotation.y, net_body_yaw, k)
+	if model != null:
+		model.set_state(net_anim)
+
+## A joined player's screen: orbs and blades still circle (the host does their damage), and
+## the ability key asks the host to cast it
+func _net_cosmetic(delta: float) -> void:
+	if weapon == "orbs" and not is_dead:
+		_update_orbs(delta)
+	elif blades > 0 and not is_dead:
+		_update_blades(delta)
+	if want_ability and is_local and not is_dead and not hero.is_empty() and ability_cd <= 0.0:
+		Net.request("ability")
+		ability_cd = hero["cooldown"] * ability_cd_mult   # until the host's next report
+		if model != null:
+			model.ability()
+		if hero_id == "huntress":   # the dash moves you, and you move your own hero
+			_dash_move()
+
+## Huntress's Shadow dash: the movement part
+func _dash_move() -> void:
+	var v := move_input
+	var d := Basis(Vector3.UP, yaw) * Vector3(v.x, 0, v.y)
+	if d.length() < 0.1:
+		d = Basis(Vector3.UP, yaw) * Vector3(0, 0, -1)
+	velocity = d.normalized() * 30.0
+	invuln = 0.5
+	sliding = true
+	slide_time = 0.3
+	slide_dir = d.normalized()
+
+## Put the hero somewhere (the sanctum throwing everyone out, a new map). A joined player's
+## hero is moved on their screen too, since they move it.
+func place_at(pos: Vector3) -> void:
+	global_position = pos
+	net_pos = pos
+	velocity = Vector3.ZERO
+	if net_puppet and Net.is_host() and net_peer > 1:
+		Net.event_to(net_peer, "warp", [pos])
+
+## Your own hero: fill the input fields from the keyboard, mouse and controller.
+## (Mouse look is in _unhandled_input; arrow keys move the camera too.)
+func _read_local_input(delta: float) -> void:
+	if input_blocked:   # menu open in a co-op game (keys 1-3, Space and so on go to the menu)
+		move_input = Vector2.ZERO
+		_clear_wants()
+		return
+	yaw -= Input.get_axis("look_left", "look_right") * LOOK_SPEED * delta
+	pitch = clampf(pitch + Input.get_axis("look_down", "look_up") * LOOK_SPEED * 0.6 * delta, -1.3, 0.1)
+	move_input = Input.get_vector("left", "right", "fwd", "back")
+	want_jump = Input.is_action_just_pressed("jump")
+	want_slide = Input.is_action_just_pressed("slide")
+	want_ability = Input.is_action_just_pressed("ability")
+
+## The "just pressed" flags only count for one physics frame
+func _clear_wants() -> void:
+	want_jump = false
+	want_slide = false
+	want_ability = false
+
+## Sounds: your own hero plays everything; a teammate's personal sounds (getting hurt, picking
+## things up, leveling up, jumping) are left out and the rest is played quieter.
+const PERSONAL_SOUNDS := ["hurt", "xp", "coin", "levelup", "gift", "jump", "slide", "powerup"]
+func _sfx(sound: String, db: float = 0.0, pitch_scale: float = 1.0) -> void:
+	if not Net.is_host():
+		if is_local:
+			Sfx.play(sound, db, pitch_scale)
+		elif not sound in PERSONAL_SOUNDS:
+			Sfx.play(sound, db - 8.0, pitch_scale)
+		return
+	# Hosting: the hero's owner hears it all; everyone else only the shared sounds, quieter
+	var who := 1 if is_local else (net_peer if net_puppet else 0)   # (0: a test bot, nobody to tell)
+	Net.quiet = true
+	if is_local:
+		Sfx.play(sound, db, pitch_scale)
+	elif not sound in PERSONAL_SOUNDS:
+		Sfx.play(sound, db - 8.0, pitch_scale)
+	Net.quiet = false
+	if who > 1:
+		Net.event_to(who, "sound", [sound, db, pitch_scale], false)
+	if not sound in PERSONAL_SOUNDS:
+		Net.event_others(who, "sound", [sound, db - 8.0, pitch_scale], false)
+
+## Back on your feet (a teammate picked you up, or the round ended while you were down)
+func revive(frac: float) -> void:
+	if not is_dead:
+		return
+	is_dead = false
+	hp = maxf(1.0, max_hp * frac)
+	invuln = 2.0
+	velocity = Vector3.ZERO
+	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 4.0, Color(0.6, 1.0, 0.7))
+	_sfx("mega")
+
+# ---------------- Everyone in the run ----------------
+## Every hero in the run, alive or down (the "player" group)
+static func all_heroes(tree: SceneTree) -> Array:
+	return tree.get_nodes_in_group("player")
+
+static func living(tree: SceneTree) -> Array:
+	return all_heroes(tree).filter(func(p): return not p.is_dead)
+
+## The living hero nearest to pos (null if everyone is down)
+static func nearest_living(tree: SceneTree, pos: Vector3) -> Player:
+	var best: Player = null
+	var best_d := INF
+	for p in all_heroes(tree):
+		if p.is_dead:
+			continue
+		var d: float = p.global_position.distance_squared_to(pos)
+		if d < best_d:
+			best_d = d
+			best = p
+	return best
+
+## Physics bodies of every hero, for sight and shot rays to look past (refreshed once a frame)
+static var _rids: Array[RID] = []
+static var _rids_frame := -1
+static func hero_rids(tree: SceneTree) -> Array[RID]:
+	var f := Engine.get_physics_frames()
+	if f != _rids_frame:
+		_rids_frame = f
+		_rids.clear()
+		for p in all_heroes(tree):
+			_rids.append(p.get_rid())
+	return _rids
 
 # ---------------- Weapons (one per hero, see heroes.gd) ----------------
 var _aim_t := 0.0
@@ -498,6 +700,9 @@ func _fall_check(was_air: bool) -> void:
 		var drop := _fall_top - global_position.y
 		if drop > FALL_SAFE and not is_dead:
 			var dmg := (drop - FALL_SAFE) * FALL_DMG
+			if not sim_combat:   # a joined player's own hero: the host keeps its health
+				Net.request("fall", [dmg])
+				return
 			invuln = 0.0
 			hurt(dmg)
 			Fx.burst(get_parent(), global_position + Vector3(0, 0.2, 0), Color(0.7, 0.65, 0.6), 14, 4.0, 0.08)
@@ -539,8 +744,10 @@ func _can_see(e) -> bool:
 	var f := Engine.get_physics_frames()
 	if f != _sight_frame:
 		_sight_frame = f
+		var ex: Array[RID] = hero_rids(get_tree()).duplicate()   # teammates don't block your shots
 		if Sanctum.current != null and is_instance_valid(Sanctum.current) and Sanctum.current.gate_body != null:
-			_sight_ray.exclude = [get_rid(), Sanctum.current.gate_body.get_rid()]
+			ex.append(Sanctum.current.gate_body.get_rid())
+		_sight_ray.exclude = ex
 	_sight_ray.from = global_position + Vector3(0, 1.4, 0)
 	_sight_ray.to = e.global_position + Vector3(0, e.center_y, 0)
 	return get_world_3d().direct_space_state.intersect_ray(_sight_ray).is_empty()
@@ -561,7 +768,7 @@ func _nearest(list: Array) -> Array:
 	return list
 
 # Air dash (2026-12-18): Shift / Ctrl / C in mid air. One per jump (it comes back when you
-# land), even straight out of a slide. Emily blinks instead, on the ground or in the air.
+# land), even straight out of a slide. Every hero, Emily too.
 const AIR_DASH_TIME := 0.2    # seconds of burst
 const AIR_DASH_SPEED := 2.6   # times your run speed (about 6 m in all at speed 8)
 var air_dash_ready := true
@@ -574,7 +781,7 @@ func _air_dash(d: Vector3) -> void:
 	slide_cd = (SLIDE_LEN + 0.3) * slide_cd_mult
 	velocity.y = maxf(velocity.y, 1.0)
 	sliding = false
-	Sfx.play("slide", -3.0, 1.35)
+	_sfx("slide", -3.0, 1.35)
 	Fx.burst(get_parent(), global_position + Vector3(0, 1.0, 0), Color(0.75, 0.9, 1.0), 10, 3.5, 0.08)
 	add_trauma(0.12)
 	if model == null:
@@ -582,6 +789,7 @@ func _air_dash(d: Vector3) -> void:
 
 func _hit(e, amount: float) -> void:
 	var crit := randf() < crit_chance
+	e.last_hit_by = self
 	e.take_damage(amount * dmg_mult * high_ground() * hit_scale(e) * (crit_mult if crit else 1.0), crit)
 	after_hit(e)
 
@@ -652,6 +860,7 @@ func _try_fire(delta: float) -> void:
 		_chain_spark(first)
 	if model != null:
 		model.attack(_period())
+	net_attacks += 1
 	muzzle.light_energy = 2.5
 	fire_cd = _period()
 
@@ -682,7 +891,7 @@ func _shoot(list: Array) -> void:
 		pr.dir = d
 		get_parent().add_child(pr)
 		pr.global_position = origin
-	Sfx.play("shoot", -8.0, 1.25 if knives else 1.0)
+	_sfx("shoot", -8.0, 1.25 if knives else 1.0)
 
 func _cleave(yaw_dir: float, radius: float, arc: float, amount: float) -> void:
 	var fwd := Vector3(sin(yaw_dir), 0, cos(yaw_dir))
@@ -692,7 +901,7 @@ func _cleave(yaw_dir: float, radius: float, arc: float, amount: float) -> void:
 		if to.length() < 0.8 or fwd.angle_to(to) < arc * 0.5:
 			_hit(e, amount)
 	Fx.slash(get_parent(), global_position + Vector3(0, 1.0, 0), yaw_dir, radius, arc, hero["color"])
-	Sfx.play("slide", -6.0, 1.6)
+	_sfx("slide", -6.0, 1.6)
 
 func _slam(radius: float, amount: float) -> void:
 	for e in _enemies_in(radius):
@@ -703,17 +912,17 @@ func _slam(radius: float, amount: float) -> void:
 			e.move_and_collide(push.normalized() * 1.2)   # stops at walls instead of shoving through
 	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), radius, hero["color"])
 	add_trauma(0.12)
-	Sfx.play("hit", -2.0, 0.6)
+	_sfx("hit", -2.0, 0.6)
 
 func _spin(radius: float, amount: float) -> void:
 	for e in _enemies_in(radius):
 		_hit(e, amount)
 	Fx.slash(get_parent(), global_position + Vector3(0, 1.0, 0), _aim_yaw, radius, TAU, hero["color"])
-	Sfx.play("slide", -6.0, 1.3)
+	_sfx("slide", -6.0, 1.3)
 
 # ---------------- Emily, the Starweaver ----------------
 # Basic attack: homing star bolts (every 4th bursts into 3 little stars on impact).
-# Spells: Starfall (Q / Y), Moon ward (casts itself every WARD_EVERY s), Blink (her slide).
+# Spells: Starfall (Q / Y), Moon ward (casts itself every WARD_EVERY s). She slides like everyone.
 # Damage is in line with the others: about 1.1 single-target damage per second from bolts,
 # Starfall 7 x 3 in small blasts every 11 s, the ward does no damage (control only).
 const WARD_EVERY := 9.0
@@ -756,7 +965,7 @@ func _cast_stars(list: Array) -> void:
 		get_parent().add_child(pr)
 		pr.global_position = origin
 	Fx.burst(get_parent(), origin, _emily_color(), 5, 2.5, 0.05)
-	Sfx.play("shoot", -10.0, 1.6)
+	_sfx("shoot", -10.0, 1.6)
 
 func _star_split(pos: Vector3, amount: float) -> void:
 	var near := get_tree().get_nodes_in_group("enemies").filter(
@@ -791,7 +1000,7 @@ func _starfall() -> void:
 			best = n
 			center = e.global_position
 	center.y = global_position.y if absf(center.y - global_position.y) < 2.0 else center.y
-	Sfx.play("mega", -6.0, 1.4)
+	_sfx("mega", -6.0, 1.4)
 	for k in 7:
 		var off := Vector3(randf_range(-3.0, 3.0), 0, randf_range(-3.0, 3.0)) if k > 0 else Vector3.ZERO
 		get_tree().create_timer(0.12 + k * 0.14, false).timeout.connect(_drop_star.bind(center + off))
@@ -827,7 +1036,7 @@ func _star_impact(at: Vector3) -> void:
 	Fx.shockwave(get_parent(), at + Vector3(0, 0.1, 0), STAR_BLAST, _emily_color())
 	Fx.burst(get_parent(), at + Vector3(0, 0.4, 0), Color(1.0, 0.9, 0.6), 16, 6.0, 0.08)
 	add_trauma(0.12)
-	Sfx.play("hit", -4.0, 0.7)
+	_sfx("hit", -4.0, 0.7)
 
 # Moon ward: every few seconds a ring of pale light rolls out, slowing and shoving back
 # everything nearby. It gives her room to breathe; it does no damage.
@@ -843,7 +1052,7 @@ func _emily_tick(delta: float) -> void:
 				e.move_and_collide(push.normalized() * 2.0)
 		Fx.shockwave(get_parent(), global_position + Vector3(0, 0.15, 0), WARD_RADIUS, Color(0.75, 0.85, 1.0))
 		Fx.burst(get_parent(), global_position + Vector3(0, 1.2, 0), Color(0.8, 0.9, 1.0), 18, 5.0, 0.06)
-		Sfx.play("powerup", -10.0, 1.6)
+		_sfx("powerup", -10.0, 1.6)
 	if _familiar == null:
 		_build_familiar()
 	_familiar.rotation.y += delta * 1.6   # her little star companion circles her
@@ -884,7 +1093,8 @@ func _build_familiar() -> void:
 	_sparkles.material_override = Gfx.material(_emily_color().lightened(0.4), true)
 	add_child(_sparkles)
 
-# Blink: a short teleport (stops short of walls), can't be hit for a moment
+# Blink: a short teleport (stops short of walls), can't be hit for a moment. Not used since
+# 2026-12-19 (Emily slides like the others now); kept in case it comes back as an upgrade.
 # (It used to test one ray at hip height, so it could land you half inside a low rock, a
 # crate or a hill and leave you stuck. Now the whole body is swept along the path, lifted
 # BLINK_LIFT so gentle slopes and pebbles don't stop it; you drop the last bit after.)
@@ -923,7 +1133,7 @@ func _blink(d: Vector3) -> void:
 	velocity.z = d.z * speed
 	invuln = maxf(invuln, 0.35)
 	Fx.burst(get_parent(), global_position + Vector3(0, 1.0, 0), Color(1.0, 0.9, 0.7), 20, 5.0, 0.07)
-	Sfx.play("jump", -4.0, 1.8)
+	_sfx("jump", -4.0, 1.8)
 
 # Spore Witch: orbs that circle the hero and hurt what they touch
 func _build_orbs() -> void:
@@ -944,6 +1154,8 @@ func _update_orbs(delta: float) -> void:
 	for i in n:
 		var a := _clock * spin_speed + i * TAU / n
 		(_orbs.get_child(i) as Node3D).position = Vector3(cos(a) * r, 0.25 * sin(_clock * 3.0 + i), sin(a) * r)
+	if not sim_combat:
+		return
 	var enemies := _enemies_in(r + 1.0, false)
 	_prune_hits(_orb_hits)
 	for i in n:
@@ -974,7 +1186,7 @@ func _chain_spark(from_e) -> void:
 		_hit(e, damage)
 		prev = to
 	if not targets.is_empty():
-		Sfx.play("hit", -6.0, 1.8)
+		_sfx("hit", -6.0, 1.8)
 
 ## Orb and blade hit timers: drop the expired ones now and then (one entry per enemy touched)
 func _prune_hits(d: Dictionary) -> void:
@@ -991,7 +1203,7 @@ func _use_ability() -> void:
 	ability_cd = hero["cooldown"] * ability_cd_mult
 	if model != null:
 		model.ability()
-	Sfx.play("powerup", -2.0, 1.2)
+	_sfx("powerup", -2.0, 1.2)
 	match hero_id:
 		"delver":   # Volley: a ring of arrows
 			var origin := global_position + Vector3(0, 1.4, 0)
@@ -1008,15 +1220,10 @@ func _use_ability() -> void:
 				get_parent().add_child(pr)
 				pr.global_position = origin
 		"huntress":   # Shadow dash
-			var v := Input.get_vector("left", "right", "fwd", "back")
-			var d := Basis(Vector3.UP, yaw) * Vector3(v.x, 0, v.y)
-			if d.length() < 0.1:
-				d = Basis(Vector3.UP, yaw) * Vector3(0, 0, -1)
-			velocity = d.normalized() * 30.0
-			invuln = 0.5
-			sliding = true
-			slide_time = 0.3
-			slide_dir = d.normalized()
+			if net_puppet:
+				invuln = 0.5   # (the player dashes their hero themselves)
+			else:
+				_dash_move()
 			Fx.burst(get_parent(), global_position + Vector3(0, 1, 0), hero["color"], 14, 5.0)
 		"sellsword":   # Whirlwind
 			ability_time = 2.5
@@ -1047,7 +1254,7 @@ func _update_perks(delta: float) -> void:
 			for e in _enemies_in(6.0):
 				_hit(e, damage * 2.0)
 			Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 6.0, Color(0.55, 1.0, 0.6))
-			Sfx.play("hit", -8.0, 0.8)
+			_sfx("hit", -8.0, 0.8)
 	if blades > 0 and weapon != "orbs":
 		_update_blades(delta)
 
@@ -1068,6 +1275,8 @@ func _update_blades(delta: float) -> void:
 		var bl := _blades.get_child(i) as Node3D
 		bl.position = Vector3(cos(a) * 2.6, 0.0, sin(a) * 2.6)
 		bl.rotation.y = -a
+	if not sim_combat:
+		return
 	var enemies := _enemies_in(3.6, false)
 	_prune_hits(_blade_hits)
 	for i in n:
@@ -1129,7 +1338,7 @@ func on_kill(pos: Vector3 = Vector3.INF) -> void:
 		_frenzy_t = frenzy
 	if coin_luck > 0.0 and randf() < coin_luck:
 		coins += 1
-		Sfx.play("coin", -8.0, 1.3)
+		_sfx("coin", -8.0, 1.3)
 	# Death blossom: the body bursts and hurts what's near it (bursts don't set off more bursts)
 	if blossom and pos != Vector3.INF and not _blossoming:
 		_blossoming = true
@@ -1143,6 +1352,7 @@ func hurt(amount: float, from = null) -> void:
 	if is_dead or invuln > 0.0:
 		return
 	if thorns > 0.0 and from != null and is_instance_valid(from) and not from.dead:
+		from.last_hit_by = self
 		from.take_damage(damage * thorns)
 	if flat_armor > 0.0:
 		amount = maxf(amount / 3.0, amount - flat_armor)
@@ -1150,22 +1360,23 @@ func hurt(amount: float, from = null) -> void:
 		shield_cd = shield_every
 		invuln = 0.25
 		Fx.burst(get_parent(), global_position + Vector3(0, 1.2, 0), Color(0.5, 0.7, 1.0), 12, 4.0)
-		Sfx.play("hit", -2.0, 0.5)
+		_sfx("hit", -2.0, 0.5)
 		return
 	invuln = 0.25
 	hp -= amount * dmg_taken
 	add_trauma(0.45)
 	damaged.emit()
 	if hp > 0.0:
-		Sfx.play("hurt")
+		_sfx("hurt")
 	if hp <= 0.0 and revives > 0:   # Second heart
 		revives -= 1
 		hp = max_hp * 0.4
 		invuln = 2.0
 		Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 5.0, Color(1.0, 0.45, 0.5))
-		Sfx.play("mega")
+		_sfx("mega")
 		return
 	if hp <= 0.0:
+		hp = 0.0   # (a downed teammate's health bar stays on screen in co-op)
 		is_dead = true
 		died.emit()
 
@@ -1175,29 +1386,29 @@ func add_xp(amount: float) -> void:
 		xp -= xp_needed
 		level += 1
 		xp_needed = floorf(xp_needed * 1.35 + 3.0)
-		Sfx.play("levelup")
+		_sfx("levelup")
 		leveled_up.emit()
 
 func collect(kind: String) -> void:
 	match kind:
 		"xp":
-			Sfx.play("xp", -10.0)
+			_sfx("xp", -10.0)
 			add_xp(xp_mult)
 		"coin":
-			Sfx.play("coin", -4.0)
+			_sfx("coin", -4.0)
 			coins += coin_mult
 		"potion":
-			Sfx.play("powerup")
+			_sfx("powerup")
 			hp = minf(max_hp, hp + 30.0)
 		"rush":
-			Sfx.play("powerup")
+			_sfx("powerup")
 			rush_time = 8.0
 		"chest":
-			Sfx.play("gift")   # sound file names are unchanged
+			_sfx("gift")   # sound file names are unchanged
 			hp = max_hp
 			coins += 10
 			bonus_picked.emit("chest")
 		"relic":
-			Sfx.play("mega")
+			_sfx("mega")
 			hp = max_hp
 			bonus_picked.emit("relic")
