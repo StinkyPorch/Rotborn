@@ -82,6 +82,9 @@ var center_label: Label
 var flash: ColorRect
 var menu: Control         # the card overlay; visible while an upgrade or shop menu is open
 var menus: GameMenus   # title screen, pause menu, settings (menus.gd)
+const DEV_TOOLS := preload("res://dev_tools.gd")   # testing panel (F1 or `) and --round=N etc. launch args
+var dev: Node
+var dev_force_kind := ""   # set by dev_tools.gd: the next round's kind (normal, hounds, swarm, boss, boss2)
 
 func _ready() -> void:
 	Engine.set_meta("map_offset", 0)   # every run starts on the look picked on the title screen
@@ -89,6 +92,10 @@ func _ready() -> void:
 	if joined:   # joining someone's run: their map, as far along as they are
 		map_tier = int(Net.welcome["map_tier"])
 		Engine.set_meta("map_offset", map_tier)
+	dev = DEV_TOOLS.new()
+	dev.main = self
+	if not joined:
+		dev.before_build()   # test setup: starting round and map (dev_tools.gd)
 	for id in MeshyRig.SPECS:   # rig the Meshy enemy models now rather than mid-fight
 		MeshyRig.prewarm(id)
 	randomize()
@@ -116,6 +123,8 @@ func _ready() -> void:
 	menus = GameMenus.new()
 	add_child(menus)
 	menus.setup(self)
+	add_child(dev)
+	dev.after_build()   # test setup: level, coins, time, god mode, bots
 	Sfx.mood = "run" if Engine.get_meta("skip_title", false) else "title"
 	Sfx.start_music()
 	if Engine.get_meta("skip_title", false):
@@ -471,6 +480,10 @@ func _start_round() -> void:
 		round_kind = "swarm"
 	else:
 		round_kind = "normal"
+	var forced := dev_force_kind   # testing panel (dev_tools.gd)
+	dev_force_kind = ""
+	if forced != "":
+		round_kind = "boss" if forced == "boss2" else forced
 	to_spawn = _round_count()
 	spawn_cd = 1.0
 	round_active = true
@@ -482,7 +495,7 @@ func _start_round() -> void:
 			Sfx.play("boss_roar")
 			for p in players:
 				p.add_trauma(0.6)
-			var second := round_num % BOSS2_EVERY == 0
+			var second := round_num % BOSS2_EVERY == 0 or forced == "boss2"
 			var bname: String = Enemy.boss2_name() if second else DungeonTheme.s("boss")
 			boss_title = bname
 			_banner("Round %d: %s!\nDefeat it for a relic." % [round_num, bname.to_upper()], 4.0)

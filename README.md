@@ -240,3 +240,22 @@ COOP_PLAN.md. Also fixed: the sanctum's price tag checked the old room once duri
 - Prompts: "Press E to ..." now shows as a bar on screen under the crosshair (X on a controller) instead of floating 3D text. The rings on the floor stay.
 - Delver bow flipped 180 degrees.
 - New hero: Emily, the Starweaver (free). Basic attack: homing star bolts that curve in from the wand; every 4th one bursts into 3 little stars. Q / Y: Starfall, 7 shooting stars rain on the biggest crowd within 16 m (11 s cooldown). Moon ward: every 9 s a ring of moonlight slows everything within 6 m for 2.5 s and shoves non-bosses back (no damage). Slide became Blink, a 7 m teleport (back to a normal slide since 2026-12-19). 90 hp, quick on her feet, low damage per bolt. Look: purple tinted, long hair, a bent witch hat with a gold band and a star on top, a star-tipped wand, a little star that circles her, and sparkles when she runs.
+
+## Testing tools (dev_tools.gd)
+F1 or ` (the key left of 1) opens a testing panel in a run; the title screen has a "Testing tools"
+button too. It never shows unless you open it. Solo, the game pauses while it's open (untick to watch).
+- This run: jump to round N (the next round started is N, on the map tier round N is on, so enemies
+  scale as if you got there), skip the round (enemies vanish, no loot), kill all (with loot), force
+  the next round's kind (normal, hounds, swarm, boss, boss2), spawn any enemy or boss (grunt, spitter,
+  bloater, bug, hound, boss, boss2) N at a time.
+- Hero: set level (random picks, or every pick opens for you), +100 coins, +100 spores, full heal, god mode.
+- World: day or night, add a test bot, switch map (crypt / caverns / forge; rebuilds the map, keeps the run).
+- Test run setup: start round, level, map, time, first round's kind, coins, bots, god mode. Used at every
+  run start (R restarts too) until "Clear setup".
+
+Launch arguments (after Godot's own and a `--`) fill in the setup and skip the title screen:
+`Godot --path . -- --round=20 --level=10 --map=caverns --god --night`
+Also `--day`, `--coins=N`, `--spores=N` (once), `--next=boss|boss2|hounds|swarm|normal` (first round),
+`--dev` (open the panel), `--title` (show the title anyway), and the existing `--bots=N`.
+Online co-op: host only (joined players get a "host only" note). Switching map, adding bots and
+restarting into a test run are offline only, since they'd put joined players out of step.
