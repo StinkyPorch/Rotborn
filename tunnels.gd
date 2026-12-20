@@ -1,127 +1,412 @@
 extends Node3D
-## Burrow tunnels (2026-12-20): a few long earthen mounds on the ground floor with a walkable
-## tunnel through each, dark inside and lit by clusters of glowing mushrooms, hanging spore
-## sacs and a couple of coloured lights, in the map's spore colours (dungeon_theme.gd "spores").
-## A good place for the heroes' lights. Open at both ends, so enemies follow you in.
+## Underground tunnels (2026-12-20; replaces the burrow mounds of earlier the same day, which
+## sat on the floor and didn't feel underground).
 ##
-## Placed with the map's dice (so joined players get the same ones), after the landmarks, hills
-## and mountains and before the pillars and props, which then keep out of them (scenery.gd).
-## Loaded by path from scenery.gd (no class_name, like lava_river.gd).
+## One entrance hole near a side of the ground floor: a ramp cut into the ground goes down
+## DEPTH metres into a corridor, which runs inward to a junction and splits into branches.
+## Each branch turns toward another side of the map and comes back up a ramp of its own: a
+## different exit hole. All on a grid of C-metre cells, so junctions and corners build
+## themselves: every carved cell gets a floor and a ceiling, and a wall on each side with no
+## carved neighbour. Lit by glowing mushrooms, hanging spore sacs and a few coloured lights.
+##
+## Enemies (and flying bugs) follow you down: waypoint() walks them to the best hole, down the
+## ramp and along the corridors (a step at a time over the grid), and out again the same way.
+##
+## Placed with the map's dice (joined players get the same layout), after the landmarks, hills
+## and mountains and before the pillars and props, which keep off the holes (scenery.gd).
+## Loaded by path from scenery.gd and enemy.gd (no class_name, like lava_river.gd).
 
-const COUNT := 3            # tunnels per map (fewer if there isn't room)
-const W := 5.0              # inner width (m)
-const HC := 3.6             # inner height
-const WALL := 2.5           # side wall thickness
-const LEN_MIN := 14.0
-const LEN_MAX := 24.0
-const TRIES := 400
-const EDGE := 8.0           # least distance from the cliffs at the edge of the ground floor
-const LIGHTS := 2           # coloured lights in each tunnel
-const SHROOM_EVERY := 2.6   # a mushroom cluster this often along each wall (staggered)
+const C := 4.0              # grid cell size = corridor width (m)
+const DEPTH := 5.0          # tunnel floor height is -DEPTH
+const CEIL := -1.0          # tunnel ceiling: the underside of the ground slab
+const RAMP_CELLS := 3       # a ramp is 3 cells long (12 m down 5 m: about 23 degrees)
+const EXITS := 3            # branches from the junction (fewer if they don't fit)
+const OUT := 11             # how far out (cells from the middle) the holes sit: about 46 m
+const RAIL_H := 0.8         # low rock rail round the sides and back of each hole
+const MAX_LIGHTS := 8
+const SHROOM_EVERY := 2     # mushroom clusters in every 2nd cell along each wall
+const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 
-var sc: Node3D              # scenery.gd
-var tunnels: Array = []     # [center, yaw, length]
+static var current: Node3D   # the running map's tunnels (enemies ask it for directions)
+
+var sc: Node3D               # scenery.gd
+var cells := {}              # Vector2i -> {"ramp": -1 or the ramp's index, "k": 0 bottom .. 2 top}
+var ramps: Array = []        # {"cells": [bottom, mid, top], "dir": Vector2i (bottom to top), "top": Vector3, "bottom": Vector3}
+var junction := Vector2i.ZERO
+var _dist := {}              # target cell -> {cell: steps}, filled as asked
 var _cols: Array = []
 var _stem_mat: StandardMaterial3D
+var _lights := 0
+
+func _enter_tree() -> void:
+	current = self
+
+func _exit_tree() -> void:
+	if current == self:
+		current = null
 
 func build(scenery: Node3D) -> void:
 	sc = scenery
 	var T: Dictionary = sc.T
 	_cols = T.get("spores", [T["accent"]])
 	_stem_mat = Gfx.material(Color(0.82, 0.78, 0.68), false, 0.0, 0.9)
-	var half: float = sc.FLOOR - EDGE
-	for i in TRIES:
-		if tunnels.size() >= COUNT:
+	for attempt in 80:
+		if _plan():
 			break
-		var L := randf_range(LEN_MIN, LEN_MAX)
-		var c := Vector3(randf_range(-half, half), 0, randf_range(-half, half))
-		var yaw := randf() * PI
-		if not _fits(c, yaw, L):
-			continue
-		_tunnel(c, yaw, L)
-		tunnels.append([c, yaw, L])
-		var ax := Vector3(cos(yaw), 0, -sin(yaw))
-		var k := -L * 0.5
-		while k <= L * 0.5 + 0.01:   # keep pillars, props and enemy spawns off it
-			sc._reserve(c + ax * k, W * 0.5 + WALL + 1.5, true)
-			k += 3.0
+	if ramps.size() < 2:   # no room this map (rare): no tunnels
+		cells.clear()
+		ramps.clear()
+		return
+	var holes: Array = []
+	for r in ramps:
+		holes.append(_ramp_rect(r))
+		for c: Vector2i in r["cells"]:   # no pillars, props or enemy spawns on a hole (or just round it)
+			sc._reserve(_center(c, 0.0), C * 0.75 + 1.0, true)
+		sc._reserve(r["top"], 2.5, true)   # and a clear way in at the top
+	sc.cut_ground(holes)
+	_build_geometry()
+	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
+		print("map: tunnels, %d cells, entrance %s, exits %s" % [cells.size(), ramps[0]["top"], ramps.slice(1).map(func(r): return r["top"])])
 
-## The tunnel's whole footprint (and a walking lane round its mouths) is clear
-func _fits(c: Vector3, yaw: float, L: float) -> bool:
-	var ax := Vector3(cos(yaw), 0, -sin(yaw))
-	var half: float = sc.FLOOR - EDGE
-	var k := -L * 0.5 - 2.0
-	while k <= L * 0.5 + 2.01:
-		var p := c + ax * k
-		if absf(p.x) > half or absf(p.z) > half or not sc._is_free(p, W * 0.5 + WALL + 0.3):
-			return false
-		k += 3.0
-	return true
+# ---------------- Layout ----------------
+## One try at a layout with random sides and offsets: true if the entrance and at least one
+## exit fit (holes on free ground, no corridor running into a ramp from the side)
+func _plan() -> bool:
+	cells.clear()
+	ramps.clear()
+	_dist.clear()
+	var sides := DIRS.duplicate()
+	sides.shuffle()
+	var n: Vector2i = sides[0]
+	var top := _out_cell(n, randi_range(-5, 5))
+	var ent := _ramp_cells(top, n)
+	if not _holes_free(ent):
+		return false
+	_add_ramp(ent, n)
+	junction = ent[0] - n * randi_range(4, 6)   # straight in from the ramp's foot
+	_carve_line(ent[0] - n, junction)
+	for k in range(1, 4):
+		if ramps.size() - 1 >= EXITS:
+			break
+		var en: Vector2i = sides[k]
+		for t in 6:   # a few offsets along that side
+			var et := _out_cell(en, randi_range(-6, 6))
+			var ec := _ramp_cells(et, en)
+			if not _holes_free(ec) or _touches(ec):
+				continue
+			var approach: Vector2i = ec[0] - en
+			if _along(approach - junction, en) < 1:
+				continue   # (the junction is already past it on that side)
+			var before := cells.duplicate()
+			# L-shaped: across to line up with the ramp, then straight at its foot
+			var corner := junction + _perp(en) * _along(approach - junction, _perp(en))
+			_carve_line(junction, corner)
+			_carve_line(corner, approach)
+			if _ramps_crossed():
+				cells = before
+				continue
+			_add_ramp(ec, en)
+			break
+	return ramps.size() >= 2 and not _ramps_crossed()
 
-## Spore plumes for weather.gd: along the inside of every tunnel
-func vent_spots() -> Array:
+## The top cell of a hole near side n, `lat` cells sideways
+func _out_cell(n: Vector2i, lat: int) -> Vector2i:
+	var out := OUT if n.x + n.y > 0 else -OUT - 1   # (cell -12 spans -48..-44, the mirror of cell 11)
+	return Vector2i(out, lat) if n.x != 0 else Vector2i(lat, out)
+
+func _ramp_cells(top: Vector2i, n: Vector2i) -> Array:
 	var out := []
-	for t in tunnels:
-		var c: Vector3 = t[0]
-		var ax := Vector3(cos(t[1]), 0, -sin(t[1]))
-		for f in [-0.3, 0.0, 0.3]:
-			out.append(c + ax * (t[2] * f))
+	for k in RAMP_CELLS:
+		out.append(top - n * (RAMP_CELLS - 1 - k))   # [bottom, mid, top]
 	return out
 
-func _tunnel(c: Vector3, yaw: float, L: float) -> void:
+func _perp(n: Vector2i) -> Vector2i:
+	return Vector2i(n.y, n.x) if n.x != 0 else Vector2i(1, 0)
+
+func _along(v: Vector2i, axis: Vector2i) -> int:
+	return v.x * axis.x + v.y * axis.y
+
+func _holes_free(rc: Array) -> bool:
+	var half: float = sc.FLOOR - 8.0
+	for c: Vector2i in rc:
+		var p := _center(c, 0.0)
+		if absf(p.x) > half or absf(p.z) > half or cells.has(c) or not sc._is_free(p, C * 0.75 + 0.5):
+			return false
+	return true
+
+## Would these ramp cells sit right beside (or on) a corridor?
+func _touches(rc: Array) -> bool:
+	for c: Vector2i in rc:
+		if cells.has(c):
+			return true
+		for d: Vector2i in DIRS:
+			if cells.has(c + d) and not rc.has(c + d):
+				return true
+	return false
+
+## Some corridor runs into a ramp from the side (or through it, or on past its top)
+func _ramps_crossed() -> bool:
+	for r in ramps:
+		var axis: Vector2i = r["dir"]
+		if cells.has(r["cells"][RAMP_CELLS - 1] + axis):
+			return true
+		for c: Vector2i in r["cells"]:
+			for d: Vector2i in DIRS:
+				if _along(d, axis) != 0:
+					continue
+				if cells.has(c + d):
+					return true
+	return false
+
+func _carve_line(a: Vector2i, b: Vector2i) -> void:
+	var c := a
+	var step := Vector2i(signi(b.x - a.x), signi(b.y - a.y))
+	while true:
+		if not cells.has(c):
+			cells[c] = {"ramp": -1, "k": 0}
+		if c == b:
+			break
+		c += Vector2i(step.x, 0) if c.x != b.x else Vector2i(0, step.y)
+
+func _add_ramp(rc: Array, n: Vector2i) -> void:
+	var i := ramps.size()
+	for k in rc.size():
+		cells[rc[k]] = {"ramp": i, "k": k}
+	var top: Vector2i = rc[RAMP_CELLS - 1]
+	var dn := Vector3(n.x, 0, n.y)
+	ramps.append({"cells": rc, "dir": n,
+		"top": _center(top, 0.0) + dn * (C * 0.5 + 1.5),          # just outside the top edge, on the ground
+		"bottom": _center(rc[0], -DEPTH) - dn * (C * 0.5 - 0.5)})  # at its foot, in the corridor
+
+func _ramp_rect(r: Dictionary) -> Rect2:
+	var a: Vector3 = _center(r["cells"][0], 0.0)
+	var b: Vector3 = _center(r["cells"][RAMP_CELLS - 1], 0.0)
+	var lo := Vector2(minf(a.x, b.x), minf(a.z, b.z)) - Vector2(C, C) * 0.5
+	var hi := Vector2(maxf(a.x, b.x), maxf(a.z, b.z)) + Vector2(C, C) * 0.5
+	return Rect2(lo, hi - lo)
+
+# ---------------- Questions (enemies, weather) ----------------
+func cell_of(p: Vector3) -> Vector2i:
+	return Vector2i(floori(p.x / C), floori(p.z / C))
+
+func _center(c: Vector2i, y: float) -> Vector3:
+	return Vector3((c.x + 0.5) * C, y, (c.y + 0.5) * C)
+
+## Floor height in cell c at p (ramps slope up to the ground)
+func floor_y(c: Vector2i, p: Vector3) -> float:
+	var info: Dictionary = cells[c]
+	if info["ramp"] < 0:
+		return -DEPTH
+	var r: Dictionary = ramps[info["ramp"]]
+	var n: Vector2i = r["dir"]
+	var start: Vector3 = _center(r["cells"][0], 0.0) - Vector3(n.x, 0, n.y) * C * 0.5
+	var f := clampf(Vector3(p.x - start.x, 0, p.z - start.z).dot(Vector3(n.x, 0, n.y)) / (C * RAMP_CELLS), 0.0, 1.0)
+	return -DEPTH * (1.0 - f)
+
+## In the tunnels: below ground in a corridor, or anywhere down a ramp
+func underground(p: Vector3) -> bool:
+	var c := cell_of(p)
+	if not cells.has(c) or p.y > floor_y(c, p) + (DEPTH + CEIL) - 0.2:   # (up to just under the ceiling)
+		return false
+	return cells[c]["ramp"] >= 0 or p.y < -0.6
+
+## Spore plumes for weather.gd: one rising out of each hole
+func vent_spots() -> Array:
+	return ramps.map(func(r): return _center(r["cells"][1], -DEPTH * 0.5))
+
+## Steps from each cell to `target` over the grid (a ramp only joins along its own slope)
+func _steps_to(target: Vector2i) -> Dictionary:
+	if _dist.has(target):
+		return _dist[target]
+	var d := {target: 0}
+	var q := [target]
+	while not q.is_empty():
+		var c: Vector2i = q.pop_front()
+		for nb in _links(c):
+			if not d.has(nb):
+				d[nb] = d[c] + 1
+				q.append(nb)
+	_dist[target] = d
+	return d
+
+func _links(c: Vector2i) -> Array:
+	var out := []
+	for dv: Vector2i in DIRS:
+		var nb: Vector2i = c + dv
+		if cells.has(nb) and _joins(c, dv) and _joins(nb, -dv):
+			out.append(nb)
+	return out
+
+func _joins(c: Vector2i, dv: Vector2i) -> bool:
+	var info: Dictionary = cells[c]
+	if info["ramp"] < 0:
+		return true
+	return _along(dv, ramps[info["ramp"]]["dir"]) != 0
+
+## Where a walker at `from` should head to get to `goal`. Both on the surface: goal itself.
+## Otherwise down the best hole, cell by cell along the corridors, and up the best exit.
+func waypoint(from: Vector3, goal: Vector3) -> Vector3:
+	if cells.is_empty():
+		return goal
+	var fu := underground(from)
+	var gu := underground(goal)
+	if not fu and not gu:
+		return goal
+	if not fu:   # on the surface, the target is down there: to the best hole, then in
+		var best := _best_ramp_for(from, cell_of(goal), true)
+		var r: Dictionary = ramps[best]
+		var top: Vector3 = r["top"]
+		if Vector2(from.x - top.x, from.z - top.z).length() < 2.2:
+			return _center(r["cells"][1], -DEPTH * 0.5)
+		return top
+	var here := cell_of(from)
+	var target: Vector2i
+	var exit_r := -1
+	if gu:
+		target = cell_of(goal)
+		if here == target:
+			return goal
+	else:   # out the exit that leaves least to walk
+		exit_r = _best_ramp_for(goal, here, false)
+		target = ramps[exit_r]["cells"][RAMP_CELLS - 1]
+		if here == target:
+			return ramps[exit_r]["top"] + Vector3(0, 0.5, 0)
+	var steps := _steps_to(target)
+	if not steps.has(here):
+		return goal
+	var next := here
+	var nd: int = steps[here]
+	for nb in _links(here):
+		if steps.has(nb) and steps[nb] < nd:
+			nd = steps[nb]
+			next = nb
+	var p := _center(next, 0.0)
+	p.y = floor_y(next, p)
+	return p
+
+## The ramp whose hole is best for `outside` (a point on the surface) to reach cell `inside`:
+## walking distance to (or from) its top plus steps along the corridors
+func _best_ramp_for(outside: Vector3, inside: Vector2i, going_in: bool) -> int:
+	var best := 0
+	var bd := INF
+	for i in ramps.size():
+		var r: Dictionary = ramps[i]
+		var top_cell: Vector2i = r["cells"][RAMP_CELLS - 1]
+		var steps := _steps_to(top_cell)
+		if not steps.has(inside):
+			continue
+		var t: Vector3 = r["top"]
+		var d: float = Vector2(outside.x - t.x, outside.z - t.z).length() + steps[inside] * C
+		if d < bd:
+			bd = d
+			best = i
+	return best
+
+# ---------------- Building it ----------------
+func _build_geometry() -> void:
 	var body := StaticBody3D.new()
-	body.position = c
-	body.rotation.y = yaw   # the tunnel runs along its local X
 	add_child(body)
 	var wall: Color = sc.T["wall"]
-	var earth: Color = wall.lerp(sc.T.get("floor", wall), 0.35)
-	var boxes := [   # [center, size]: two side walls and the roof
-		[Vector3(0, (HC + 1.0) * 0.5, W * 0.5 + WALL * 0.5), Vector3(L, HC + 1.0, WALL)],
-		[Vector3(0, (HC + 1.0) * 0.5, -W * 0.5 - WALL * 0.5), Vector3(L, HC + 1.0, WALL)],
-		[Vector3(0, HC + 0.5, 0), Vector3(L, 1.0, W + WALL * 2.0)],
-	]
-	for b in boxes:
-		_box_solid(body, b[0], b[1])
-		body.add_child(Gfx.part(Gfx.box(b[1]), wall, b[0]))
-	# the mound: a long hump over the roof and two banks sloping down to the floor outside
-	_mound(body, Vector3(0, HC + 1.0, 0), Vector3(L * 0.5 + 0.8, 1.9, W * 0.5 + WALL + 0.6), earth)
-	for s in [-1.0, 1.0]:
-		_mound(body, Vector3(0, 0, s * (W * 0.5 + WALL)), Vector3(L * 0.5, HC + 0.6, 2.4), earth)
-	# rough rocks framing both mouths, and a beam over each
-	for e in [-1.0, 1.0]:
-		for s in [-1.0, 1.0]:
-			var chunk := Gfx.part(Gfx.box(Vector3(1.6, randf_range(3.2, 5.0), 1.9)), wall,
-				Vector3(e * (L * 0.5 - 0.3), 1.8, s * (W * 0.5 + 0.9)))
-			chunk.rotation = Vector3(randf_range(-0.12, 0.12), randf_range(-0.4, 0.4), s * randf_range(0.05, 0.18))
-			body.add_child(chunk)
-		var lintel := Gfx.part(Gfx.box(Vector3(1.5, 1.1, W + 2.4)), wall, Vector3(e * (L * 0.5 - 0.2), HC + 0.2, 0))
-		lintel.rotation.x = randf_range(-0.06, 0.06)
-		body.add_child(lintel)
-		# a big glowing mushroom outside each mouth, so you can spot the way in
-		_shroom(body, Vector3(e * (L * 0.5 + 1.2), 0, randf_range(-1.0, 1.0) * (W * 0.5 + 1.5)), randf_range(1.4, 2.0), _col())
-	# inside: mushroom clusters along the foot of both walls, spore sacs on the roof, lights
-	var k := -L * 0.5 + 1.4
-	var side := 1.0
-	while k < L * 0.5 - 1.0:
-		var z := side * (W * 0.5 - 0.35)
-		var col := _col()
-		for n in randi_range(2, 4):
-			_shroom(body, Vector3(k + randf_range(-0.6, 0.6), 0, z - side * randf_range(0.0, 0.5)), randf_range(0.3, 0.75), col)
-		if randf() < 0.6:
-			_sac(body, Vector3(k + randf_range(-1.0, 1.0), HC - 0.05, randf_range(-W * 0.3, W * 0.3)), col)
-		k += SHROOM_EVERY
-		side = -side
-	for i in LIGHTS:
-		var lx := L * ((i + 1.0) / (LIGHTS + 1.0) - 0.5)
-		var l: OmniLight3D = sc._omni(body, Vector3(lx, HC - 0.7, 0), _col(), 1.5, 7.5)
+	var floor_mat: Material = sc.floor_mat if sc.floor_mat != null else Gfx.material(sc.T["floor_a"], false)
+	var n_cell := 0
+	for c: Vector2i in cells:
+		var info: Dictionary = cells[c]
+		if info["ramp"] >= 0:
+			continue
+		n_cell += 1
+		var ctr := _center(c, 0.0)
+		# floor, and a rough rock ceiling just under the ground slab
+		_solid(body, ctr + Vector3(0, -DEPTH - 0.25, 0), Vector3(C, 0.5, C))
+		var fl := MeshInstance3D.new()
+		fl.mesh = Gfx.box(Vector3(C, 0.5, C))
+		fl.material_override = floor_mat
+		fl.position = ctr + Vector3(0, -DEPTH - 0.25, 0)
+		body.add_child(fl)
+		body.add_child(Gfx.part(Gfx.box(Vector3(C, 0.3, C)), wall, ctr + Vector3(0, CEIL - 0.16, 0)))
+		if randf() < 0.35:   # a lump hanging from the ceiling
+			var lump := Gfx.part(Gfx.box(Vector3(randf_range(0.8, 1.6), randf_range(0.4, 0.9), randf_range(0.8, 1.6))), wall,
+				ctr + Vector3(randf_range(-1.0, 1.0), CEIL - 0.4, randf_range(-1.0, 1.0)))
+			lump.rotation = Vector3(randf_range(-0.3, 0.3), randf() * TAU, randf_range(-0.3, 0.3))
+			body.add_child(lump)
+		# walls on every side that doesn't lead on
+		for dv: Vector2i in DIRS:
+			if cells.has(c + dv) and _joins(c, dv) and _joins(c + dv, -dv):
+				continue
+			var wc := ctr + Vector3(dv.x, 0, dv.y) * (C * 0.5 + 0.3) + Vector3(0, (-DEPTH + CEIL) * 0.5, 0)
+			var size := Vector3(0.6, DEPTH + CEIL + 0.6, C + 0.6) if dv.x != 0 else Vector3(C + 0.6, DEPTH + CEIL + 0.6, 0.6)
+			_solid(body, wc, size)
+			body.add_child(Gfx.part(Gfx.box(size), wall, wc))
+			if n_cell % SHROOM_EVERY == 0:   # mushrooms at the foot of the wall
+				var col := _col()
+				var foot := ctr + Vector3(dv.x, 0, dv.y) * (C * 0.5 - 0.45) + Vector3(0, -DEPTH, 0)
+				var side := Vector3(dv.y, 0, dv.x)
+				for k in randi_range(2, 4):
+					_shroom(body, foot + side * randf_range(-1.4, 1.4) - Vector3(dv.x, 0, dv.y) * randf_range(0.0, 0.4), randf_range(0.3, 0.8), col)
+		if randf() < 0.3:
+			_sac(body, ctr + Vector3(randf_range(-1.0, 1.0), CEIL - 0.3, randf_range(-1.0, 1.0)), _col())
+		if (c == junction or n_cell % 6 == 0) and _lights < MAX_LIGHTS:
+			_lights += 1
+			var l: OmniLight3D = sc._omni(body, ctr + Vector3(0, -DEPTH + 2.6, 0), _col(), 1.6, 9.0)
+			l.shadow_enabled = false
+	for r in ramps:
+		_build_ramp(body, r, wall, floor_mat)
+
+## A ramp: one tilted slab from the corridor floor up to the ground, rock walls down both
+## sides, a low rail round the hole at the surface (open at the top end, where you walk in),
+## and a big glowing mushroom by the way in so you can spot it
+func _build_ramp(body: StaticBody3D, r: Dictionary, wall: Color, floor_mat: Material) -> void:
+	var n: Vector2i = r["dir"]
+	var dn := Vector3(n.x, 0, n.y)
+	var side := Vector3(n.y, 0, n.x)
+	var length := C * RAMP_CELLS
+	var mid := _center(r["cells"][1], 0.0)
+	var ang := atan2(DEPTH, length)
+	var slab_len := sqrt(length * length + DEPTH * DEPTH) + 0.6
+	var basis := Basis.looking_at(dn * cos(ang) + Vector3(0, sin(ang), 0), Vector3.UP)   # local -Z up the slope
+	var xf := Transform3D(basis, mid + Vector3(0, -DEPTH * 0.5, 0) - basis.y * 0.3)   # top face on the slope line
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(C, 0.6, slab_len)
+	cs.shape = bs
+	cs.transform = xf
+	body.add_child(cs)
+	var sm := MeshInstance3D.new()
+	sm.mesh = Gfx.box(Vector3(C, 0.6, slab_len))
+	sm.material_override = floor_mat
+	sm.transform = xf
+	body.add_child(sm)
+	# side walls, from below the corridor floor up to a rail above the ground
+	for s: float in [-1.0, 1.0]:
+		var wc := mid + side * s * (C * 0.5 + 0.3) + Vector3(0, (-DEPTH + RAIL_H) * 0.5, 0)
+		var size := Vector3(length + 0.6, DEPTH + RAIL_H + 0.4, 0.6) if n.x != 0 else Vector3(0.6, DEPTH + RAIL_H + 0.4, length + 0.6)
+		_solid(body, wc, size)
+		body.add_child(Gfx.part(Gfx.box(size), wall, wc))
+		for k in 3:   # rough stones along the rail
+			var st := Gfx.part(Gfx.box(Vector3(randf_range(0.7, 1.2), randf_range(0.5, 0.9), randf_range(0.7, 1.1))), wall,
+				mid + side * s * (C * 0.5 + 0.4) + dn * randf_range(-length * 0.45, length * 0.45) + Vector3(0, RAIL_H, 0))
+			st.rotation = Vector3(randf_range(-0.3, 0.3), randf() * TAU, randf_range(-0.3, 0.3))
+			body.add_child(st)
+	# rail across the back of the hole (the corridor runs on underneath it)
+	var back := mid - dn * (length * 0.5 + 0.3) + Vector3(0, RAIL_H * 0.5, 0)
+	var bsize := Vector3(0.6, RAIL_H, C + 1.8) if n.x != 0 else Vector3(C + 1.8, RAIL_H, 0.6)
+	_solid(body, back, bsize)
+	body.add_child(Gfx.part(Gfx.box(bsize), wall, back))
+	# the way in: a big glowing mushroom either side of the top, mushrooms down the slope
+	var col := _col()
+	var top: Vector3 = r["top"]
+	for s: float in [-1.0, 1.0]:
+		_shroom(body, top - dn * 1.2 + side * s * (C * 0.5 + 1.0), randf_range(1.4, 2.0), col)
+	for k in 4:
+		var f := (k + 0.5) / 4.0
+		var p := mid + dn * (length * (f - 0.5)) + side * (C * 0.5 - 0.45) * (1.0 if k % 2 == 0 else -1.0)
+		p.y = -DEPTH * (1.0 - f)
+		_shroom(body, p, randf_range(0.3, 0.7), _col())
+	if _lights < MAX_LIGHTS:
+		_lights += 1
+		var l: OmniLight3D = sc._omni(body, _center(r["cells"][0], -DEPTH + 2.4), col, 1.5, 8.0)
 		l.shadow_enabled = false
-	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
-		print("map: tunnel at ", c, " length ", L)
 
-func _col() -> Color:
-	return _cols[randi() % _cols.size()]
-
-func _box_solid(body: StaticBody3D, pos: Vector3, size: Vector3) -> void:
+func _solid(body: StaticBody3D, pos: Vector3, size: Vector3) -> void:
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
 	bs.size = size
@@ -129,15 +414,8 @@ func _box_solid(body: StaticBody3D, pos: Vector3, size: Vector3) -> void:
 	cs.position = pos
 	body.add_child(cs)
 
-## A squashed sphere of earth, solid (you can walk over the tunnels)
-func _mound(body: StaticBody3D, pos: Vector3, r: Vector3, col: Color) -> void:
-	var m := Gfx.part(Gfx.sphere(1.0), col, pos)
-	m.scale = r
-	body.add_child(m)
-	var cs := CollisionShape3D.new()
-	cs.shape = sc._ellipsoid_shape(r)
-	cs.position = pos
-	body.add_child(cs)
+func _col() -> Color:
+	return _cols[randi() % _cols.size()]
 
 ## A glowing mushroom: pale stem, cap lit from within (no collision: you walk through the small ones)
 func _shroom(body: Node3D, pos: Vector3, h: float, col: Color) -> void:
@@ -161,7 +439,7 @@ func _shroom(body: Node3D, pos: Vector3, h: float, col: Color) -> void:
 	c.position = pos + Vector3(0, h * 0.95, 0)
 	body.add_child(c)
 
-## A glowing spore sac hanging from the roof
+## A glowing spore sac hanging from the ceiling
 func _sac(body: Node3D, pos: Vector3, col: Color) -> void:
 	var cord := CylinderMesh.new()
 	cord.top_radius = 0.02

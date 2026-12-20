@@ -8,6 +8,7 @@ extends CharacterBody3D
 ## shape models get a procedural run cycle per kind; real models play their own clips.
 
 # ---- Tuning for the newer enemies (guesses for a playtest, edit freely) ----
+const TunnelNet := preload("res://tunnels.gd")   # underground tunnels: waypoint() leads in and out
 const SPIT_RANGE := 13.0       # spitters stop and shoot from this far
 const SPIT_EVERY := 2.6
 const SPIT_DAMAGE := 8.0
@@ -548,6 +549,8 @@ func _physics_process(delta: float) -> void:
 	var sanctum := Sanctum.current
 	if sanctum != null:
 		goal = sanctum.waypoint(global_position, goal)
+	if TunnelNet.current != null:   # either of you in the tunnels: by the holes and corridors
+		goal = TunnelNet.current.waypoint(global_position, goal)
 	if Ledge.current != null:   # player up on the ledge: go round by the ramp
 		goal = Ledge.current.waypoint(global_position, goal)
 	var to := goal - global_position
@@ -1082,6 +1085,12 @@ func _fly(delta: float) -> void:
 		goal = Vector3(aim.x, target.global_position.y + BUG_ALT + sin(_weave * 0.7) * 0.6, aim.z) + side_v   # cruise above you, wherever you stand
 		if dist < BUG_DIVE_RANGE and attack_cd <= 0.0:
 			_dive = 1.4
+	var tn = TunnelNet.current
+	if tn != null and (tn.underground(me) or tn.underground(target.global_position)):
+		var twp: Vector3 = tn.waypoint(me, target.global_position)   # through the holes, not the rock
+		if twp != target.global_position:
+			goal = twp + Vector3(0, 1.4, 0)
+			_dive = 0.0
 	var sanctum := Sanctum.current
 	if sanctum != null and _dive <= 0.0:
 		var wp := sanctum.waypoint(me, target.global_position)
@@ -1104,10 +1113,21 @@ func _fly(delta: float) -> void:
 			_dive = 0.0
 			_retreat = 0.6
 			next = me + Vector3(0, velocity.y * delta, 0)
+	if tn != null and tn.underground(me) and not tn.cells.has(tn.cell_of(next)):
+		next = Vector3(me.x, next.y, me.z)   # in the tunnels it stays in them (no flying through the rock)
+		velocity = Vector3(0, velocity.y, 0)
 	global_position = next
 	global_position.x = clampf(global_position.x, -Scenery.ARENA + 1.0, Scenery.ARENA - 1.0)
 	global_position.z = clampf(global_position.z, -Scenery.ARENA + 1.0, Scenery.ARENA - 1.0)
-	global_position.y = clampf(global_position.y, 0.6, Scenery.RING_H + 5.0)   # can reach you up on the ring
+	# can reach you up on the ring; in the tunnels it may fly down to just over their floor
+	var low := 0.6
+	var high := Scenery.RING_H + 5.0
+	if tn != null and tn.cells.has(tn.cell_of(global_position)):
+		var tc: Vector2i = tn.cell_of(global_position)
+		low = tn.floor_y(tc, global_position) + 0.6
+		if global_position.y < 0.0 and tn.cells[tc]["ramp"] < 0:
+			high = TunnelNet.CEIL - 0.5   # under the corridor's ceiling
+	global_position.y = clampf(global_position.y, low, high)
 	var face := Vector3(velocity.x, 0, velocity.z)
 	if face.length() > 0.2:
 		rotation.y = atan2(face.x, face.z)

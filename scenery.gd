@@ -32,7 +32,7 @@ var weather: Weather   # clouds, aurora, rain, mist and spores (weather.gd)
 const LavaRiver := preload("res://lava_river.gd")
 var lava: Node3D       # the forge's river of lava (lava_river.gd), null on the other maps
 const Tunnels := preload("res://tunnels.gd")
-var tunnels: Node3D    # burrow tunnels through earth mounds (tunnels.gd)
+var tunnels: Node3D    # underground tunnels: an entrance hole, branches, exit holes (tunnels.gd)
 var key_light: DirectionalLight3D
 var ground_body: Node3D
 const MAX_FLORA_LIGHTS := 18   # colored lights under caps and in crystals (caverns)
@@ -55,7 +55,7 @@ func build() -> void:
 	weather.env = env
 	_build_ground()
 	_build_landmarks()
-	tunnels = Tunnels.new()   # burrow tunnels with glowing mushrooms (tunnels.gd), before the pillars and props
+	tunnels = Tunnels.new()   # underground tunnels (tunnels.gd), before the pillars and props
 	add_child(tunnels)
 	tunnels.build(self)
 	_build_pillars()
@@ -252,6 +252,55 @@ func _build_ground() -> void:
 		_visual(Gfx.box(Vector3(ARENA * 2.0 + 2.0, CEILING_Y, 1)), wall, Vector3(0, CEILING_Y * 0.5, s * (ARENA + 0.5)))
 	var ceil := _visual(Gfx.box(Vector3(ARENA * 2.0 + 2.0, 1.0, ARENA * 2.0 + 2.0)), T["ceiling"], Vector3(0, CEILING_Y, 0))
 	ceil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Holes in the ground floor (the tunnels' ramps, tunnels.gd): the one big ground slab is
+## replaced by pieces that leave these rectangles (x/z, world space) open. Same body, same
+## look, same decal layer.
+func cut_ground(holes: Array) -> void:
+	if holes.is_empty() or ground_body == null:
+		return
+	var mat: Material = null
+	for c in ground_body.get_children():
+		if c is MeshInstance3D:
+			mat = c.material_override
+		if c is MeshInstance3D or c is CollisionShape3D:
+			ground_body.remove_child(c)
+			c.queue_free()
+	var a := ARENA
+	var xs: Array = [-a, a]
+	for h: Rect2 in holes:
+		xs.append(h.position.x)
+		xs.append(h.end.x)
+	xs.sort()
+	for i in xs.size() - 1:
+		var x0: float = xs[i]
+		var x1: float = xs[i + 1]
+		if x1 - x0 < 0.01:
+			continue
+		var cuts: Array = []   # z ranges taken out of this strip
+		for h: Rect2 in holes:
+			if h.position.x < x1 - 0.01 and h.end.x > x0 + 0.01:
+				cuts.append([h.position.y, h.end.y])
+		cuts.sort_custom(func(p, q): return p[0] < q[0])
+		var z := -a
+		for cut in cuts + [[a, a]]:
+			if cut[0] > z + 0.01:
+				_ground_piece(Vector3((x0 + x1) * 0.5, -0.5, (z + cut[0]) * 0.5), Vector3(x1 - x0, 1.0, cut[0] - z), mat)
+			z = maxf(z, cut[1])
+
+func _ground_piece(pos: Vector3, size: Vector3, mat: Material) -> void:
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	cs.position = pos - ground_body.position
+	ground_body.add_child(cs)
+	var mi := MeshInstance3D.new()
+	mi.mesh = Gfx.box(size)
+	mi.material_override = mat
+	mi.position = pos - ground_body.position
+	mi.layers = 1 | FLOOR_DECAL_LAYER
+	ground_body.add_child(mi)
 
 func _add_block(pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
 	var b := StaticBody3D.new()

@@ -542,7 +542,7 @@ func _physics_process(delta: float) -> void:
 	if absf(global_position.x) > lim or absf(global_position.z) > lim:
 		global_position.x = clampf(global_position.x, -lim, lim)
 		global_position.z = clampf(global_position.z, -lim, lim)
-	if global_position.y < -5.0:   # fell through something: put back on the floor
+	if global_position.y < -9.0:   # fell through something: put back on the floor (the tunnels go down to -5)
 		var safe := Scenery.FLOOR - 8.0
 		global_position = Vector3(clampf(global_position.x, -safe, safe), 1.0, clampf(global_position.z, -safe, safe))
 		velocity = Vector3.ZERO

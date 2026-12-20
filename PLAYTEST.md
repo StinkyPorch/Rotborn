@@ -131,3 +131,9 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - Flying bugs: slower (base 4.8, cap 6.8, was 5.5 / 8), dive 1.5x (was 1.7x), 4 damage (was 5), 2.0 s between dives (was 1.6).
 - Ring pathing: enemies pick the ramp that gets them to you soonest, climb up the middle and step onto the ring at the landing. In a test 9 of 12 grunts reached a hero parked on the ring within 60 s (before: 0-4 in 30 s, mostly on the wrong side).
 - All heroes are unlocked (heroes.gd ALL_FREE; set it to false to bring the unlock rules back).
+
+## Underground tunnels, pouches on touch (2026-12-20) - nobody has played these yet
+- Spore pouches burst when you walk into them (no more "press E"). Any hero, co-op too.
+- Underground tunnels (tunnels.gd) replace the earth-mound "burrow" tunnels. One entrance hole near a side of the ground floor: a ramp down 5 m into a corridor that runs to a junction and splits into up to three branches, each coming back up its own exit hole by another side. Holes have a low rock rail round three sides (open where you walk in) and two big glowing mushrooms at the way in.
+- Enemies follow you down: they walk to the best hole and along the corridors (in a test 8 of 8 grunts reached a hero deep in a branch within 40 s). Flying bugs take the same route and stay in the tunnels.
+- No rain or spore drift falls into the tunnels. Things to check: camera in the 4 m corridors, is it too easy to hide down there, are the holes easy to find?

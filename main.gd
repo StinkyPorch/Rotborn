@@ -495,6 +495,7 @@ func _process(delta: float) -> void:
 		Enemy.team_dmg = _team(TEAM_DMG)   # (heroes in the run right now: a joiner counts at once)
 		_update_day(delta)
 		_check_ledge()
+		_check_pouches()
 		_update_revives(delta)
 		banner_t -= delta
 		if banner_t <= 0.0 and _banner_on:
@@ -1096,8 +1097,6 @@ func _current_prompt() -> String:
 	var s := scenery.sanctum.prompt()
 	if s != "":
 		return s
-	if _near_pouch() != null:
-		return "Press {key} to open the spore pouch"
 	if _near_altar():
 		return "Press {key} to use the altar"
 	if _near_ledge():
@@ -1128,7 +1127,7 @@ func _interact() -> void:
 		_close_current_menu()
 		return
 	if Net.is_client():
-		if _downed_near(player) == null and scenery.sanctum.prompt() == "" and _near_pouch() == null and _near_altar():
+		if _downed_near(player) == null and scenery.sanctum.prompt() == "" and _near_altar():
 			_queue_menu("shop")   # the shop opens here; what you buy is sent to the host
 		else:
 			Net.request("interact")
@@ -1155,10 +1154,6 @@ func interact_for(p: Player) -> void:
 		else:
 			_sound_for(p, "hurt", -8.0, 1.5)   # can't afford it (or standing in the doorway)
 		return
-	var pouch := _near_pouch(p)
-	if pouch != null:
-		_open_pouch(pouch, p)
-		return
 	if _near_altar(p):
 		if p.is_local:
 			_queue_menu("shop")
@@ -1180,16 +1175,13 @@ func _sound_for(p: Player, sound: String, db: float = 0.0, pitch: float = 1.0) -
 		Net.event_to(p.net_peer, "sound", [sound, db, pitch], false)
 
 # ---------------- Loot: spore pouches (spore_pouch.gd has the drop table) ----------------
-func _near_pouch(who: Player = null) -> SporePouch:
-	var at := (who if who != null else player).global_position
-	var best: SporePouch = null
-	var best_d := INF
-	for p in get_tree().get_nodes_in_group("pouches"):
-		var d: float = p.global_position.distance_squared_to(at)
-		if d < best_d and p.in_reach(at):
-			best = p
-			best_d = d
-	return best
+## 2026-12-20: no more "press E": a pouch bursts for the first hero who walks into it
+func _check_pouches() -> void:
+	for pouch in get_tree().get_nodes_in_group("pouches"):
+		for p in players:
+			if not p.is_dead and pouch.touched_by(p.global_position):
+				_open_pouch(pouch, p)
+				break
 
 func _open_pouch(p: SporePouch, who: Player = null) -> void:
 	if who == null:

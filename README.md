@@ -287,7 +287,10 @@ Update 2026-12-20 (later):
   teal-trimmed cape, Huntress a glowing circlet, Sellsword steel shoulder plates, Spore Witch a
   mushroom cap, Bulwark a blue cape and plates, Reaper horns and a black cape (heroes.gd "gear",
   built in hero_model.gd).
-- Burrow tunnels: up to 3 earthen mounds per map with a tunnel through each, lit by glowing
-  mushrooms, spore sacs and coloured lights in the map's spore colours (tunnels.gd).
+- Underground tunnels (2026-12-20, replaced the earthen burrow mounds): an entrance hole near one
+  side of the ground floor ramps down into a corridor that splits into branches, each coming back
+  up its own exit hole. Lit by glowing mushrooms, spore sacs and coloured lights in the map's spore
+  colours. Enemies and bugs follow you down (tunnels.gd waypoint).
+- Spore pouches burst when you walk into them (no more pressing E).
 - The "Hosting on port 7000..." banner at the start of a hosted run is gone (the address is still
   in the lobby and the pause menu).

@@ -18,6 +18,7 @@ const FADE := 4.0            # seconds to fade a weather in or out
 const CLOUD_Y := 27.0        # height of the cloud layer (the ceiling is at Scenery.CEILING_Y)
 const MIST_FOG := 1.7        # fog density multiplier while misty
 
+const TunnelNet := preload("res://tunnels.gd")
 var player: Node3D
 var env: Environment
 var fog_base := 0.02         # fog density from the time of day (Scenery.set_daylight)
@@ -381,10 +382,11 @@ func _process(delta: float) -> void:
 			mi.visible = aur > 0.01
 	# rain and spores follow you around (they're only ever drawn near you)
 	var rain: float = _mix["Dripping rain"]
-	_rain.emitting = rain > 0.3
+	var below: bool = TunnelNet.current != null and TunnelNet.current.underground(center)   # no rain or spores in the tunnels
+	_rain.emitting = rain > 0.3 and not below
 	_rain.amount_ratio = clampf(rain, 0.05, 1.0)
 	_rain.global_position = Vector3(center.x, 30.0, center.z)
 	var sp: float = maxf(_mix["Spore drift"], _mix["Glowfall"])
-	_spores.emitting = sp > 0.3
+	_spores.emitting = sp > 0.3 and not below
 	_spores.amount_ratio = clampf(sp, 0.05, 1.0)
 	_spores.global_position = Vector3(center.x, center.y + (9.0 if current == "Glowfall" else 0.2), center.z)   # (from the floor up, or drifting down)

@@ -2,7 +2,7 @@ class_name SporePouch
 extends Node3D
 ## Loot (2026-12-18, idea C "spore pouches"). Any enemy can drop one (DROP_CHANCE, bosses
 ## always do). It sits where it fell, glowing, with a faint light pillar so you can spot it
-## across the map. Stand next to it and press E (main.gd) to burst it open: it rolls the
+## across the map. Walk into it and it bursts (main.gd _check_pouches, 2026-12-20): it rolls the
 ## loot table below. Unopened pouches rot away after LIFETIME seconds.
 ##
 ## Loot table, like a WoW drop table: each entry's weight out of the total is its chance.
@@ -10,7 +10,7 @@ extends Node3D
 
 const DROP_CHANCE := 0.04   # per normal enemy kill (Scavenger raises it like potions)
 const LIFETIME := 45.0      # seconds before an unopened pouch rots away
-const REACH := 2.4          # how close you must stand to open it (m)
+const TOUCH := 1.3          # walk this close and it bursts (m; was "press E within 2.4 m")
 const BUFF_TIME := 30.0     # length of the spore buffs (s)
 const HEAL_FRAC := 0.4      # "Healing spores" heal this share of max health
 # Gloweye spores (night vision, 2026-12-20): nights are dark, map 2's most of all. They come
@@ -184,8 +184,11 @@ func _process(delta: float) -> void:
 		visible = fmod(_t, 0.4) < 0.28
 	_light.light_energy = 1.0 + 0.3 * sin(_t * 3.0)
 
-func in_reach(pos: Vector3) -> bool:
-	return not opened and global_position.distance_to(pos) < REACH
+func touched_by(pos: Vector3) -> bool:
+	if opened:
+		return false
+	var d := global_position - pos
+	return absf(d.y) < 2.0 and Vector2(d.x, d.z).length() < TOUCH * scale.x
 
 ## Bursts the pouch (main.gd applies the result). Returns the rolled result.
 func burst() -> String:
