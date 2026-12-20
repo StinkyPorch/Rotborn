@@ -859,6 +859,10 @@ func _hero_action() -> void:
 		if Net.in_lobby:   # picking from the co-op lobby: back to it (it sends the new hero)
 			_back()
 			return
+		if on_title:   # the map is already built: swap the hero and go (no reload, no stutter)
+			main.swap_local_hero(hero_sel)
+			_on_play()
+			return
 		_reload(false)   # straight into a run with the new hero
 	elif Heroes.buy(hero_sel):
 		Sfx.play("mega")

@@ -113,10 +113,23 @@ static func set_value(key: String, value: Variant) -> void:
 	_cfg.save(PATH)
 	apply(key)
 
-## Applies every setting. Call once at startup (main.gd does).
+## Applies every setting. main.gd calls it on every scene load (each run, each restart).
+## The window is only set the first time (2026-12-20): setting it again on every load pulled
+## you out of fullscreen (when it was entered with F11 or the OS) and re-centred the window.
+## Changing it in Settings still applies at once (set_value -> apply).
+static var _window_done := false
 static func apply_all() -> void:
 	for key in DEFAULTS:
+		if (key == "window_mode" or key == "resolution") and _window_done:
+			continue
 		apply(key)
+	_window_done = true
+
+## F11 (main.gd): fullscreen <-> windowed, remembered like the Settings option
+static func toggle_fullscreen() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var full := tree != null and tree.root.mode != Window.MODE_WINDOWED
+	set_value("window_mode", 0 if full else 1)
 
 static func apply(key: String) -> void:
 	match key:

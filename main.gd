@@ -203,6 +203,31 @@ func _build_map() -> void:
 	scenery.build()
 	randomize()
 
+## Title screen, Start run with another hero (2026-12-20): swap your hero on the map that's
+## already built, instead of reloading the whole scene (that rebuilt the map: a 3 s stutter).
+func swap_local_hero(id: String) -> void:
+	Heroes.set_current(id)
+	if player.hero_id == id:
+		return
+	var old := player
+	var pos := old.global_position
+	var yaw := old.yaw
+	players.erase(old)
+	old.get_parent().remove_child(old)
+	old.queue_free()
+	player = _add_hero(true, "")
+	player.global_position = pos
+	player.yaw = yaw
+	scenery.sanctum.player = player
+	scenery.weather.player = player
+	for mk in _markers:
+		if is_instance_valid(mk) and "player" in mk:
+			mk.player = player
+	for p in players:
+		for b in p.get_children():
+			if "leader" in b:
+				b.leader = player
+
 ## The hero this player picked (Net's lobby list asks; net.gd names no game classes)
 func lobby_hero_id() -> String:
 	return Heroes.current()
@@ -1026,6 +1051,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if _spectate_input(event):   # downed in co-op: switch whose view you watch
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F11:
+		Settings.toggle_fullscreen()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F:

@@ -77,8 +77,8 @@ func build() -> void:
 	root.add_child(_frame)
 	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	_build_top_left()
-	_build_top_right()
+	_build_tracker()
+	_build_party()
 	_build_hero_plate()
 	_build_boss()
 	_build_ability()
@@ -108,8 +108,8 @@ func build() -> void:
 	_banner_box.anchor_right = 0.5
 	_banner_box.offset_left = -560
 	_banner_box.offset_right = 560
-	_banner_box.offset_top = 104
-	_banner_box.offset_bottom = 230
+	_banner_box.offset_top = 128
+	_banner_box.offset_bottom = 254
 	_banner_box.modulate.a = 0.0
 	root.add_child(_banner_box)
 	center_label = _label(54, accent.lightened(0.55), 10, true)
@@ -181,48 +181,177 @@ func _label(size: int, col: Color, outline: int = 6, use_bold: bool = false) -> 
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
-func _build_top_left() -> void:
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", -4)
-	box.position = Vector2(34, 22)
-	root.add_child(box)
-	_round = _label(30, accent.lightened(0.45), 8, true)
-	box.add_child(_round)
-	_round_sub = _label(16, Color(0.8, 0.82, 0.85), 5)
-	box.add_child(_round_sub)
-
-func _build_top_right() -> void:
-	var box := HBoxContainer.new()
-	box.add_theme_constant_override("separation", 18)
-	box.alignment = BoxContainer.ALIGNMENT_END
-	box.anchor_left = 1.0
-	box.anchor_right = 1.0
-	box.offset_left = -420
-	box.offset_right = -34
-	box.offset_top = 22
-	box.offset_bottom = 60
-	root.add_child(box)
+# ---------------- Run tracker strip (HUD G1, 2026-12-20) ----------------
+# One strip across the top middle: the round, how the round stands (enemies left, or the
+# countdown to the next one) with the run's time, a little arc with the sun or moon moving
+# across it for how far into the day or night you are, the day/night clock and weather, then
+# your coins and kills. It replaces the two top corners.
+var _day: Label
+var _arc: DayArc
+func _build_tracker() -> void:
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := _flat(Color(0.02, 0.04, 0.05, 0.78), accent.darkened(0.35), 1)
+	sb.skew = Vector2.ZERO
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	sb.set_corner_radius_all(6)
+	panel.add_theme_stylebox_override("panel", sb)
+	root.add_child(panel)
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.offset_top = 12
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 14)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	panel.add_child(row)
+	_round = _label(26, accent.lightened(0.45), 7, true)
+	row.add_child(_round)
+	_round_sub = _label(15, Color(0.86, 0.88, 0.9), 5)
+	_round_sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(_round_sub)
+	row.add_child(_sep())
+	_arc = DayArc.new()
+	_arc.custom_minimum_size = Vector2(54, 30)
+	row.add_child(_arc)
+	_day = _label(15, Color(0.86, 0.88, 0.9), 5)
+	row.add_child(_day)
+	row.add_child(_sep())
 	var ci := HudIcon.new()
 	ci.kind = "coin"
 	ci.color = gold
-	box.add_child(ci)
-	_coins = _label(26, gold.lightened(0.2), 7, true)
-	box.add_child(_coins)
+	ci.custom_minimum_size = Vector2(26, 26)
+	row.add_child(ci)
+	_coins = _label(22, gold.lightened(0.2), 6, true)
+	row.add_child(_coins)
 	var ki := HudIcon.new()
 	ki.kind = "skull"
 	ki.color = Color(0.9, 0.88, 0.82)
-	box.add_child(ki)
-	_kills = _label(26, Color(0.93, 0.9, 0.85), 7, true)
-	box.add_child(_kills)
+	ki.custom_minimum_size = Vector2(26, 26)
+	row.add_child(ki)
+	_kills = _label(22, Color(0.93, 0.9, 0.85), 6, true)
+	row.add_child(_kills)
+	for c in [_round, _round_sub, _day, _coins, _kills]:
+		(c as Label).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		(c as Label).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+func _sep() -> Control:
+	var r := ColorRect.new()
+	r.color = Color(accent, 0.35)
+	r.custom_minimum_size = Vector2(1, 26)
+	r.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
+
+# ---------------- Party list (HUD G1, co-op) ----------------
+# Your teammates down the left, like an MMO party frame: a dot in their hero's colour, their
+# name and hero, level, and health. Down, the row greys out with DOWN and the revive filling
+# in; the one you're watching while you're down is outlined. Hidden when you're alone.
+var _party: VBoxContainer
+var _party_rows: Array = []   # [PanelContainer, dot ColorRect, name Label, level Label, HudBar, revive HudBar]
+func _build_party() -> void:
+	_party = VBoxContainer.new()
+	_party.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_party.add_theme_constant_override("separation", 6)
+	_party.position = Vector2(22, 96)
+	root.add_child(_party)
+
+func _party_row() -> Array:
+	var pc := PanelContainer.new()
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.custom_minimum_size = Vector2(236, 0)
+	var v := VBoxContainer.new()
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", 2)
+	pc.add_child(v)
+	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_theme_constant_override("separation", 7)
+	v.add_child(top)
+	var dot := ColorRect.new()
+	dot.custom_minimum_size = Vector2(10, 10)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(dot)
+	var nm := _label(14, Color(0.95, 0.95, 0.92), 4, true)
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nm.clip_text = true
+	top.add_child(nm)
+	var lv := _label(13, Color(0.8, 0.82, 0.86), 4)
+	top.add_child(lv)
+	var hp := HudBar.new()
+	hp.fill = Color(0.9, 0.16, 0.22)
+	hp.fill_hi = Color(1.0, 0.45, 0.4)
+	hp.segments = 0
+	hp.slant = 2.0
+	hp.custom_minimum_size = Vector2(214, 9)
+	v.add_child(hp)
+	var rv := HudBar.new()
+	rv.fill = Color(0.45, 1.0, 0.55)
+	rv.ghost_enabled = false
+	rv.segments = 0
+	rv.slant = 0.0
+	rv.max_value = 1.0
+	rv.custom_minimum_size = Vector2(214, 3)
+	v.add_child(rv)
+	_party.add_child(pc)
+	return [pc, dot, nm, lv, hp, rv]
+
+func _refresh_party(m: Node) -> void:
+	var team: Array = []
+	for p in m.players:
+		if p != m.player and is_instance_valid(p):
+			team.append(p)
+	while _party_rows.size() < team.size():
+		_party_rows.append(_party_row())
+	for i in _party_rows.size():
+		var r: Array = _party_rows[i]
+		var pc: PanelContainer = r[0]
+		pc.visible = i < team.size()
+		if not pc.visible:
+			continue
+		var p: Player = team[i]
+		var col: Color = p.hero.get("color", accent) if not p.hero.is_empty() else accent
+		var down: bool = p.is_dead
+		var watched: bool = m.spectating == p
+		var key := "%s|%s|%s" % [col.to_html(), down, watched]
+		if pc.get_meta("style", "") != key:   # restyle only when something changed
+			pc.set_meta("style", key)
+			var sb := _flat(Color(0.02, 0.03, 0.04, 0.8), accent.lightened(0.3) if watched else (Color(0.4, 0.4, 0.42) if down else col.darkened(0.3)), 2 if watched else 1)
+			sb.skew = Vector2.ZERO
+			sb.content_margin_left = 8
+			sb.content_margin_right = 8
+			sb.content_margin_top = 4
+			sb.content_margin_bottom = 5
+			pc.add_theme_stylebox_override("panel", sb)
+			(r[1] as ColorRect).color = Color(0.45, 0.45, 0.47) if down else col
+			pc.modulate = Color(0.75, 0.75, 0.78) if down else Color.WHITE
+		var name_text := "%s  (%s)" % [p.display_name(), p.hero_name] if p.display_name() != p.hero_name else p.hero_name
+		(r[2] as Label).text = ("DOWN  " if down else "") + name_text
+		(r[2] as Label).add_theme_color_override("font_color", Color(1.0, 0.45, 0.45) if down else Color(0.95, 0.95, 0.92))
+		(r[3] as Label).text = "Lv %d" % p.level
+		var hp: HudBar = r[4]
+		hp.max_value = p.max_hp
+		hp.value = maxf(0.0, p.hp)
+		var rv: HudBar = r[5]
+		rv.visible = down
+		if down:
+			rv.value = clampf(p.revive_progress / maxf(p.revive_need(), 0.01), 0.0, 1.0)
 
 func _build_hero_plate() -> void:
 	var plate := HudPlate.new()
 	plate.accent = accent
 	root.add_child(plate)
-	plate.anchor_top = 1.0
+	plate.anchor_top = 1.0   # bottom centre, the ability just right of it (HUD G1)
 	plate.anchor_bottom = 1.0
-	plate.offset_left = 22
-	plate.offset_right = 22 + 420
+	plate.anchor_left = 0.5
+	plate.anchor_right = 0.5
+	plate.offset_left = -257
+	plate.offset_right = -257 + 420
 	plate.offset_top = -112
 	plate.offset_bottom = -18
 	# level badge (diamond) on the left
@@ -277,8 +406,8 @@ func _build_boss() -> void:
 	_boss_box.anchor_right = 0.5
 	_boss_box.offset_left = -300
 	_boss_box.offset_right = 300
-	_boss_box.offset_top = 24
-	_boss_box.offset_bottom = 80
+	_boss_box.offset_top = 66   # (under the tracker strip)
+	_boss_box.offset_bottom = 122
 	root.add_child(_boss_box)
 	_boss_name = _label(22, DungeonTheme.c("boss_trim").lightened(0.4), 7, true)
 	_boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -294,12 +423,12 @@ func _build_ability() -> void:
 	_ability = AbilitySlot.new()
 	_ability.accent = accent
 	root.add_child(_ability)
-	_ability.anchor_left = 1.0
-	_ability.anchor_right = 1.0
+	_ability.anchor_left = 0.5
+	_ability.anchor_right = 0.5
 	_ability.anchor_top = 1.0
 	_ability.anchor_bottom = 1.0
-	_ability.offset_left = -112
-	_ability.offset_right = -34
+	_ability.offset_left = 179
+	_ability.offset_right = 257
 	_ability.offset_top = -112
 	_ability.offset_bottom = -34
 	_ability.visible = false
@@ -354,13 +483,21 @@ func refresh(m: Node) -> void:
 	var wait := ceili(maxf(0.0, m.intermission))
 	if m.round_num == 0 and not m.round_active:   # before the first round: no "ROUND 0"
 		_round.text = "GET READY"
-		_round_sub.text = "first round in %d   " % wait + m.day_text()
+		_round_sub.text = "first round in %d" % wait
 	else:
 		_round.text = "ROUND %d" % m.round_num
-		_round_sub.text = ("%d left   " % left if m.round_active else "next round in %d   " % wait) + "%d:%02d   " % [floori(t / 60.0), t % 60] + m.day_text()
+		_round_sub.text = ("%d left" % left if m.round_active else "next in %d" % wait) + "   %d:%02d" % [floori(t / 60.0), t % 60]
+	var dt: String = m.day_text()
+	if _day.text != dt:
+		_day.text = dt
+	var cyc: float = m.clock
+	_arc.night = m.is_night
+	_arc.frac = clampf(cyc / m.DAY_LEN if not m.is_night else (cyc - m.DAY_LEN) / m.NIGHT_LEN, 0.0, 1.0)
+	_arc.queue_redraw()
 	if int(m.is_night) != _night_shown:   # theme overrides re-layout the label: only on change
 		_night_shown = int(m.is_night)
-		_round_sub.add_theme_color_override("font_color", Color(0.62, 0.7, 1.0) if m.is_night else Color(0.8, 0.82, 0.85))
+		_day.add_theme_color_override("font_color", Color(0.62, 0.7, 1.0) if m.is_night else Color(0.95, 0.88, 0.62))
+	_refresh_party(m)
 	_coins.text = str(me.coins)
 	_kills.text = str(me.kills)
 	_level.text = str(p.level)
@@ -619,6 +756,30 @@ func _unhandled_key_input(event: InputEvent) -> void:
 # =====================================================================
 
 ## Corner brackets plus dark bands along the top and bottom edges
+## The tracker strip's day/night arc: a sun (or moon) moving along a little arch
+class DayArc extends Control:
+	var frac := 0.0
+	var night := false
+	func _draw() -> void:
+		var c := Vector2(size.x * 0.5, size.y - 3.0)
+		var r := Vector2(size.x * 0.5 - 4.0, size.y - 8.0)
+		var pts := PackedVector2Array()
+		for i in 25:
+			var a := PI + PI * i / 24.0
+			pts.append(c + Vector2(cos(a) * r.x, sin(a) * r.y))
+		draw_polyline(pts, Color(0.5, 0.55, 0.65, 0.6), 1.5, true)
+		var done := PackedVector2Array()
+		for i in int(frac * 24.0) + 1:
+			done.append(pts[i])
+		var col := Color(0.7, 0.8, 1.0) if night else Color(1.0, 0.82, 0.3)
+		if done.size() > 1:
+			draw_polyline(done, col, 2.0, true)
+		var a2 := PI + PI * frac
+		var at := c + Vector2(cos(a2) * r.x, sin(a2) * r.y)
+		draw_circle(at, 4.5, col)
+		if night:   # a crescent: bite out of the moon
+			draw_circle(at + Vector2(2.0, -1.5), 3.6, Color(0.02, 0.04, 0.05, 0.95))
+
 class HudFrame extends Control:
 	var accent: Color
 	func _draw() -> void:

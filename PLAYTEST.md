@@ -142,3 +142,10 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - The title's "Heroes" button is gone: "Play solo" opens the hero screen (abilities, stats, model options) and "Start run as ..." starts the run. Each hero shows your best run with them (heroes.gd best_run, saved when a run ends; earlier runs didn't record the hero, so everyone starts at "No runs yet").
 - (later) Ice no longer reaches into the tunnels under a frozen pool (player.gd on_ice checks height). Tunnel walls are now curved, roughened rock vaults with root ribs arching over the straight runs (tunnels.gd _vault, _build_ribs). Do the ribs read, or do they need to be thicker / glow more?
 - (later) Capes rebuilt (hero_model.gd _add_cape): skinned cloth fitted to each model's back, following the spine and a little of the thighs, trim on the hem. They used to be stiff boxes on the model root that floated, cut through the body and sat on the chest of models that face the other way. Check them while dashing, dying and in the ability animations.
+
+## Solo start and fullscreen (2026-12-20)
+- Starting a solo run from the hero screen no longer reloads the scene (main.gd swap_local_hero): no 3 s stutter.
+- The window mode is applied once at launch (and when changed in Settings), not on every scene load, so restarts no longer pull you out of fullscreen. F11 toggles fullscreen and remembers it.
+
+## HUD G1 (2026-12-20)
+- Top: one tracker strip (round, enemies left or next-round countdown, run time, a day/night arc with the sun or moon moving across it, the day/night clock and weather, coins, kills). Left: party list of teammates (colour, name, hero, level, health; DOWN with the revive filling in; the one you watch while down is outlined; hidden alone). Bottom centre: your plate with the ability beside it. Boss bar moved under the strip. Check it over a real network game, and at 1080p+.
