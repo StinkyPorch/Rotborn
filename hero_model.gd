@@ -396,34 +396,207 @@ func _add_gear(g: Dictionary, L: Dictionary) -> void:
 			l.position = Vector3(0, 0.05, -0.25)
 			f.add_child(l)
 
-## A cape from the shoulders to the knees, flaring out a little at the bottom
+## A cape from the shoulders to the knees (2026-12-20 rebuild). It used to be three stiff boxes
+## on the model's root at the chest's resting place: nothing moved it with the body, so it
+## floated, cut through the back when running, and on models that face the other way it hung
+## on the chest. Now it's cloth skinned to the skeleton, like Emily's robe: fitted to this
+## model's own back (sampled from its mesh in the rest pose, a little off it), flaring out
+## below the hips, following the spine above and the thighs a little below. Trim on the hem.
+## Works out which way the model faces and how tall it is, so it fits every look.
+const CAPE_ARC := 1.45       # half the angle round the back it covers (radians, ~83 degrees)
+const CAPE_RINGS := 22
+const CAPE_SIDES := 18
+const CAPE_GAP := 0.035      # off the body (in a 1.75 m hero's metres)
+const CAPE_FLARE := 0.3      # wider per metre below the hips
+const CAPE_LEG := 0.4        # how much of a thigh's swing the cape follows
+const CAPE_BONES := ["pelvis", "spine_01", "spine_02", "spine_03", "thigh_l", "thigh_r"]
+static var _cape_mesh: Dictionary = {}   # look id + colours -> ArrayMesh
+
 func _add_cape(col: Color, trim: Color) -> void:
-	# On the body, not the chest bone: the bow and scythe idles twist the upper spine, and a cape
-	# on that bone stuck out sideways. (Same frame as _bone_frame: +Z is the back.)
-	var chest := _bone_pos(["spine_03"])
-	if chest == Vector3.INF:
+	for n in CAPE_BONES:
+		if skeleton.find_bone(n) < 0:
+			return   # not the Universal skeleton: no cape
+	var key := "%s|%s|%s" % [look_id, col.to_html(), trim.to_html()]
+	if not _cape_mesh.has(key):
+		_cape_mesh[key] = _build_cape_mesh(col, trim)
+	if _cape_mesh[key] == null:
 		return
-	var f := Node3D.new()
-	f.position = _root.transform * chest
-	f.rotation.y = PI   # (the model faces +Z, so its back is -Z)
-	add_child(f)
-	var cloth: StandardMaterial3D = Gfx.material(col, false, 0.0, 0.85).duplicate()   # (its own copy: Gfx caches materials)
+	var mi := MeshInstance3D.new()
+	mi.name = "Cape"
+	mi.mesh = _cape_mesh[key]
+	skeleton.add_child(mi)
+	mi.skeleton = NodePath("..")
+	mi.skin = skeleton.create_skin_from_rest_transforms()
+	var cloth := StandardMaterial3D.new()
+	cloth.vertex_color_use_as_albedo = true   # (the hem trim is in the vertex colours)
 	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var top := BoxMesh.new()
-	top.size = Vector3(0.46, 0.5, 0.025)
-	_gear_part(f, top, cloth, Vector3(0, -0.08, 0.15), Vector3(-0.08, 0, 0))
-	var low := BoxMesh.new()
-	low.size = Vector3(0.52, 0.55, 0.025)
-	_gear_part(f, low, cloth, Vector3(0, -0.58, 0.21), Vector3(-0.16, 0, 0))
-	var collar := CylinderMesh.new()   # rolled collar round the back of the neck
-	collar.top_radius = 0.05
-	collar.bottom_radius = 0.05
-	collar.height = 0.42
-	_gear_part(f, collar, cloth, Vector3(0, 0.17, 0.1), Vector3(0, 0, PI * 0.5))
-	if trim.a > 0.0:
-		var hem := BoxMesh.new()
-		hem.size = Vector3(0.53, 0.05, 0.035)
-		_gear_part(f, hem, Gfx.material(trim, true), Vector3(0, -0.85, 0.26), Vector3(-0.16, 0, 0))
+	cloth.roughness = 0.85
+	cloth.rim_enabled = true
+	cloth.rim = 0.2
+	mi.material_override = cloth
+
+## A bone's rest position in the skeleton's own space
+func _rest(bone: String) -> Vector3:
+	return skeleton.get_bone_global_rest(skeleton.find_bone(bone)).origin
+
+func _build_cape_mesh(col: Color, trim: Color) -> ArrayMesh:
+	# the body's frame in skeleton space: up, which way it faces, how tall it is
+	var up := Vector3.UP
+	var hips := _rest("pelvis")
+	var chest := _rest("spine_03")
+	var face := Vector3(0, 0, 1)
+	for pair in [["ball_l", "foot_l"], ["ball_r", "foot_r"]]:
+		if skeleton.find_bone(pair[0]) >= 0 and skeleton.find_bone(pair[1]) >= 0:
+			var d := _rest(pair[0]) - _rest(pair[1])
+			d.y = 0.0
+			if d.length() > 0.0001:
+				face = d.normalized()
+				break
+	var back := -face
+	var right := up.cross(back).normalized()   # (either side: the arc is symmetric)
+	var head_i := skeleton.find_bone("Head")
+	var top_y := chest.y + (chest.y - hips.y) * 0.45   # about the base of the neck
+	if head_i >= 0:
+		top_y = lerpf(chest.y, _rest("Head").y, 0.55)
+	var knee_y := hips.y * 0.5
+	if skeleton.find_bone("calf_l") >= 0:
+		knee_y = _rest("calf_l").y
+	var unit := maxf(top_y - knee_y, 0.01) / 0.95   # (a 1.75 m hero: neck 1.43 to knee 0.48)
+	var hem_y := knee_y - 0.06 * unit
+	var axis := Vector2((hips.x + chest.x) * 0.5, (hips.z + chest.z) * 0.5)
+	var R := CAPE_RINGS
+	var S := CAPE_SIDES
+	var dy := (top_y - hem_y) / float(R - 1)
+	# 1. how far the body reaches out behind, at each height and angle round the back
+	var rad := PackedFloat32Array()
+	rad.resize(R * S)
+	rad.fill(-1.0)
+	var arm_cut := 0.24 * unit
+	for mi in skeleton.find_children("*", "MeshInstance3D", true, false):
+		if mi in _hair_meshes or mi.mesh == null or mi.name == "Cape" or mi.name == "Robe":
+			continue
+		var xf := _to_skel(mi)
+		for si in mi.mesh.get_surface_count():
+			var verts: PackedVector3Array = mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]
+			for v0 in verts:
+				var v: Vector3 = xf * v0
+				if v.y > top_y + dy or v.y < hem_y - dy:
+					continue
+				var off := Vector3(v.x - axis.x, 0, v.z - axis.y)
+				var bk := off.dot(back)
+				var sd := off.dot(right)
+				if absf(sd) > arm_cut:
+					continue   # the arms (the rest pose is a T)
+				var ang := atan2(sd, bk)
+				if absf(ang) > CAPE_ARC + 0.2:
+					continue
+				var ring := clampi(roundi((top_y - v.y) / dy), 0, R - 1)
+				var side := clampi(roundi((ang / CAPE_ARC * 0.5 + 0.5) * (S - 1)), 0, S - 1)
+				var k := ring * S + side
+				rad[k] = maxf(rad[k], Vector2(off.x, off.z).length())
+	# 2. fill holes, stand it off the body, flare it below the hips, smooth (never inward)
+	for i in R:
+		for j in S:
+			if rad[i * S + j] >= 0.0:
+				continue
+			var best := -1.0
+			for step in range(1, S):
+				for jj in [j - step, j + step]:
+					if jj >= 0 and jj < S and rad[i * S + jj] >= 0.0:
+						best = maxf(best, rad[i * S + jj])
+				if best >= 0.0:
+					break
+			if best < 0.0 and i > 0:
+				best = rad[(i - 1) * S + j]
+			rad[i * S + j] = best if best >= 0.0 else 0.15 * unit
+	var hip_i := clampi(roundi((top_y - hips.y) / dy), 0, R - 1)
+	for i in R:
+		for j in S:
+			rad[i * S + j] += CAPE_GAP * unit + (0.03 * unit if i > hip_i else 0.0)
+	var fit := rad.duplicate()
+	for p in 3:   # blur along the arc and down
+		var o := rad.duplicate()
+		for i in R:
+			for j in S:
+				var c := rad[i * S + j] * 0.5 + (rad[i * S + mini(j + 1, S - 1)] + rad[i * S + maxi(j - 1, 0)]) * 0.25
+				if i > 0 and i < R - 1:
+					c = c * 0.6 + (rad[(i - 1) * S + j] + rad[(i + 1) * S + j]) * 0.2
+				o[i * S + j] = c
+		rad = o
+	for k in rad.size():
+		rad[k] = maxf(rad[k], fit[k])
+	for i in range(hip_i + 1, R):   # hangs down and out from the hips instead of hugging the legs
+		var drop := (i - hip_i) * dy
+		for j in S:
+			rad[i * S + j] = maxf(rad[i * S + j], rad[hip_i * S + j] + drop * CAPE_FLARE)
+	# 3. the surface, the hem trim in the vertex colours, the bone weights
+	var pos := PackedVector3Array()
+	var cols := PackedColorArray()
+	var bones := PackedInt32Array()
+	var weights := PackedFloat32Array()
+	var torso := []
+	for n in ["pelvis", "spine_01", "spine_02", "spine_03"]:
+		torso.append([skeleton.find_bone(n), _rest(n).y])
+	var thigh_l := skeleton.find_bone("thigh_l")
+	var thigh_r := skeleton.find_bone("thigh_r")
+	var left_sign := signf(_rest("thigh_l").dot(right) - _rest("thigh_r").dot(right))
+	var trim_h := 0.05 * unit
+	for i in R:
+		var y := top_y - i * dy
+		var arc := CAPE_ARC * lerpf(1.08, 1.0, float(i) / (R - 1))   # wraps a little further round the shoulders
+		for j in S:
+			var ang := lerpf(-arc, arc, float(j) / (S - 1))
+			var r := rad[i * S + j]
+			var p3 := Vector3(axis.x, y, axis.y) + (back * cos(ang) + right * sin(ang)) * r
+			pos.append(p3)
+			cols.append(trim if trim.a > 0.0 and y - hem_y < trim_h else col.darkened(0.15 * float(i) / R))
+			var w := {}
+			if y >= hips.y:   # the spine, between the two nearest bones
+				for k in torso.size() - 1:
+					var lo: float = torso[k][1]
+					var hi: float = torso[k + 1][1]
+					if y <= hi or k == torso.size() - 2:
+						var t := clampf((y - lo) / maxf(hi - lo, 0.0001), 0.0, 1.0)
+						w[torso[k][0]] = 1.0 - t
+						w[torso[k + 1][0]] = t
+						break
+			else:   # the hips, and a little of the thigh on that side (the middle splits)
+				var leg := smoothstep(hips.y, hem_y, y) * CAPE_LEG
+				var sx := sin(ang) * left_sign
+				var lw := clampf(0.5 + sx * 0.8, 0.0, 1.0)
+				w[torso[0][0]] = 1.0 - leg
+				w[thigh_l] = w.get(thigh_l, 0.0) + leg * lw
+				w[thigh_r] = w.get(thigh_r, 0.0) + leg * (1.0 - lw)
+			var ids := w.keys()
+			for n in 4:
+				bones.append(ids[n] if n < ids.size() else 0)
+				weights.append(w[ids[n]] if n < ids.size() else 0.0)
+	var idx := PackedInt32Array()
+	for i in R - 1:
+		for j in S - 1:
+			var a0 := i * S + j
+			var b0 := a0 + S
+			idx.append_array([a0, a0 + 1, b0, a0 + 1, b0 + 1, b0])
+	var nrm := PackedVector3Array()
+	nrm.resize(pos.size())
+	for i in R:
+		for j in S:
+			var tu := pos[i * S + mini(j + 1, S - 1)] - pos[i * S + maxi(j - 1, 0)]
+			var tv := pos[mini(i + 1, R - 1) * S + j] - pos[maxi(i - 1, 0) * S + j]
+			var n := tv.cross(tu).normalized()
+			var outward := Vector3(pos[i * S + j].x - axis.x, 0, pos[i * S + j].z - axis.y)
+			nrm[i * S + j] = n if n.dot(outward) >= 0.0 else -n
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = pos
+	arr[Mesh.ARRAY_NORMAL] = nrm
+	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_BONES] = bones
+	arr[Mesh.ARRAY_WEIGHTS] = weights
+	arr[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return mesh
 
 ## Round plates on both shoulders, with a glowing rim in the hero's colour
 func _add_pauldrons(col: Color) -> void:
