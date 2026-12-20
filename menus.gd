@@ -155,9 +155,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		resume()
 
 func _notification(what: int) -> void:
-	# Pause automatically when the window loses focus mid-run
+	# Pause automatically when the window loses focus mid-run. Not with teammates (online, or
+	# test bots): nothing pauses for anyone there, so alt-tabbing (say while you're down and
+	# spectating) leaves the game as it is instead of opening the pause menu over it.
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and main != null and not main.game_over:
-		open_pause()
+		if main.can_pause():
+			open_pause()
 
 func _process(_delta: float) -> void:
 	if on_title:
