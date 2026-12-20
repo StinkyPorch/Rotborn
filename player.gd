@@ -393,6 +393,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	invuln -= delta
 	slide_cd -= delta
+	_update_stamina(delta)
 	rush_time = maxf(0.0, rush_time - delta)
 	if not spore_buffs.is_empty():
 		for id in spore_buffs.keys():
@@ -438,9 +439,13 @@ func _physics_process(delta: float) -> void:
 
 	# Slide: Shift, Ctrl or C. Works while standing still too (slides where the camera faces).
 	# (Emily slides like everyone since 2026-12-19; her old Blink, _blink(), is no longer used)
-	if want_slide and not is_on_floor() and air_dash_ready:   # once per jump, even right after a slide
+	# Slide and air dash cost stamina (see STAMINA_MAX). Sliding just after a hard landing rolls.
+	if want_slide and _fall_pending > 0.0 and is_on_floor():   # a moment late is still a roll
+		_land_roll(_fall_pending, 0.0)
+		want_slide = false
+	if want_slide and not is_on_floor() and air_dash_ready and _spend_stamina(DASH_COST):   # once per jump, even right after a slide
 		_air_dash(dir.normalized() if dir.length() > 0.1 else cam_basis * Vector3(0, 0, -1))
-	elif want_slide and is_on_floor() and not sliding and slide_cd <= 0.0:
+	elif want_slide and is_on_floor() and not sliding and slide_cd <= 0.0 and _spend_stamina(DASH_COST):
 		sliding = true
 		slide_time = SLIDE_LEN
 		slide_cd = (SLIDE_LEN + 0.3) * slide_cd_mult
@@ -489,14 +494,16 @@ func _physics_process(delta: float) -> void:
 		velocity.y = maxf(velocity.y - gravity * 0.15 * delta, 0.0)
 	else:
 		velocity.y -= gravity * delta
-	if want_jump and jumps_left > 0:
+	if want_jump and jumps_left > 0 and _spend_stamina(JUMP_COST if is_on_floor() else AIR_JUMP_COST):
+		if not is_on_floor():   # a jump in mid air breaks the fall: the drop counts from here
+			_fall_top = global_position.y
 		velocity.y = jump_speed
 		jumps_left -= 1
 		sliding = false   # jumping out of a slide keeps your momentum
 		_sfx("jump", -6.0)
 	var was_air := not is_on_floor()
 	move_and_slide()
-	_fall_check(was_air)
+	_fall_check(was_air, delta)
 	# last resort: never outside the outer walls, whatever got you there
 	var lim := Scenery.ARENA - 0.6
 	if absf(global_position.x) > lim or absf(global_position.z) > lim:
@@ -644,6 +651,8 @@ func revive(frac: float) -> void:
 	hp = maxf(1.0, max_hp * frac)
 	invuln = 2.0
 	velocity = Vector3.ZERO
+	stamina = STAMINA_MAX
+	_fall_pending = 0.0
 	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 4.0, Color(0.6, 1.0, 0.7))
 	_sfx("mega")
 
@@ -711,10 +720,30 @@ func _place_camera(delta: float) -> void:
 
 # Fall damage: dropping more than FALL_SAFE metres (say off the upper ring) hurts,
 # FALL_DMG per metre past that. A jump on flat ground is about 1.7 m, a double jump 3.4 m.
-const FALL_SAFE := 4.0
-const FALL_DMG := 3.0   # (was 5: with the ring at 13 m a jump off it costs 27 instead of 45)
+# The drop counts from the highest point since you last stood on something, or since you last
+# broke the fall in mid air: a double jump or an air dash stops the drop and restarts it there.
+# (2026-12-20: it used to always count from the very top, so breaking the fall did nothing.)
+const FALL_SAFE := 6.0       # (was 4)
+const FALL_DMG := 2.0        # per metre past FALL_SAFE (was 3: walking off the 13 m ring costs 14, was 27)
+const FALL_MAX_FRAC := 0.4   # one fall never takes more than this share of your max health
+# Landing roll: press slide just before (or right as) you land from a drop that would hurt.
+const ROLL_WINDOW := 0.4     # pressed up to this long before landing: damage x ROLL_MULT
+const ROLL_PERFECT := 0.15   # pressed within this long before landing: no damage at all
+const ROLL_LATE := 0.12      # ...or up to this long after landing (no damage either)
+const ROLL_MULT := 0.3
+const ROLL_LEN := 0.45       # the roll is a short free slide the way you were going
 var _fall_top := 0.0
-func _fall_check(was_air: bool) -> void:
+var _roll_age := INF         # seconds since slide was last pressed in the air
+var _fall_pending := 0.0     # a hard landing's damage, held ROLL_LATE s in case you roll late
+var _fall_pending_t := 0.0
+func _fall_check(was_air: bool, delta: float) -> void:
+	_roll_age = 0.0 if want_slide and was_air else _roll_age + delta
+	if _fall_pending > 0.0:   # landed hard a moment ago and didn't roll in time
+		_fall_pending_t -= delta
+		if _fall_pending_t <= 0.0:
+			var d := _fall_pending
+			_fall_pending = 0.0
+			_fall_hurt(d)
 	if not is_on_floor():
 		if not was_air:
 			_fall_top = global_position.y
@@ -723,14 +752,71 @@ func _fall_check(was_air: bool) -> void:
 	if was_air:
 		var drop := _fall_top - global_position.y
 		if drop > FALL_SAFE and not is_dead:
-			var dmg := (drop - FALL_SAFE) * FALL_DMG
-			if not sim_combat:   # a joined player's own hero: the host keeps its health
-				Net.request("fall", [dmg])
-				return
-			invuln = 0.0
-			hurt(dmg)
-			Fx.burst(get_parent(), global_position + Vector3(0, 0.2, 0), Color(0.7, 0.65, 0.6), 14, 4.0, 0.08)
-			Fx.popup(get_parent(), global_position + Vector3(0, 2.4, 0), "-%d" % roundi(dmg), Color(1.0, 0.45, 0.4), 40)
+			var dmg := minf((drop - FALL_SAFE) * FALL_DMG, max_hp * FALL_MAX_FRAC)
+			if _roll_age <= ROLL_PERFECT:
+				_land_roll(dmg, 0.0)
+			elif _roll_age <= ROLL_WINDOW:
+				_land_roll(dmg, ROLL_MULT)
+			else:
+				_fall_pending = dmg
+				_fall_pending_t = ROLL_LATE
+		_roll_age = INF
+
+## Rolled out of a hard landing: take dmg x mult and tumble on the way you were going
+func _land_roll(dmg: float, mult: float) -> void:
+	_fall_pending = 0.0
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	slide_dir = flat.normalized() if flat.length() > 0.5 else Vector3(sin(body.rotation.y), 0.0, cos(body.rotation.y))
+	sliding = true
+	slide_time = ROLL_LEN
+	slide_cd = maxf(slide_cd, ROLL_LEN + 0.15)
+	_sfx("slide", -4.0)
+	var perfect := mult <= 0.0
+	if is_local:
+		Fx.popup(get_parent(), global_position + Vector3(0, 2.4, 0), "PERFECT ROLL" if perfect else "ROLL",
+			Color(0.6, 1.0, 0.75) if perfect else Color(0.85, 0.95, 1.0), 28)
+	if dmg * mult >= 1.0:
+		_fall_hurt(dmg * mult)
+
+func _fall_hurt(dmg: float) -> void:
+	if is_dead:
+		return
+	if not sim_combat:   # a joined player's own hero: the host keeps its health
+		Net.request("fall", [dmg])
+		return
+	invuln = 0.0
+	hurt(dmg)
+	Fx.burst(get_parent(), global_position + Vector3(0, 0.2, 0), Color(0.7, 0.65, 0.6), 14, 4.0, 0.08)
+	Fx.popup(get_parent(), global_position + Vector3(0, 2.4, 0), "-%d" % roundi(dmg), Color(1.0, 0.45, 0.4), 40)
+
+# Stamina (2026-12-20): jumps, the air dash and the slide use some; it comes back quickly after
+# a short pause. Generous on purpose: enough for several dashes and jumps back to back, it only
+# stops endless spam. Kept by whoever moves the hero (your own screen for your hero, the host
+# for test bots); other players' heroes on your screen never spend it.
+const STAMINA_MAX := 100.0
+const STAMINA_REGEN := 45.0    # per second once it comes back (empty to full in about 2.2 s)
+const STAMINA_DELAY := 0.5     # seconds after spending before it starts coming back
+const JUMP_COST := 8.0         # jump off the ground
+const AIR_JUMP_COST := 12.0    # double jump (any jump in mid air)
+const DASH_COST := 16.0        # slide on the ground, or air dash (landing rolls are free)
+var stamina := STAMINA_MAX
+var stamina_denied := 0.0      # >0 for a moment after a move was refused (the HUD bar flashes)
+var _stamina_wait := 0.0
+func _update_stamina(delta: float) -> void:
+	stamina_denied = maxf(0.0, stamina_denied - delta)
+	if _stamina_wait > 0.0:
+		_stamina_wait -= delta
+	else:
+		stamina = minf(STAMINA_MAX, stamina + STAMINA_REGEN * delta)
+
+## Pay for a move; false (and nothing spent) if there isn't enough
+func _spend_stamina(cost: float) -> bool:
+	if stamina < cost:
+		stamina_denied = 0.4
+		return false
+	stamina -= cost
+	_stamina_wait = STAMINA_DELAY
+	return true
 
 ## Standing on the upper ledge hits harder (ledge.gd)
 func high_ground() -> float:
@@ -801,6 +887,7 @@ var _dash_dir := Vector3.ZERO
 func _air_dash(d: Vector3) -> void:
 	air_dash_ready = false
 	_dash_t = AIR_DASH_TIME
+	_fall_top = global_position.y   # the dash stops the fall: the drop counts from here
 	_dash_dir = Vector3(d.x, 0.0, d.z).normalized()
 	slide_cd = (SLIDE_LEN + 0.3) * slide_cd_mult
 	velocity.y = maxf(velocity.y, 1.0)
