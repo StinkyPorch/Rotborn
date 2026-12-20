@@ -25,6 +25,7 @@ extends Node
 ## virtual LAN (Tailscale, ZeroTier) or a tunnel (playit.gg). Add --no-upnp to skip it.
 
 signal status_changed(text: String)
+signal lobby_changed   # the lobby's player list or ready states changed (menus.gd redraws it)
 
 const PORT := 7000
 const MAX_PLAYERS := 4
@@ -119,6 +120,9 @@ func join(address: String, port: int = PORT) -> bool:
 
 ## Stop hosting or leave the host's game
 func leave() -> void:
+	in_lobby = false
+	lobby.clear()
+	lobby_changed.emit()
 	if mode == Mode.OFF:
 		return
 	if multiplayer.multiplayer_peer != null:
@@ -215,19 +219,127 @@ func _world():
 	var s := get_tree().current_scene
 	return s.get("net_world") if s != null else null
 
-func _on_peer_connected(id: int) -> void:
-	if is_host():
-		send_welcome(id)
+func _on_peer_connected(_id: int) -> void:
+	pass   # (the joined player says hello first: see _hello below, for the lobby)
 
 func _on_peer_disconnected(id: int) -> void:
 	if is_host():
+		if lobby.erase(id):
+			_send_lobby()
 		ready_peers.erase(id)
 		var w = _world()
 		if w != null:
 			w.peer_left(id)
 
 func _on_connected() -> void:
-	_set_status("Connected. Loading the host's map ...")
+	_set_status("Connected. Waiting for the host ...")
+	_hello.rpc_id(1, my_name(), my_hero())
+
+# ---------------- Lobby (2026-12-20) ----------------
+# Hosting from the title screen opens a lobby instead of starting the run: friends who join
+# show up in a list with their name and hero, mark themselves ready, and the host presses
+# Start. Only then does everyone load the host's map. Once the run has started, players who
+# join later still drop straight in (as before). Hosting with --host on the command line
+# skips the lobby.
+var in_lobby := false        # host: waiting in the lobby; joined player: in the host's lobby
+var lobby: Dictionary = {}   # peer id -> {"name", "hero", "ready"} (the host's copy is the real one)
+var lobby_theme := ""        # the host's dungeon name, for the lobby heading
+
+## This player's name, as the lobby shows it (saved in user://player.cfg)
+func my_name() -> String:
+	var c := ConfigFile.new()
+	c.load("user://player.cfg")
+	var n := str(c.get_value("player", "name", "")).strip_edges()
+	return n if n != "" else "Player"
+
+func set_my_name(n: String) -> void:
+	n = n.strip_edges().left(16)
+	var c := ConfigFile.new()
+	c.load("user://player.cfg")
+	c.set_value("player", "name", n)
+	c.save("user://player.cfg")
+	lobby_update_me()
+
+func my_hero() -> String:
+	var s := get_tree().current_scene
+	return str(s.call("lobby_hero_id")) if s != null and s.has_method("lobby_hero_id") else ""
+
+## Host: open the lobby (after host() succeeded)
+func open_lobby(theme_name: String) -> void:
+	if not is_host():
+		return
+	in_lobby = true
+	lobby_theme = theme_name
+	lobby = {1: {"name": my_name(), "hero": my_hero(), "ready": true}}
+	_send_lobby()
+
+## True when every joined player has pressed Ready (the host is always ready)
+func lobby_all_ready() -> bool:
+	for id in lobby:
+		if not lobby[id]["ready"]:
+			return false
+	return true
+
+## Host: leave the lobby and send everyone into the run (main.gd builds it; see menus.gd)
+func start_lobby_game() -> void:
+	if not is_host() or not in_lobby:
+		return
+	in_lobby = false   # (main.start_net() made net_world, whose start() welcomes every connected player)
+	lobby.clear()
+	lobby_changed.emit()
+
+## Joined player: press Ready (or not); either side: my hero or name changed
+func lobby_set_ready(on: bool) -> void:
+	if is_client() and in_lobby:
+		_lobby_update.rpc_id(1, my_name(), my_hero(), on)
+
+func lobby_update_me() -> void:
+	if not in_lobby:
+		return
+	if is_host():
+		lobby[1] = {"name": my_name(), "hero": my_hero(), "ready": true}
+		_send_lobby()
+	elif is_client():
+		var me: Dictionary = lobby.get(my_id(), {})
+		_lobby_update.rpc_id(1, my_name(), my_hero(), bool(me.get("ready", false)))
+
+func _send_lobby() -> void:
+	lobby_changed.emit()
+	if not is_host() or not in_lobby:
+		return
+	for id in lobby:
+		if id != 1:
+			_lobby_state.rpc_id(id, lobby, lobby_theme)
+
+## Joined player -> host, right after connecting: who I am. In the lobby they're added to the
+## list; once the run has started they drop straight in.
+@rpc("any_peer", "call_remote", "reliable")
+func _hello(pname: String, hero: String) -> void:
+	if not is_host():
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if in_lobby:
+		lobby[id] = {"name": pname.strip_edges().left(16), "hero": hero, "ready": false}
+		_send_lobby()
+	else:
+		send_welcome(id)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _lobby_update(pname: String, hero: String, ready_on: bool) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if is_host() and in_lobby and lobby.has(id):
+		lobby[id] = {"name": pname.strip_edges().left(16), "hero": hero, "ready": ready_on}
+		_send_lobby()
+
+@rpc("authority", "call_remote", "reliable")
+func _lobby_state(state: Dictionary, theme_name: String) -> void:
+	var first := not in_lobby
+	in_lobby = true
+	lobby = state
+	lobby_theme = theme_name
+	if first:
+		_set_status("In the host's lobby. Press Ready when you are.")
+	lobby_changed.emit()
 
 func _on_failed() -> void:
 	_set_status("Couldn't reach the host. Check the address, and that port %d (UDP) is open on their side." % PORT)
@@ -253,6 +365,8 @@ func send_welcome(id: int) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _welcome(data: Dictionary) -> void:
 	welcome = data
+	in_lobby = false   # (the host pressed Start, or the run had already begun)
+	lobby.clear()
 	Engine.set_meta("skip_title", true)
 	Engine.set_meta("dungeon_theme", data["theme"])
 	Engine.set_meta("map_offset", data["map_offset"])

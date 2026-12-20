@@ -58,6 +58,7 @@ func setup(m: Node) -> void:
 	_build_upgrades()
 	_build_heroes()
 	_build_coop()
+	_build_lobby()
 	_build_title()
 	_build_pause()
 
@@ -118,7 +119,10 @@ func _push(screen: Control) -> void:
 	_show(screen)
 
 func _back() -> void:
+	var leaving_lobby: bool = not stack.is_empty() and stack.back() == lobby_panel and Net.in_lobby
 	stack.pop_back()
+	if leaving_lobby:   # leaving the lobby: stop hosting, or leave the host's lobby
+		Net.leave()
 	if stack.is_empty():
 		resume()
 	else:
@@ -128,12 +132,15 @@ func _show(screen: Control) -> void:
 	_hide_all()
 	if screen == settings_panel:
 		_sync_settings()
+	if screen == lobby_panel:
+		Net.lobby_update_me()   # (back from Heroes: tell the others the new pick)
+		_refresh_lobby()
 	screen.show()
 	if first_focus.has(screen):
 		first_focus[screen].grab_focus.call_deferred()
 
 func _hide_all() -> void:
-	for s in [title_panel, pause_panel, settings_panel, controls_panel, upgrades_panel, heroes_panel, coop_panel]:
+	for s in [title_panel, pause_panel, settings_panel, controls_panel, upgrades_panel, heroes_panel, coop_panel, lobby_panel]:
 		if s != null:
 			s.hide()
 
@@ -818,7 +825,7 @@ func _refresh_heroes() -> void:
 		t += "\n[color=#f9a]Locked. %s[/color]" % Heroes.requirement(hero_sel)
 	hero_info.text = t
 	if Heroes.is_unlocked(hero_sel):
-		hero_action.text = "Start run as %s" % d["name"]
+		hero_action.text = ("Play %s in the lobby" if Net.in_lobby else "Start run as %s") % d["name"]
 		hero_action.disabled = false
 	elif d["unlock"]["type"] == "coins":
 		hero_action.text = "Unlock for %d coins" % d["unlock"]["amount"]
@@ -840,6 +847,9 @@ func _cycle_look(dir: int) -> void:
 func _hero_action() -> void:
 	if Heroes.is_unlocked(hero_sel):
 		Heroes.set_current(hero_sel)
+		if Net.in_lobby:   # picking from the co-op lobby: back to it (it sends the new hero)
+			_back()
+			return
 		_reload(false)   # straight into a run with the new hero
 	elif Heroes.buy(hero_sel):
 		Sfx.play("mega")
@@ -909,14 +919,14 @@ func _build_coop() -> void:
 	coop_panel = s[0]
 	var col: VBoxContainer = s[1]
 	var info := Label.new()
-	info.text = "Up to 4 players. One hosts; the others join with the host's address.\nEveryone plays the hero they picked under Heroes."
+	info.text = "Up to 4 players. One hosts and gets a lobby; the others join with the host's address.\nThe run starts when the host presses Start. Joining a run already going drops you straight in."
 	info.add_theme_font_size_override("font_size", 18)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(info)
 	var host_btn := _button(col, "Host a game", func():
-		if Net.host():
-			main.start_net()
-			_on_play())
+		if Net.host():   # into the lobby: friends join, then you press Start
+			Net.open_lobby(DungeonTheme.s("title"))
+			_push(lobby_panel))
 	first_focus[coop_panel] = host_btn
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
@@ -945,6 +955,137 @@ func _build_coop() -> void:
 func _on_net_status(text: String) -> void:
 	if is_instance_valid(coop_status):
 		coop_status.text = text
+	if lobby_panel != null and lobby_panel.visible:
+		_refresh_lobby()   # (the host's address, once UPnP answers)
+
+# ---------------- Co-op lobby (2026-12-20, net.gd) ----------------
+# Host: "Host a game" opens this. Friends who join appear in the list; they pick a hero and
+# press Ready; the host presses Start and everyone loads into the host's run together.
+var lobby_panel: Control
+var lobby_info: Label        # dungeon, and where friends connect (host)
+var lobby_list: VBoxContainer
+var lobby_name: LineEdit
+var lobby_ready_btn: Button  # joined players
+var lobby_start_btn: Button  # host
+var lobby_hero_btn: Button
+
+func _build_lobby() -> void:
+	var s := _screen("Co-op lobby")
+	lobby_panel = s[0]
+	var col: VBoxContainer = s[1]
+	lobby_info = Label.new()
+	lobby_info.add_theme_font_size_override("font_size", 16)
+	lobby_info.add_theme_color_override("font_color", DungeonTheme.c("coin"))
+	lobby_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lobby_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lobby_info.custom_minimum_size = Vector2(560, 0)
+	col.add_child(lobby_info)
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 8)
+	name_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(name_row)
+	var name_label := Label.new()
+	name_label.text = "Your name"
+	name_row.add_child(name_label)
+	lobby_name = LineEdit.new()
+	lobby_name.max_length = 16
+	lobby_name.placeholder_text = "Player"
+	lobby_name.custom_minimum_size = Vector2(240, 44)
+	lobby_name.text_submitted.connect(func(t): Net.set_my_name(t))
+	lobby_name.focus_exited.connect(func(): Net.set_my_name(lobby_name.text))
+	name_row.add_child(lobby_name)
+	var players_head := Label.new()
+	players_head.text = "Players"
+	players_head.add_theme_font_size_override("font_size", 20)
+	col.add_child(players_head)
+	lobby_list = VBoxContainer.new()
+	lobby_list.add_theme_constant_override("separation", 4)
+	lobby_list.custom_minimum_size = Vector2(560, 4 * 34)
+	col.add_child(lobby_list)
+	lobby_hero_btn = _button(col, "Change hero", _open_heroes)
+	lobby_ready_btn = _button(col, "Ready", func():
+		var me: Dictionary = Net.lobby.get(Net.my_id(), {})
+		Net.lobby_set_ready(not bool(me.get("ready", false))))
+	lobby_start_btn = _button(col, "Start run", _on_lobby_start)
+	_button(col, "Leave lobby", _back)
+	Net.lobby_changed.connect(_on_lobby_changed)
+
+func _on_lobby_changed() -> void:
+	# a joined player: the host's lobby answered, so open it (from the Play together screen)
+	if Net.is_client() and Net.in_lobby and on_title and not stack.has(lobby_panel):
+		_push(lobby_panel)
+		return
+	if not Net.in_lobby and stack.has(lobby_panel):
+		# the lobby closed under us (the host left or started without us): back to Play together
+		while not stack.is_empty() and stack.back() != lobby_panel:
+			stack.pop_back()
+		stack.pop_back()
+		if not stack.is_empty():
+			_show(stack.back())
+		return
+	if lobby_panel.visible:
+		_refresh_lobby()
+
+func _refresh_lobby() -> void:
+	if lobby_panel == null:
+		return
+	if not lobby_name.has_focus():
+		lobby_name.text = Net.my_name()
+	var host := Net.is_host()
+	var head := "Dungeon: %s     Players %d / %d" % [Net.lobby_theme, Net.lobby.size(), Net.MAX_PLAYERS]
+	lobby_info.text = head + ("\n\n" + Net.status if host else "")
+	for c in lobby_list.get_children():
+		lobby_list.remove_child(c)
+		c.queue_free()
+	var ids := Net.lobby.keys()
+	ids.sort()
+	for id in ids:
+		var e: Dictionary = Net.lobby[id]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		lobby_list.add_child(row)
+		var hero_id := str(e.get("hero", ""))
+		var hd: Dictionary = Heroes.data(hero_id) if Heroes.ids().has(hero_id) else {}
+		var n := Label.new()
+		n.text = str(e.get("name", "Player")) + ("  (host)" if id == 1 else "") + ("  (you)" if id == Net.my_id() else "")
+		n.custom_minimum_size = Vector2(260, 30)
+		n.add_theme_font_size_override("font_size", 18)
+		row.add_child(n)
+		var h := Label.new()
+		h.text = str(hd.get("name", "?"))
+		h.custom_minimum_size = Vector2(160, 30)
+		h.add_theme_font_size_override("font_size", 18)
+		if hd.has("color"):
+			h.add_theme_color_override("font_color", hd["color"])
+		row.add_child(h)
+		var r := Label.new()
+		var ok := bool(e.get("ready", false))
+		r.text = "READY" if ok else "not ready"
+		r.add_theme_font_size_override("font_size", 18)
+		r.add_theme_color_override("font_color", Color(0.55, 1.0, 0.6) if ok else Color(0.7, 0.7, 0.72))
+		row.add_child(r)
+	var me: Dictionary = Net.lobby.get(Net.my_id(), {})
+	var me_ready := bool(me.get("ready", false))
+	lobby_ready_btn.visible = not host
+	lobby_ready_btn.text = "Not ready" if me_ready else "Ready"
+	lobby_hero_btn.disabled = me_ready and not host   # (un-ready to change hero)
+	lobby_start_btn.visible = host
+	var all_ready := Net.lobby_all_ready()
+	lobby_start_btn.disabled = not all_ready
+	if Net.lobby.size() <= 1:
+		lobby_start_btn.text = "Start run (alone so far)"
+	elif all_ready:
+		lobby_start_btn.text = "Start run (%d players)" % Net.lobby.size()
+	else:
+		lobby_start_btn.text = "Waiting for everyone to be ready"
+	first_focus[lobby_panel] = lobby_start_btn if host else lobby_ready_btn
+
+func _on_lobby_start() -> void:
+	if not Net.is_host() or not Net.lobby_all_ready():
+		return
+	main.start_net()          # (first, so joined players' heroes have somewhere to arrive)
+	Net.start_lobby_game()    # everyone in the lobby loads this run's map
+	_on_play()
 
 func _on_join() -> void:
 	var addr := coop_address.text.strip_edges()

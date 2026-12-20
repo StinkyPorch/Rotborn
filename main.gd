@@ -200,6 +200,10 @@ func _build_map() -> void:
 	scenery.build()
 	randomize()
 
+## The hero this player picked (Net's lobby list asks; net.gd names no game classes)
+func lobby_hero_id() -> String:
+	return Heroes.current()
+
 ## Host: what a joining player needs to build the same map
 func net_welcome_data(_id: int) -> Dictionary:
 	return {"seed": map_seed, "theme": DungeonTheme.base_index(), "map_offset": map_tier, "map_tier": map_tier,

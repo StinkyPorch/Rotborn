@@ -215,6 +215,13 @@ one copy with `-- --host --bind=127.0.0.1` and another with `-- --join=127.0.0.1
 COOP_PLAN.md. Also fixed: the sanctum's price tag checked the old room once during a map change
 (an error in the log). Backup from before step 3: `../scripts_backup_2026-12-19_before_coop_step3/`.
 
+Co-op lobby (2026-12-20): "Host a game" now opens a lobby instead of starting the run. Friends
+who join show up in a list with their name and hero; each can change hero and presses Ready, and
+the host presses Start once everyone is ready (the host can also start alone). Everyone then loads
+the host's map together. Your name is saved in `user://player.cfg`. Leaving the lobby (button or
+Esc) stops hosting or leaves the host. Joining a run that has already started still drops you
+straight in, and `-- --host` on the command line still skips the lobby.
+
 ## Model hitboxes and Emily's slide (2026-12-19)
 
 - Map models now have hitboxes that follow the models themselves (scenery.gd `_solidify`). The
