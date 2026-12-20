@@ -39,10 +39,10 @@ func start() -> void:
 		for id in multiplayer.get_peers():   # after a restart: everyone still here loads the new run
 			Net.send_welcome(id)
 	elif Net.is_client():
-		Net.client_loaded(main.player.hero_id, Meta.my_levels())
+		Net.client_loaded(main.player.hero_id, Meta.my_levels(), main.player.player_name)
 
 # ======================= Host =======================
-func add_remote_hero(id: int, hero_id: String, levels: Dictionary) -> void:
+func add_remote_hero(id: int, hero_id: String, levels: Dictionary, pname: String = "") -> void:
 	if _heroes.has(id) and is_instance_valid(_heroes[id]):
 		main.remove_hero(_heroes[id])
 	if not hero_id in Heroes.ids():
@@ -57,15 +57,27 @@ func add_remote_hero(id: int, hero_id: String, levels: Dictionary) -> void:
 	var lead: Player = main._lead_hero()
 	p.place_at(lead.global_position + Vector3(2.0, 0.5, 1.5))
 	p.invuln = 2.0
+	p.player_name = pname if pname != "" else "Player %d" % main.players.size()
 	_heroes[id] = p
-	main._banner("%s joined the run." % p.hero_name, 3.0)
+	main._banner("%s joined the run as %s." % [p.display_name(), p.hero_name], 3.0)
+	send_names()
 
 func peer_left(id: int) -> void:
 	var p = _heroes.get(id)
 	_heroes.erase(id)
 	if p != null and is_instance_valid(p):
-		main._banner("%s left the run." % p.hero_name, 3.0)
+		main._banner("%s left the run." % p.display_name(), 3.0)
 		main.remove_hero(p)
+	send_names()
+
+## Host: every hero's player name (peer -> name) to everyone, when someone joins or leaves.
+## Sent once as an event rather than in every snapshot (those are already near a packet's size).
+func send_names() -> void:
+	var names := {}
+	for p in main.players:
+		if is_instance_valid(p) and p.net_peer != 0 and p.player_name != "":
+			names[p.net_peer] = p.player_name
+	Net.event_all("names", [names])
 
 func remote_hero_state(id: int, data: Array) -> void:
 	var p = _heroes.get(id)
@@ -223,6 +235,7 @@ func _apply_heroes(list: Array) -> void:
 				p.sim_combat = false
 				p.global_position = h[2]
 				_heroes[peer] = p
+			p.player_name = str(_names.get(peer, ""))   # (the host's "names" event)
 			p.net_pos = h[2]
 			p.net_body_yaw = h[3]
 			p.net_anim = h[4]
@@ -349,9 +362,13 @@ func _apply_pouches(a: Array) -> void:
 				b.queue_free()
 
 ## Something happened on the host (net.gd event_all / event_to)
+var _names := {}   # joined: peer -> player name, from the host (send_names)
+
 func on_event(kind: String, a: Array) -> void:
 	var m = main
 	match kind:
+		"names":
+			_names = a[0]
 		"fx":
 			var f: Array = a[1]
 			match a[0]:

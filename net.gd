@@ -375,16 +375,16 @@ func _welcome(data: Dictionary) -> void:
 	get_tree().reload_current_scene.call_deferred()
 
 ## Joined player: the map is built and our hero exists; ask the host for a hero of our own there
-func client_loaded(hero_id: String, meta_levels: Dictionary) -> void:
-	_client_ready.rpc_id(1, hero_id, meta_levels)
+func client_loaded(hero_id: String, meta_levels: Dictionary, pname: String) -> void:
+	_client_ready.rpc_id(1, hero_id, meta_levels, pname)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _client_ready(hero_id: String, meta_levels: Dictionary) -> void:
+func _client_ready(hero_id: String, meta_levels: Dictionary, pname: String) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	var w = _world()
 	if is_host() and w != null:
 		ready_peers[id] = true   # (first, so messages about their new hero reach them)
-		w.add_remote_hero(id, hero_id, meta_levels)
+		w.add_remote_hero(id, hero_id, meta_levels, pname.strip_edges().left(16))
 
 # ---------------- Snapshots and hero states ----------------
 func _physics_process(delta: float) -> void:

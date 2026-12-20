@@ -215,6 +215,7 @@ func start_net() -> void:
 	if net_world != null or not Net.online():
 		return
 	player.net_peer = Net.my_id()
+	player.player_name = Net.my_name()   # (shown over your hero on the others' screens)
 	player.sim_combat = not Net.is_client()
 	for i in players.size():
 		if not players[i].is_local and players[i].net_peer == 0:   # test bots
@@ -353,7 +354,7 @@ func _bot_count() -> int:
 func _on_hero_down(p: Player) -> void:
 	if not Player.living(get_tree()).is_empty():
 		var mine := "You're down!\nA teammate can stand on you for %d s (or pay %d coins) to revive you. Or wait for the round to end." % [roundi(p.revive_need()), revive_cost()]
-		var theirs := "%s is down!" % p.hero_name
+		var theirs := "%s is down!" % p.display_name()
 		if p.is_local:
 			_banner_local(mine, 4.0)
 		else:
@@ -402,7 +403,7 @@ func hud_hero() -> Player:
 func _spectate_text() -> String:
 	if spectating == null or game_over:
 		return ""
-	var line := "Watching %s      %s: next teammate" % [spectating.hero_name, "A" if using_pad else "Space or click"]
+	var line := "Watching %s      %s: next teammate" % [spectating.display_name(), "A" if using_pad else "Space or click"]
 	var need := player.revive_need()
 	if player.revive_progress > 0.01:
 		line += "\nA teammate is reviving you: %.1f / %d s" % [minf(player.revive_progress, need), roundi(need)]
@@ -464,9 +465,9 @@ func _revive_hero(d: Player, paid_by: Player) -> void:
 	d.revive(REVIVE_HP)
 	d.revive_tier += 1
 	if paid_by != null:
-		_banner("%s paid %d coins: %s is back up!" % [paid_by.hero_name, revive_cost(), d.hero_name], 2.5)
+		_banner("%s paid %d coins: %s is back up!" % [paid_by.display_name(), revive_cost(), d.display_name()], 2.5)
 	else:
-		_banner("%s is back up!" % d.hero_name, 2.5)
+		_banner("%s is back up!" % d.display_name(), 2.5)
 
 ## The hero to put things in front of (the hound chest): yours, or a teammate still standing
 func _lead_hero() -> Player:
@@ -911,7 +912,7 @@ func _update_hud() -> void:
 	var cost := revive_cost()
 	for p in players:
 		if is_instance_valid(p):
-			p.update_overlay(tags and p != player, coop, cost)
+			p.update_overlay(tags and p != player, coop, cost, Net.online() and p != player)
 	hud.refresh(self)
 
 func _on_damaged() -> void:
@@ -1036,7 +1037,7 @@ func _current_prompt() -> String:
 	if down != null:
 		var need := down.revive_need()
 		return "Reviving %s: %.1f / %d s  (stay on them)\nPress {key} to revive them now  [Cost: %d]" % [
-			down.hero_name, minf(down.revive_progress, need), roundi(need), revive_cost()]
+			down.display_name(), minf(down.revive_progress, need), roundi(need), revive_cost()]
 	var s := scenery.sanctum.prompt()
 	if s != "":
 		return s

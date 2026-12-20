@@ -76,6 +76,11 @@ var kills: int = 0
 var bosses_killed: int = 0
 var is_dead: bool = false
 var hero_name: String = "Delver"   # shown on the HUD hero plate
+var player_name: String = ""       # online co-op: the name its player typed (lobby), shown over the hero
+
+## Who this is, for banners and tags: the player's name online, else the hero's
+func display_name() -> String:
+	return player_name if player_name != "" else hero_name
 
 # ---- Hero (heroes.gd): weapon, passive and ability ----
 var hero_id: String = "delver"
@@ -710,17 +715,22 @@ void fragment() {
 
 ## main.gd, every frame. tag: show this hero's name and health (you're spectating).
 ## coop: a downed hero shows its revive ring and timer. cost: coins for an instant revive.
-func update_overlay(tag: bool, coop: bool, cost: int) -> void:
+## named: online, a teammate always shows its player's name and hero over its head.
+func update_overlay(tag: bool, coop: bool, cost: int, named: bool = false) -> void:
 	var down := is_dead and coop
 	var text := ""
+	var who := display_name().to_upper()
+	var nametag := player_name != "" and named and not down and not is_dead and not tag
 	if down:
 		var need := revive_need()
 		if revive_progress > 0.01:
-			text = "REVIVING %s\n%.1f / %d s" % [hero_name.to_upper(), minf(revive_progress, need), roundi(need)]
+			text = "REVIVING %s\n%.1f / %d s" % [who, minf(revive_progress, need), roundi(need)]
 		else:
-			text = "%s IS DOWN\nStand here %d s, or E: %d coins" % [hero_name.to_upper(), roundi(need), cost]
+			text = "%s IS DOWN\nStand here %d s, or E: %d coins" % [who, roundi(need), cost]
 	elif tag and not is_dead:
-		text = "%s\n%d / %d" % [hero_name.to_upper(), ceili(maxf(hp, 0.0)), roundi(max_hp)]
+		text = (("%s  (%s)" % [who, hero_name]) if player_name != "" else who) + "\n%d / %d" % [ceili(maxf(hp, 0.0)), roundi(max_hp)]
+	elif nametag:
+		text = "%s\n%s" % [player_name, hero_name]
 	if text != "" and _over == null:
 		_over = Label3D.new()
 		_over.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -738,10 +748,10 @@ func update_overlay(tag: bool, coop: bool, cost: int) -> void:
 			_over_text = text
 			_over.text = text
 		_over.position = Vector3(0, 1.5 if down else 2.7, 0)
-		_over.modulate = Color(0.6, 1.0, 0.7) if down else Color(1.0, 0.96, 0.9)
+		_over.modulate = Color(0.6, 1.0, 0.7) if down else (hero.get("color", Color(1.0, 0.96, 0.9)).lightened(0.35) if nametag else Color(1.0, 0.96, 0.9))
 		var view := get_viewport().get_camera_3d()
 		if _over.visible and view != null:   # grows with distance so it stays readable far off
-			_over.pixel_size = 0.008 * clampf(view.global_position.distance_to(global_position) / 10.0, 1.0, 3.0)
+			_over.pixel_size = (0.0065 if nametag else 0.008) * clampf(view.global_position.distance_to(global_position) / 10.0, 1.0, 3.0)
 	if down and _down_ring == null:
 		if _ring_shader == null:
 			_ring_shader = Shader.new()

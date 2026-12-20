@@ -20,6 +20,7 @@ var heroes_panel: Control
 var coop_panel: Control      # Play together: host or join an online game (net.gd)
 var coop_status: Label
 var coop_address: LineEdit
+var coop_name: LineEdit
 var hero_preview: ModelPreview
 var hero_list: VBoxContainer
 var hero_info: RichTextLabel
@@ -923,6 +924,20 @@ func _build_coop() -> void:
 	info.add_theme_font_size_override("font_size", 18)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(info)
+	var name_row := HBoxContainer.new()   # the name your friends see over your hero
+	name_row.add_theme_constant_override("separation", 8)
+	col.add_child(name_row)
+	var name_label := Label.new()
+	name_label.text = "Your name"
+	name_label.custom_minimum_size = Vector2(100, 0)
+	name_row.add_child(name_label)
+	coop_name = LineEdit.new()
+	coop_name.max_length = 16
+	coop_name.placeholder_text = "Type your name"
+	coop_name.text = "" if Net.my_name() == "Player" else Net.my_name()
+	coop_name.custom_minimum_size = Vector2(220, 48)
+	coop_name.text_changed.connect(func(t): Net.set_my_name(t))
+	name_row.add_child(coop_name)
 	var host_btn := _button(col, "Host a game", func():
 		if Net.host():   # into the lobby: friends join, then you press Start
 			Net.open_lobby(DungeonTheme.s("title"))
@@ -989,7 +1004,7 @@ func _build_lobby() -> void:
 	name_row.add_child(name_label)
 	lobby_name = LineEdit.new()
 	lobby_name.max_length = 16
-	lobby_name.placeholder_text = "Player"
+	lobby_name.placeholder_text = "Type your name"
 	lobby_name.custom_minimum_size = Vector2(240, 44)
 	lobby_name.text_submitted.connect(func(t): Net.set_my_name(t))
 	lobby_name.focus_exited.connect(func(): Net.set_my_name(lobby_name.text))
@@ -1030,7 +1045,7 @@ func _refresh_lobby() -> void:
 	if lobby_panel == null:
 		return
 	if not lobby_name.has_focus():
-		lobby_name.text = Net.my_name()
+		lobby_name.text = "" if Net.my_name() == "Player" else Net.my_name()
 	var host := Net.is_host()
 	var head := "Dungeon: %s     Players %d / %d" % [Net.lobby_theme, Net.lobby.size(), Net.MAX_PLAYERS]
 	lobby_info.text = head + ("\n\n" + Net.status if host else "")

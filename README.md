@@ -218,7 +218,9 @@ COOP_PLAN.md. Also fixed: the sanctum's price tag checked the old room once duri
 Co-op lobby (2026-12-20): "Host a game" now opens a lobby instead of starting the run. Friends
 who join show up in a list with their name and hero; each can change hero and presses Ready, and
 the host presses Start once everyone is ready (the host can also start alone). Everyone then loads
-the host's map together. Your name is saved in `user://player.cfg`. Leaving the lobby (button or
+the host's map together. Your name (typed on the Play together screen or in the lobby) is saved in
+`user://player.cfg`, and in the run it floats over your hero with the hero's name on everyone
+else's screen, and is used in "joined", "is down" and revive messages. Leaving the lobby (button or
 Esc) stops hosting or leaves the host. Joining a run that has already started still drops you
 straight in, and `-- --host` on the command line still skips the lobby.
 

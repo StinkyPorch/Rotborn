@@ -364,7 +364,7 @@ func refresh(m: Node) -> void:
 	_coins.text = str(me.coins)
 	_kills.text = str(me.kills)
 	_level.text = str(p.level)
-	_hero_name.text = ("WATCHING  " if watching else "") + p.hero_name.to_upper()
+	_hero_name.text = ("WATCHING  " + p.display_name().to_upper() + "  (" + p.hero_name.to_upper() + ")") if watching else p.hero_name.to_upper()
 	_hp.max_value = p.max_hp
 	_hp.value = maxf(0.0, p.hp)
 	_hp_text.text = "%d / %d" % [ceili(maxf(0.0, p.hp)), int(p.max_hp)]
