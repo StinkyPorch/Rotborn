@@ -48,6 +48,8 @@ const DATA := {
 		"accent": Color(0.45, 1.0, 0.55),          # ghostly green
 		"pool": Color(0.12, 0.35, 0.2),            # stagnant water
 		"motes": Color(0.9, 0.8, 0.6, 0.5), "motes_rise": -0.25,   # dust drifting down
+		# spores and wisps in the air (weather.gd, player.gd motes): ghost green, bone, torch orange
+		"spores": [Color(0.45, 1.0, 0.55), Color(0.85, 0.8, 0.65), Color(1.0, 0.62, 0.28)],
 		# player and shots
 		"player_main": Color(0.62, 0.64, 0.68), "player_trim": Color(0.55, 0.12, 0.12),
 		"player_skin": Color(0.85, 0.68, 0.55), "player_glow": Color(1.0, 0.8, 0.4),
@@ -87,6 +89,7 @@ const DATA := {
 		"accent": Color(0.75, 0.35, 1.0),          # violet crystals
 		"pool": Color(0.05, 0.45, 0.5),            # glowing underground lake
 		"motes": Color(0.5, 1.0, 0.85, 0.6), "motes_rise": 0.35,   # spores floating up
+		"spores": [Color(0.3, 0.95, 0.9), Color(0.75, 0.35, 1.0), Color(1.0, 0.35, 0.7), Color(0.55, 1.0, 0.3)],   # teal, violet, pink, lime
 		"player_main": Color(0.62, 0.46, 0.3), "player_trim": Color(0.3, 0.5, 0.38),
 		"player_skin": Color(0.8, 0.62, 0.5), "player_glow": Color(1.0, 0.95, 0.7),
 		"shot": Color(0.4, 1.0, 0.95), "enemy_shot": Color(0.85, 0.4, 1.0), "hit": Color(0.6, 1.0, 0.9),
@@ -112,8 +115,12 @@ const DATA := {
 		"wall": Color(0.13, 0.11, 0.1), "ceiling": Color(0.05, 0.02, 0.015),
 		"light": Color(1.0, 0.45, 0.12), "light_energy": 2.6,
 		"accent": Color(1.0, 0.4, 0.05),           # lava
-		"pool": Color(1.0, 0.35, 0.05),            # lava pool (looks only, it does not hurt)
+		"pool": Color(1.0, 0.35, 0.05),            # lava (2026-12-20: the forge has a burning lava river instead of a pool, lava_river.gd)
 		"motes": Color(1.0, 0.55, 0.15, 0.9), "motes_rise": 0.6,   # embers rising
+		"spores": [Color(1.0, 0.45, 0.12), Color(1.0, 0.2, 0.06), Color(1.0, 0.75, 0.3)],   # orange, red, yellow embers
+		# a blood-red aurora at night (weather.gd), [hem, top] per curtain
+		"aurora": [[Color(1.0, 0.12, 0.06), Color(0.55, 0.02, 0.12)], [Color(1.0, 0.3, 0.08), Color(0.7, 0.03, 0.06)],
+			[Color(0.95, 0.08, 0.15), Color(1.0, 0.4, 0.1)]],
 		"player_main": Color(0.3, 0.3, 0.42), "player_trim": Color(0.85, 0.65, 0.25),
 		"player_skin": Color(0.8, 0.6, 0.5), "player_glow": Color(1.0, 0.5, 0.15),
 		"shot": Color(1.0, 0.55, 0.15), "enemy_shot": Color(0.6, 0.2, 1.0), "hit": Color(1.0, 0.6, 0.2),
