@@ -24,6 +24,7 @@ var menu: Control          # card overlay (visible while an upgrade/shop menu is
 
 var _frame: Control
 var _hp: HudBar
+var _stam: HudBar   # thin stamina strip under the health bar; fades out when full
 var _xp: HudBar
 var _boss: HudBar
 var _boss_box: Control
@@ -251,6 +252,17 @@ func _build_hero_plate() -> void:
 	_hp.position = Vector2(84, 36)
 	_hp.size = Vector2(318, 24)
 	plate.add_child(_hp)
+	_stam = HudBar.new()
+	_stam.fill = Color(0.95, 0.78, 0.3)
+	_stam.fill_hi = Color(1.0, 0.93, 0.6)
+	_stam.ghost_enabled = false
+	_stam.slant = 3.0
+	_stam.position = Vector2(84, 61)
+	_stam.size = Vector2(300, 4)
+	_stam.max_value = Player.STAMINA_MAX
+	_stam.value = Player.STAMINA_MAX
+	_stam.modulate.a = 0.0
+	plate.add_child(_stam)
 	_chips = HBoxContainer.new()
 	_chips.add_theme_constant_override("separation", 8)
 	_chips.position = Vector2(84, 66)
@@ -314,6 +326,13 @@ func refresh(m: Node) -> void:
 	_hp.max_value = p.max_hp
 	_hp.value = maxf(0.0, p.hp)
 	_hp_text.text = "%d / %d" % [ceili(maxf(0.0, p.hp)), int(p.max_hp)]
+	# stamina: shows while it's being used, fades out once full again, flashes red when it ran out
+	_stam.max_value = Player.STAMINA_MAX
+	_stam.value = p.stamina
+	var stam_show := 0.0 if p.is_dead or p.stamina >= Player.STAMINA_MAX - 0.01 else 1.0
+	_stam.modulate.a = move_toward(_stam.modulate.a, stam_show, m.get_process_delta_time() * (6.0 if stam_show > 0.0 else 2.0))
+	var deny := clampf(p.stamina_denied / 0.4, 0.0, 1.0)
+	_stam.modulate = Color(1.0, 1.0 - 0.7 * deny, 1.0 - 0.7 * deny, _stam.modulate.a if deny <= 0.0 else 1.0)
 	_xp.max_value = p.xp_needed
 	_xp.value = p.xp
 	# buff chips

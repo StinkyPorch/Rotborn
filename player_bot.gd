@@ -64,7 +64,7 @@ func _physics_process(delta: float) -> void:
 	var flat_v := Vector2(hero.velocity.x, hero.velocity.z).length()
 	if want.length() > 0.5 and flat_v < 1.0:
 		_stuck_t += delta
-		if _stuck_t > 0.35:
+		if _stuck_t > 0.35 and hero.stamina >= Player.AIR_JUMP_COST:   # out of stamina: wait for it
 			_stuck_t = 0.0
 			hero.want_jump = true
 	else:

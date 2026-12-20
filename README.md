@@ -230,7 +230,8 @@ COOP_PLAN.md. Also fixed: the sanctum's price tag checked the old room once duri
   instead of Blink. `_blink()` is still in player.gd, unused.
 ## Ring, hills and Emily (2026-12-17)
 - Upper ring (ledge.gd, rewritten): a 6.5 m high walkway all the way round the map, 14 m deep, so it's close to the ground floor in area. Four ramps, one per side. Pay 40 coins at any ramp foot (E / X), or it opens free at 150 kills. Until then a glowing veil blocks the ramp tops and an invisible rail stops jumps off the edge. Up there you get +20% damage and can look down on the floor, or jump off.
-- Fall damage (player.gd): drops over 4 m hurt, 5 hp per metre past that. Jumping off the ring costs about 12 hp.
+- Fall damage (player.gd): drops over 6 m hurt, 2 hp per metre past that, at most 40% of max health (2026-12-20; was 4 m / 3 hp). A double jump or air dash in mid air breaks the fall (the drop restarts from there), and pressing slide just before landing rolls: 30% damage up to 0.4 s early, none within 0.15 s before or 0.12 s after landing.
+- Stamina (player.gd, 2026-12-20): 100, jump 8, double jump 12, slide / air dash 16, back at 45/s after 0.5 s. Thin gold bar under the health bar while it isn't full; it flashes red when a move is refused.
 - Wall exploit: the outer walls are now solid 80 m blocks with nothing to climb in front of them. The boulders and crystals that used to sit against the wall are up on the ring, against the outer wall. Player position is also hard-clamped inside the map, with a reset if you ever fall under it.
 - New wall look: the ground floor is ringed by a broken rock cliff (random columns of different widths and depths) with moss, shelf fungus and crystals growing out of it.
 - Hills: 6 low mounds with a mushroom, crystal spire or rocks on top. Enemies walk over them.
