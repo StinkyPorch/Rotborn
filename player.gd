@@ -947,7 +947,7 @@ func high_ground() -> float:
 ## On a frozen pool? Then you barely grip: slow to start, slow to stop.
 const ICE_ACCEL := 7.0
 func on_ice() -> bool:
-	if global_position.y > 1.0:
+	if global_position.y > 1.0 or global_position.y < -0.5:   # (below ground: the tunnels under a pool)
 		return false
 	for z in Scenery.ice:
 		if Vector2(global_position.x - z.x, global_position.z - z.y).length() < z.z:

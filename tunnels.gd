@@ -336,6 +336,7 @@ func _build_geometry() -> void:
 			var size := Vector3(0.6, DEPTH + CEIL + 0.6, C + 0.6) if dv.x != 0 else Vector3(C + 0.6, DEPTH + CEIL + 0.6, 0.6)
 			_solid(body, wc, size)
 			body.add_child(Gfx.part(Gfx.box(size), wall, wc))
+			body.add_child(Gfx.part(_vault(c, dv, 0.0, -C * 0.5 - 0.35, C * 0.5 + 0.35, 0.28), wall, Vector3.ZERO))   # the rounded rock face
 			if n_cell % SHROOM_EVERY == 0:   # mushrooms at the foot of the wall
 				var col := _col()
 				var foot := ctr + Vector3(dv.x, 0, dv.y) * (C * 0.5 - 0.45) + Vector3(0, -DEPTH, 0)
@@ -350,6 +351,7 @@ func _build_geometry() -> void:
 			l.shadow_enabled = false
 	for r in ramps:
 		_build_ramp(body, r, wall, floor_mat)
+	_build_ribs(body)
 
 ## A ramp: one tilted slab from the corridor floor up to the ground, rock walls down both
 ## sides, a low rail round the hole at the surface (open at the top end, where you walk in),
@@ -405,6 +407,115 @@ func _build_ramp(body: StaticBody3D, r: Dictionary, wall: Color, floor_mat: Mate
 		_lights += 1
 		var l: OmniLight3D = sc._omni(body, _center(r["cells"][0], -DEPTH + 2.4), col, 1.5, 8.0)
 		l.shadow_enabled = false
+
+# ---------------- Round tunnels (2026-12-20) ----------------
+# The walls used to be flat boxes meeting a flat ceiling. Now every wall gets a curved rock
+# face: straight up from the floor, then curving in toward the ceiling, so a corridor reads as
+# a vault. The surface is roughened with noise of its world position (so neighbouring panels
+# match) and pushed back into the wall, never out past the collision. Flat-shaded, in the
+# map's rock (scenery.gd _texture_rock gives it the banded sediment look).
+const VAULT_IN := 1.35   # how far the vault curves in from the wall at the top (m)
+const VAULT_STEPS := 9   # up the curve
+const VAULT_ALONG := 6   # along the wall
+
+## Height and inset of the vault profile at t (0 floor .. 1 top)
+func _vault_profile(t: float) -> Vector2:
+	var a := t * PI * 0.5
+	return Vector2(VAULT_IN * (1.0 - cos(a)), -DEPTH + (DEPTH + CEIL - 0.2) * sin(a))
+
+## Rocky bumps: the same everywhere for the same spot (0..1)
+func _bump(p: Vector3) -> float:
+	var v := sin(p.x * 1.7 + p.z * 0.9) * 0.5 + sin(p.y * 2.3 - p.x * 0.6 + p.z * 1.3) * 0.3 + sin((p.x - p.z) * 3.1 + p.y) * 0.2
+	return clampf(v * 0.5 + 0.5, 0.0, 1.0)
+
+## One curved face along side dv of cell c, from s0 to s1 along the wall, set `extra` metres
+## in from it (ribs stand proud of the rock), roughened by `rough` metres
+func _vault(c: Vector2i, dv: Vector2i, extra: float, s0: float, s1: float, rough: float) -> ArrayMesh:
+	var ctr := _center(c, 0.0)
+	var out := Vector3(dv.x, 0, dv.y)
+	var along := Vector3(dv.y, 0, dv.x)
+	var grid: Array = []
+	for i in VAULT_STEPS + 1:
+		var row: Array = []
+		var t := float(i) / VAULT_STEPS
+		var pr := _vault_profile(t)
+		for j in VAULT_ALONG + 1:
+			var s := lerpf(s0, s1, float(j) / VAULT_ALONG)
+			var p := ctr + out * (C * 0.5 - pr.x - extra) + along * s
+			p.y = pr.y
+			if rough > 0.0 and i > 0 and i < VAULT_STEPS:   # (edges stay put: they meet the floor and ceiling)
+				var b := _bump(p)
+				p += out * b * rough * (1.0 - t * 0.5) - Vector3(0, b * rough * t * 0.6, 0)
+			row.append(p)
+		grid.append(row)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in VAULT_STEPS:
+		for j in VAULT_ALONG:
+			var a: Vector3 = grid[i][j]
+			var b: Vector3 = grid[i][j + 1]
+			var cc: Vector3 = grid[i + 1][j + 1]
+			var d: Vector3 = grid[i + 1][j]
+			_tri(st, a, b, cc, -out)
+			_tri(st, a, cc, d, -out)
+	return st.commit()
+
+## A triangle facing `facing` (Godot draws clockwise faces), flat-shaded
+func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, facing: Vector3) -> void:
+	var n := (b - a).cross(c - a)
+	if n.length_squared() < 1e-8:
+		return
+	if n.dot(facing) > 0.0:
+		var tmp := b
+		b = c
+		c = tmp
+	else:
+		n = -n
+	n = n.normalized()
+	for v in [a, b, c]:
+		st.set_normal(n)
+		st.add_vertex(v)
+
+## Root ribs arching over the straight runs, every other cell: two curved halves following the
+## vault, a beam across the top, the odd one glowing faintly
+func _build_ribs(body: Node3D) -> void:
+	var root := Color(0.34, 0.25, 0.18)
+	var k := 0
+	for c: Vector2i in cells:
+		if cells[c]["ramp"] >= 0:
+			continue
+		for dv: Vector2i in [Vector2i(1, 0), Vector2i(0, 1)]:   # each boundary once
+			var nb: Vector2i = c + dv
+			if not cells.has(nb) or cells[nb]["ramp"] >= 0 or not (nb in _links(c)):
+				continue
+			if not (_straight(c, dv) and _straight(nb, dv)):
+				continue
+			k += 1
+			if k % 2 == 1:
+				continue
+			var glow := k % 6 == 0
+			var col: Color = _col() if glow else root
+			var perp := Vector2i(dv.y, dv.x)
+			var edge := C * 0.5   # the shared edge, along +dv from c's centre
+			for side: Vector2i in [perp, -perp]:
+				body.add_child(Gfx.part(_rib_half(c, side, dv, edge), col, Vector3.ZERO, glow))
+			var top := _center(c, CEIL - 0.45) + Vector3(dv.x, 0, dv.y) * edge
+			var beam := Gfx.part(Gfx.box(Vector3(0.42, 0.34, C - VAULT_IN * 1.6) if dv.y != 0 else Vector3(C - VAULT_IN * 1.6, 0.34, 0.42)), col, top, glow)
+			body.add_child(beam)
+
+## Is cell c a straight piece of corridor along dv (open both ways along it, walled both sides)?
+func _straight(c: Vector2i, dv: Vector2i) -> bool:
+	var perp := Vector2i(dv.y, dv.x)
+	var links := _links(c)
+	return not (c + perp in links) and not (c - perp in links)
+
+## Half a rib: a band 0.42 m wide following the vault on side `side` of cell c, at distance
+## `edge` along dv from the cell's centre, standing 0.12 m proud of the rock
+func _rib_half(c: Vector2i, side: Vector2i, dv: Vector2i, edge: float) -> ArrayMesh:
+	var along := Vector3(side.y, 0, side.x)   # the direction _vault() runs along for this side
+	var dvv := Vector3(dv.x, 0, dv.y)
+	var s := edge * along.dot(dvv)
+	return _vault(c, side, 0.12, s - 0.21, s + 0.21, 0.0)
 
 func _solid(body: StaticBody3D, pos: Vector3, size: Vector3) -> void:
 	var cs := CollisionShape3D.new()

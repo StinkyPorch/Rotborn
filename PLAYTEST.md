@@ -140,3 +140,4 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 
 ## Play solo screen (2026-12-20)
 - The title's "Heroes" button is gone: "Play solo" opens the hero screen (abilities, stats, model options) and "Start run as ..." starts the run. Each hero shows your best run with them (heroes.gd best_run, saved when a run ends; earlier runs didn't record the hero, so everyone starts at "No runs yet").
+- (later) Ice no longer reaches into the tunnels under a frozen pool (player.gd on_ice checks height). Tunnel walls are now curved, roughened rock vaults with root ribs arching over the straight runs (tunnels.gd _vault, _build_ribs). Do the ribs read, or do they need to be thicker / glow more?
