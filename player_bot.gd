@@ -36,7 +36,20 @@ func _physics_process(delta: float) -> void:
 		if d < close_d:
 			close_d = d
 			close = e
-	if close != null and close_d < KITE_DIST:
+	var down := _downed_mate(me)   # a teammate is down: go and stand on them (main.gd revives them)
+	var on_body := false
+	if down != null and (close == null or close_d > REVIVE_KITE_DIST):
+		var goal := down.global_position
+		if Sanctum.current != null:
+			goal = Sanctum.current.waypoint(me, goal)
+		if Ledge.current != null:
+			goal = Ledge.current.waypoint(me, goal)
+		var to := goal - me
+		to.y = 0.0
+		on_body = goal == down.global_position and to.length() < Player.REVIVE_RANGE * 0.4
+		if not on_body:
+			want = to.normalized()
+	elif close != null and close_d < KITE_DIST:
 		var away := me - close.global_position
 		away.y = 0.0
 		want = away.normalized()
@@ -53,7 +66,7 @@ func _physics_process(delta: float) -> void:
 			hero.velocity = Vector3.ZERO
 		elif to.length() > FOLLOW_DIST or goal != leader.global_position:
 			want = to.normalized()
-	if want == Vector3.ZERO:   # nothing to do: drift about a little so it doesn't look frozen
+	if want == Vector3.ZERO and not on_body:   # nothing to do: drift about a little so it doesn't look frozen
 		_wander_t -= delta
 		if _wander_t <= 0.0:
 			_wander_t = randf_range(1.0, 2.5)
@@ -71,3 +84,17 @@ func _physics_process(delta: float) -> void:
 		_stuck_t = 0.0
 	if crowd >= 3 and hero.ability_cd <= 0.0:
 		hero.want_ability = true
+
+const REVIVE_KITE_DIST := 2.5   # reviving, it only backs off from enemies this close
+
+## The nearest downed hero (yours or another bot's), null if nobody is down
+func _downed_mate(me: Vector3) -> Player:
+	var best: Player = null
+	var best_d := INF
+	for p in Player.all_heroes(get_tree()):
+		if p != hero and p.is_dead:
+			var d: float = p.global_position.distance_to(me)
+			if d < best_d:
+				best_d = d
+				best = p
+	return best

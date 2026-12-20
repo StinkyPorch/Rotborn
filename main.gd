@@ -295,7 +295,7 @@ func _bot_count() -> int:
 ## up when the round is cleared (_round_clear).
 func _on_hero_down(p: Player) -> void:
 	if not Player.living(get_tree()).is_empty():
-		var mine := "You're down!\nYou'll get back up when the round is cleared."
+		var mine := "You're down!\nA teammate can stand on you for %d s (or pay %d coins) to revive you. Or wait for the round to end." % [roundi(p.revive_need()), revive_cost()]
 		var theirs := "%s is down!" % p.hero_name
 		if p.is_local:
 			_banner_local(mine, 4.0)
@@ -337,6 +337,80 @@ func _spectate_input(event: InputEvent) -> bool:
 		player.spectate(spectating)
 	return true
 
+## The hero the HUD's hero plate shows: yours, or the teammate you watch while you're down
+func hud_hero() -> Player:
+	return spectating if spectating != null and is_instance_valid(spectating) else player
+
+## Bottom-of-screen box while you're down and watching (hud.gd show_spectate)
+func _spectate_text() -> String:
+	if spectating == null or game_over:
+		return ""
+	var line := "Watching %s      %s: next teammate" % [spectating.hero_name, "A" if using_pad else "Space or click"]
+	var need := player.revive_need()
+	if player.revive_progress > 0.01:
+		line += "\nA teammate is reviving you: %.1f / %d s" % [minf(player.revive_progress, need), roundi(need)]
+	else:
+		line += "\nRevive: a teammate stands on you %d s or pays %d coins. Or wait for the round to end." % [roundi(need), revive_cost()]
+	return line
+
+# ---- Reviving teammates (co-op, 2026-12-20) ----
+# Stand on a downed teammate to bring them back (the time is per hero: Player.revive_need,
+# 5 s, then 10, 15... and one step quicker again after every round cleared), or press E on
+# them to pay for it at once. The host decides; snapshots carry the progress to every screen.
+# Anyone still down when a round is cleared gets back up anyway, as before.
+const REVIVE_HP := 0.5              # health a revived hero comes back with (as at a round's end)
+const REVIVE_DECAY := 0.5           # progress lost per second while nobody stands on the body
+const REVIVE_COST_BASE := 10        # coins for an instant revive (E on the body)...
+const REVIVE_COST_PER_ROUND := 3    # ...plus this per round reached
+
+func revive_cost() -> int:
+	return REVIVE_COST_BASE + REVIVE_COST_PER_ROUND * maxi(round_num, 1)
+
+## Is hero p standing on downed hero d?
+func _on_body(p: Player, d: Player) -> bool:
+	var a := p.global_position
+	var b := d.global_position
+	return Vector2(a.x - b.x, a.z - b.z).length() < Player.REVIVE_RANGE and absf(a.y - b.y) < 2.0
+
+## The downed teammate hero p is standing on (null: none)
+func _downed_near(p: Player) -> Player:
+	if p == null or p.is_dead or players.size() < 2:
+		return null
+	for d in players:
+		if d != p and is_instance_valid(d) and d.is_dead and _on_body(p, d):
+			return d
+	return null
+
+## Host, every frame: a downed hero with a teammate on them fills up; when full they're back
+func _update_revives(delta: float) -> void:
+	if players.size() < 2:
+		return
+	for d in players.duplicate():
+		if not is_instance_valid(d) or not d.is_dead:
+			continue
+		var helped := false
+		for p in players:
+			if p != d and is_instance_valid(p) and not p.is_dead and _on_body(p, d):
+				helped = true
+				break
+		if helped:
+			d.revive_progress += delta
+			if d.revive_progress >= d.revive_need():
+				_revive_hero(d, null)
+		else:
+			d.revive_progress = maxf(0.0, d.revive_progress - delta * REVIVE_DECAY)
+
+## Host: d is back up (paid_by: who paid coins for it, null = stood on). The next one takes longer.
+func _revive_hero(d: Player, paid_by: Player) -> void:
+	if not d.is_dead or game_over:
+		return
+	d.revive(REVIVE_HP)
+	d.revive_tier += 1
+	if paid_by != null:
+		_banner("%s paid %d coins: %s is back up!" % [paid_by.hero_name, revive_cost(), d.hero_name], 2.5)
+	else:
+		_banner("%s is back up!" % d.hero_name, 2.5)
+
 ## The hero to put things in front of (the hound chest): yours, or a teammate still standing
 func _lead_hero() -> Player:
 	if not player.is_dead:
@@ -363,6 +437,7 @@ func _process(delta: float) -> void:
 		elapsed += delta
 		_update_day(delta)
 		_check_ledge()
+		_update_revives(delta)
 		banner_t -= delta
 		if banner_t <= 0.0 and _banner_on:
 			_banner_on = false
@@ -563,6 +638,8 @@ func _round_clear() -> void:
 	for p in players:   # heroes who went down get back up
 		if p.is_dead:
 			p.revive(0.5)
+		p.revive_tier = maxi(0, p.revive_tier - 1)   # and the next stand-on revive is one step quicker (never under 5 s)
+		p.revive_progress = 0.0
 	if round_kind == "boss":
 		for e in get_tree().get_nodes_in_group("enemies"):
 			e.remove_from_group("enemies")
@@ -715,6 +792,13 @@ func _update_hud() -> void:
 	var pr := "" if (game_over or menu.visible) else _current_prompt()
 	prompt_label.text = pr.replace("{key}", "X" if using_pad else "E")
 	prompt_label.visible = pr != ""
+	hud.show_spectate(_spectate_text())
+	var tags := spectating != null and not game_over   # spectating: name and health over the heroes still up
+	var coop := players.size() > 1 and not game_over
+	var cost := revive_cost()
+	for p in players:
+		if is_instance_valid(p):
+			p.update_overlay(tags and p != player, coop, cost)
 	hud.refresh(self)
 
 func _on_damaged() -> void:
@@ -833,10 +917,13 @@ func _near_altar(p: Player = null) -> bool:
 	return Vector2(at.x - ALTAR_POS.x, at.z - ALTAR_POS.z).length() < ALTAR_RANGE
 
 func _current_prompt() -> String:
-	if spectating != null:
-		return "Watching %s      %s: next teammate\nYou'll get back up when the round is cleared." % [spectating.hero_name, "A" if using_pad else "Space or click"]
-	if player.is_dead:
+	if player.is_dead or _shop_strip_open():   # (spectating: hud.gd show_spectate has the keys, lower down)
 		return ""
+	var down := _downed_near(player)
+	if down != null:
+		var need := down.revive_need()
+		return "Reviving %s: %.1f / %d s  (stay on them)\nPress {key} to revive them now  [Cost: %d]" % [
+			down.hero_name, minf(down.revive_progress, need), roundi(need), revive_cost()]
 	var s := scenery.sanctum.prompt()
 	if s != "":
 		return s
@@ -868,8 +955,11 @@ func _check_ledge() -> void:
 		_open_ledge(false)
 
 func _interact() -> void:
+	if _shop_strip_open():   # E again (or X) puts the co-op altar strip away
+		_close_current_menu()
+		return
 	if Net.is_client():
-		if scenery.sanctum.prompt() == "" and _near_pouch() == null and _near_altar():
+		if _downed_near(player) == null and scenery.sanctum.prompt() == "" and _near_pouch() == null and _near_altar():
 			_queue_menu("shop")   # the shop opens here; what you buy is sent to the host
 		else:
 			Net.request("interact")
@@ -878,6 +968,15 @@ func _interact() -> void:
 
 ## Hero p pressed interact (E / X)
 func interact_for(p: Player) -> void:
+	var down := _downed_near(p)   # standing on a downed teammate: pay to get them up at once
+	if down != null:
+		var cost := revive_cost()
+		if p.coins >= cost:
+			p.coins -= cost
+			_revive_hero(down, p)
+		else:
+			_sound_for(p, "hurt", -8.0, 1.5)
+		return
 	var sanctum := scenery.sanctum
 	if sanctum.prompt_for(p) != "":
 		var was_sealed := sanctum.sealed
@@ -960,8 +1059,13 @@ func _bless_cost() -> int:
 	return SHOP_BLESS_COST + SHOP_BLESS_STEP * blessings_bought
 
 func _build_shop() -> void:
+	hud.show_cards("ALTAR OFFERINGS", "You have %d coins.  Keys 1-3 to buy." % player.coins, _shop_items(),
+		[["Leave", _close_current_menu, false]])
+
+## The altar's three offerings, for the cards (alone) or the strip (co-op)
+func _shop_items() -> Array:
 	var gold := DungeonTheme.c("coin")
-	var cards := [
+	return [
 		{"name": "Healing draught", "desc": "Heal %d health" % int(SHOP_HEAL_AMOUNT), "tag": "restore", "icon": "potion",
 			"color": Color(1.0, 0.35, 0.45), "price": SHOP_HEAL_COST, "disabled": player.coins < SHOP_HEAL_COST, "action": _buy_heal},
 		{"name": "%s vial" % DungeonTheme.s("rush_name").capitalize(), "desc": "Fire much faster for 8 seconds", "tag": "boost", "icon": "rate",
@@ -969,22 +1073,82 @@ func _build_shop() -> void:
 		{"name": "Blessing", "desc": "Pick 1 of 3 upgrades.\nCosts %d more each time." % SHOP_BLESS_STEP, "tag": "upgrade", "icon": "star",
 			"color": gold, "price": _bless_cost(), "disabled": player.coins < _bless_cost(), "action": _buy_blessing},
 	]
-	hud.show_cards("ALTAR OFFERINGS", "You have %d coins.  Keys 1-3 to buy." % player.coins, cards,
-		[["Leave", _close_current_menu, false]])
+
+## Co-op (2026-12-20): the altar shop is a strip along the bottom like the upgrade picks, not
+## the full cards: nothing pauses, you keep moving and seeing, and it opens on your screen only.
+## 1-3 buy (as on the strip), 4 or E leaves, and walking away from the altar closes it.
+const ALTAR_LEAVE := 3.0   # metres past ALTAR_RANGE before the strip closes by itself
+var _shop_sig := ""        # prices and what you can afford, as the strip last showed them
+
+func _shop_strip_open() -> bool:
+	return quick_pick and not pending.is_empty() and pending[0] == "shop"
+
+func _show_shop_strip() -> void:
+	choices = _shop_items()
+	_shop_sig = _shop_signature()
+	var items: Array = []
+	for it in choices:
+		var short: int = it["price"] - player.coins
+		items.append({"name": "%s  (%d)" % [it["name"], it["price"]],
+			"desc": it["desc"].replace("\n", " ") + ("" if short <= 0 else "\nNeed %d more coins" % short),
+			"color": it["color"] if short <= 0 else it["color"].darkened(0.55)})
+	hud.show_quick("ALTAR OFFERINGS", items, _shop_hint())
+	if using_pad:
+		hud.quick_highlight(_quick_sel)
+
+func _shop_hint() -> String:
+	return ("LB to choose, LT to buy, X to leave" if using_pad else "Press 1, 2 or 3 to buy      4 or E: leave") + \
+		"      You have %d coins. The fight goes on!" % player.coins
+
+func _shop_signature() -> String:
+	var sig := ""
+	for it in _shop_items():
+		sig += "%d%s," % [it["price"], "x" if it["disabled"] else ""]
+	return sig
+
+## Every frame while the strip is up: close it once you walk off (or go down); redraw it when
+## what you can afford changes
+func _update_shop_strip() -> void:
+	if not _shop_strip_open():
+		return
+	var at := player.global_position
+	if player.is_dead or Vector2(at.x - ALTAR_POS.x, at.z - ALTAR_POS.z).length() > ALTAR_RANGE + ALTAR_LEAVE:
+		_close_current_menu()
+		return
+	if _shop_signature() != _shop_sig:
+		_show_shop_strip()
+	else:
+		hud.set_quick_hint(_shop_hint())
+
+## A strip choice in the shop: buy it if you can
+func _shop_take(i: int) -> void:
+	if i < 0 or i >= choices.size():
+		return
+	if choices[i].get("disabled", false):
+		Sfx.play("hurt", -8.0, 1.5)
+		return
+	choices[i]["action"].call()
+
+## After a purchase: show the shop (or the blessing's pick) again, as cards or as the strip
+func _refresh_menu() -> void:
+	if quick_pick:
+		_show_quick()
+	else:
+		_rebuild_menu()
 
 func _buy_heal() -> void:
 	if _buy("heal"):
-		_rebuild_menu()
+		_refresh_menu()
 
 func _buy_rush() -> void:
 	if _buy("rush"):
-		_rebuild_menu()
+		_refresh_menu()
 
 func _buy_blessing() -> void:
 	if _buy("blessing"):
 		pending[0] = "blessing"   # the shop turns into an upgrade pick
 		_roll_choices()
-		_rebuild_menu()
+		_refresh_menu()
 
 ## Your purchase at the altar. Joined, it's sent to the host (your coins there pay for it)
 ## and the coins come off here until the host's next report.
@@ -1081,6 +1245,8 @@ func can_pause() -> bool:
 	return players.size() <= 1 and not Net.online()   # (online someone can join any time)
 
 func _queue_menu(kind: String) -> void:
+	if kind == "shop" and pending.has("shop"):   # (already open)
+		return
 	if kind == "shop" and quick_pick:   # the altar opens now; the pick waits (same three choices) behind it
 		_saved_choices = choices
 		quick_pick = false
@@ -1097,12 +1263,14 @@ func _queue_menu(kind: String) -> void:
 		_show_menu()
 
 func _show_menu() -> void:
-	if not can_pause() and pending[0] != "shop":   # co-op: a strip you pick from on the move
+	if not can_pause():   # co-op: a strip you pick from on the move (the altar shop too)
 		if menu.visible:   # (coming back from the altar shop: put its cards away)
 			menu.hide()
 			if not menus.is_open():
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		if _saved_choices.is_empty():
+		if pending[0] == "shop":   # (_show_quick lists the offerings; a pick waiting behind stays saved)
+			pass
+		elif _saved_choices.is_empty():
 			_roll_choices()
 		else:
 			choices = _saved_choices
@@ -1129,6 +1297,9 @@ var _lt_down := false
 
 func _show_quick() -> void:
 	quick_pick = true
+	if pending[0] == "shop":
+		_show_shop_strip()
+		return
 	_quick_sel = clampi(_quick_sel, 0, maxi(choices.size() - 1, 0))
 	var kind: String = pending[0]
 	var col: Color = {"relic": DungeonTheme.c("boss_trim").lerp(DungeonTheme.c("coin"), 0.5), "chest": Color(1.0, 0.6, 0.25),
@@ -1147,6 +1318,9 @@ func _show_quick() -> void:
 		hud.quick_highlight(_quick_sel)
 
 func _quick_take(i: int) -> void:
+	if _shop_strip_open():
+		_shop_take(i)
+		return
 	if quick_pick and i >= 0 and i < choices.size():
 		_quick_sel = 0
 		_on_pick(choices[i])
@@ -1182,6 +1356,7 @@ func _quick_input(event: InputEvent) -> bool:
 ## Your hero, while a menu is open in co-op: hold still, and stay safe for the grace time
 func _update_menu_hold(delta: float) -> void:
 	player.input_blocked = menu.visible or menus.is_open()
+	_update_shop_strip()
 	if menu.visible and _menu_grace > 0.0 and not can_pause():
 		_menu_grace -= delta
 		player.invuln = maxf(player.invuln, 0.1)
@@ -1263,6 +1438,9 @@ func reroll_for(p: Player) -> void:
 		p.coins -= REROLL_COST
 
 func _on_reroll() -> void:
+	if _shop_strip_open():   # (4 on the altar strip: leave)
+		_close_current_menu()
+		return
 	if player.coins < REROLL_COST:
 		return
 	player.coins -= REROLL_COST

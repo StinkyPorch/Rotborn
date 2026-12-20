@@ -36,6 +36,20 @@ var net_body_yaw := 0.0
 var net_anim := "idle"
 var net_attacks := 0             # host: attacks made (snapshots carry it); joined: the last count seen
 
+# ---- Reviving a downed hero (co-op, 2026-12-20; main.gd _update_revives) ----
+# A living teammate standing on a downed hero brings them back. The first revive takes
+# REVIVE_BASE seconds, each one after that REVIVE_STEP longer (5, 10, 15...); every round
+# cleared takes one step off again (never under REVIVE_BASE). The host decides; snapshots
+# carry revive_tier and revive_progress so every screen can draw the ring over the body.
+const REVIVE_BASE := 5.0
+const REVIVE_STEP := 5.0
+const REVIVE_RANGE := 2.2        # metres (flat) a teammate must be from the body
+var revive_tier := 0
+var revive_progress := 0.0       # seconds stood on so far while down
+
+func revive_need() -> float:
+	return REVIVE_BASE + REVIVE_STEP * revive_tier
+
 # ---- Stats (edit freely) ----
 var max_hp: float = 100.0
 var hp: float = 100.0
@@ -424,6 +438,11 @@ func _physics_process(delta: float) -> void:
 	muzzle.light_energy = maxf(0.0, muzzle.light_energy - delta * 30.0)
 	if is_dead:
 		_clear_wants()
+		if net_puppet:   # the body goes where its own player's screen puts it (it drops when they fall mid-air)
+			_net_follow(delta)
+		elif not is_on_floor():   # down in mid-air: the body falls to the floor, where a teammate can reach it
+			velocity = Vector3(0.0, velocity.y - gravity * delta, 0.0)
+			move_and_slide()
 		_update_anim(delta, false)
 		return
 	if net_puppet:   # another player's hero: follow where the network says it is
@@ -646,6 +665,7 @@ func revive(frac: float) -> void:
 	if not is_dead:
 		return
 	is_dead = false
+	revive_progress = 0.0
 	if _spectate != null:   # back to your own view
 		spectate(null)
 	hp = maxf(1.0, max_hp * frac)
@@ -655,6 +675,87 @@ func revive(frac: float) -> void:
 	_fall_pending = 0.0
 	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 4.0, Color(0.6, 1.0, 0.7))
 	_sfx("mega")
+
+# ---- Over the hero, in the world (co-op, 2026-12-20) ----
+# A downed hero gets a ring on the floor (how close to stand, filling up as they're revived)
+# and a timer over the body, on every screen. While you're spectating, the heroes still
+# standing get a name tag with their health.
+var _over: Label3D
+var _over_text := ""
+var _down_ring: MeshInstance3D
+static var _ring_shader: Shader
+const RING_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled;
+uniform float progress = 0.0;
+uniform float pulse = 0.0;
+uniform vec4 col : source_color = vec4(0.5, 1.0, 0.6, 1.0);
+void fragment() {
+	vec2 d = UV - vec2(0.5);
+	float r = length(d) * 2.0;
+	float ang = fract(atan(d.x, -d.y) / 6.2831853 + 1.0);
+	float band = smoothstep(0.80, 0.85, r) * (1.0 - smoothstep(0.95, 1.0, r));
+	float filled = step(ang, progress) * step(0.001, progress);
+	float inner = (1.0 - smoothstep(0.0, 0.8, r)) * (0.06 + 0.08 * pulse);
+	ALBEDO = mix(vec3(0.75), col.rgb * 1.6, filled);
+	ALPHA = band * mix(0.15 + 0.2 * pulse, 1.0, filled) + inner;
+}
+"""
+
+## main.gd, every frame. tag: show this hero's name and health (you're spectating).
+## coop: a downed hero shows its revive ring and timer. cost: coins for an instant revive.
+func update_overlay(tag: bool, coop: bool, cost: int) -> void:
+	var down := is_dead and coop
+	var text := ""
+	if down:
+		var need := revive_need()
+		if revive_progress > 0.01:
+			text = "REVIVING %s\n%.1f / %d s" % [hero_name.to_upper(), minf(revive_progress, need), roundi(need)]
+		else:
+			text = "%s IS DOWN\nStand here %d s, or E: %d coins" % [hero_name.to_upper(), roundi(need), cost]
+	elif tag and not is_dead:
+		text = "%s\n%d / %d" % [hero_name.to_upper(), ceili(maxf(hp, 0.0)), roundi(max_hp)]
+	if text != "" and _over == null:
+		_over = Label3D.new()
+		_over.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_over.no_depth_test = true   # seen through walls: you can always find a downed teammate
+		_over.font_size = 34
+		_over.outline_size = 10
+		_over.pixel_size = 0.008
+		_over.render_priority = 10
+		_over.outline_render_priority = 9
+		_over.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		add_child(_over)
+	if _over != null:
+		_over.visible = text != ""
+		if text != _over_text:
+			_over_text = text
+			_over.text = text
+		_over.position = Vector3(0, 1.5 if down else 2.7, 0)
+		_over.modulate = Color(0.6, 1.0, 0.7) if down else Color(1.0, 0.96, 0.9)
+		var view := get_viewport().get_camera_3d()
+		if _over.visible and view != null:   # grows with distance so it stays readable far off
+			_over.pixel_size = 0.008 * clampf(view.global_position.distance_to(global_position) / 10.0, 1.0, 3.0)
+	if down and _down_ring == null:
+		if _ring_shader == null:
+			_ring_shader = Shader.new()
+			_ring_shader.code = RING_SHADER
+		var plane := PlaneMesh.new()
+		plane.size = Vector2.ONE * REVIVE_RANGE * 2.0
+		var mat := ShaderMaterial.new()
+		mat.shader = _ring_shader
+		_down_ring = MeshInstance3D.new()
+		_down_ring.mesh = plane
+		_down_ring.material_override = mat
+		_down_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_down_ring.position = Vector3(0, 0.06, 0)
+		add_child(_down_ring)
+	if _down_ring != null:
+		_down_ring.visible = down
+		if down:
+			var m: ShaderMaterial = _down_ring.material_override
+			m.set_shader_parameter("progress", clampf(revive_progress / revive_need(), 0.0, 1.0))
+			m.set_shader_parameter("pulse", 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006))
 
 # ---------------- Everyone in the run ----------------
 ## Every hero in the run, alive or down (the "player" group)

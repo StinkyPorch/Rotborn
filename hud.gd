@@ -142,6 +142,7 @@ func build() -> void:
 
 	_build_cards()
 	_build_quick()
+	_build_spectate()
 
 ## Shows a banner (first line big, the rest small under it) with a quick punch-in, or fades the
 ## current one out when text is "". main.gd decides how long it stays.
@@ -303,10 +304,51 @@ func _build_ability() -> void:
 	_ability.offset_bottom = -34
 	_ability.visible = false
 
-## Called every frame by main.gd
+## Spectating (co-op, down and watching a teammate): who you watch, the keys and how you get
+## back up, in a box low on the screen so it's out of the way (it used to sit under the middle)
+var _spectate_box: Label
+func _build_spectate() -> void:
+	_spectate_box = _label(16, Color(0.95, 0.95, 0.92), 5)
+	_spectate_box.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0, 0, 0, 0.5)
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 18
+	sb.content_margin_right = 18
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	_spectate_box.add_theme_stylebox_override("normal", sb)
+	_spectate_box.visible = false
+	root.add_child(_spectate_box)
+	_spectate_box.anchor_left = 0.5
+	_spectate_box.anchor_right = 0.5
+	_spectate_box.anchor_top = 1.0
+	_spectate_box.anchor_bottom = 1.0
+	_spectate_box.offset_left = 0
+	_spectate_box.offset_right = 0
+	_spectate_box.offset_top = SPECTATE_Y
+	_spectate_box.offset_bottom = SPECTATE_Y
+	_spectate_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_spectate_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+
+const SPECTATE_Y := -122.0   # bottom edge: just above the hero plate row
+func show_spectate(text: String) -> void:
+	_spectate_box.visible = text != ""
+	if _spectate_box.text != text:
+		_spectate_box.text = text
+	var y := SPECTATE_Y - (124.0 if quick.visible else 0.0)   # (an upgrade strip open: sit above it)
+	if _spectate_box.offset_bottom != y:
+		_spectate_box.offset_bottom = y
+		_spectate_box.offset_top = y
+
+## Called every frame by main.gd. The hero plate, experience bar and ability slot show
+## main.hud_hero(): your hero, or the teammate you're watching while you're down (their
+## health, level and buffs). Coins and kills stay your own.
 var _night_shown := -1   # 0 day, 1 night, as last styled
 func refresh(m: Node) -> void:
-	var p: Player = m.player
+	var me: Player = m.player
+	var p: Player = m.hud_hero()
+	var watching := p != me
 	var t := int(m.elapsed)
 	var left: int = m.to_spawn + m.get_tree().get_nodes_in_group("enemies").size()
 	var wait := ceili(maxf(0.0, m.intermission))
@@ -319,10 +361,10 @@ func refresh(m: Node) -> void:
 	if int(m.is_night) != _night_shown:   # theme overrides re-layout the label: only on change
 		_night_shown = int(m.is_night)
 		_round_sub.add_theme_color_override("font_color", Color(0.62, 0.7, 1.0) if m.is_night else Color(0.8, 0.82, 0.85))
-	_coins.text = str(p.coins)
-	_kills.text = str(p.kills)
+	_coins.text = str(me.coins)
+	_kills.text = str(me.kills)
 	_level.text = str(p.level)
-	_hero_name.text = p.hero_name.to_upper()
+	_hero_name.text = ("WATCHING  " if watching else "") + p.hero_name.to_upper()
 	_hp.max_value = p.max_hp
 	_hp.value = maxf(0.0, p.hp)
 	_hp_text.text = "%d / %d" % [ceili(maxf(0.0, p.hp)), int(p.max_hp)]
@@ -340,12 +382,16 @@ func refresh(m: Node) -> void:
 	if p.rush_time > 0.0:
 		chips.append(["%s %.0fs" % [DungeonTheme.s("rush_name"), ceilf(p.rush_time)], DungeonTheme.c("rush")])
 	var s: Sanctum = m.scenery.sanctum
-	if s.player_inside():
+	if s.holds(p):
 		chips.append(["WARDED +%d/s" % int(Sanctum.WARD_REGEN), DungeonTheme.c("accent")])
 	if s.gate_down:
 		chips.append(["%s %d" % [Sanctum.gate_name().to_upper(), ceili(s.gate_hp)], Color(0.75, 0.72, 0.68)])
 	for extra in p.status_chips():
 		chips.append(extra)
+	if watching:   # you, while you watch: down, and how far along a revive is
+		var need: float = me.revive_need()
+		chips.append(["YOU: DOWN" if me.revive_progress <= 0.01 else "YOU: REVIVING %d%%" % roundi(100.0 * minf(me.revive_progress / need, 1.0)),
+			Color(1.0, 0.4, 0.4) if me.revive_progress <= 0.01 else Color(0.55, 1.0, 0.65)])
 	_set_chips(chips)
 	# boss
 	var b = m.boss
@@ -554,6 +600,11 @@ func quick_highlight(idx: int) -> void:
 
 func hide_quick() -> void:
 	quick.hide()
+
+## The strip's bottom line only (the altar strip's coin count, without redrawing the choices)
+func set_quick_hint(hint: String) -> void:
+	if _quick_hint.text != hint:
+		_quick_hint.text = hint
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not menu.visible or not (event is InputEventKey) or not event.pressed or event.echo:

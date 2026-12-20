@@ -19,6 +19,7 @@ const FULL := ["speed", "jump_speed", "max_jumps", "damage", "fire_delay", "proj
 	"coin_luck", "slide_cd_mult", "nova_every", "blossom", "pierce_bonus", "execute_bonus", "boss_dmg",
 	"lifesteal_chance", "chill_chance", "frenzy", "flat_armor", "second_wind", "drop_luck", "xp_mult",
 	"aura_dmg", "chain_every", "thorns", "dmg_taken", "regen", "heal_per_kill"]
+const REVIVE_STATS := ["revive_tier", "revive_progress"]   # sent with FAST: the revive ring over a downed hero
 const FULL_EVERY := 15     # snapshots
 const STATE_EVERY := 1.0 / 20.0   # joined: how often your hero's position goes to the host
 const PICKS := ["level", "milestone", "chest", "relic", "pouch", "blessing"]
@@ -124,7 +125,7 @@ func build_snapshot(_id: int) -> Array:
 		if not is_instance_valid(p):
 			continue
 		heroes.append([p.net_peer, p.hero_id, p.global_position, p.body.rotation.y,
-			p.net_anim if p.net_puppet else p.anim_now(), p.net_attacks, _stats(p, FAST), _stats(p, FULL) if full else null])
+			p.net_anim if p.net_puppet else p.anim_now(), p.net_attacks, _stats(p, FAST + REVIVE_STATS), _stats(p, FULL) if full else null])
 	var e_ids := PackedInt32Array()
 	var e_kinds := PackedStringArray()
 	var e_pos := PackedVector3Array()
@@ -230,7 +231,7 @@ func _apply_heroes(list: Array) -> void:
 			if p.model != null:
 				p.model.attack(p._period())
 		var hp_before: float = p.hp
-		_set_stats(p, FAST, h[6])
+		_set_stats(p, FAST + REVIVE_STATS, h[6])
 		if h[7] != null:
 			_set_stats(p, FULL, h[7])
 		if p == m.player and p.hp < hp_before - 0.01 and not p.is_dead:   # you got hit
