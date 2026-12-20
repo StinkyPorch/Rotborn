@@ -355,10 +355,10 @@ func _build_title() -> void:
 	buttons.add_theme_constant_override("separation", 8)
 	buttons.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	col.add_child(buttons)
-	_button(buttons, "Play  (%s)" % Heroes.data(Heroes.current())["name"], _on_play, title_panel)
+	# Play solo opens the hero screen (2026-12-20: it was a separate "Heroes" button): read about
+	# each hero, change their look, see your best with them, then start the run from there
+	_button(buttons, "Play solo", _open_heroes, title_panel)
 	_button(buttons, "Play together (online)", func(): _push(coop_panel))
-	_button(buttons, "Heroes", func():
-		_open_heroes())
 	upgrades_title_btn = _button(buttons, "Upgrades (%d spores)" % Meta.spores(), func():
 		_refresh_upgrades()
 		_push(upgrades_panel))
@@ -727,7 +727,7 @@ func _sync_settings() -> void:
 
 # ---------------- Heroes: pick, unlock, choose a model ----------------
 func _build_heroes() -> void:
-	var s := _screen("Choose your hero", true, 16)
+	var s := _screen("Play solo: choose your hero", true, 16)
 	heroes_panel = s[0]
 	var col: VBoxContainer = s[1]
 	hero_purse = Label.new()
@@ -775,10 +775,11 @@ func _build_heroes() -> void:
 	row.add_child(right)
 	hero_info = RichTextLabel.new()
 	hero_info.bbcode_enabled = true
-	hero_info.fit_content = true
-	hero_info.custom_minimum_size = Vector2(360, 330)
-	hero_info.add_theme_font_size_override("normal_font_size", 16)
-	hero_info.add_theme_font_size_override("bold_font_size", 17)
+	hero_info.fit_content = false   # fixed height, scrolls for the wordier heroes (fits 720p)
+	hero_info.scroll_active = true
+	hero_info.custom_minimum_size = Vector2(380, 380)
+	hero_info.add_theme_font_size_override("normal_font_size", 15)
+	hero_info.add_theme_font_size_override("bold_font_size", 16)
 	right.add_child(hero_info)
 	hero_action = Button.new()
 	hero_action.custom_minimum_size = Vector2(360, 48)
@@ -787,6 +788,9 @@ func _build_heroes() -> void:
 	_button(right, "Back", _back)
 
 func _open_heroes() -> void:
+	for l in heroes_panel.find_children("*", "Label", true, false):   # (the co-op lobby opens it too)
+		if l.text.ends_with("choose your hero"):
+			l.text = "Co-op: choose your hero" if Net.in_lobby else "Play solo: choose your hero"
 	hero_sel = Heroes.current()
 	_refresh_heroes()
 	_push(heroes_panel)
@@ -814,9 +818,13 @@ func _refresh_heroes() -> void:
 			_refresh_heroes())
 		hero_list.add_child(b)
 	hero_purse.text = "Coin purse: %d   (coins you still carry when a run ends are saved here)" % Heroes.coin_purse()
+	hero_purse.visible = not Heroes.ALL_FREE   # (only buys heroes, and they're all free)
 	var d: Dictionary = Heroes.data(hero_sel)
 	var c: String = d["color"].to_html(false)
-	var t := "[font_size=26][color=#%s][b]%s[/b][/color][/font_size]   [color=#9aa]%s[/color]\n\n" % [c, d["name"], d["role"]]
+	var t := "[font_size=26][color=#%s][b]%s[/b][/color][/font_size]   [color=#9aa]%s[/color]\n" % [c, d["name"], d["role"]]
+	var best := Heroes.best_run(hero_sel)   # your best with this hero, right under the name
+	t += ("[color=#%s]Your best:  %s[/color]\n\n" % [DungeonTheme.c("coin").to_html(false), HighScores.format(best)]) if not best.is_empty() \
+		else "[color=#9aa]No runs yet with %s[/color]\n\n" % d["name"]
 	t += "[b]Weapon: %s[/b]\n%s\n" % [d["weapon_name"], d["weapon_desc"]]
 	t += "[color=#aab]Range %d m   Damage %s   Every %.2fs[/color]\n\n" % [d["range"], Fx.dmg_text(d["damage"]), d["delay"]]
 	t += "[b]Health[/b] %d     [b]Speed[/b] %.1f\n\n" % [d["hp"], d["speed"]]

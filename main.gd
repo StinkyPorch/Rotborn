@@ -989,6 +989,8 @@ func _on_died() -> void:
 	var place := HighScores.submit({"round": round_num, "kills": player.kills, "level": player.level,
 		"time": t, "look": DungeonTheme.s("title")})
 	Heroes.record_run(round_num, player.kills, player.bosses_killed, player.coins)
+	Heroes.record_best(player.hero_id, {"round": round_num, "kills": player.kills, "level": player.level,
+		"time": t, "look": DungeonTheme.s("title")})   # this hero's best (shown on the Play solo screen)
 	var earned := Meta.reward(round_num, player.kills)
 	Meta.add_spores(earned)
 	_banner_local("", 0.0)

@@ -137,3 +137,6 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - Underground tunnels (tunnels.gd) replace the earth-mound "burrow" tunnels. One entrance hole near a side of the ground floor: a ramp down 5 m into a corridor that runs to a junction and splits into up to three branches, each coming back up its own exit hole by another side. Holes have a low rock rail round three sides (open where you walk in) and two big glowing mushrooms at the way in.
 - Enemies follow you down: they walk to the best hole and along the corridors (in a test 8 of 8 grunts reached a hero deep in a branch within 40 s). Flying bugs take the same route and stay in the tunnels.
 - No rain or spore drift falls into the tunnels. Things to check: camera in the 4 m corridors, is it too easy to hide down there, are the holes easy to find?
+
+## Play solo screen (2026-12-20)
+- The title's "Heroes" button is gone: "Play solo" opens the hero screen (abilities, stats, model options) and "Start run as ..." starts the run. Each hero shows your best run with them (heroes.gd best_run, saved when a run ends; earlier runs didn't record the hero, so everyone starts at "No runs yet").

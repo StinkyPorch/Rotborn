@@ -141,6 +141,19 @@ static func record_run(round_num: int, kills: int, bosses: int, coins_left: int)
 	c.set_value("stats", "purse", stat("purse") + coins_left)
 	_save()
 
+## Best run with each hero (2026-12-20, shown on the Play solo screen): round first, then
+## kills, then the quicker time (HighScores._better). Same fields as a high-score entry.
+static func best_run(id: String) -> Dictionary:
+	return _c().get_value("hero_best", id, {})
+
+static func record_best(id: String, run: Dictionary) -> bool:
+	var old := best_run(id)
+	if not old.is_empty() and not HighScores._better(run, old):
+		return false
+	_c().set_value("hero_best", id, run)
+	_save()
+	return true
+
 ## 2026-12-19: every hero is free to play. The unlock rules in ROSTER are kept (set this to
 ## false to bring them back).
 const ALL_FREE := true
