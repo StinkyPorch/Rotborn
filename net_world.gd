@@ -134,7 +134,7 @@ func build_snapshot(_id: int) -> Array:
 		if e.dead or e.net_puppet:
 			continue
 		e_ids.append(e.net_id)
-		e_kinds.append(e.kind)
+		e_kinds.append(e.kind if e.rank == 0 else "%s:%d" % [e.kind, e.rank])   # elites and mini bosses: "grunt:2"
 		e_pos.append(e.global_position)
 		e_num.append_array([e.rotation.y, e.hp, e.max_hp, e.speed])
 		e_atk.append(e.net_attacks)
@@ -263,7 +263,8 @@ func _apply_enemies(a: Array) -> void:
 		var hp := num[i * 4 + 1]
 		if e == null or not is_instance_valid(e):
 			e = Enemy.new()
-			e.kind = kinds[i]
+			e.kind = kinds[i].get_slice(":", 0)
+			e.rank = kinds[i].get_slice(":", 1).to_int() if kinds[i].contains(":") else 0
 			e.net_puppet = true
 			e.net_id = id
 			e.hp = hp

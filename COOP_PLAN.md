@@ -47,7 +47,7 @@ Done, with no networking. What changed:
 - `main.gd` keeps `players` (every hero) next to `player` (yours: camera, HUD, prompts, shop).
   `_add_hero` makes a hero; `_on_hero_down` ends the run only when every hero is down; anyone
   down gets back up at half health when the round is cleared. Enemy count and health scale with
-  the number of heroes (`TEAM_COUNT`, `TEAM_HP`). The ring's free unlock counts the whole team's kills.
+  the number of heroes (`TEAM_COUNT`, `TEAM_GAP`, `TEAM_DMG`: more enemies, faster spawns, harder hits; not more health). The ring's free unlock counts the whole team's kills.
 - `player.gd`: `is_local`, and the input fields `move_input`, `want_jump`, `want_slide`,
   `want_ability`. Your hero fills them from the keyboard/mouse/controller; another hero is
   driven by whoever fills them (a test bot now, the network in step 3). Only your hero owns

@@ -330,7 +330,7 @@ func refresh(m: Node) -> void:
 	_set_chips(chips)
 	# boss
 	var b = m.boss
-	var show_boss: bool = m.round_active and m.round_kind == "boss" and b != null and is_instance_valid(b) and not b.dead
+	var show_boss: bool = m.round_active and b != null and is_instance_valid(b) and not b.dead   # (a mini boss off a boss round has it too)
 	_boss_box.visible = show_boss
 	if show_boss:
 		_boss_name.text = m.boss_title.to_upper()

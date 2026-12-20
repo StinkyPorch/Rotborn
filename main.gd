@@ -10,6 +10,7 @@ const BOSS_HP_BASE := 80.0
 const BOSS_HP_PER_ROUND := 12.0
 const BOSS2_EVERY := 20         # every 20th round brings the second boss instead
 const BOSS2_HP_MULT := 1.25     # second boss has this much more health
+const BOSS2_SPEED := 3.4        # second boss walk speed (2026-12-20: was 2.3, far too slow; see enemy.gd BOSS2_*)
 const SPITTER_FROM := 3         # spitters join normal rounds from this round...
 const SPITTER_CHANCE := 0.2     # ...as this share of spawns
 const BLOATER_FROM := 6
@@ -17,6 +18,27 @@ const BLOATER_CHANCE := 0.12
 const BUG_FROM := 2             # flying bugs join normal rounds from this round...
 const BUG_CHANCE := 0.15        # ...as this share of spawns
 const SWARM_EVERY := 7          # every 7th round (unless it's a hound or boss round) is mostly bugs
+
+# Mini bosses (2026-12-20): every MINI_EVERY rounds, a big, named, glowing copy of a normal
+# kind with its own moves (enemy.gd MINI_*) and a rich drop. Those rounds are all hound or
+# boss rounds already: on hound rounds (5, 15, 25...) it leads the pack from the start; on
+# boss rounds (10, 20, 30...) it joins once the boss is down to MINI_AT_BOSS_HP of its health.
+const MINI_EVERY := 5
+const MINI_KINDS := ["hound", "grunt", "spitter"]   # in turn: round 5 hound, 10 grunt, 15 spitter, 20 hound...
+const MINI_HP_BASE := 30.0      # health (times the map's health scaling, like bosses)
+const MINI_HP_PER_ROUND := 6.0
+const MINI_DMG := 1.5           # hits this much harder than its kind
+const MINI_SPEED := {"hound": 0.8, "grunt": 1.15, "spitter": 1.1}   # times its kind's speed
+const MINI_AT_BOSS_HP := 0.5
+var _mini_pending := false
+
+# Elites (2026-12-20): from ELITE_FROM, some spawns come bigger with a gold outline
+const ELITE_FROM := 12
+const ELITE_CHANCE := 0.02      # share of spawns per round from ELITE_FROM (round 12: 2%, 20: 18%)...
+const ELITE_CHANCE_MAX := 0.35  # ...up to this
+const ELITE_HP := 2.0
+const ELITE_SPEED := 1.12
+const ELITE_DMG := 1.3
 
 # Day and night (seconds). Night: lights dim, fungus glows, enemies come faster, more bugs fly
 # and every enemy drops an extra coin. All of these numbers are first guesses.
@@ -40,6 +62,33 @@ const MAP_HP := 1.6                # per map reached: health x1.6
 const MAP_DMG := 1.35              # damage x1.35
 const MAP_SPEED := 1.1             # speed x1.1
 var map_tier := 0                  # maps passed this run
+
+# Late game (2026-12-20): past LATE_FROM the old caps stopped mattering and you could circle
+# and wait. Now it keeps climbing. Rounds up to LATE_FROM play as before. First guesses.
+const LATE_FROM := 15
+const LATE_HP := 0.03              # +3% health per round past LATE_FROM (on top of HP_PER_ROUND)
+const LATE_DMG := 0.025            # +2.5% damage per round past LATE_FROM
+const LATE_SPEED := 0.005          # the SPEED_ROUND_CAP rises 0.5% a round past LATE_FROM...
+const LATE_SPEED_MAX := 1.5        # ...up to +50%
+const LATE_KIND_SPEED := 0.03      # each kind's own top speed (m/s) rises this much a round...
+const LATE_KIND_SPEED_MAX := 1.0   # ...up to this much more
+const SPAWN_GAP_FLOOR := 0.6       # shortest gap between spawns (normal rounds)...
+const LATE_GAP := 0.012            # ...which shrinks this much a round past LATE_FROM...
+const SPAWN_GAP_LATE_MIN := 0.35   # ...down to this
+const LATE_MIX := 0.004            # spitter and bloater shares grow this much a round past LATE_FROM...
+const LATE_MIX_MAX := 0.1          # ...by at most this
+const LATE_HOUND_FROM := 21        # hounds join normal rounds from here...
+const LATE_HOUND := 0.01           # ...+1% of spawns a round...
+const LATE_HOUND_MAX := 0.15       # ...up to 15%
+const SPIT_LEAD := 0.035           # spitters aim ahead of you: +3.5% a round past LATE_FROM...
+const SPIT_LEAD_MAX := 0.7         # ...up to 70% of a perfect lead
+
+func _late_rounds() -> int:
+	return maxi(0, round_num - LATE_FROM)
+
+## A kind's top speed, raised slowly late in a run
+func _speed_cap(cap: float) -> float:
+	return cap + minf(LATE_KIND_SPEED * _late_rounds(), LATE_KIND_SPEED_MAX)
 var _markers: Array = []
 
 const ARENA := Scenery.ARENA
@@ -352,6 +401,7 @@ func _process(delta: float) -> void:
 		return
 	if not game_over:
 		elapsed += delta
+		Enemy.team_dmg = _team(TEAM_DMG)   # (heroes in the run right now: a joiner counts at once)
 		_update_day(delta)
 		_check_ledge()
 		banner_t -= delta
@@ -472,12 +522,16 @@ func _start_round() -> void:
 	else:
 		round_kind = "normal"
 	to_spawn = _round_count()
+	_round_team = _team(TEAM_COUNT)
 	spawn_cd = 1.0
 	round_active = true
+	_mini_pending = round_num % MINI_EVERY == 0
 	match round_kind:
 		"hounds":
 			Sfx.play("howl")
 			_banner("Round %d: %s!\nFast but fragile. Clear them for a treasure chest." % [round_num, DungeonTheme.s("hounds")], 3.5)
+			if _mini_pending:
+				_spawn_mini()
 		"boss":
 			Sfx.play("boss_roar")
 			for p in players:
@@ -500,6 +554,10 @@ func _start_round() -> void:
 
 func _update_round(delta: float) -> void:
 	var alive := get_tree().get_node_count_in_group("enemies")
+	var t: float = _team(TEAM_COUNT)
+	if t != _round_team:   # someone joined or left mid-round: the rest of the round follows
+		to_spawn = maxi(0, roundi(to_spawn * t / _round_team))
+		_round_team = t
 	spawn_cd -= delta
 	if to_spawn > 0 and spawn_cd <= 0.0 and alive < _alive_cap():
 		_spawn_enemy("hound" if round_kind == "hounds" else _pick_normal_kind())
@@ -508,8 +566,33 @@ func _update_round(delta: float) -> void:
 	if round_kind == "boss":
 		if boss == null or not is_instance_valid(boss) or boss.dead:
 			_round_clear()
+		elif _mini_pending and boss.hp < boss.max_hp * MINI_AT_BOSS_HP:
+			_spawn_mini()
 	elif to_spawn == 0 and alive == 0:
 		_round_clear()
+
+var _round_team := 1.0   # TEAM_COUNT when this round's count was set
+
+## The round's mini boss (MINI_EVERY). Off a boss round, it gets the boss health bar.
+func _spawn_mini() -> void:
+	_mini_pending = false
+	var mk: String = MINI_KINDS[(floori(float(round_num) / MINI_EVERY) - 1) % MINI_KINDS.size()]
+	var e := _spawn_enemy(mk, 2)
+	if e == null:
+		return
+	e.title = Enemy.MINI_NAMES.get(mk, "The Champion")
+	Sfx.play("boss_roar", -4.0, 1.3)
+	for p in players:
+		p.add_trauma(0.3)
+	if round_kind == "boss":
+		_banner("%s answers the call!\nA mini boss joins the fight." % e.title.to_upper(), 3.0)
+	else:
+		boss = e
+		boss_title = e.title
+		if round_kind == "hounds":
+			_banner("Round %d: %s, led by %s!\nKill it for a rich drop. Clear them all for a treasure chest." % [round_num, DungeonTheme.s("hounds"), e.title.to_upper()], 4.0)
+		else:
+			_banner("Round %d: %s!\nA mini boss. Kill it for a rich drop." % [round_num, e.title.to_upper()], 4.0)
 
 # Mix of enemies in normal rounds (and the grunts that come with a boss)
 func _pick_normal_kind() -> String:
@@ -518,9 +601,12 @@ func _pick_normal_kind() -> String:
 	var r := randf()
 	if round_num >= BUG_FROM and randf() < BUG_CHANCE * (NIGHT_BUG_MULT if is_night else 1.0):
 		return "bug"
-	if round_num >= BLOATER_FROM and r < BLOATER_CHANCE:
+	if round_num >= LATE_HOUND_FROM and randf() < minf(LATE_HOUND * (round_num - LATE_HOUND_FROM + 1), LATE_HOUND_MAX):
+		return "hound"   # late game: fast ones mixed in, so running in circles doesn't save you
+	var late_mix := minf(LATE_MIX * _late_rounds(), LATE_MIX_MAX)
+	if round_num >= BLOATER_FROM and r < BLOATER_CHANCE + late_mix:
 		return "bloater"
-	if round_num >= SPITTER_FROM and r < BLOATER_CHANCE + SPITTER_CHANCE:
+	if round_num >= SPITTER_FROM and r < BLOATER_CHANCE + SPITTER_CHANCE + late_mix * 2.0:
 		return "spitter"
 	return "grunt"
 
@@ -533,11 +619,13 @@ func _alive_cap() -> int:
 	return mini(int((6 + round_num * 2) * t), CROWD_CAP)   # Crowd: was mini(6 + round_num, 30)
 
 func _spawn_interval() -> float:
+	var g: float = _team(TEAM_GAP)
 	if round_kind == "hounds":
-		return 0.7
+		return 0.7 * g
 	if round_kind == "boss":
-		return 5.0
-	return maxf(0.6, 2.0 - round_num * 0.05) * (NIGHT_SPAWN_MULT if is_night else 1.0)
+		return 5.0 * g
+	var gap_floor := maxf(SPAWN_GAP_FLOOR - LATE_GAP * _late_rounds(), SPAWN_GAP_LATE_MIN)
+	return maxf(gap_floor, 2.0 - round_num * 0.05) * (NIGHT_SPAWN_MULT if is_night else 1.0) * g
 
 func _round_clear() -> void:
 	round_active = false
@@ -580,16 +668,21 @@ func _spot_is_clear(pos: Vector3, margin: float = 1.2) -> bool:
 ## x = health, y = speed, z = damage multipliers for an enemy spawned now
 func _difficulty(boss_kind: bool) -> Vector3:
 	var r := float(round_num)
-	var hp := (1.0 + HP_PER_ROUND * r) * pow(MAP_HP, map_tier)
+	var late := float(_late_rounds())
+	var hp := (1.0 + HP_PER_ROUND * r + LATE_HP * late) * pow(MAP_HP, map_tier)
 	if boss_kind:
 		hp = pow(MAP_HP, map_tier)   # boss health already grows per round (BOSS_HP_PER_ROUND)
-	var spd := minf(1.0 + SPEED_PER_ROUND * r, SPEED_ROUND_CAP) * pow(MAP_SPEED, map_tier)
-	var dmg := (1.0 + DMG_PER_ROUND * r) * pow(MAP_DMG, map_tier)
-	return Vector3(hp * _team(TEAM_HP), spd, dmg)
+	var spd_cap := minf(SPEED_ROUND_CAP + LATE_SPEED * late, LATE_SPEED_MAX)
+	var spd := minf(1.0 + SPEED_PER_ROUND * r, spd_cap) * pow(MAP_SPEED, map_tier)
+	var dmg := (1.0 + DMG_PER_ROUND * r + LATE_DMG * late) * pow(MAP_DMG, map_tier)
+	return Vector3(hp, spd, dmg)
 
-# Co-op: more heroes, more and tougher enemies. Index = heroes in the run - 1. First guesses.
-const TEAM_COUNT := [1.0, 1.6, 2.1, 2.6]   # enemies per round and alive at once
-const TEAM_HP := [1.0, 1.3, 1.45, 1.6]     # enemy health (bosses too)
+# Co-op: more heroes, more enemies that hit harder (2026-12-20: health no longer scales with
+# the team). Index = heroes in the run - 1, read when used, so a player who joins mid-run
+# counts from then on. Solo is 1.0 everywhere. First guesses.
+const TEAM_COUNT := [1.0, 1.7, 2.3, 2.9]   # enemies per round and alive at once (was 1.6, 2.1, 2.6)
+const TEAM_GAP := [1.0, 0.85, 0.75, 0.68]  # gap between spawns (smaller = faster)
+const TEAM_DMG := [1.0, 1.2, 1.35, 1.5]    # enemy damage (bosses too), as they hit (enemy.gd team_dmg)
 func _team(table: Array) -> float:
 	return table[clampi(players.size(), 1, table.size()) - 1]
 
@@ -600,10 +693,11 @@ func _clear_of_heroes(pos: Vector3, dist: float) -> bool:
 			return false
 	return true
 
-func _spawn_enemy(kind: String) -> Enemy:
+## rank: 0 a normal spawn (may come as an elite late on), 2 a mini boss (_spawn_mini)
+func _spawn_enemy(kind: String, rank: int = 0) -> Enemy:
 	var pos := Vector3.ZERO
 	var ok := false
-	var big := kind == "boss" or kind == "boss2"
+	var big := kind == "boss" or kind == "boss2" or rank == 2
 	var dist_min := 18.0 if big else 22.0
 	# Once the upper ring is open, about a third of the small fry come in up there
 	var on_ring: bool = not big and Ledge.current != null and Ledge.current.unlocked and randf() < 0.33
@@ -640,32 +734,43 @@ func _spawn_enemy(kind: String) -> Enemy:
 	var e := Enemy.new()
 	e.kind = kind
 	e.target = Player.nearest_living(get_tree(), pos)
-	match kind:
+	match kind:   # (top speeds rise slowly late in a run: _speed_cap)
 		"hound":
 			e.hp = 1.0 + round_num * 0.15
-			e.speed = minf(7.5 + round_num * 0.1, 10.0)
+			e.speed = minf(7.5 + round_num * 0.1, _speed_cap(10.0))
 		"boss":
 			e.hp = BOSS_HP_BASE + BOSS_HP_PER_ROUND * round_num
 			e.speed = 2.8
 		"boss2":
 			e.hp = (BOSS_HP_BASE + BOSS_HP_PER_ROUND * round_num) * BOSS2_HP_MULT
-			e.speed = 2.3
+			e.speed = BOSS2_SPEED
 		"spitter":
 			e.hp = 2.0 + round_num * 0.35
-			e.speed = minf(3.2 + round_num * 0.08, 5.0)
+			e.speed = minf(3.2 + round_num * 0.08, _speed_cap(5.0))
+			e.lead = clampf(SPIT_LEAD * _late_rounds(), 0.0, SPIT_LEAD_MAX)
 		"bloater":
 			e.hp = 5.0 + round_num * 0.6
-			e.speed = minf(2.4 + round_num * 0.05, 3.5)
+			e.speed = minf(2.4 + round_num * 0.05, _speed_cap(3.5))
 		"bug":
 			e.hp = 1.5 + round_num * 0.25
-			e.speed = minf(4.8 + round_num * 0.07, 6.8)   # (2026-12-19: was 5.5 + 0.08 a round, up to 8)
+			e.speed = minf(4.8 + round_num * 0.07, _speed_cap(6.8))   # (2026-12-19: was 5.5 + 0.08 a round, up to 8)
 		_:
 			e.hp = 3.0 + round_num * 0.5
-			e.speed = minf(3.0 + round_num * 0.12, 6.0)
+			e.speed = minf(3.0 + round_num * 0.12, _speed_cap(6.0))
 	var dif := _difficulty(big)
 	e.hp *= dif.x
 	e.speed *= dif.y
 	e.power = dif.z
+	if rank == 2:   # mini boss: its own health, a little faster or slower, harder hits
+		e.rank = 2
+		e.hp = (MINI_HP_BASE + MINI_HP_PER_ROUND * round_num) * dif.x
+		e.speed *= float(MINI_SPEED.get(kind, 1.0))
+		e.power *= MINI_DMG
+	elif not big and round_num >= ELITE_FROM and randf() < minf(ELITE_CHANCE * (round_num - ELITE_FROM + 1), ELITE_CHANCE_MAX):
+		e.rank = 1
+		e.hp *= ELITE_HP
+		e.speed *= ELITE_SPEED
+		e.power *= ELITE_DMG
 	add_child(e)
 	if kind == "bug":
 		pos.y = Enemy.BUG_ALT + randf_range(0.0, 1.5)
