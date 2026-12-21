@@ -326,6 +326,7 @@ func _build_title() -> void:
 	# mushrooms sprouting from its letters, spores dripping off
 	var t: Control = FUNGAL_UI.new()
 	t.mode = "logo"
+	t.logo_style = "toadstool"   # fly-agaric letters, the T (and O's) as mushrooms (fungal_ui.gd)
 	t.text = TITLE
 	t.font_size = 92
 	col.add_child(t)
