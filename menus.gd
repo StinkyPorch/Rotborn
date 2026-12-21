@@ -275,6 +275,12 @@ func _build_title() -> void:
 		bar.custom_minimum_size = Vector2(0, 54)
 		if not top:
 			bar.offset_top = -54
+	var hang: Control = FUNGAL_UI.new()   # vines hanging from the top bar (fungal_ui.gd)
+	hang.mode = "hang"
+	title_panel.add_child(hang)
+	hang.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	hang.offset_top = 52
+	hang.offset_bottom = 160
 
 	var spores := CPUParticles2D.new()   # slow glowing motes drifting up the screen
 	spores.amount = 60
@@ -316,23 +322,14 @@ func _build_title() -> void:
 	col.minimum_size_changed.connect(_fit_title)
 
 	var accent: Color = Color(0.56, 0.8, 0.36).lightened(0.25)   # mossy green (2026-12-21)
-	var t := Label.new()
+	# (2026-12-21) the logo is drawn by fungal_ui.gd: moss-green word, vines growing across it,
+	# mushrooms sprouting from its letters, spores dripping off
+	var t: Control = FUNGAL_UI.new()
+	t.mode = "logo"
 	t.text = TITLE
-	t.add_theme_font_size_override("font_size", 92)
-	t.add_theme_color_override("font_color", accent)
-	t.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	t.add_theme_constant_override("outline_size", 16)
-	t.add_theme_color_override("font_shadow_color", Color(accent.r, accent.g, accent.b, 0.55))
-	t.add_theme_constant_override("shadow_offset_x", 0)
-	t.add_theme_constant_override("shadow_offset_y", 0)
-	t.add_theme_constant_override("shadow_outline_size", 34)
+	t.font_size = 92
 	col.add_child(t)
-	_title_logo = t
-	var rule := ColorRect.new()   # thin accent line under the logo
-	rule.color = Color(accent.r, accent.g, accent.b, 0.8)
-	rule.custom_minimum_size = Vector2(380, 3)
-	rule.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	col.add_child(rule)
+	_title_logo = null
 	var sub := Label.new()
 	sub.text = "Survive the rounds. %s awaits." % DungeonTheme.s("boss")
 	sub.add_theme_font_size_override("font_size", 22)
@@ -351,10 +348,18 @@ func _build_title() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 16)
 	col.add_child(gap)
+	var row := HBoxContainer.new()   # a vine runs down beside the buttons (fungal_ui.gd "rail")
+	row.add_theme_constant_override("separation", 6)
+	row.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	col.add_child(row)
+	var rail: Control = FUNGAL_UI.new()
+	rail.mode = "rail"
+	rail.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_child(rail)
 	var buttons := VBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)
 	buttons.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	col.add_child(buttons)
+	row.add_child(buttons)
 	# Play solo opens the hero screen (2026-12-20: it was a separate "Heroes" button): read about
 	# each hero, change their look, see your best with them, then start the run from there
 	_button(buttons, "Play solo", _open_heroes, title_panel)
@@ -362,13 +367,16 @@ func _build_title() -> void:
 	upgrades_title_btn = _button(buttons, "Upgrades (%d spores)" % Meta.spores(), func():
 		_refresh_upgrades()
 		_push(upgrades_panel))
-	_button(buttons, "Dungeon: %s" % DungeonTheme.s("title"), _on_cycle_look)
+	# (2026-12-21: no Dungeon picker any more: every run starts in the Fungal Caverns and the map
+	# changes as you go, every 20 rounds)
 	_button(buttons, "Settings", func(): _push(settings_panel))
 	_button(buttons, "Controls", func(): _push(controls_panel))
 	_button(buttons, "Testing tools", func(): main.dev.open(true))   # dev_tools.gd (F1 or ` in a run)
 	_button(buttons, "Quit", get_tree().quit)
-	for b in buttons.get_children():   # buttons nudge right when hovered or focused
+	rail.buttons = buttons.get_children()
+	for b in buttons.get_children():   # mossy panels, and they nudge right when hovered or focused
 		var btn: Button = b
+		_moss_button(btn)
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.mouse_entered.connect(func(): _nudge(btn, true))
 		btn.mouse_exited.connect(func(): _nudge(btn, false))
@@ -396,6 +404,32 @@ func _fit_title() -> void:
 	_title_col.scale = Vector2(k, k)
 	var left := clampf(view.x * 0.08, 24.0, 110.0)
 	_title_col.position = Vector2(left, maxf(bars + 12.0, (view.y - need.y * k) * 0.5))
+
+const FUNGAL_UI := preload("res://fungal_ui.gd")
+
+## Title buttons: dark bark-green panels with a moss edge on the left that brightens and
+## thickens when hovered or focused
+func _moss_button(b: Button) -> void:
+	var moss := Color(0.56, 0.8, 0.36)
+	var mk := func(bg: Color, edge: Color, left: int) -> StyleBoxFlat:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = bg
+		sb.border_color = edge
+		sb.border_width_left = left
+		sb.border_width_bottom = 1
+		sb.set_corner_radius_all(3)
+		sb.corner_radius_top_left = 0
+		sb.corner_radius_bottom_left = 0
+		sb.content_margin_left = 14 + left
+		sb.content_margin_right = 14
+		return sb
+	b.add_theme_stylebox_override("normal", mk.call(Color(0.04, 0.07, 0.035, 0.78), Color(moss, 0.45), 3))
+	b.add_theme_stylebox_override("hover", mk.call(Color(0.08, 0.15, 0.06, 0.92), moss, 6))
+	b.add_theme_stylebox_override("focus", mk.call(Color(0.08, 0.15, 0.06, 0.92), moss.lightened(0.25), 6))
+	b.add_theme_stylebox_override("pressed", mk.call(Color(0.12, 0.22, 0.08, 0.95), moss.lightened(0.4), 6))
+	b.add_theme_color_override("font_color", Color(0.88, 0.92, 0.82))
+	b.add_theme_color_override("font_hover_color", moss.lightened(0.5))
+	b.add_theme_color_override("font_focus_color", moss.lightened(0.5))
 
 func _nudge(b: Button, on: bool) -> void:
 	var tw := b.create_tween()
@@ -457,7 +491,7 @@ func _title_tick(delta: float) -> void:
 	_title_cam.look_at(focus + left * 1.7 + Vector3(0, 0.6, 0), Vector3.UP)
 	_title_cam.fov = 46.0 + 2.0 * sin(_title_t * 0.17)
 	_stage_tick(delta)
-	if _title_logo != null:   # logo glow breathes
+	if _title_logo != null and is_instance_valid(_title_logo):   # (the fungal logo breathes by itself now)
 		var k := 0.5 + 0.5 * sin(_title_t * 1.6)
 		var c: Color = _title_logo.get_theme_color("font_shadow_color")
 		c.a = 0.3 + 0.45 * k
@@ -795,27 +829,93 @@ func _build_controls() -> void:
 	var s := _screen("Controls")
 	controls_panel = s[0]
 	var col: VBoxContainer = s[1]
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 32)
-	grid.add_theme_constant_override("v_separation", 6)
-	col.add_child(grid)
-	var rows := [
-		["", "Keyboard and mouse", "Controller"],
-		["Move", "W A S D", "Left stick or d-pad"], ["Camera", "Mouse or arrow keys", "Right stick"], ["Jump (twice)", "Space", "A"],
-		["Slide, or dash in mid air", "Shift, Ctrl or C", "B or RB"], ["Fire", "Automatic", "Automatic"], ["Hero ability", "Q", "Y or RT"],
-		["Pick upgrade card", "1, 2, 3 or click", "D-pad and A"], ["Use altar / sealed room / ledge", "E", "X"], ["Pause menu", "Esc", "Start"],
-		["Back in menus", "Esc", "B"], ["Toggle music", "M", ""], ["Toggle heavy effects", "F", ""],
-		["Restart after death", "R", "Start or Back"],
-	]
-	for r in rows:
-		for i in 3:
-			var a := Label.new()
-			a.text = r[i]
-			if i == 0 or r[0] == "":
-				a.add_theme_color_override("font_color", Color(0.75, 0.72, 0.66))
-			grid.add_child(a)
+	col.add_child(_controls_reference())
 	_button(col, "Back", _back, controls_panel)
+
+# (2026-12-21 cleanup) the controls as three short groups, keys drawn as keycaps, keyboard and
+# controller side by side. Used by the Controls screen and the Settings > Controls tab.
+const CONTROL_GROUPS := [
+	["Moving", [
+		["Move", ["W", "A", "S", "D"], ["L stick"]],
+		["Look", ["Mouse", "Arrows"], ["R stick"]],
+		["Jump (twice)", ["Space"], ["A"]],
+		["Slide / air dash", ["Shift", "Ctrl", "C"], ["B", "RB"]]]],
+	["Fighting", [
+		["Fire", ["Auto"], ["Auto"]],
+		["Hero ability", ["Q"], ["Y", "RT"]],
+		["Use altar, room, ledge", ["E"], ["X"]],
+		["Pick upgrade", ["1", "2", "3"], ["D-pad", "A"]]]],
+	["Menus and other", [
+		["Pause", ["Esc"], ["Start"]],
+		["Back (in menus)", ["Esc"], ["B"]],
+		["Restart after death", ["R"], ["Start", "Back"]],
+		["Music on / off", ["M"], []],
+		["Heavy effects on / off", ["F"], []],
+		["Fullscreen", ["F11"], []]]],
+]
+const KEY_MOSS := Color(0.56, 0.8, 0.36)
+
+func _controls_reference() -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	var head := HBoxContainer.new()
+	head.add_child(_ctrl_cell("", 220, Color.WHITE))
+	head.add_child(_ctrl_cell("KEYBOARD", 200, KEY_MOSS.lightened(0.2), 13))
+	head.add_child(_ctrl_cell("CONTROLLER", 170, KEY_MOSS.lightened(0.2), 13))
+	box.add_child(head)
+	for g in CONTROL_GROUPS:
+		var title := Label.new()
+		title.text = g[0].to_upper()
+		title.add_theme_font_size_override("font_size", 13)
+		title.add_theme_color_override("font_color", Color(0.95, 0.8, 0.45))
+		title.custom_minimum_size = Vector2(0, 26)
+		title.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		box.add_child(title)
+		for r in g[1]:
+			var row := HBoxContainer.new()
+			row.add_child(_ctrl_cell(r[0], 220, Color(0.9, 0.92, 0.86), 15))
+			row.add_child(_keycaps(r[1], 200))
+			row.add_child(_keycaps(r[2], 170))
+			box.add_child(row)
+	return box
+
+func _ctrl_cell(text: String, w: float, col: Color, size: int = 16) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.custom_minimum_size = Vector2(w, 0)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return l
+
+func _keycaps(keys: Array, w: float) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.custom_minimum_size = Vector2(w, 24)
+	h.add_theme_constant_override("separation", 4)
+	if keys.is_empty():
+		var dash := _ctrl_cell("-", 20, Color(0.5, 0.52, 0.48))
+		h.add_child(dash)
+		return h
+	for k in keys:
+		var pc := PanelContainer.new()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.06, 0.1, 0.05, 0.95)
+		sb.border_color = Color(KEY_MOSS, 0.7)
+		sb.set_border_width_all(1)
+		sb.border_width_bottom = 3   # a little depth, like a key
+		sb.set_corner_radius_all(4)
+		sb.content_margin_left = 7
+		sb.content_margin_right = 7
+		sb.content_margin_top = 0
+		sb.content_margin_bottom = 0
+		pc.add_theme_stylebox_override("panel", sb)
+		var l := Label.new()
+		l.text = k
+		l.add_theme_font_size_override("font_size", 13)
+		l.add_theme_color_override("font_color", Color(0.92, 0.96, 0.86))
+		pc.add_child(l)
+		h.add_child(pc)
+	return h
 
 func _build_settings() -> void:
 	var s := _screen("Settings", true, 16)
@@ -880,6 +980,13 @@ func _build_settings() -> void:
 	grid = _settings_page(holder, tabs, "Controls")
 	_slider(grid, "Mouse sensitivity", "mouse_sens", Settings.MOUSE_SENS_MIN, Settings.MOUSE_SENS_MAX, 0.05,
 		func(v: float) -> String: return "%.2fx" % v)
+	var ref := ScrollContainer.new()   # the full list of controls under the slider (scrolls if short on room)
+	ref.custom_minimum_size = Vector2(620, 330)
+	ref.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ref.add_child(_controls_reference())
+	ref.visible = false
+	holder.add_child(ref)
+	_settings_extra["Controls"] = ref
 	_show_settings_tab("Display")
 
 	var note := Label.new()
@@ -909,11 +1016,14 @@ func _settings_page(holder: Container, tabs: HBoxContainer, name: String) -> Gri
 	_settings_tabs[name] = [b, grid]
 	return grid
 
+var _settings_extra := {}   # name -> another Control shown with that tab
 func _show_settings_tab(name: String) -> void:
 	for n in _settings_tabs:
 		var on: bool = n == name
 		(_settings_tabs[n][0] as Button).set_pressed_no_signal(on)
 		(_settings_tabs[n][1] as GridContainer).visible = on
+		if _settings_extra.has(n):
+			(_settings_extra[n] as Control).visible = on
 
 func _section(grid: GridContainer, text: String) -> void:
 	var l := Label.new()

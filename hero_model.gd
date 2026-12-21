@@ -183,6 +183,7 @@ func _tint_mannequin() -> void:
 			mi.set_surface_override_material(i, _mannequin_mats[1] if joints else _mannequin_mats[0])
 
 ## Scale to HEIGHT and turn the model so it faces +Z (the direction player.gd moves "forward")
+const FOOT_LIFT := 0.05   # (2026-12-21) the idle pose puts the feet ~3 cm under the floor and the soles lower: boots sank in
 func _fit_and_face(height: float = HEIGHT) -> void:
 	var head := _bone_pos(["Head", "head"])
 	var toe := _bone_pos(["ball_l", "toes.l", "toe.l"])
@@ -205,6 +206,7 @@ func _fit_and_face(height: float = HEIGHT) -> void:
 		fwd.y = 0.0
 		if fwd.length() > 0.0001:
 			_root.rotation.y = atan2(fwd.x, fwd.z) * -1.0   # turn toes onto +Z
+	_root.position.y += FOOT_LIFT
 
 ## A bone's rest position in the model root's space (before our scaling), or INF
 func _bone_pos(candidates: Array) -> Vector3:
