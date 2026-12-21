@@ -161,8 +161,9 @@ func _ready() -> void:
 	dev.main = self
 	if not joined:
 		dev.before_build()   # test setup: starting round and map (dev_tools.gd)
-	for id in MeshyRig.SPECS:   # rig the Meshy enemy models now rather than mid-fight
-		MeshyRig.prewarm(id)
+	for id in MeshyRig.SPECS:   # rig the Meshy enemy models now rather than mid-fight (only if one is in use)
+		if id in [EnemySkins.choice("grunt"), EnemySkins.choice("boss")]:
+			MeshyRig.prewarm(id)
 	randomize()
 	map_seed = int(Net.welcome["seed"]) if joined else randi()
 	_setup_input()

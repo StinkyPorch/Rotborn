@@ -193,3 +193,4 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - HUD is mossy green (every theme); menus too.
 - Title: the hero stands in a glowing rune circle in a pillared hall under a grand arch with banners and braziers, three other heroes posed round it, spores drifting in a light shaft; the camera drifts in front.
 - Known: the Meshy miner (grunt) and fungal giant (boss) models are broken in the files themselves (holes) - they need re-exporting.
+- (later) Default grunt is now the Sporebound and default boss the Mushroom King; the broken Meshy miner and giant are last in the lists (enemy_skins.gd) and no longer prewarmed.

@@ -11,11 +11,13 @@ const DIR := "res://models/monsters/"
 
 ## kind -> ordered options. Each: [id, label, file ("" = built in code), height in meters]
 const OPTIONS := {
-	"grunt": [["miner", "Fungal miner (Meshy)", "@meshy:miner", 1.85],
-		["sporebound", "Sporebound (fungus-eaten human)", "@sporebound", 1.85],
+	# (2026-12-21) the Meshy miner and giant are last: their files were cut down so far they're
+	# full of holes. Move them back to the front once they're re-exported (models/meshy/).
+	"grunt": [["sporebound", "Sporebound (fungus-eaten human)", "@sporebound", 1.85],
 		["classic", "Shroomkin (classic shapes)", "", 0.0],
 		["mushnub", "Mushnub (cartoon)", "Mushnub", 1.5],
-		["mushnub_evolved", "Fanged Mushnub (cartoon)", "Mushnub_Evolved", 1.7]],
+		["mushnub_evolved", "Fanged Mushnub (cartoon)", "Mushnub_Evolved", 1.7],
+		["miner", "Fungal miner (Meshy)", "@meshy:miner", 1.85]],
 	"hound": [["wolf", "Cave wolf", "Wolf", 1.15],
 		["fox", "Cave fox", "Fox", 1.0],
 		["classic", "Crawler (classic shapes)", "", 0.0]],
@@ -29,10 +31,10 @@ const OPTIONS := {
 		["glub", "Glub (winged, cartoon)", "Glub", 1.0],
 		["demon", "Imp bat (cartoon)", "Demon", 0.8],
 		["skull", "Ghost skull", "Ghost_Skull", 1.0]],
-	"boss": [["giant", "Fungal giant (Meshy)", "@meshy:giant", 5.6],
-		["mushroom_king", "Mushroom King (cartoon)", "Mushroom_King", 5.6],
+	"boss": [["mushroom_king", "Mushroom King (cartoon)", "Mushroom_King", 5.6],
 		["classic", "Spore Matriarch (classic shapes)", "", 0.0],
-		["yeti", "Cave yeti (cartoon)", "Yeti", 5.2]],
+		["yeti", "Cave yeti (cartoon)", "Yeti", 5.2],
+		["giant", "Fungal giant (Meshy)", "@meshy:giant", 5.6]],
 	"boss2": [["orc", "Warden brute (cartoon)", "Orc", 5.6],
 		["classic", "Crystal golem (classic shapes)", "", 0.0]],
 }
