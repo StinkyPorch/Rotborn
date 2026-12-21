@@ -273,6 +273,8 @@ func net_welcome_data(_id: int) -> Dictionary:
 func start_net() -> void:
 	if net_world != null or not Net.online():
 		return
+	for h in players:   # co-op: everyone at base power (meta.gd apply)
+		Meta.remove(h)
 	player.net_peer = Net.my_id()
 	player.player_name = Net.my_name()   # (shown over your hero on the others' screens)
 	player.sim_combat = not Net.is_client()

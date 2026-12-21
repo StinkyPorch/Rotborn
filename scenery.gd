@@ -697,31 +697,233 @@ func _ruin_altar(pos: Vector3) -> void:
 # light over it, so you can always see where the altar is. The shop works at its foot (main.gd
 # ALTAR_RANGE). Not climbable: enemies can't follow you up, so it would be a safe perch.
 const TOWER_H := 13.0
+## Altar look (2026-12-21 prototypes): "classic" (stone tower, three roof mushrooms),
+## "rootbound", "lantern" or "heart". See _altar_* below.
+var altar_look := "heart"
 const BEACON := Color(1.0, 0.6, 0.22)
-const TOWER_STEPS := 15
-## One walkable shelf-fungus step on the watchtower, at local position c, facing out at angle a
-func _tower_shelf(t: Node3D, c: Vector3, a: float, col: Color, glow: Color) -> void:
-	var lean := Vector3(1.15, 0.4, 0.95)
-	var yaw := -a + PI * 0.5
-	var cap := Gfx.part(Gfx.sphere(1.0), col, c + Vector3(0, -0.42, 0), false, 0.25, 0.75)   # (top flush with where you stand: feet clipped in before)
-	cap.scale = lean
-	cap.rotation.y = yaw
+# ---- Altar look prototypes (2026-12-21): same stone tower, more fungus, much more glow ----
+const ALTAR_BARK := Color(0.32, 0.22, 0.15)
+const ALTAR_STALK := Color(0.88, 0.84, 0.74)
+
+## The tower's outer radius at height y
+func _tower_r(y: float) -> float:
+	return lerpf(2.7, 2.2, clampf((y - 0.8) / TOWER_H, 0.0, 1.0))
+
+## A cylinder from a to b
+func _seg(parent: Node3D, a: Vector3, b: Vector3, r: float, col: Color, glow: bool = false) -> MeshInstance3D:
+	var d := b - a
+	var m := Gfx.part(Gfx.cyl(r, d.length() + r * 0.5), col, (a + b) * 0.5, glow)
+	if d.length() > 0.001 and absf(d.normalized().dot(Vector3.UP)) < 0.999:
+		m.basis = Basis(Quaternion(Vector3.UP, d.normalized()))
+	parent.add_child(m)
+	return m
+
+## A soft additive glow (billboard sprite: not a mesh, so the map merge leaves it alone)
+func _halo(parent: Node3D, pos: Vector3, radius: float, col: Color, strength: float = 0.5) -> void:
+	var sp := Sprite3D.new()
+	sp.texture = Gfx.dot_texture()
+	sp.pixel_size = radius * 2.0 / 32.0
+	sp.position = pos
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.albedo_texture = Gfx.dot_texture()
+	m.albedo_color = Color(col, strength)
+	m.no_depth_test = false
+	sp.material_override = m
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(sp)
+
+## A light that slowly breathes between lo and hi energy
+func _breathing_light(parent: Node3D, pos: Vector3, col: Color, lo: float, hi: float, rng: float, secs: float = 2.6) -> void:
+	var l := _omni(parent, pos, col, lo, rng)
+	var tw := l.create_tween().set_loops()
+	tw.tween_property(l, "light_energy", hi, secs).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(l, "light_energy", lo, secs).set_trans(Tween.TRANS_SINE)
+
+## A glowing mushroom on the floor: pale stalk, glowing cap with a halo
+func _glow_shroom(parent: Node3D, pos: Vector3, h: float, r: float, col: Color) -> void:
+	_seg(parent, pos, pos + Vector3(randf_range(-0.15, 0.15), h, randf_range(-0.15, 0.15)), r * 0.22, ALTAR_STALK)
+	var c := pos + Vector3(0, h, 0)
+	var cap := Gfx.part(Gfx.sphere(1.0), col, c, true)
+	cap.scale = Vector3(r, r * 0.55, r)
+	parent.add_child(cap)
+	var gill := Gfx.part(Gfx.cyl(r * 0.9, 0.04), col.lightened(0.4), c + Vector3(0, -0.06, 0), true)
+	parent.add_child(gill)
+	_halo(parent, c, r * 2.6, col, 0.35)
+
+## Glowing cracks zigzagging up the stone
+func _glow_cracks(t: Node3D, count: int, col: Color, col2: Color) -> void:
+	for k in count:
+		var a := k * TAU / count + randf_range(-0.2, 0.2)
+		var y := randf_range(1.0, 2.0)
+		var side := 1.0
+		while y < TOWER_H - 0.3:
+			var len := randf_range(0.6, 1.3)
+			var aa := a + randf_range(-0.05, 0.05)
+			var r := _tower_r(y) + 0.02
+			var c := col if randf() < 0.7 else col2
+			var v := Gfx.part(Gfx.box(Vector3(0.08, len, 0.05)), c, Vector3(cos(aa) * r, y + len * 0.5, sin(aa) * r), true)
+			v.rotation = Vector3(0, -aa + PI * 0.5, side * randf_range(0.25, 0.55))
+			t.add_child(v)
+			a += side * 0.05
+			side = -side
+			y += len * 0.85
+			if randf() < 0.15:   # a short branch
+				var b := Gfx.part(Gfx.box(Vector3(0.05, 0.5, 0.04)), c, Vector3(cos(aa + 0.08) * r, y, sin(aa + 0.08) * r), true)
+				b.rotation = Vector3(0, -aa + PI * 0.5, -side * 1.0)
+				t.add_child(b)
+
+## "rootbound": three huge glowing-veined roots coil up the tower from the floor and burst into
+## a crown of glowing mushrooms; glowing shelf fungus grows on the roots; a spore pool at the foot.
+func _altar_rootbound(t: Node3D, ty: float, glow: Color) -> void:
+	var glow2 := Color(0.75, 0.35, 1.0) if glow.b < 0.95 else Color(0.3, 0.95, 0.9)
+	for root in 3:
+		var a0 := root * TAU / 3.0 + 0.5
+		var pts: Array[Vector3] = []
+		for i in 4:   # spreading over the floor
+			var rr := 6.2 - i * 0.9
+			pts.append(Vector3(cos(a0 - 0.5 + i * 0.12) * rr, 0.15 + i * 0.12, sin(a0 - 0.5 + i * 0.12) * rr))
+		var n := 26
+		for i in n:   # then coiling up
+			var y := 0.9 + i * (ty - 0.6) / n
+			var a := a0 + i * 0.32
+			var rr := _tower_r(y) + 0.3
+			pts.append(Vector3(cos(a) * rr, y, sin(a) * rr))
+		for i in pts.size() - 1:
+			var thick := lerpf(0.42, 0.16, float(i) / pts.size())
+			_seg(t, pts[i], pts[i + 1], thick, ALTAR_BARK.lerp(Color(0.2, 0.3, 0.15), randf() * 0.3))
+			if i % 2 == 0:   # glowing vein along the root's top
+				_seg(t, pts[i] + Vector3(0, thick * 0.85, 0), pts[i + 1] + Vector3(0, thick * 0.85, 0), 0.05, glow, true)
+			if i % 5 == 3:   # a glowing nodule
+				var nod := Gfx.part(Gfx.sphere(thick * 0.75), glow2, pts[i] + Vector3(0, thick * 0.4, 0), true)
+				t.add_child(nod)
+				_halo(t, nod.position, 1.1, glow2, 0.4)
+			if i % 6 == 4 and i > 4:   # glowing shelf fungus on the root
+				var out := Vector3(pts[i].x, 0, pts[i].z).normalized()
+				var sh := Gfx.part(Gfx.sphere(1.0), Color(0.85, 0.55, 0.3), pts[i] + out * 0.45, false)
+				sh.scale = Vector3(0.7, 0.16, 0.7)
+				t.add_child(sh)
+				var g := Gfx.part(Gfx.sphere(1.0), glow, pts[i] + out * 0.45 + Vector3(0, -0.07, 0), true)
+				g.scale = Vector3(0.62, 0.1, 0.62)
+				t.add_child(g)
+		_glow_shroom(t, pts[0] + Vector3(0, 0.1, 0), 0.9, 0.45, glow2)   # root tip
+	# the crown: glowing mushrooms bursting out of the roof
+	_glow_shroom(t, Vector3(0, ty + 0.3, 0), 4.0, 2.2, glow)
+	_glow_shroom(t, Vector3(1.6, ty + 0.3, 0.6), 2.2, 1.1, glow2)
+	_glow_shroom(t, Vector3(-1.4, ty + 0.3, -1.0), 1.6, 0.9, glow.lerp(glow2, 0.5))
+	_glow_shroom(t, Vector3(-0.6, ty + 0.3, 1.7), 2.8, 1.0, glow)
+	# spore pool round the plinth
+	var pool := TorusMesh.new()
+	pool.inner_radius = 3.5
+	pool.outer_radius = 4.3
+	pool.rings = 24
+	pool.ring_segments = 6
+	var pm := Gfx.part(pool, glow.darkened(0.2), Vector3(0, 0.02, 0), true)
+	pm.scale.y = 0.08
+	t.add_child(pm)
+	_breathing_light(t, Vector3(0, 1.2, 0), glow, 1.2, 2.4, 9.0)
+	_breathing_light(t, Vector3(0, ty + 3.0, 0), glow, 3.0, 5.0, 16.0, 3.4)
+
+## "lantern": the tower is a lantern. Glowing cracks run up the stone, the windows blaze, and a
+## single huge glowing cap roofs it, its gills lighting the tower and glowing tendrils hanging
+## from its rim. A ring of glowing lantern-mushrooms stands round the foot.
+func _altar_lantern(t: Node3D, ty: float, glow: Color) -> void:
+	var glow2 := Color(1.0, 0.55, 0.85)
+	_glow_cracks(t, 7, glow, glow2)
+	for k in 3:   # halo on the window slits
+		var a := PI * 0.5 + k * TAU / 3.0
+		var y := 5.5 + k * 2.2
+		var r := _tower_r(y) + 0.3
+		_halo(t, Vector3(cos(a) * r, y, sin(a) * r), 1.3, BEACON, 0.55)
+	# the great cap
+	var stem := Gfx.part(Gfx.cyl(0.9, 2.0), ALTAR_STALK, Vector3(0, ty + 1.2, 0))
+	t.add_child(stem)
+	var c := Vector3(0, ty + 2.6, 0)
+	var cap := Gfx.part(Gfx.sphere(1.0), glow.darkened(0.35), c, false, 0.5)
+	cap.scale = Vector3(4.4, 2.0, 4.4)
 	t.add_child(cap)
-	var gills := Gfx.part(Gfx.sphere(1.0), glow.darkened(0.25), c + Vector3(0, -0.58, 0), true)
-	gills.scale = lean * Vector3(0.9, 0.55, 0.9)
-	gills.rotation.y = yaw
+	var gills := Gfx.part(Gfx.cyl(4.2, 0.1), glow, c + Vector3(0, -0.05, 0), true)
 	t.add_child(gills)
-	var top := Gfx.part(Gfx.cyl(1.0, 0.06), col.lightened(0.18), c + Vector3(0, -0.01, 0))
-	top.scale = Vector3(lean.x * 0.9, 1.0, lean.z * 0.9)
-	top.rotation.y = yaw
-	t.add_child(top)
-	var cs := CollisionShape3D.new()
-	var cy := CylinderShape3D.new()
-	cy.radius = 1.0
-	cy.height = 0.4
-	cs.shape = cy
-	cs.position = c + Vector3(0, -0.2, 0)
-	t.add_child(cs)
+	for k in 14:   # glowing spots
+		var a := k * 2.4
+		var e := 0.35 + 0.5 * fmod(k * 0.37, 1.0)
+		var sp := Gfx.part(Gfx.sphere(0.32), glow2, c + Vector3(cos(a) * 4.4 * e, 2.0 * sqrt(1.0 - e * e) + 0.02, sin(a) * 4.4 * e), true)
+		sp.scale.y = 0.45
+		t.add_child(sp)
+	for k in 16:   # tendrils hanging off the rim, glowing bulbs on the ends
+		var a := k * TAU / 16.0 + randf() * 0.2
+		var p := c + Vector3(cos(a) * 4.0, -0.15, sin(a) * 4.0)
+		var len := randf_range(1.2, 3.4)
+		var q := p
+		for s in 3:
+			var nq := q + Vector3(randf_range(-0.12, 0.12), -len / 3.0, randf_range(-0.12, 0.12))
+			_seg(t, q, nq, 0.035, glow.lightened(0.2), true)
+			q = nq
+		t.add_child(Gfx.part(Gfx.sphere(0.13), glow2, q, true))
+	_halo(t, c + Vector3(0, -0.4, 0), 7.0, glow, 0.28)
+	_breathing_light(t, c + Vector3(0, -1.2, 0), glow, 3.0, 5.5, 14.0)
+	# lantern mushrooms round the foot
+	for k in 9:
+		var a := k * TAU / 9.0 + PI / 9.0
+		if absf(wrapf(a - PI * 0.5, -PI, PI)) < 0.4:
+			continue   # leave the door clear
+		_glow_shroom(t, Vector3(cos(a) * 4.8, 0, sin(a) * 4.8), randf_range(1.3, 2.2), randf_range(0.55, 0.8), glow if k % 2 == 0 else glow2)
+	_breathing_light(t, Vector3(0, 1.5, 0), glow2, 1.0, 2.0, 8.0, 1.9)
+
+## "heart": the tower guards a glowing spore heart. Glowing mycelium bands hug the stone, glowing
+## threads run out over the floor to the edge of the shop ring, and on the roof a crown of curled
+## shelf-caps cradles a big pulsing orb.
+func _altar_heart(t: Node3D, ty: float, glow: Color) -> void:
+	var glow2 := Color(0.75, 0.35, 1.0) if glow.b < 0.95 else Color(1.0, 0.35, 0.7)
+	for y in [4.0, 8.5, 12.6]:   # mycelium bands over the stone ones
+		var band := TorusMesh.new()
+		band.inner_radius = _tower_r(y) + 0.1
+		band.outer_radius = _tower_r(y) + 0.32
+		band.rings = 24
+		band.ring_segments = 8
+		t.add_child(Gfx.part(band, glow, Vector3(0, y + 0.2, 0), true))
+	_glow_cracks(t, 4, glow2, glow)
+	# mycelium threads over the floor
+	for k in 18:
+		var a := k * TAU / 18.0 + randf() * 0.2
+		var p := Vector3(cos(a) * 3.4, 0.03, sin(a) * 3.4)
+		var dir := a
+		for s in 5:
+			dir += randf_range(-0.35, 0.35)
+			var q := p + Vector3(cos(dir), 0, sin(dir)) * randf_range(0.6, 0.9)
+			_seg(t, p, q, 0.035, glow if k % 3 else glow2, true)
+			if randf() < 0.2:   # a tiny glowing button mushroom where it branches
+				t.add_child(Gfx.part(Gfx.sphere(0.09), glow2, q + Vector3(0, 0.08, 0), true))
+			p = q
+	# the crown of curled caps round the heart
+	var hc := Vector3(0, ty + 2.4, 0)
+	for k in 7:
+		var a := k * TAU / 7.0
+		var base := Vector3(cos(a) * 1.9, ty + 0.3, sin(a) * 1.9)
+		var tip := Vector3(cos(a) * 2.6, ty + 3.6, sin(a) * 2.6)
+		_seg(t, base, tip, 0.18, ALTAR_STALK)
+		var petal := Gfx.part(Gfx.sphere(1.0), Color(0.82, 0.5, 0.3), tip, false)
+		petal.basis = Basis(Vector3.UP, -a) * Basis(Vector3.FORWARD, -0.55)
+		petal.scale = Vector3(0.9, 0.22, 0.9)
+		t.add_child(petal)
+		var under := Gfx.part(Gfx.sphere(1.0), glow, tip + Vector3(0, -0.1, 0), true)
+		under.basis = petal.basis
+		under.scale = Vector3(0.8, 0.12, 0.8)
+		t.add_child(under)
+	t.add_child(Gfx.part(Gfx.sphere(1.5), glow.lightened(0.35), hc, true))
+	t.add_child(Gfx.part(Gfx.sphere(0.9), Color(1, 1, 1), hc, true))
+	_halo(t, hc, 6.0, glow, 0.55)
+	_halo(t, hc, 2.6, Color(1, 1, 1), 0.5)
+	_breathing_light(t, hc, glow, 3.5, 7.0, 18.0, 1.6)
+	_breathing_light(t, Vector3(0, 0.8, 0), glow2, 1.0, 2.2, 9.0, 2.2)
+	for k in 6:   # a few glowing mushrooms in the threads
+		var a := k * TAU / 6.0 + 0.3
+		if absf(wrapf(a - PI * 0.5, -PI, PI)) < 0.45:
+			continue
+		_glow_shroom(t, Vector3(cos(a) * 5.4, 0, sin(a) * 5.4), randf_range(0.7, 1.2), randf_range(0.4, 0.6), glow if k % 2 else glow2)
 
 ## A giant mushroom growing out of the watchtower's roof: a stem and a flat, walkable cap
 ## whose top is h above `base`
@@ -799,29 +1001,31 @@ func _watchtower(pos: Vector3) -> void:
 	top.radial_segments = 8
 	var ty := 0.8 + TOWER_H
 	t.add_child(Gfx.part(top, RUIN_STONE, Vector3(0, ty, 0)))
-	# (2026-12-21) climbable: shelf fungus spirals up the tower as steps (each a short jump),
-	# onto the roof, then up three giant mushrooms growing out of it to the summit cap
-	var shelf_col := Color(0.78, 0.5, 0.26)
-	for k in TOWER_STEPS:
-		var a := PI * 0.5 + 0.75 + k * 0.62
-		var y := 1.25 + k * (ty - 1.25 - 0.95) / (TOWER_STEPS - 1)
-		var r := lerpf(2.7, 2.2, (y - 0.8) / TOWER_H)
-		_tower_shelf(t, Vector3(cos(a) * (r + 0.85), y, sin(a) * (r + 0.85)), a, shelf_col.lerp(spore, 0.15 * (k % 3)), spore)
-	var crown_a := PI * 0.5 + 0.75 + TOWER_STEPS * 0.62
-	_crown_mushroom(t, Vector3(cos(crown_a) * 1.6, ty + 0.3, sin(crown_a) * 1.6), 1.5, 1.1, spore.lerp(Color(0.9, 0.55, 0.3), 0.5))
-	_crown_mushroom(t, Vector3(cos(crown_a + 2.0) * 2.5, ty + 0.3, sin(crown_a + 2.0) * 2.5), 2.9, 1.0, spore.lerp(Color(0.8, 0.3, 0.6), 0.4))
-	_crown_mushroom(t, Vector3(0, ty + 0.3, 0), 4.3, 1.9, spore)
-	for k in 4:   # glowing spore veins running up the stone
-		var a := k * TAU / 4.0 + 0.4
-		var y := 1.2
-		while y < TOWER_H - 0.5:
-			var len := randf_range(0.8, 1.6)
-			var r := lerpf(2.7, 2.2, (y - 0.8) / TOWER_H) + 0.02
-			var aa := a + randf_range(-0.12, 0.12)
-			var vein := Gfx.part(Gfx.box(Vector3(0.09, len, 0.05)), spore, Vector3(cos(aa) * r, y + len * 0.5, sin(aa) * r), true)
-			vein.rotation = Vector3(0, -aa + PI * 0.5, randf_range(-0.4, 0.4))
-			t.add_child(vein)
-			y += len * 0.9
+	# (2026-12-21) the spiral of shelf-fungus steps up the side is gone (user: "remove the step
+	# ladder"); the roof's three giant mushrooms stay as decoration
+	match altar_look:
+		"rootbound":
+			_altar_rootbound(t, ty, spore)
+		"lantern":
+			_altar_lantern(t, ty, spore)
+		"heart":
+			_altar_heart(t, ty, spore)
+		_:
+			var crown_a := PI * 0.5 + 0.75 + 15 * 0.62   # (where the old steps ended)
+			_crown_mushroom(t, Vector3(cos(crown_a) * 1.6, ty + 0.3, sin(crown_a) * 1.6), 1.5, 1.1, spore.lerp(Color(0.9, 0.55, 0.3), 0.5))
+			_crown_mushroom(t, Vector3(cos(crown_a + 2.0) * 2.5, ty + 0.3, sin(crown_a + 2.0) * 2.5), 2.9, 1.0, spore.lerp(Color(0.8, 0.3, 0.6), 0.4))
+			_crown_mushroom(t, Vector3(0, ty + 0.3, 0), 4.3, 1.9, spore)
+			for k in 4:   # glowing spore veins running up the stone
+				var a := k * TAU / 4.0 + 0.4
+				var y := 1.2
+				while y < TOWER_H - 0.5:
+					var len := randf_range(0.8, 1.6)
+					var r := lerpf(2.7, 2.2, (y - 0.8) / TOWER_H) + 0.02
+					var aa := a + randf_range(-0.12, 0.12)
+					var vein := Gfx.part(Gfx.box(Vector3(0.09, len, 0.05)), spore, Vector3(cos(aa) * r, y + len * 0.5, sin(aa) * r), true)
+					vein.rotation = Vector3(0, -aa + PI * 0.5, randf_range(-0.4, 0.4))
+					t.add_child(vein)
+					y += len * 0.9
 	var motes := CPUParticles3D.new()   # spores rising off the cap
 	motes.amount = 40
 	motes.lifetime = 4.0

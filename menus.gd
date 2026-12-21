@@ -801,7 +801,7 @@ func _refresh_upgrades() -> void:
 		upgrades_list.remove_child(c)
 		c.queue_free()
 	var have := Label.new()
-	have.text = "Spores: %d   (earned when a run ends, about 3 per round reached)" % Meta.spores()
+	have.text = "Spores: %d   (earned when a run ends, about 3 per round reached)\nUpgrades count in solo runs only: in co-op every hero starts equal." % Meta.spores()
 	have.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	have.add_theme_color_override("font_color", DungeonTheme.c("coin"))
 	upgrades_list.add_child(have)

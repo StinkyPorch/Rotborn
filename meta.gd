@@ -54,16 +54,38 @@ static func buy(id: String) -> bool:
 	_cfg.save(PATH)
 	return true
 
-## Applies the bought upgrades to a fresh player at the start of a run
+## Applies the bought upgrades to a fresh player at the start of a run.
+## Not in co-op (2026-12-21): online, every hero plays at base power so nobody out-levels the
+## others. (Spores are still earned and spent; the upgrades only count in solo runs.)
 static func apply(p: Player, levels = null) -> void:
+	if Net.online():
+		return
 	var lv: Dictionary = levels if levels is Dictionary else my_levels()   # a joined player sends theirs
-	p.max_hp += 10.0 * int(lv.get("vitality", 0))
+	p.set_meta("meta_levels", lv)
+	_scale(p, lv, 1.0)
 	p.hp = p.max_hp
-	p.damage *= 1.0 + 0.08 * int(lv.get("power", 0))
-	p.speed *= 1.0 + 0.04 * int(lv.get("swift", 0))
-	p.coins += 8 * int(lv.get("greed", 0))
-	p.pickup_range *= 1.0 + 0.15 * int(lv.get("magnet", 0))
-	p.fire_delay /= 1.0 + 0.04 * int(lv.get("haste", 0))
+
+## Takes the upgrades back off (the host's hero is made on the title screen, before hosting)
+static func remove(p: Player) -> void:
+	if not p.has_meta("meta_levels"):
+		return
+	var keep_frac := p.hp / maxf(p.max_hp, 1.0)
+	_scale(p, p.get_meta("meta_levels"), -1.0)
+	p.remove_meta("meta_levels")
+	p.hp = p.max_hp * keep_frac
+
+static func _scale(p: Player, lv: Dictionary, sgn: float) -> void:
+	var on := sgn > 0.0
+	p.max_hp += sgn * 10.0 * int(lv.get("vitality", 0))
+	var dmg := 1.0 + 0.08 * int(lv.get("power", 0))
+	var spd := 1.0 + 0.04 * int(lv.get("swift", 0))
+	var rng := 1.0 + 0.15 * int(lv.get("magnet", 0))
+	var hst := 1.0 + 0.04 * int(lv.get("haste", 0))
+	p.damage = p.damage * dmg if on else p.damage / dmg
+	p.speed = p.speed * spd if on else p.speed / spd
+	p.pickup_range = p.pickup_range * rng if on else p.pickup_range / rng
+	p.fire_delay = p.fire_delay / hst if on else p.fire_delay * hst
+	p.coins = maxi(0, p.coins + int(sgn) * 8 * int(lv.get("greed", 0)))
 
 ## Every upgrade's level on this computer (a joined player sends these to the host)
 static func my_levels() -> Dictionary:
