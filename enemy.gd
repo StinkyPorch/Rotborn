@@ -8,7 +8,8 @@ extends CharacterBody3D
 ## shape models get a procedural run cycle per kind; real models play their own clips.
 
 # ---- Tuning for the newer enemies (guesses for a playtest, edit freely) ----
-const TunnelNet := preload("res://tunnels.gd")   # underground tunnels: waypoint() leads in and out
+const TunnelNet := preload("res://tunnels.gd")
+const NavGrid := preload("res://nav_grid.gd")   # ground-floor pathing   # underground tunnels: waypoint() leads in and out
 const SPIT_RANGE := 13.0       # spitters stop and shoot from this far
 const SPIT_EVERY := 1.9        # (2026-12-21: spitters were too tame; was 2.6)
 const SPIT_DAMAGE := 11.0      # (was 8)
@@ -624,6 +625,8 @@ func _physics_process(delta: float) -> void:
 		goal = TunnelNet.current.waypoint(global_position, goal)
 	if Ledge.current != null:   # player up on the ledge: go round by the ramp
 		goal = Ledge.current.waypoint(global_position, goal)
+	if NavGrid.current != null and _lunge_t <= 0.0:   # across the floor: round logs, ruins and rocks (nav_grid.gd)
+		goal = NavGrid.current.steer(self, goal, delta)
 	var to := goal - global_position
 	to.y = 0.0
 	var gd := to.length()
@@ -1355,6 +1358,12 @@ var _break_cd := 0.0
 const KNOCK_DECAY := 6.0      # how fast the push dies away
 const MELEE_WEAPONS := ["cleave", "slam", "spin"]
 var _knock := Vector3.ZERO
+var _nav_path := PackedVector2Array()   # nav_grid.gd: the path it's following across the floor
+var _nav_i := 0
+var _nav_age := 9.0
+var _nav_every := 1.0
+var _nav_goal := Vector2i(-99, -99)
+var _nav_direct := true
 
 func _take_knock() -> void:
 	var by := last_hit_by

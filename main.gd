@@ -208,7 +208,8 @@ func _ready() -> void:
 			scenery.ledge.unlock()
 
 # ---- Online co-op (step 3) ----
-const NET_WORLD := preload("res://net_world.gd")   # (by path: a new class_name needs the editor to register it)
+const NET_WORLD := preload("res://net_world.gd")
+const NavGrid := preload("res://nav_grid.gd")   # enemy pathing across the floor   # (by path: a new class_name needs the editor to register it)
 var net_world: Node        # net_world.gd while hosting or joined, else null
 var map_seed := 0          # the map's layout comes from this, so a joined player builds the same one
 
@@ -217,6 +218,19 @@ func _build_map() -> void:
 	seed(map_seed + map_tier * 7919)
 	scenery.build()
 	randomize()
+	_build_nav()
+
+## Enemy pathing grid (nav_grid.gd), once the new map's bodies are in the physics space.
+## Only where the enemies think (solo and the host).
+func _build_nav() -> void:
+	NavGrid.current = null
+	if Net.is_client():
+		return
+	var sc := scenery
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if is_instance_valid(sc) and sc == scenery:
+		NavGrid.current = NavGrid.build(sc)
 
 ## Title screen, Start run with another hero (2026-12-20): swap your hero on the map that's
 ## already built, instead of reloading the whole scene (that rebuilt the map: a 3 s stutter).

@@ -507,16 +507,16 @@ func _build_title_stage(p) -> void:
 		ring.mesh = tm
 		ring.position.y = 0.03
 		ring.scale.y = 0.15
-		ring.material_override = _glow_mat(glow if k != 1 else STAGE_TRIM, 2.2)
+		ring.material_override = _glow_mat(glow if k != 1 else STAGE_TRIM, 1.1)
 		_stage.add_child(ring)
 	for k in 12:   # rune marks between the rings
 		var a := k * TAU / 12.0
-		var mk := _sbox(Vector3(0.08, 0.02, 0.28), Vector3(cos(a) * 1.92, 0.035, sin(a) * 1.92), _glow_mat(glow, 2.0))
+		var mk := _sbox(Vector3(0.08, 0.02, 0.28), Vector3(cos(a) * 1.92, 0.035, sin(a) * 1.92), _glow_mat(glow, 1.0))
 		mk.rotation.y = -a
 		_stage.add_child(mk)
 	# the hall: flagstone floor, three pairs of pillars, the archway at the back
-	var floor_m := Gfx.material(Color(0.3, 0.28, 0.25), false)
-	_stage.add_child(_sbox(Vector3(9.5, 0.12, 13.0), Vector3(0, 0.0, -5.0), floor_m))
+	# (no floor slab of its own: it stood 6 cm proud and swallowed the hero's feet; the hall
+	# stands on the map's cobbles)
 	for z: float in [-1.5, -5.0, -8.5]:
 		for sx: float in [-1.0, 1.0]:
 			_pillar(Vector3(sx * 4.2, 0, z), 6.2)
@@ -550,24 +550,7 @@ func _build_title_stage(p) -> void:
 		_stage.add_child(w)
 	_brazier(Vector3(-2.7, 5.9, arch_z + 0.2))
 	_brazier(Vector3(2.7, 5.9, arch_z + 0.2))
-	# a shaft of light falling through the arch, and spores drifting in it
-	var beam := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.6
-	cm.bottom_radius = 1.7
-	cm.height = 12.0
-	beam.mesh = cm
-	var bm := StandardMaterial3D.new()
-	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	bm.albedo_color = Color(0.75, 0.95, 0.6, 0.025)
-	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	beam.material_override = bm
-	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	beam.position = Vector3(0.4, 6.0, -1.5)
-	beam.rotation.x = -0.32
-	_stage.add_child(beam)
+	# spores drifting through the hall (the old cone of light drew a hard wedge on the floor)
 	var motes := CPUParticles3D.new()
 	motes.amount = 90
 	motes.lifetime = 7.0
@@ -588,28 +571,50 @@ func _build_title_stage(p) -> void:
 	mm.material = _glow_mat(Color(0.8, 1.0, 0.6), 2.5)
 	motes.mesh = mm
 	_stage.add_child(motes)
-	# lights: a warm key from the front, a green rim from behind, a cool fill
+	# lights (2026-12-21 redo): a warm key from the front, a pool of light from above on the
+	# hero, a pale backlight for a bright edge round them, a cool fill from the far side, and a
+	# soft green glow deep in the hall. (A strong green rim tinted everything muddy before.)
 	var key := SpotLight3D.new()
-	key.light_color = Color(1.0, 0.85, 0.65)
-	key.light_energy = 3.0
-	key.spot_range = 14.0
-	key.spot_angle = 28.0
+	key.light_color = Color(1.0, 0.86, 0.68)
+	key.light_energy = 4.0
+	key.spot_range = 16.0
+	key.spot_angle = 24.0
+	key.spot_angle_attenuation = 1.8
 	key.shadow_enabled = true
-	key.position = Vector3(2.0, 5.0, 5.0)
+	key.shadow_blur = 2.0
+	key.position = Vector3(2.5, 4.5, 6.0)
 	_stage.add_child(key)
-	key.look_at(_stage.to_global(Vector3(0, 1.0, 0)), Vector3.UP)
-	var rim := OmniLight3D.new()
-	rim.light_color = glow
-	rim.light_energy = 3.0
-	rim.omni_range = 5.0
-	rim.position = Vector3(0, 2.2, -1.6)
-	_stage.add_child(rim)
+	key.look_at(_stage.to_global(Vector3(0, 1.1, 0)), Vector3.UP)
+	var top := SpotLight3D.new()
+	top.light_color = Color(1.0, 0.95, 0.82)
+	top.light_energy = 3.0
+	top.spot_range = 10.0
+	top.spot_angle = 16.0
+	top.spot_angle_attenuation = 2.5
+	top.shadow_enabled = true
+	top.position = Vector3(0.3, 7.5, 0.6)
+	_stage.add_child(top)
+	top.look_at(_stage.to_global(Vector3(0, 0, 0)), Vector3.FORWARD)
+	var backlight := SpotLight3D.new()
+	backlight.light_color = Color(0.85, 1.0, 0.85)
+	backlight.light_energy = 3.5
+	backlight.spot_range = 8.0
+	backlight.spot_angle = 22.0
+	backlight.position = Vector3(-0.5, 3.2, -3.0)
+	_stage.add_child(backlight)
+	backlight.look_at(_stage.to_global(Vector3(0, 1.3, 0)), Vector3.UP)
 	var fill := OmniLight3D.new()
-	fill.light_color = Color(0.55, 0.65, 1.0)
-	fill.light_energy = 0.8
+	fill.light_color = Color(0.6, 0.7, 1.0)
+	fill.light_energy = 0.6
 	fill.omni_range = 9.0
 	fill.position = Vector3(-4.0, 2.0, 3.5)
 	_stage.add_child(fill)
+	var deep := OmniLight3D.new()
+	deep.light_color = glow
+	deep.light_energy = 1.2
+	deep.omni_range = 7.0
+	deep.position = Vector3(0, 2.5, -8.0)
+	_stage.add_child(deep)
 	# glowing mushrooms at the pillar feet and along the hall
 	var pal := [glow, Color(0.4, 0.85, 1.0), Color(0.85, 0.5, 1.0)]
 	for k in 14:
