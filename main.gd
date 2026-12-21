@@ -1159,7 +1159,7 @@ func _open_ledge(paid: bool) -> void:
 		Net.event_all("ledge")
 	Sfx.play("mega")
 	_banner(("The upper ring is open." if paid else "%d kills: the upper ring opens on its own." % Ledge.FREE_AT_KILLS)
-		+ "\nHigh ground: +%d%% damage up on the ring. Mind the drop." % roundi((Ledge.HIGH_GROUND_DMG - 1.0) * 100.0), 4.0)
+		+ "\nMind the drop.", 4.0)
 
 ## Free unlock once you have enough kills (checked from _process)
 func _check_ledge() -> void:

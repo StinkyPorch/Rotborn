@@ -382,27 +382,25 @@ func _build_ramp(body: StaticBody3D, r: Dictionary, wall: Color, floor_mat: Mate
 		var wc := mid + side * s * (C * 0.5 + 0.3) + Vector3(0, (-DEPTH + RAIL_H) * 0.5, 0)
 		var size := Vector3(length + 0.6, DEPTH + RAIL_H + 0.4, 0.6) if n.x != 0 else Vector3(0.6, DEPTH + RAIL_H + 0.4, length + 0.6)
 		_solid(body, wc, size)
-		body.add_child(Gfx.part(Gfx.box(size), wall, wc))
-		for k in 3:   # rough stones along the rail
-			var st := Gfx.part(Gfx.box(Vector3(randf_range(0.7, 1.2), randf_range(0.5, 0.9), randf_range(0.7, 1.1))), wall,
-				mid + side * s * (C * 0.5 + 0.4) + dn * randf_range(-length * 0.45, length * 0.45) + Vector3(0, RAIL_H, 0))
-			st.rotation = Vector3(randf_range(-0.3, 0.3), randf() * TAU, randf_range(-0.3, 0.3))
-			body.add_child(st)
+		body.add_child(Gfx.part(Gfx.box(size), STONE, wc))   # (2026-12-21: dressed masonry, not rough rock)
+		var capsz := Vector3(length + 0.8, 0.25, 0.9) if n.x != 0 else Vector3(0.9, 0.25, length + 0.8)
+		body.add_child(Gfx.part(Gfx.box(capsz), STONE, mid + side * s * (C * 0.5 + 0.3) + Vector3(0, RAIL_H + 0.12, 0)))   # capstones
 	# rail across the back of the hole (the corridor runs on underneath it)
 	var back := mid - dn * (length * 0.5 + 0.3) + Vector3(0, RAIL_H * 0.5, 0)
 	var bsize := Vector3(0.6, RAIL_H, C + 1.8) if n.x != 0 else Vector3(C + 1.8, RAIL_H, 0.6)
 	_solid(body, back, bsize)
-	body.add_child(Gfx.part(Gfx.box(bsize), wall, back))
-	# the way in: a big glowing mushroom either side of the top, mushrooms down the slope
+	body.add_child(Gfx.part(Gfx.box(bsize), STONE, back))
+	# the way in (2026-12-21, was two big glowing mushrooms): an arched stone gateway over the
+	# top of the ramp, a lantern hanging in it, a glowing rune on the keystone, sconces down the walls
 	var col := _col()
-	var top: Vector3 = r["top"]
-	for s: float in [-1.0, 1.0]:
-		_shroom(body, top - dn * 1.2 + side * s * (C * 0.5 + 1.0), randf_range(1.4, 2.0), col)
-	for k in 4:
-		var f := (k + 0.5) / 4.0
-		var p := mid + dn * (length * (f - 0.5)) + side * (C * 0.5 - 0.45) * (1.0 if k % 2 == 0 else -1.0)
-		p.y = -DEPTH * (1.0 - f)
-		_shroom(body, p, randf_range(0.3, 0.7), _col())
+	var top_edge := mid + dn * (length * 0.5)
+	_gateway(body, top_edge, dn, side, col)
+	for k in 2:
+		var f := 0.3 + k * 0.4
+		var sp := mid + dn * (length * (f - 0.5)) + side * (C * 0.5 - 0.05) * (1.0 if k == 0 else -1.0)
+		sp.y = -DEPTH * (1.0 - f) + 2.0
+		body.add_child(Gfx.part(Gfx.box(Vector3(0.25, 0.35, 0.25)), Color(0.2, 0.17, 0.14), sp))
+		body.add_child(Gfx.part(Gfx.sphere(0.13), Color(1.0, 0.7, 0.35), sp + Vector3(0, 0.28, 0), true))
 	if _lights < MAX_LIGHTS:
 		_lights += 1
 		var l: OmniLight3D = sc._omni(body, _center(r["cells"][0], -DEPTH + 2.4), col, 1.5, 8.0)
@@ -516,6 +514,42 @@ func _rib_half(c: Vector2i, side: Vector2i, dv: Vector2i, edge: float) -> ArrayM
 	var dvv := Vector3(dv.x, 0, dv.y)
 	var s := edge * along.dot(dvv)
 	return _vault(c, side, 0.12, s - 0.21, s + 0.21, 0.0)
+
+const STONE := Color(0.5, 0.47, 0.42)   # Scenery.RUIN_STONE: worked stone (scenery.gd _texture_rock)
+const GATE_H := 3.6                     # where the arch springs from its pillars
+
+## The arched gateway over the top of a ramp: square pillars either side of the hole, a round
+## arch of wedge stones with a keystone, a lantern on a chain in the middle
+func _gateway(body: StaticBody3D, edge: Vector3, dn: Vector3, side: Vector3, col: Color) -> void:
+	var half := C * 0.5 + 0.6
+	for s: float in [-1.0, 1.0]:
+		var pc := edge + side * s * half + Vector3(0, GATE_H * 0.5, 0) - dn * 0.3
+		var psz := Vector3(1.0, GATE_H, 1.0)
+		_solid(body, pc, psz)
+		body.add_child(Gfx.part(Gfx.box(psz), STONE, pc))
+		body.add_child(Gfx.part(Gfx.box(Vector3(1.3, 0.3, 1.3)), STONE, pc + Vector3(0, GATE_H * 0.5 + 0.1, 0)))
+		body.add_child(Gfx.part(Gfx.box(Vector3(1.3, 0.4, 1.3)), STONE, edge + side * s * half + Vector3(0, 0.2, 0) - dn * 0.3))
+	var n := 9
+	var yaw := atan2(side.x, side.z)
+	for i in n:
+		var a := PI * (i + 0.5) / n
+		var p := edge - dn * 0.3 + side * cos(a) * half + Vector3(0, GATE_H + 0.15 + sin(a) * half * 0.8, 0)
+		var w := Gfx.part(Gfx.box(Vector3(0.75 if i != n / 2 else 1.0, 0.55, 1.0)), STONE, p)
+		w.rotation = Vector3(0, yaw - PI * 0.5, 0)
+		w.rotate_object_local(Vector3(0, 0, 1), a - PI * 0.5)
+		body.add_child(w)
+	var key := edge - dn * 0.3 + Vector3(0, GATE_H + 0.15 + half * 0.8, 0)
+	var rune := Gfx.part(Gfx.box(Vector3(0.3, 0.3, 0.06)), col, key + dn * 0.53, true)
+	rune.rotation.y = yaw - PI * 0.5
+	body.add_child(rune)
+	var hang := key - Vector3(0, 0.6, 0) - dn * 0.3
+	body.add_child(Gfx.part(Gfx.cyl(0.02, 0.9), Color(0.2, 0.18, 0.16), hang + Vector3(0, 0.1, 0)))
+	body.add_child(Gfx.part(Gfx.box(Vector3(0.35, 0.45, 0.35)), Color(0.22, 0.18, 0.12), hang - Vector3(0, 0.5, 0)))
+	body.add_child(Gfx.part(Gfx.sphere(0.15), Color(1.0, 0.72, 0.35), hang - Vector3(0, 0.5, 0), true))
+	if _lights < MAX_LIGHTS + 3:
+		_lights += 1
+		var l: OmniLight3D = sc._omni(body, hang - Vector3(0, 0.7, 0), Color(1.0, 0.72, 0.4), 1.6, 8.0)
+		l.shadow_enabled = false
 
 func _solid(body: StaticBody3D, pos: Vector3, size: Vector3) -> void:
 	var cs := CollisionShape3D.new()

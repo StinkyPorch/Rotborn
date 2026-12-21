@@ -173,3 +173,10 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - More ruins on the floor: colonnades, rotundas, ruined walls with a window, obelisks, beside the archways (12 landmarks a map).
 - (later) The altar is a ruined watchtower (scenery.gd _watchtower): 13 m stone tower with a beacon fire and a light beam you can see from anywhere, torches at its door, glowing stones leading to it from the start. Shop at its foot as before. Not climbable (it would be a safe perch).
 - The ring: rounded rock terraces in two rows break up the cliff faces (each step taller than a double jump), and giant fungal shelves grow out from the ring's inner edge at ring height. Once the ring is open you can walk out onto them; they count as ring (ledge.bridges). Shelves keep away from the ramps.
+
+## Tunnel gateways and overgrowth (2026-12-21)
+- Tunnel holes: an arched stone gateway over the top of each ramp (keystone rune, hanging lantern), dressed-stone walls with capstones down both sides, sconces on the walls (tunnels.gd _gateway). The two big glowing mushrooms are gone.
+- Overgrowth: vines along the whole ring edge (some with glowing bulbs) and down the outer walls, a few down the watchtower; shelf fungus clusters up the cliffs; 5-6 walkable fungal shelves per side (was 2-3). Vines are MultiMeshes (scenery.gd _flush_vines).
+- Load time: couldn't measure cleanly (another copy of the game was running, and even the previous version took 38 s to build here). Check how long a map takes to load on your PC.
+- (later) The high-ground damage bonus is gone (ledge.gd HIGH_GROUND_DMG = 1.0); the ring banner no longer mentions it.
+- (later) The watchtower is fungus-claimed: a giant glowing mushroom grows out of its top, shelf fungus spirals up it, spore veins glow in the stone, spores drift off the cap, and a soft spore-coloured beam replaces the fire. Not climbable (no high-ground bonus any more).

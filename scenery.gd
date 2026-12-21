@@ -63,6 +63,7 @@ func build() -> void:
 	_build_cliffs()
 	if theme_id == "caverns":
 		_build_terraces()
+		_build_overgrowth()
 	_build_ring_dressing()
 	_build_cover()
 	var under: Node3D = null
@@ -735,72 +736,77 @@ func _watchtower(pos: Vector3) -> void:
 		var slit := Gfx.part(Gfx.box(Vector3(0.3, 1.1, 0.2)), BEACON, Vector3(cos(a) * r2, y, sin(a) * r2), true)
 		slit.rotation.y = -a + PI * 0.5
 		t.add_child(slit)
-	# top: platform, battlements, a brazier with a big fire
+	# top (2026-12-21, "more mushroomy"): the tower has been claimed by fungus. A giant glowing
+	# mushroom grows out of its top for a roof, shelf fungus spirals up the stone, spore veins
+	# glow in the walls, spores drift up from the cap, and a soft beam keeps it easy to find.
+	var spore := CavernFlora.palette(T)
 	var top := CylinderMesh.new()
-	top.top_radius = 3.0
-	top.bottom_radius = 2.4
-	top.height = 0.8
+	top.top_radius = 2.6
+	top.bottom_radius = 2.3
+	top.height = 0.6
 	top.radial_segments = 8
 	var ty := 0.8 + TOWER_H
 	t.add_child(Gfx.part(top, RUIN_STONE, Vector3(0, ty, 0)))
-	for k in 8:
-		var a := k * TAU / 8.0
-		var merlon := Gfx.part(Gfx.box(Vector3(0.9, 1.0, 0.5)), RUIN_STONE, Vector3(cos(a) * 2.75, ty + 0.9, sin(a) * 2.75))
-		merlon.rotation.y = -a + PI * 0.5
-		t.add_child(merlon)
-	var bowl := CylinderMesh.new()
-	bowl.top_radius = 1.3
-	bowl.bottom_radius = 0.8
-	bowl.height = 0.8
-	t.add_child(Gfx.part(bowl, Color(0.18, 0.16, 0.15), Vector3(0, ty + 0.8, 0), false, 0.0, 0.4, 0.8))
-	t.add_child(Gfx.part(Gfx.sphere(0.7), BEACON, Vector3(0, ty + 1.3, 0), true))
-	var fire := CPUParticles3D.new()
-	fire.amount = 60
-	fire.lifetime = 1.1
-	fire.position = Vector3(0, ty + 1.2, 0)
-	fire.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	fire.emission_sphere_radius = 0.7
-	fire.direction = Vector3.UP
-	fire.spread = 15.0
-	fire.gravity = Vector3(0, 2.5, 0)
-	fire.initial_velocity_min = 1.0
-	fire.initial_velocity_max = 2.2
-	var fc := Curve.new()
-	fc.add_point(Vector2(0.0, 1.0))
-	fc.add_point(Vector2(1.0, 0.0))
-	fire.scale_amount_curve = fc
-	var fg := Gradient.new()
-	fg.set_color(0, Color(1.0, 0.9, 0.5, 1.0))
-	fg.set_color(1, Color(1.0, 0.3, 0.05, 0.0))
-	fire.color_ramp = fg
-	var fm := SphereMesh.new()
-	fm.radius = 0.45
-	fm.height = 1.0
-	fm.radial_segments = 8
-	fm.rings = 4
-	var fmat := StandardMaterial3D.new()
-	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fmat.vertex_color_use_as_albedo = true
-	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	fm.material = fmat
-	fire.mesh = fm
-	t.add_child(fire)
-	_omni(t, Vector3(0, ty + 2.5, 0), BEACON, 5.0, 34.0)
-	var beam := CylinderMesh.new()   # a pillar of light over the beacon, seen from anywhere
-	beam.top_radius = 0.2
-	beam.bottom_radius = 0.9
-	beam.height = CEILING_Y - ty - 2.0
+	var cap := CavernFlora.placed_fit("Mushroom_Common", 8.0, 10.0, Vector3(0, ty - 0.3, 0), randf() * TAU)
+	if cap != null:
+		CavernFlora.glow_model(cap, spore, 0.6)
+		t.add_child(cap)
+	for k in 10:   # shelf fungus spiralling up the tower
+		var a := k * 0.85
+		var y := 1.8 + k * (TOWER_H - 2.5) / 10.0
+		var r := lerpf(2.7, 2.2, (y - 0.8) / TOWER_H)
+		var f := CavernFlora.placed("Mushroom_Laetiporus", randf_range(1.4, 2.4), Vector3(cos(a) * r, y, sin(a) * r), -a + PI * 0.5)
+		if f != null:
+			CavernFlora.glow_model(f, CavernFlora.palette(T) if k % 3 == 0 else spore, 0.6)
+			t.add_child(f)
+	for k in 4:   # glowing spore veins running up the stone
+		var a := k * TAU / 4.0 + 0.4
+		var y := 1.2
+		while y < TOWER_H - 0.5:
+			var len := randf_range(0.8, 1.6)
+			var r := lerpf(2.7, 2.2, (y - 0.8) / TOWER_H) + 0.02
+			var aa := a + randf_range(-0.12, 0.12)
+			var vein := Gfx.part(Gfx.box(Vector3(0.09, len, 0.05)), spore, Vector3(cos(aa) * r, y + len * 0.5, sin(aa) * r), true)
+			vein.rotation = Vector3(0, -aa + PI * 0.5, randf_range(-0.4, 0.4))
+			t.add_child(vein)
+			y += len * 0.9
+	var motes := CPUParticles3D.new()   # spores rising off the cap
+	motes.amount = 40
+	motes.lifetime = 4.0
+	motes.position = Vector3(0, ty + 5.0, 0)
+	motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	motes.emission_sphere_radius = 3.5
+	motes.direction = Vector3.UP
+	motes.spread = 30.0
+	motes.gravity = Vector3(0, 0.6, 0)
+	motes.initial_velocity_min = 0.3
+	motes.initial_velocity_max = 0.9
+	var mm := SphereMesh.new()
+	mm.radius = 0.07
+	mm.height = 0.14
+	mm.radial_segments = 6
+	mm.rings = 3
+	var mmat := StandardMaterial3D.new()
+	mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mmat.albedo_color = spore * 1.6
+	mm.material = mmat
+	motes.mesh = mm
+	t.add_child(motes)
+	_omni(t, Vector3(0, ty + 2.0, 0), spore, 4.5, 32.0)
+	var beam := CylinderMesh.new()   # a soft spore-coloured pillar of light, seen from anywhere
+	beam.top_radius = 0.3
+	beam.bottom_radius = 1.4
+	beam.height = CEILING_Y - ty - 7.0
 	beam.radial_segments = 10
 	var bm := StandardMaterial3D.new()
 	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	bm.albedo_color = Color(BEACON, 0.22)
+	bm.albedo_color = Color(spore, 0.16)
 	var bmi := MeshInstance3D.new()
 	bmi.mesh = beam
 	bmi.material_override = bm
-	bmi.position.y = ty + 2.0 + beam.height * 0.5
+	bmi.position.y = ty + 7.0 + beam.height * 0.5
 	bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	t.add_child(bmi)
 	# the door with a torch either side
@@ -857,6 +863,105 @@ func _terrace_skip(side: int, along: float, margin: float, y: float = -1.0) -> b
 	var h1 := Ledge.H * clampf((along + margin + 2.0 - Ledge.RAMP_A0) / span, 0.0, 1.0)
 	return not (y - 1.0 > h1 + 3.0 or y + 1.0 < h0 - 0.6)
 
+# ---------------- Overgrowth (2026-12-21) ----------------
+# Lots more shelf fungus and vines: vines hang from the whole ring edge (some with a glowing
+# bulb) and down the outer walls from high up, and shelf fungus is stacked up the cliffs.
+# All visual (no collision), merged with the rest of the map.
+const VINE_GREENS := [Color(0.12, 0.24, 0.08), Color(0.16, 0.3, 0.1), Color(0.1, 0.2, 0.12), Color(0.2, 0.28, 0.08)]
+## Vines are drawn as three MultiMeshes (stems, leaves, bulbs): thousands of pieces in three
+## draws, and nothing for the map's merge step to chew through (it took 25 s as separate parts)
+var _vine_parts := {"stem": [], "leaf": [], "bulb": []}   # [Transform3D, Color]
+func _vine(_parent: Node3D, top: Vector3, length: float, sway: Vector3, bulb: bool) -> void:
+	var col: Color = VINE_GREENS[randi() % VINE_GREENS.size()]
+	var segs := maxi(2, int(length / 1.6))
+	var p := top
+	for i in segs:
+		var step := length / segs
+		var nxt := p + Vector3(0, -step, 0) + sway * randf_range(-0.25, 0.25)
+		var mid := (p + nxt) * 0.5
+		var d := nxt - p
+		var basis := Basis.from_euler(Vector3(atan2(d.z, -d.y), 0, -atan2(d.x, -d.y))).scaled(Vector3(1.0, step + 0.05, 1.0))
+		_vine_parts["stem"].append([Transform3D(basis, mid), col])
+		if randf() < 0.7:
+			var lb := Basis(Vector3.UP, randf() * TAU).scaled(Vector3(1.0, 0.35, 0.7))
+			_vine_parts["leaf"].append([Transform3D(lb, mid + Vector3(randf_range(-0.1, 0.1), 0, randf_range(-0.1, 0.1))), col.lightened(0.15)])
+		p = nxt
+	if bulb:
+		_vine_parts["bulb"].append([Transform3D(Basis(), p), CavernFlora.palette(T)])
+
+func _flush_vines(parent: Node3D) -> void:
+	var meshes := {"stem": Gfx.box(Vector3(0.07, 1.0, 0.07)), "leaf": Gfx.sphere(0.16), "bulb": Gfx.sphere(0.12)}
+	(meshes["leaf"] as SphereMesh).radial_segments = 6
+	(meshes["leaf"] as SphereMesh).rings = 3
+	(meshes["bulb"] as SphereMesh).radial_segments = 8
+	(meshes["bulb"] as SphereMesh).rings = 4
+	for k in _vine_parts:
+		var parts: Array = _vine_parts[k]
+		if parts.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = meshes[k]
+		mm.instance_count = parts.size()
+		for i in parts.size():
+			mm.set_instance_transform(i, parts[i][0])
+			mm.set_instance_color(i, parts[i][1])
+		var mat := StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
+		mat.roughness = 0.9
+		if k == "bulb":
+			mat.emission_enabled = true
+			mat.emission_energy_multiplier = 1.2
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = mat
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(mmi)
+	_vine_parts = {"stem": [], "leaf": [], "bulb": []}
+
+func _build_overgrowth() -> void:
+	var root := Node3D.new()
+	add_child(root)
+	for side in 4:
+		var out := -Ledge.normal(side)
+		var along_dir := Ledge.tangent(side)
+		# vines over the ring's edge, all the way along
+		var a := -FLOOR
+		while a < FLOOR:
+			a += randf_range(1.0, 2.2)
+			if randf() < 0.25:
+				continue
+			var top := Ledge.side_point(side, a, -randf_range(0.2, 1.4), RING_H + 0.05)
+			_vine(root, top, randf_range(1.5, 9.0), along_dir, randf() < 0.25)
+		# vines down the outer wall, from high up
+		var b := -ARENA + 2.0
+		while b < ARENA - 2.0:
+			b += randf_range(2.4, 4.4)
+			var wt := Ledge.normal(side) * (ARENA - 0.1) + along_dir * b + Vector3(0, randf_range(18.0, 30.0), 0)
+			_vine(root, wt, randf_range(4.0, 12.0), along_dir, randf() < 0.15)
+		# shelf fungus stacked up the cliff face, in little clusters
+		for k in 10:
+			var ca := randf_range(-FLOOR + 3.0, FLOOR - 3.0)
+			var cy := randf_range(1.5, RING_H - 1.5)
+			var col := CavernFlora.palette(T)
+			for j in randi_range(2, 4):
+				var f := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.7, 1.8),
+					Ledge.side_point(side, ca + randf_range(-0.8, 0.8), -0.6, cy + j * randf_range(0.5, 0.9)), 0.0)
+				if f != null:
+					f.rotation.y = atan2(out.x, out.z)
+					if randf() < 0.5:
+						CavernFlora.glow_model(f, col, 0.5)
+					root.add_child(f)
+	# a few strands down the watchtower
+	if theme_id == "caverns":
+		var tp := Vector3(0, 0, -20)
+		for k in 7:
+			var ang := randf() * TAU
+			_vine(root, tp + Vector3(cos(ang) * 2.35, TOWER_H + 0.5, sin(ang) * 2.35), randf_range(3.0, 8.0), Vector3(cos(ang), 0, sin(ang)) * 0.3, randf() < 0.3)
+	_flush_vines(root)
+
 func _build_terraces() -> void:
 	var moss: Color = T.get("moss_colors", [Color(0.1, 0.3, 0.25, 1.0)])[0]
 	moss = Color(moss.r, moss.g, moss.b)
@@ -899,9 +1004,9 @@ func _build_fungal_shelves() -> void:
 	for b in ledge.bridges:
 		ends.append(b[1])
 	for side in 4:
-		var count := randi_range(2, 3)
+		var count := randi_range(5, 6)   # (2026-12-21: was 2-3)
 		for k in count:
-			for tries in 20:
+			for tries in 30:
 				var along := randf_range(-FLOOR + 10.0, FLOOR - 10.0)
 				var r := randf_range(3.0, 4.4)
 				if _terrace_skip(side, along, r + 3.0):
@@ -909,7 +1014,7 @@ func _build_fungal_shelves() -> void:
 				var c := Ledge.side_point(side, along, -r * 0.75, Ledge.H)
 				var clear := true
 				for e: Vector3 in ends:
-					if Vector2(e.x - c.x, e.z - c.z).length() < r + 5.0:
+					if Vector2(e.x - c.x, e.z - c.z).length() < r + 3.5:
 						clear = false
 				if not clear:
 					continue
@@ -939,7 +1044,7 @@ func _fungal_shelf(side: int, along: float, c: Vector3, r: float, col: Color) ->
 	cs.shape = cy
 	cs.position.y = -0.3
 	body.add_child(cs)
-	for k in 6:   # smaller shelves stacked round the rim and under it
+	for k in 3:   # smaller shelves stacked round the rim and under it
 		var a := randf() * TAU
 		var f := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.7, 1.3), Vector3(cos(a) * r * 0.8, randf_range(-1.6, -0.6), sin(a) * r * 0.7), -a + PI * 0.5)
 		if f != null:

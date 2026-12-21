@@ -23,7 +23,7 @@ const RAMP_A1 := 28.0       # ramp top
 const RAMP_LANDING := 2.0   # flat bit at the top, level with the ring, so you can step straight on
 const UNLOCK_COST := 40
 const FREE_AT_KILLS := 150
-const HIGH_GROUND_DMG := 1.2
+const HIGH_GROUND_DMG := 1.0   # (2026-12-21: no damage bonus up top any more; was 1.2)
 const MID := (FLOOR + ARENA) * 0.5   # the ring's center line
 
 static var current: Ledge
