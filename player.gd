@@ -45,6 +45,7 @@ const REVIVE_BASE := 5.0
 const REVIVE_STEP := 5.0
 const REVIVE_RANGE := 2.2        # metres (flat) a teammate must be from the body
 var revive_tier := 0
+var rerolls := 0   # upgrade rerolls this run: each costs more (main.gd reroll_cost)
 var revive_progress := 0.0       # seconds stood on so far while down
 
 func revive_need() -> float:

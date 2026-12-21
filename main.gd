@@ -13,6 +13,11 @@ const BOSS2_HP_MULT := 1.25     # second boss has this much more health
 const BOSS2_SPEED := 3.4        # second boss walk speed (2026-12-20: was 2.3, far too slow; see enemy.gd BOSS2_*)
 const SPITTER_FROM := 3         # spitters join normal rounds from this round...
 const SPITTER_CHANCE := 0.2     # ...as this share of spawns
+const BURROWER_FROM := 7       # (2026-12-21) burrowers: tunnel under the floor and erupt by you
+const BURROWER_CHANCE := 0.08
+const SHAMAN_FROM := 9          # spore shamans: hang back and heal the enemies round them
+const SHAMAN_CHANCE := 0.06
+const SHAMAN_MAX := 2           # alive at once
 const BLOATER_FROM := 6
 const BLOATER_CHANCE := 0.12
 const BUG_FROM := 2             # flying bugs join normal rounds from this round...
@@ -93,7 +98,10 @@ var _markers: Array = []
 
 const ARENA := Scenery.ARENA
 const CROWD_CAP := 80   # Crowd: most enemies alive at once (was 30). Guess.
-const REROLL_COST := 3    # coins to reroll upgrade choices
+const REROLL_COST := 3    # coins for the first reroll of a run...
+const REROLL_STEP := 3    # ...and each one after costs this much more (2026-12-21: no endless rerolling)
+func reroll_cost(p: Player) -> int:
+	return REROLL_COST + REROLL_STEP * p.rerolls
 
 # ---- Altar shop (spend coins at the centerpiece; prices are guesses) ----
 const ALTAR_POS := Vector3(0, 0, -20)   # same spot as the centerpiece in scenery.gd
@@ -786,6 +794,11 @@ func _pick_normal_kind() -> String:
 		return "bug"
 	if round_num >= LATE_HOUND_FROM and randf() < minf(LATE_HOUND * (round_num - LATE_HOUND_FROM + 1), LATE_HOUND_MAX):
 		return "hound"   # late game: fast ones mixed in, so running in circles doesn't save you
+	if round_num >= SHAMAN_FROM and randf() < SHAMAN_CHANCE \
+			and get_tree().get_nodes_in_group("enemies").filter(func(e): return e.kind == "shaman").size() < SHAMAN_MAX:
+		return "shaman"
+	if round_num >= BURROWER_FROM and randf() < BURROWER_CHANCE:
+		return "burrower"
 	var late_mix := minf(LATE_MIX * _late_rounds(), LATE_MIX_MAX)
 	if round_num >= BLOATER_FROM and r < BLOATER_CHANCE + late_mix:
 		return "bloater"
@@ -934,8 +947,14 @@ func _spawn_enemy(kind: String, rank: int = 0) -> Enemy:
 			e.speed = BOSS2_SPEED
 		"spitter":
 			e.hp = 2.0 + round_num * 0.35
-			e.speed = minf(3.2 + round_num * 0.08, _speed_cap(5.0))
+			e.speed = minf(3.9 + round_num * 0.09, _speed_cap(5.6))   # (2026-12-21: was 3.2 + 0.08, up to 5)
 			e.lead = clampf(SPIT_LEAD * _late_rounds(), 0.0, SPIT_LEAD_MAX)
+		"burrower":
+			e.hp = 3.5 + round_num * 0.5
+			e.speed = minf(3.3 + round_num * 0.08, _speed_cap(5.0))
+		"shaman":
+			e.hp = 2.2 + round_num * 0.3
+			e.speed = minf(3.0 + round_num * 0.05, _speed_cap(4.2))
 		"bloater":
 			e.hp = 5.0 + round_num * 0.6
 			e.speed = minf(2.4 + round_num * 0.05, _speed_cap(3.5))
@@ -1030,7 +1049,7 @@ func _on_died() -> void:
 	_banner_local("", 0.0)
 	# the end-of-run screen (run_end.gd)
 	var screen := RunEnd.new()
-	screen.accent = DungeonTheme.c("light")
+	screen.accent = hud.MOSS
 	screen.gold = DungeonTheme.c("coin")
 	screen.bold = hud.bold
 	hud.root.add_child(screen)
@@ -1488,33 +1507,109 @@ func _spawn_merchant() -> void:
 	_banner("A travelling merchant has set up shop!\nFollow the gold beam. It leaves when the next round starts (Enter: start now).", 4.0)
 
 ## Builds the cart: a wagon with a striped canopy, a lantern, a mushroom trader, a gold beam
+## The merchant's cart (2026-12-21 rework): a mossy wagon overgrown with vines and shelf fungus,
+## a mushroom-cap roof, crates of wares, hanging lanterns, and the keeper: a round little
+## mushroom man with a big spotted cap, a satchel and a lantern on a stick, who bobs and waves.
 func _merchant_at(pos: Vector3) -> void:
 	_merchant_leave(false)
 	var m := Node3D.new()
 	add_child(m)
 	m.global_position = pos
 	m.rotation.y = atan2(-pos.x, -pos.z)   # facing the middle of the map
-	var wood := Color(0.42, 0.28, 0.16)
-	m.add_child(Gfx.part(Gfx.box(Vector3(2.4, 0.9, 1.4)), wood, Vector3(0, 0.75, 0)))
-	for sx: float in [-0.9, 0.9]:
-		var w := Gfx.part(Gfx.cyl(0.45, 0.15), wood.darkened(0.3), Vector3(sx, 0.45, 0.75))
-		w.rotation.x = PI * 0.5
-		m.add_child(w)
-		m.add_child(Gfx.part(Gfx.cyl(0.06, 2.2), wood, Vector3(sx * 1.15, 1.6, -0.6)))
-	for k in 5:   # striped canopy
-		var stripe := Gfx.part(Gfx.box(Vector3(0.52, 0.06, 1.8)), Color(0.85, 0.25, 0.3) if k % 2 == 0 else Color(0.95, 0.85, 0.55), Vector3(-1.04 + k * 0.52, 2.65, -0.2))
-		stripe.rotation.x = -0.25
-		m.add_child(stripe)
-	m.add_child(Gfx.part(Gfx.sphere(0.16), DungeonTheme.c("coin"), Vector3(1.15, 2.2, 0.4), true))
+	var wood := Color(0.4, 0.27, 0.15)
+	var dark := wood.darkened(0.35)
+	var moss := Color(0.2, 0.32, 0.12)
+	var glow := CavernFlora.palette(DungeonTheme.get_data())
+	var cart := Node3D.new()   # the wagon, behind the keeper
+	cart.position = Vector3(0, 0, -0.9)
+	m.add_child(cart)
+	cart.add_child(Gfx.part(Gfx.box(Vector3(2.6, 0.18, 1.5)), dark, Vector3(0, 0.62, 0)))   # bed
+	for sz: float in [-0.72, 0.72]:   # plank sides
+		for k in 3:
+			cart.add_child(Gfx.part(Gfx.box(Vector3(2.6, 0.16, 0.08)), wood.lightened(0.05 * k), Vector3(0, 0.8 + k * 0.18, sz)))
+	for sx: float in [-1.28, 1.28]:
+		cart.add_child(Gfx.part(Gfx.box(Vector3(0.08, 0.55, 1.5)), wood, Vector3(sx, 0.98, 0)))
+	for sx: float in [-0.85, 0.85]:   # spoked wheels
+		for sz: float in [-0.8, 0.8]:
+			var w := Gfx.part(Gfx.cyl(0.48, 0.12), dark, Vector3(sx, 0.48, sz))
+			w.rotation.x = PI * 0.5
+			cart.add_child(w)
+			var hub := Gfx.part(Gfx.cyl(0.12, 0.16), wood.lightened(0.2), Vector3(sx, 0.48, sz))
+			hub.rotation.x = PI * 0.5
+			cart.add_child(hub)
+			for k in 3:
+				var sp := Gfx.part(Gfx.box(Vector3(0.06, 0.86, 0.04)), wood, Vector3(sx, 0.48, sz + signf(sz) * 0.02))
+				sp.rotation.z = k * PI / 3.0
+				cart.add_child(sp)
+	for sx: float in [-1.2, 1.2]:   # posts holding up the roof
+		for sz: float in [-0.65, 0.65]:
+			cart.add_child(Gfx.part(Gfx.cyl(0.06, 1.9), wood, Vector3(sx, 1.65, sz)))
+	var roof := Gfx.part(Gfx.sphere(1.0), Color(0.62, 0.2, 0.18), Vector3(0, 2.65, 0))   # a mushroom-cap roof
+	roof.scale = Vector3(1.75, 0.55, 1.2)
+	cart.add_child(roof)
+	var gills := Gfx.part(Gfx.sphere(1.0), glow.darkened(0.3), Vector3(0, 2.5, 0), true)
+	gills.scale = Vector3(1.65, 0.3, 1.12)
+	cart.add_child(gills)
+	for k in 9:   # pale spots
+		var a := randf() * TAU
+		var sp := Gfx.part(Gfx.sphere(0.13), Color(1.0, 0.94, 0.82), Vector3(cos(a) * randf_range(0.4, 1.3), 3.05, sin(a) * randf_range(0.3, 0.8)))
+		sp.scale.y = 0.45
+		cart.add_child(sp)
+	for k in 4:   # crates and sacks of wares
+		var c := Gfx.part(Gfx.box(Vector3(0.45, 0.4, 0.45)), wood.lightened(0.15), Vector3(-0.9 + k * 0.6, 0.92, randf_range(-0.3, 0.3)))
+		c.rotation.y = randf_range(-0.3, 0.3)
+		cart.add_child(c)
+	for k in 3:   # potions on the crates
+		cart.add_child(Gfx.part(Gfx.sphere(0.11), [Color(0.9, 0.2, 0.25), Color(0.3, 0.8, 0.4), Color(0.4, 0.5, 1.0)][k], Vector3(-0.6 + k * 0.6, 1.25, 0.1), true))
+	cart.add_child(Gfx.part(Gfx.sphere(0.2), DungeonTheme.c("coin"), Vector3(1.0, 1.2, 0.2), true))   # a pile of coins
+	for sx: float in [-1.35, 1.35]:   # lanterns hanging off the roof
+		cart.add_child(Gfx.part(Gfx.cyl(0.015, 0.4), Color(0.15, 0.12, 0.1), Vector3(sx, 2.15, 0.75)))
+		cart.add_child(Gfx.part(Gfx.box(Vector3(0.22, 0.28, 0.22)), dark, Vector3(sx, 1.85, 0.75)))
+		cart.add_child(Gfx.part(Gfx.sphere(0.1), Color(1.0, 0.75, 0.35), Vector3(sx, 1.85, 0.75), true))
+	for k in 12:   # vines down from the roof and along the sides
+		var a := randf() * TAU
+		var p := Vector3(cos(a) * 1.6, 2.5, sin(a) * 1.05)
+		var len := randf_range(0.5, 1.6)
+		var v := Gfx.part(Gfx.box(Vector3(0.05, len, 0.05)), moss.lightened(randf() * 0.2), p - Vector3(0, len * 0.5, 0))
+		v.rotation.z = randf_range(-0.15, 0.15)
+		cart.add_child(v)
+		for j in 2:
+			var lf := Gfx.part(Gfx.sphere(0.09), moss.lightened(0.25), p - Vector3(0, len * (0.3 + j * 0.4), 0))
+			lf.scale = Vector3(1.0, 0.4, 0.7)
+			cart.add_child(lf)
+	for k in 6:   # shelf fungus on the sides and wheels, little glowing mushrooms on the roof
+		var f := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.35, 0.55), Vector3(randf_range(-1.2, 1.2), randf_range(0.7, 1.2), 0.78 * (1 if k % 2 == 0 else -1)), 0.0 if k % 2 == 0 else PI)
+		if f != null:
+			CavernFlora.glow_model(f, glow, 0.5)
+			cart.add_child(f)
+	for k in 3:
+		var sm := CavernFlora.placed("Mushroom_Common", randf_range(0.35, 0.5), Vector3(-0.8 + k * 0.8, 3.0, randf_range(-0.3, 0.3)), randf() * TAU)
+		if sm != null:
+			CavernFlora.glow_model(sm, glow, 0.7)
+			cart.add_child(sm)
+	var mossy := Gfx.part(Gfx.box(Vector3(2.7, 0.05, 1.6)), moss, Vector3(0, 0.73, 0))   # moss on the bed's edge
+	mossy.scale = Vector3(1.0, 1.0, 1.0)
+	cart.add_child(mossy)
 	var l := OmniLight3D.new()
 	l.light_color = Color(1.0, 0.8, 0.45)
-	l.light_energy = 2.2
-	l.omni_range = 7.0
-	l.position = Vector3(1.0, 2.2, 0.6)
+	l.light_energy = 2.4
+	l.omni_range = 8.0
+	l.position = Vector3(0, 2.0, 1.2)
 	m.add_child(l)
-	var keeper := CavernFlora.placed("Mushroom_RedCap", 2.0, Vector3(-0.2, 1.2, -0.1), PI)
-	if keeper != null:
-		m.add_child(keeper)
+	var keeper := _mushroom_man()
+	keeper.position = Vector3(0.9, 0, 0.6)
+	keeper.rotation.y = -0.3
+	m.add_child(keeper)
+	var bob := keeper.create_tween().set_loops()   # bobs on the spot
+	bob.tween_property(keeper, "scale", Vector3(1.04, 0.95, 1.04), 0.45).set_trans(Tween.TRANS_SINE)
+	bob.tween_property(keeper, "scale", Vector3.ONE, 0.45).set_trans(Tween.TRANS_SINE)
+	var arm: Node3D = keeper.get_meta("wave_arm")
+	var wave := arm.create_tween().set_loops()   # and waves now and then
+	wave.tween_interval(1.6)
+	for k in 2:
+		wave.tween_property(arm, "rotation:z", 2.4, 0.22)
+		wave.tween_property(arm, "rotation:z", 1.6, 0.22)
+	wave.tween_property(arm, "rotation:z", 0.35, 0.3)
 	var beam := CylinderMesh.new()   # a gold pillar of light, seen from anywhere on the map
 	beam.top_radius = 0.05
 	beam.bottom_radius = 0.35
@@ -1543,6 +1638,63 @@ func _merchant_at(pos: Vector3) -> void:
 	m.add_child(sign)
 	Fx.burst(self, pos + Vector3(0, 1.0, 0), DungeonTheme.c("coin"), 24, 5.0, 0.1)
 	merchant = m
+
+## The merchant: a stout mushroom man about 1.5 m tall. Meta "wave_arm" is his right arm.
+func _mushroom_man() -> Node3D:
+	var k := Node3D.new()
+	var skin := Color(0.93, 0.86, 0.72)
+	var body := Gfx.part(Gfx.sphere(0.42), skin, Vector3(0, 0.62, 0))   # round stalk body
+	body.scale = Vector3(1.0, 1.25, 0.9)
+	k.add_child(body)
+	k.add_child(Gfx.part(Gfx.box(Vector3(0.7, 0.14, 0.62)), Color(0.35, 0.22, 0.12), Vector3(0, 0.55, 0)))   # belt
+	k.add_child(Gfx.part(Gfx.box(Vector3(0.12, 0.1, 0.05)), DungeonTheme.c("coin"), Vector3(0, 0.55, 0.32), true))   # buckle
+	for sx: float in [-0.16, 0.16]:   # stubby legs and boots
+		k.add_child(Gfx.part(Gfx.cyl(0.1, 0.3), skin.darkened(0.1), Vector3(sx, 0.18, 0)))
+		k.add_child(Gfx.part(Gfx.box(Vector3(0.18, 0.1, 0.26)), Color(0.25, 0.16, 0.08), Vector3(sx, 0.05, 0.04)))
+	var cap := Gfx.part(Gfx.sphere(0.6), Color(0.78, 0.16, 0.14), Vector3(0, 1.22, 0))   # big red cap
+	cap.scale = Vector3(1.15, 0.6, 1.15)
+	k.add_child(cap)
+	var rim := Gfx.part(Gfx.cyl(0.6, 0.06), Color(0.95, 0.88, 0.75), Vector3(0, 1.0, 0))
+	k.add_child(rim)
+	for i in 8:
+		var a := i * TAU / 8.0 + 0.3
+		var sp := Gfx.part(Gfx.sphere(0.08 if i % 2 else 0.11), Color(1, 0.97, 0.9), Vector3(cos(a) * 0.42, 1.36, sin(a) * 0.42))
+		sp.scale.y = 0.5
+		k.add_child(sp)
+	k.add_child(Gfx.part(Gfx.sphere(0.12), Color(1, 0.97, 0.9), Vector3(0, 1.55, 0)))
+	for sx: float in [-0.13, 0.13]:   # eyes, cheeks
+		k.add_child(Gfx.part(Gfx.sphere(0.075), Color(0.05, 0.04, 0.03), Vector3(sx, 0.86, 0.36)))
+		k.add_child(Gfx.part(Gfx.sphere(0.025), Color(1, 1, 1), Vector3(sx + 0.02, 0.89, 0.42), true))
+		var ch := Gfx.part(Gfx.sphere(0.06), Color(0.95, 0.55, 0.5), Vector3(sx * 1.7, 0.76, 0.33))
+		ch.scale.z = 0.4
+		k.add_child(ch)
+	var mouth := Gfx.part(Gfx.box(Vector3(0.14, 0.03, 0.03)), Color(0.3, 0.1, 0.08), Vector3(0, 0.72, 0.38))
+	k.add_child(mouth)
+	var beard := Gfx.part(Gfx.sphere(0.2), Color(0.3, 0.42, 0.18), Vector3(0, 0.62, 0.3))   # a mossy beard
+	beard.scale = Vector3(1.1, 0.8, 0.5)
+	k.add_child(beard)
+	var satchel := Gfx.part(Gfx.box(Vector3(0.28, 0.3, 0.14)), Color(0.45, 0.3, 0.15), Vector3(-0.38, 0.55, 0.1))
+	satchel.rotation.z = 0.15
+	k.add_child(satchel)
+	# left arm holds a stick with a lantern; the right arm waves
+	var la := Node3D.new()
+	la.position = Vector3(-0.4, 0.75, 0.05)
+	la.rotation.z = -0.5
+	k.add_child(la)
+	la.add_child(Gfx.part(Gfx.cyl(0.07, 0.38), skin, Vector3(0, -0.17, 0)))
+	var stick := Gfx.part(Gfx.cyl(0.03, 1.4), Color(0.35, 0.22, 0.1), Vector3(-0.55, 0.65, 0.18))
+	stick.rotation.z = 0.3
+	k.add_child(stick)
+	k.add_child(Gfx.part(Gfx.box(Vector3(0.18, 0.22, 0.18)), Color(0.18, 0.14, 0.1), Vector3(-0.78, 1.2, 0.18)))
+	k.add_child(Gfx.part(Gfx.sphere(0.09), Color(1.0, 0.75, 0.35), Vector3(-0.78, 1.2, 0.18), true))
+	var ra := Node3D.new()
+	ra.position = Vector3(0.4, 0.75, 0.05)
+	ra.rotation.z = 0.35
+	k.add_child(ra)
+	ra.add_child(Gfx.part(Gfx.cyl(0.07, 0.4), skin, Vector3(0, -0.18, 0)))
+	ra.add_child(Gfx.part(Gfx.sphere(0.09), skin, Vector3(0, -0.4, 0)))
+	k.set_meta("wave_arm", ra)
+	return k
 
 ## Packs up (round start); joined screens hear it too
 func _merchant_leave(tell: bool = true) -> void:
@@ -1678,7 +1830,7 @@ func _show_quick() -> void:
 	for ch in choices:
 		items.append({"name": ch["name"], "desc": ch["desc"], "color": ch.get("color", col)})
 	var hint := ("LB to choose, LT to take" if using_pad else "Press 1, 2 or 3") + \
-		("      4: reroll (%d coins)" % REROLL_COST if player.coins >= REROLL_COST and not using_pad else "")
+		("      4: reroll (%d coins)" % reroll_cost(player) if player.coins >= reroll_cost(player) and not using_pad else "")
 	hud.show_quick(title, items, hint)
 	if using_pad:
 		hud.quick_highlight(_quick_sel)
@@ -1739,7 +1891,7 @@ func _rebuild_menu() -> void:
 		return
 	var title := ""
 	var sub := "Keys 1-3 to pick."
-	var col: Color = DungeonTheme.c("light")
+	var col: Color = hud.MOSS
 	var tag := "upgrade"
 	match pending[0]:
 		"relic":
@@ -1775,7 +1927,7 @@ func _rebuild_menu() -> void:
 		cards.append({"name": ch["name"], "desc": ch["desc"], "tag": ch.get("tag", tag), "icon": ch.get("icon", "star"),
 			"color": ch.get("color", col), "action": _on_pick.bind(ch)})
 	hud.show_cards(title, sub, cards,
-		[["Reroll (%d coins)" % REROLL_COST, _on_reroll, player.coins < REROLL_COST]])
+		[["Reroll (%d coins)" % reroll_cost(player), _on_reroll, player.coins < reroll_cost(player)]])
 
 func _on_pick(ch: Dictionary) -> void:
 	if Net.is_client():   # the host gives it to your hero there
@@ -1801,19 +1953,24 @@ func _close_current_menu() -> void:
 
 ## A joined player rerolled their cards (the host takes the coins)
 func reroll_for(p: Player) -> void:
-	if p.coins >= REROLL_COST:
-		p.coins -= REROLL_COST
+	if p.coins >= reroll_cost(p):
+		p.coins -= reroll_cost(p)
+		p.rerolls += 1
 
 func _on_reroll() -> void:
 	if _shop_strip_open():   # (4 on the altar strip: leave)
 		_close_current_menu()
 		_altar_dismissed = _near_altar()
 		return
-	if player.coins < REROLL_COST:
+	var cost := reroll_cost(player)
+	if player.coins < cost:
 		return
-	player.coins -= REROLL_COST
-	if Net.is_client():   # the host takes the coins there
+	if Net.is_client():   # the host takes the coins there (and counts the reroll)
+		player.coins -= cost
+		player.rerolls += 1
 		Net.request("reroll")
+	else:
+		reroll_for(player)
 	_roll_choices()
 	if quick_pick:
 		_show_quick()

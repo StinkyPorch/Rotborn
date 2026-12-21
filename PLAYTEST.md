@@ -180,3 +180,16 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - Load time: couldn't measure cleanly (another copy of the game was running, and even the previous version took 38 s to build here). Check how long a map takes to load on your PC.
 - (later) The high-ground damage bonus is gone (ledge.gd HIGH_GROUND_DMG = 1.0); the ring banner no longer mentions it.
 - (later) The watchtower is fungus-claimed: a giant glowing mushroom grows out of its top, shelf fungus spirals up it, spore veins glow in the stone, spores drift off the cap, and a soft spore-coloured beam replaces the fire. Not climbable (no high-ground bonus any more).
+
+## Batch (2026-12-21, later)
+- Watchtower is climbable: 15 shelf-fungus steps spiral up (each a short jump) to the roof, then three giant mushrooms to the summit. Step tops are flush with what you stand on (no feet clipping). The path to its door is rounded flagstones lit by little glowing mushrooms.
+- Merchant: a mossy wagon with a spotted mushroom-cap roof, vines, shelf fungus, crates and potions, hanging lanterns; the keeper is a mushroom man (red cap, mossy beard, satchel, lantern on a stick) who bobs and waves. The 4-card strip is centred (it overflowed to the right).
+- Reroll: 3 coins, then +3 each time in a run (3, 6, 9, 12...).
+- Knockback cut to under half (melee 3.2, was 7); enemies are only slowed while pushed, and a hit can break a swing at most every 1.6 s.
+- Spitters: spit every 1.9 s (was 2.6), 11 damage (was 8), globs fly at 16 (was 10), always lead you a bit, walk faster.
+- Underground: 5 m ceilings (floor at -6, was -5); roots hanging from the ceilings, crystal clusters, glowing spore pools, bones, giant mushrooms to the roof, mine rails along straight runs and one abandoned cart.
+- New mobs: Burrower (round 7+): travels under the floor where it can't be hit, surfaces by you with a warning ring, erupts (14 damage), fights for 4.5 s, dives again. Spore Shaman (round 9+, 2 at most): hangs back ~11 m, every 5 s heals enemies within 8 m by 30%.
+- Ground: 16 fallen logs (moss, shelf fungus, ferns, solid cover), the toppled giant mushroom is now a huge hollow log, grass tufts and moss clumps in patches.
+- HUD is mossy green (every theme); menus too.
+- Title: the hero stands in a glowing rune circle in a pillared hall under a grand arch with banners and braziers, three other heroes posed round it, spores drifting in a light shaft; the camera drifts in front.
+- Known: the Meshy miner (grunt) and fungal giant (boss) models are broken in the files themselves (holes) - they need re-exporting.

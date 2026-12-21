@@ -11,6 +11,7 @@ extends CanvasLayer
 
 const BASE := Vector2(1280, 720)
 
+const MOSS := Color(0.56, 0.8, 0.36)   # the HUD's accent: a cool mossy green
 var accent: Color
 var gold: Color
 var bold: FontVariation
@@ -45,7 +46,7 @@ var _cards_extra: HBoxContainer
 var _card_actions: Array = []   # callables for keys 1..4
 
 func build() -> void:
-	accent = DungeonTheme.c("light")
+	accent = MOSS   # (2026-12-21: every theme's HUD is mossy green now; was DungeonTheme.c("light"))
 	gold = DungeonTheme.c("coin")
 	bold = FontVariation.new()
 	bold.base_font = ThemeDB.fallback_font
@@ -210,7 +211,7 @@ var _arc: DayArc
 func _build_tracker() -> void:
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := _flat(Color(0.02, 0.04, 0.05, 0.78), accent.darkened(0.35), 1)
+	var sb := _flat(Color(0.03, 0.06, 0.03, 0.78), accent.darkened(0.35), 1)
 	sb.skew = Vector2.ZERO
 	sb.content_margin_left = 16
 	sb.content_margin_right = 16
@@ -230,14 +231,14 @@ func _build_tracker() -> void:
 	panel.add_child(row)
 	_round = _label(26, accent.lightened(0.45), 7, true)
 	row.add_child(_round)
-	_round_sub = _label(15, Color(0.86, 0.88, 0.9), 5)
+	_round_sub = _label(15, Color(0.86, 0.9, 0.8), 5)
 	_round_sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(_round_sub)
 	row.add_child(_sep())
 	_arc = DayArc.new()
 	_arc.custom_minimum_size = Vector2(54, 30)
 	row.add_child(_arc)
-	_day = _label(15, Color(0.86, 0.88, 0.9), 5)
+	_day = _label(15, Color(0.86, 0.9, 0.8), 5)
 	row.add_child(_day)
 	row.add_child(_sep())
 	var ci := HudIcon.new()
@@ -300,7 +301,7 @@ func _party_row() -> Array:
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nm.clip_text = true
 	top.add_child(nm)
-	var lv := _label(13, Color(0.8, 0.82, 0.86), 4)
+	var lv := _label(13, Color(0.8, 0.86, 0.74), 4)
 	top.add_child(lv)
 	var hp := HudBar.new()
 	hp.fill = Color(0.9, 0.16, 0.22)
@@ -340,7 +341,7 @@ func _refresh_party(m: Node) -> void:
 		var key := "%s|%s|%s" % [col.to_html(), down, watched]
 		if pc.get_meta("style", "") != key:   # restyle only when something changed
 			pc.set_meta("style", key)
-			var sb := _flat(Color(0.02, 0.03, 0.04, 0.8), accent.lightened(0.3) if watched else (Color(0.4, 0.4, 0.42) if down else col.darkened(0.3)), 2 if watched else 1)
+			var sb := _flat(Color(0.025, 0.05, 0.025, 0.8), accent.lightened(0.3) if watched else (Color(0.4, 0.4, 0.42) if down else col.darkened(0.3)), 2 if watched else 1)
 			sb.skew = Vector2.ZERO
 			sb.content_margin_left = 8
 			sb.content_margin_right = 8
@@ -599,7 +600,7 @@ func _build_cards() -> void:
 	root.add_child(menu)
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var dim := ColorRect.new()
-	dim.color = Color(0.0, 0.0, 0.02, 0.62)
+	dim.color = Color(0.0, 0.03, 0.0, 0.62)
 	menu.add_child(dim)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
@@ -611,7 +612,7 @@ func _build_cards() -> void:
 	_cards_title = _label(38, accent.lightened(0.5), 10, true)
 	_cards_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_cards_title)
-	_cards_sub = _label(17, Color(0.82, 0.84, 0.88), 6)
+	_cards_sub = _label(17, Color(0.82, 0.88, 0.76), 6)
 	_cards_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_cards_sub)
 	_cards_row = HBoxContainer.new()
@@ -656,11 +657,11 @@ func show_cards(title: String, sub: String, cards: Array, extras: Array) -> void
 		b.disabled = e[2]
 		b.custom_minimum_size = Vector2(240, 42)
 		b.add_theme_font_override("font", bold)
-		b.add_theme_stylebox_override("normal", _flat(Color(0.05, 0.06, 0.08, 0.92), accent.darkened(0.35), 2))
-		b.add_theme_stylebox_override("hover", _flat(Color(0.08, 0.12, 0.14, 0.95), accent, 2))
-		b.add_theme_stylebox_override("pressed", _flat(Color(0.1, 0.16, 0.18, 0.95), accent.lightened(0.3), 2))
-		b.add_theme_stylebox_override("focus", _flat(Color(0.08, 0.12, 0.14, 0.95), accent.lightened(0.3), 2))
-		b.add_theme_stylebox_override("disabled", _flat(Color(0.04, 0.04, 0.05, 0.7), Color(0.3, 0.3, 0.3, 0.6), 1))
+		b.add_theme_stylebox_override("normal", _flat(Color(0.05, 0.08, 0.045, 0.92), accent.darkened(0.35), 2))
+		b.add_theme_stylebox_override("hover", _flat(Color(0.08, 0.14, 0.07, 0.95), accent, 2))
+		b.add_theme_stylebox_override("pressed", _flat(Color(0.1, 0.18, 0.09, 0.95), accent.lightened(0.3), 2))
+		b.add_theme_stylebox_override("focus", _flat(Color(0.08, 0.14, 0.07, 0.95), accent.lightened(0.3), 2))
+		b.add_theme_stylebox_override("disabled", _flat(Color(0.04, 0.05, 0.035, 0.7), Color(0.3, 0.3, 0.3, 0.6), 1))
 		b.pressed.connect(e[1])
 		_cards_extra.add_child(b)
 	menu.show()
@@ -700,6 +701,7 @@ func _build_quick() -> void:
 	box.offset_top = -232.0
 	box.offset_bottom = -126.0
 	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH   # (2026-12-21: four cards overflowed to the right only)
 	quick = box
 	_quick_title = _label(19, gold, 6, true)
 	_quick_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -709,7 +711,7 @@ func _build_quick() -> void:
 	_quick_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_quick_row.add_theme_constant_override("separation", 10)
 	box.add_child(_quick_row)
-	_quick_hint = _label(15, Color(0.9, 0.92, 0.94), 5)
+	_quick_hint = _label(15, Color(0.9, 0.94, 0.84), 5)
 	_quick_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_quick_hint)
 
@@ -726,8 +728,8 @@ func show_quick(title: String, items: Array, hint: String) -> void:
 		var col: Color = d.get("color", accent)
 		var pc := PanelContainer.new()
 		pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pc.custom_minimum_size = Vector2(240, 0)
-		pc.add_theme_stylebox_override("panel", _flat(Color(0.03, 0.04, 0.06, 0.9), col, 2))
+		pc.custom_minimum_size = Vector2(240 if items.size() < 4 else 215, 0)
+		pc.add_theme_stylebox_override("panel", _flat(Color(0.03, 0.055, 0.03, 0.9), col, 2))
 		var v := VBoxContainer.new()
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_theme_constant_override("separation", 0)
@@ -738,7 +740,7 @@ func show_quick(title: String, items: Array, hint: String) -> void:
 		var desc := _label(14, Color(0.95, 0.95, 0.92), 4)
 		desc.text = d["desc"]
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc.custom_minimum_size = Vector2(216, 0)
+		desc.custom_minimum_size = Vector2(216 if items.size() < 4 else 191, 0)
 		v.add_child(desc)
 		_quick_row.add_child(pc)
 		_quick_slots.append([pc, col])
@@ -751,8 +753,8 @@ func quick_highlight(idx: int) -> void:
 	for i in _quick_slots.size():
 		var pc: PanelContainer = _quick_slots[i][0]
 		var col: Color = _quick_slots[i][1]
-		pc.add_theme_stylebox_override("panel", _flat(Color(0.05, 0.07, 0.09, 0.92), col.lightened(0.4), 3) if i == idx
-			else _flat(Color(0.03, 0.04, 0.06, 0.84), col.darkened(0.25), 2))
+		pc.add_theme_stylebox_override("panel", _flat(Color(0.05, 0.09, 0.045, 0.92), col.lightened(0.4), 3) if i == idx
+			else _flat(Color(0.03, 0.055, 0.03, 0.84), col.darkened(0.25), 2))
 
 func hide_quick() -> void:
 	quick.hide()
@@ -786,7 +788,7 @@ class DayArc extends Control:
 		for i in 25:
 			var a := PI + PI * i / 24.0
 			pts.append(c + Vector2(cos(a) * r.x, sin(a) * r.y))
-		draw_polyline(pts, Color(0.5, 0.55, 0.65, 0.6), 1.5, true)
+		draw_polyline(pts, Color(0.45, 0.6, 0.38, 0.6), 1.5, true)
 		var done := PackedVector2Array()
 		for i in int(frac * 24.0) + 1:
 			done.append(pts[i])
@@ -797,7 +799,7 @@ class DayArc extends Control:
 		var at := c + Vector2(cos(a2) * r.x, sin(a2) * r.y)
 		draw_circle(at, 4.5, col)
 		if night:   # a crescent: bite out of the moon
-			draw_circle(at + Vector2(2.0, -1.5), 3.6, Color(0.02, 0.04, 0.05, 0.95))
+			draw_circle(at + Vector2(2.0, -1.5), 3.6, Color(0.03, 0.06, 0.03, 0.95))
 
 class HudFrame extends Control:
 	var accent: Color
@@ -828,7 +830,7 @@ class HudPlate extends Control:
 		var s := size
 		var cut := 18.0
 		var pts := PackedVector2Array([Vector2(0, 0), Vector2(s.x - cut, 0), Vector2(s.x, cut), Vector2(s.x, s.y), Vector2(cut, s.y), Vector2(0, s.y - cut)])
-		draw_colored_polygon(pts, Color(0.02, 0.03, 0.045, 0.78))
+		draw_colored_polygon(pts, Color(0.025, 0.05, 0.025, 0.78))
 		var outline := pts.duplicate()
 		outline.append(pts[0])
 		draw_polyline(outline, Color(accent, 0.55), 1.5, true)
@@ -946,8 +948,8 @@ class AbilitySlot extends Control:
 	func _draw() -> void:
 		var c := size * 0.5
 		var r := minf(size.x, size.y) * 0.5
-		draw_circle(c, r, Color(0.02, 0.03, 0.05, 0.85))
-		var col := accent if _ready_now else Color(0.45, 0.47, 0.5)
+		draw_circle(c, r, Color(0.025, 0.05, 0.025, 0.85))
+		var col := accent if _ready_now else Color(0.42, 0.48, 0.38)
 		if _active:
 			col = accent.lightened(0.4)
 		if not _ready_now and _cd > 0.0:
@@ -964,7 +966,7 @@ class AbilitySlot extends Control:
 		draw_string_outline(font, Vector2(0, c.y + 9), "Q", HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, 6, Color(0, 0, 0, 0.9))
 		draw_string(font, Vector2(0, c.y + 9), "Q", HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, col.lightened(0.3))
 		draw_string_outline(font, Vector2(-60, size.y + 18), _name.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, size.x + 120, 13, 4, Color(0, 0, 0, 0.9))
-		draw_string(font, Vector2(-60, size.y + 18), _name.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, size.x + 120, 13, Color(0.9, 0.92, 0.95))
+		draw_string(font, Vector2(-60, size.y + 18), _name.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, size.x + 120, 13, Color(0.9, 0.94, 0.84))
 
 ## One upgrade / shop card. Coloured header band, vector icon, name, text, price.
 class UpgradeCard extends Button:
@@ -1006,7 +1008,7 @@ class UpgradeCard extends Button:
 			for p in body:
 				glow.append((p - s * 0.5) * (1.0 + 0.05 * _hover) + s * 0.5)
 			draw_colored_polygon(glow, Color(c, 0.18 * _hover))
-		draw_colored_polygon(body, Color(0.03, 0.04, 0.06, 0.96))
+		draw_colored_polygon(body, Color(0.03, 0.055, 0.03, 0.96))
 		# header band with diagonal stripes
 		var band_h := 104.0
 		var band := PackedVector2Array([Vector2(cut, 0), Vector2(s.x, 0), Vector2(s.x, band_h), Vector2(0, band_h), Vector2(0, cut)])
@@ -1033,7 +1035,7 @@ class UpgradeCard extends Button:
 		draw_line(Vector2(s.x * 0.3, name_y + 14), Vector2(s.x * 0.7, name_y + 14), Color(c, 0.5), 1.0)
 		var lines := _wrap(font, d["desc"], s.x - 36, 16)
 		for i in lines.size():
-			draw_string(font, Vector2(0, name_y + 42 + i * 22), lines[i], HORIZONTAL_ALIGNMENT_CENTER, s.x, 16, Color(0.85, 0.87, 0.9, dim + 0.2))
+			draw_string(font, Vector2(0, name_y + 42 + i * 22), lines[i], HORIZONTAL_ALIGNMENT_CENTER, s.x, 16, Color(0.85, 0.9, 0.8, dim + 0.2))
 		var price: int = d.get("price", -1)
 		if price >= 0:
 			var ptxt := "%d coins" % price

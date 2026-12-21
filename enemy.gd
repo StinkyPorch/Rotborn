@@ -10,8 +10,10 @@ extends CharacterBody3D
 # ---- Tuning for the newer enemies (guesses for a playtest, edit freely) ----
 const TunnelNet := preload("res://tunnels.gd")   # underground tunnels: waypoint() leads in and out
 const SPIT_RANGE := 13.0       # spitters stop and shoot from this far
-const SPIT_EVERY := 2.6
-const SPIT_DAMAGE := 8.0
+const SPIT_EVERY := 1.9        # (2026-12-21: spitters were too tame; was 2.6)
+const SPIT_DAMAGE := 11.0      # (was 8)
+const SPIT_SPEED := 16.0       # glob speed (was 10, easy to stroll out of the way)
+const SPIT_LEAD_MIN := 0.45    # they always aim a bit ahead of you now (was none before round 15)
 const BURST_RADIUS := 3.2      # bloater explosion reach
 const BURST_DAMAGE := 18.0
 const BOSS2_SUMMON_EVERY := 9.0
@@ -159,6 +161,10 @@ func _ready() -> void:
 			_build_bloater()
 		"bug":
 			_build_bug()
+		"burrower":
+			_build_burrower()
+		"shaman":
+			_build_shaman()
 		_:
 			_build_grunt(false)
 	_gait_t = randf() * 10.0
@@ -623,6 +629,11 @@ func _physics_process(delta: float) -> void:
 	var gd := to.length()
 	var dir := to / gd if gd > 0.01 else Vector3.ZERO
 	var hold := kind == "spitter" and d < SPIT_RANGE and goal == target.global_position and _sees_player(delta)
+	if kind == "shaman" and goal == target.global_position:   # stays back: holds at range, backs off if you close in
+		if d < SHAMAN_FLEE and d > 0.01:
+			dir = -to_player / d
+		else:
+			hold = d < SHAMAN_RANGE
 	var at_gate := sanctum != null and sanctum.holds(target) and sanctum.gate_blocks(global_position)
 	if at_gate:   # stand at the bars and claw at them
 		dir = to.normalized() * 0.15 if gd > 0.01 else Vector3.ZERO
@@ -652,11 +663,14 @@ func _physics_process(delta: float) -> void:
 		_lunge_t -= delta
 		dir = _lunge_dir
 		move = speed * MINI_LUNGE_SPEED * _chill_mult()
+	if kind == "burrower":
+		move = _burrow_move(delta, d, move)
 	_check_stuck(delta, dir, move, d, at_gate)
-	move *= 1.0 - clampf(_knock.length() / 2.5, 0.0, 0.95)   # staggered while being knocked back
+	move *= 1.0 - clampf(_knock.length() / 5.0, 0.0, 0.6)   # slowed while being knocked back (2026-12-21: was stopped dead)
 	velocity.x = dir.x * move + _knock.x
 	velocity.z = dir.z * move + _knock.z
 	_knock = _knock.move_toward(Vector3.ZERO, _knock.length() * KNOCK_DECAY * delta + 0.5 * delta)
+	_break_cd -= delta
 	var push := _separation()
 	velocity.x += push.x
 	velocity.z += push.y
@@ -678,7 +692,7 @@ func _physics_process(delta: float) -> void:
 		if _swing_t <= 0.0 and is_instance_valid(target) and not target.is_dead and d < attack_range * SWING_HOLD \
 				and absf(target.global_position.y - global_position.y) < reach_dy:
 			target.hurt(_hit_power() * touch_damage, self)
-	elif d < attack_range * SWING_START and attack_cd <= 0.0 and absf(target.global_position.y - global_position.y) < reach_dy:
+	elif d < attack_range * SWING_START and attack_cd <= 0.0 and not burrowed and _erupt_t <= 0.0 and absf(target.global_position.y - global_position.y) < reach_dy:
 		_swing_t = SWING_BIG if hit_r >= 1.5 else SWING_TIME
 		attack_cd = attack_delay + _swing_t
 		_play_attack()
@@ -707,6 +721,8 @@ func _physics_process(delta: float) -> void:
 		"bloater":
 			if d < 2.2 and absf(target.global_position.y - global_position.y) < 1.6:
 				die()   # bursts right next to you
+		"shaman":
+			_shaman_tick(delta)
 
 # ---- Crowd: soft spacing from a shared grid, rebuilt once per physics frame ----
 const SEP_CELL := 1.6          # grid cell size (m); about one normal enemy's spacing
@@ -1120,6 +1136,10 @@ func _hop_speed() -> float:
 
 func _play_attack() -> void:
 	net_attacks += 1   # (joined screens play it when the count goes up)
+	if kind == "burrower":
+		_erupt_fx()
+	elif kind == "shaman":
+		_pulse_fx()
 	if _hero_skin != null:
 		_hero_skin.attack(0.6)
 	elif _anim != null and skin.get_meta("attack", "") != "":
@@ -1234,13 +1254,13 @@ func _spit() -> void:
 func _spit_fire() -> void:
 	Sfx.play("boss_shoot", -10.0, 1.8)
 	var origin := global_position + Vector3(0, center_y, 0) + Basis(Vector3.UP, rotation.y) * Vector3(0, 0, 0.6 * base_scale.z)
-	var aim := _aim_at(origin, 10.0, maxf(lead, 0.5) if rank == 2 else lead)   # (lead grows late in a run: main.gd)
+	var aim := _aim_at(origin, SPIT_SPEED, maxf(lead, 0.6) if rank == 2 else maxf(lead, SPIT_LEAD_MIN))   # (lead grows late in a run: main.gd)
 	if rank == 2:   # the Spore Matron spits a fan
 		for i in MINI_SPIT_SHOTS:
 			var ang := (i - (MINI_SPIT_SHOTS - 1) * 0.5) * MINI_SPIT_SPREAD
-			_hostile_shot(origin, aim.rotated(Vector3.UP, ang), SPIT_DAMAGE, 11.0, 2.5, "spore")
+			_hostile_shot(origin, aim.rotated(Vector3.UP, ang), SPIT_DAMAGE, SPIT_SPEED + 1.0, 2.5, "spore")
 	else:
-		_hostile_shot(origin, aim, SPIT_DAMAGE, 10.0, 2.5, "spore")
+		_hostile_shot(origin, aim, SPIT_DAMAGE, SPIT_SPEED, 2.5, "spore")
 	_recoil_t = 0.32
 	var tw := create_tween()   # recoil: snaps long and thin, then settles
 	tw.tween_property(visual, "scale", base_scale * Vector3(0.85, 1.1, 1.25), 0.06)
@@ -1299,9 +1319,11 @@ func _shoot_fan() -> void:
 
 # Knockback (2026-12-21): heroes' hits push enemies back from whoever hit them; melee hits
 # push hard and break a swing that's winding up, so getting in close and hitting first works.
-const KNOCK_MELEE := 7.0      # m/s of push from a claymore, hammer or scythe hit (about 1 m)
-const KNOCK_ORBS := 2.5
-const KNOCK_RANGED := 1.4
+const KNOCK_MELEE := 3.2      # m/s of push from a claymore, hammer or scythe hit (about 0.4 m; 2026-12-21: was 7, far too much)
+const KNOCK_ORBS := 1.2
+const KNOCK_RANGED := 0.6
+const SWING_BREAK_CD := 1.6   # a swing can be broken by a hit at most this often (no stun-locking)
+var _break_cd := 0.0
 const KNOCK_DECAY := 6.0      # how fast the push dies away
 const MELEE_WEAPONS := ["cleave", "slam", "spin"]
 var _knock := Vector3.ZERO
@@ -1317,13 +1339,14 @@ func _take_knock() -> void:
 	var melee: bool = by.weapon in MELEE_WEAPONS
 	var k: float = KNOCK_MELEE if melee else (KNOCK_ORBS if by.weapon == "orbs" else KNOCK_RANGED)
 	k *= 0.15 if is_boss() else (0.35 if rank == 2 else (0.7 if rank == 1 else 1.0))
-	_knock = (_knock + away.normalized() * k).limit_length(KNOCK_MELEE * 1.4)
-	if melee and not is_boss() and rank < 2 and _swing_t > 0.0:   # the swing is broken
+	_knock = (_knock + away.normalized() * k).limit_length(KNOCK_MELEE * 1.2)
+	if melee and not is_boss() and rank < 2 and _swing_t > 0.0 and _break_cd <= 0.0:   # the swing is broken
+		_break_cd = SWING_BREAK_CD
 		_swing_t = 0.0
 		attack_cd = maxf(attack_cd, 0.35)
 
 func take_damage(amount: float, crit: bool = false) -> void:
-	if dead:
+	if dead or burrowed:   # (a burrower under the ground can't be hit)
 		return
 	_take_knock()
 	if shield > 0.0:   # a shielded elite's bubble takes it first
@@ -1569,3 +1592,188 @@ func _drop(drop_kind: String) -> void:
 	p.player = target
 	get_parent().add_child(p)
 	p.global_position = global_position + Vector3(randf_range(-0.8, 0.8), 0.8, randf_range(-0.8, 0.8))
+
+
+# ---------------- New mobs (2026-12-21) ----------------
+# Burrower: a mycelium grub that travels under the floor (a moving mound of dirt and spores;
+# it can't be hit down there), surfaces next to you with a warning ring, erupts (hurts
+# everyone close), then fights above ground for a few seconds before diving again.
+# Spore shaman: a fragile hooded mushroom that hangs back and, every few seconds, channels a
+# pulse that heals the enemies round it. Kill it first.
+const BURROW_SPEED := 1.7      # times its walk speed while under the ground
+const BURROW_SURFACE := 2.6    # surfaces when this close to its target
+const ERUPT_TELL := 0.85       # the warning ring before it bursts out
+const ERUPT_RADIUS := 2.8
+const ERUPT_DAMAGE := 14.0
+const SURFACE_TIME := 4.5      # how long it stays up before it can dive again
+const SHAMAN_RANGE := 11.0     # holds this far from you...
+const SHAMAN_FLEE := 6.0       # ...and backs away if you're closer than this
+const SHAMAN_EVERY := 5.0      # seconds between healing pulses
+const SHAMAN_CHANNEL := 0.8
+const SHAMAN_RADIUS := 8.0
+const SHAMAN_HEAL := 0.3       # share of each enemy's max health a pulse gives back
+var burrowed := false
+var _erupt_t := 0.0
+var _surface_t := 0.0
+var _mound: Node3D
+var _chan_t := 0.0
+
+func _build_burrower() -> void:
+	_make_shape(0.55, 1.4)
+	touch_damage = 10.0
+	attack_range = 1.8
+	center_y = 0.8
+	hit_r = 1.15
+	var main_col := DungeonTheme.c("enemy_main")
+	var dark := DungeonTheme.c("enemy_dark")
+	var eye := DungeonTheme.c("enemy_eye")
+	var trim := DungeonTheme.c("boss_trim")
+	for i in 4:   # a fat segmented grub, rearing up at the front
+		var seg := Gfx.actor(Gfx.sphere(0.5 - i * 0.06), main_col.lerp(dark, 0.25 * (i % 2)), Vector3(0, 0.55 + (3 - i) * 0.18, 0.45 - i * 0.42))
+		seg.scale = Vector3(1.0, 0.85, 0.9)
+		visual.add_child(seg)
+		for sx: float in [-1.0, 1.0]:   # little legs
+			var lg := Gfx.actor(Gfx.cyl(0.05, 0.4), dark, Vector3(sx * 0.42, 0.2, 0.45 - i * 0.42))
+			lg.rotation.z = sx * 0.6
+			visual.add_child(lg)
+		for k in 2:   # mycelium spikes along the back
+			var sp := Gfx.actor(Gfx.cone(0.07, 0.35), trim, Vector3((k - 0.5) * 0.25, 0.95 + (3 - i) * 0.18, 0.4 - i * 0.42), true)
+			sp.rotation.x = -0.4
+			visual.add_child(sp)
+	var mouth := Gfx.actor(Gfx.cyl(0.32, 0.1), Color(0.08, 0.02, 0.03), Vector3(0, 1.15, 0.85))   # round lamprey mouth
+	mouth.rotation.x = PI * 0.5
+	visual.add_child(mouth)
+	for k in 8:   # ring of teeth
+		var a := k * TAU / 8.0
+		var t := Gfx.actor(Gfx.cone(0.05, 0.18), Color(0.95, 0.92, 0.82), Vector3(cos(a) * 0.27, 1.15 + sin(a) * 0.27, 0.9))
+		t.rotation = Vector3(PI * 0.5, 0, -a)
+		visual.add_child(t)
+	for sx: float in [-0.3, 0.3]:
+		visual.add_child(Gfx.actor(Gfx.sphere(0.08), eye, Vector3(sx, 1.5, 0.6), true))
+	_mound = Node3D.new()   # what you see while it's under the ground (not baked: comes and goes)
+	add_child(_mound)
+	var dirt := Gfx.part(Gfx.sphere(0.8), DungeonTheme.c("floor_a").darkened(0.35), Vector3(0, 0.0, 0))
+	dirt.scale = Vector3(1.0, 0.35, 1.2)
+	_mound.add_child(dirt)
+	for k in 5:
+		var a := randf() * TAU
+		var st := Gfx.part(Gfx.box(Vector3(0.22, 0.15, 0.2)), DungeonTheme.c("floor_a").darkened(0.15), Vector3(cos(a) * 0.6, 0.12, sin(a) * 0.7))
+		st.rotation.y = randf() * TAU
+		_mound.add_child(st)
+	for k in 3:
+		_mound.add_child(Gfx.part(Gfx.sphere(0.07), trim, Vector3(randf_range(-0.3, 0.3), 0.3, randf_range(-0.3, 0.3)), true))
+	_mound.visible = false
+	set_burrowed.call_deferred(not net_puppet)   # comes out of the spawn hole already underground
+
+func set_burrowed(on: bool) -> void:
+	burrowed = on
+	if visual != null:
+		visual.visible = not on
+	if _mound != null:
+		_mound.visible = on
+	if not net_puppet:
+		collision_layer = 0 if on else 2   # shots and swings pass over it
+
+## Host: under the ground it races at you; close enough, it stops and erupts after a tell.
+## Returns this frame's walk speed.
+func _burrow_move(delta: float, d: float, move: float) -> float:
+	if _mound != null and burrowed and Engine.get_physics_frames() % 6 == 0:
+		Fx.burst(get_parent(), global_position + Vector3(0, 0.2, 0), DungeonTheme.c("floor_a").lightened(0.2), 2, 1.5, 0.08)
+	if _erupt_t > 0.0:
+		_erupt_t -= delta
+		if _erupt_t <= 0.0:
+			_erupt()
+		return 0.0
+	if burrowed:
+		if d < BURROW_SURFACE and absf(target.global_position.y - global_position.y) < 1.6:
+			_erupt_t = ERUPT_TELL
+			_play_attack()   # the warning ring (joined screens too)
+			return 0.0
+		return move * BURROW_SPEED
+	_surface_t -= delta
+	if _surface_t <= 0.0 and d > 5.0:
+		set_burrowed(true)
+		Fx.burst(get_parent(), global_position + Vector3(0, 0.3, 0), DungeonTheme.c("floor_a"), 12, 3.0, 0.12)
+	return move
+
+func _erupt() -> void:
+	set_burrowed(false)
+	_surface_t = SURFACE_TIME
+	attack_cd = 0.8
+	Sfx.play("boss_shoot", -4.0, 0.7)
+	for p in Player.living(get_tree()):
+		var to: Vector3 = p.global_position - global_position
+		if to.length() < ERUPT_RADIUS + 3.0:
+			p.add_trauma(0.3)
+		if to.length() < ERUPT_RADIUS and absf(to.y) < 2.0:
+			p.hurt(_hit_power() * ERUPT_DAMAGE, self)
+
+## The warning ring, then dirt flying when it bursts out (host and joined screens)
+func _erupt_fx() -> void:
+	var at := global_position
+	var par := get_parent()
+	Fx.shockwave(par, at + Vector3(0, 0.05, 0), ERUPT_RADIUS, DungeonTheme.c("boss_trim"))
+	var t := get_tree().create_timer(ERUPT_TELL)
+	t.timeout.connect(func():
+		if is_instance_valid(par):
+			Fx.burst(par, at + Vector3(0, 0.4, 0), DungeonTheme.c("floor_a").lightened(0.1), 26, 7.0, 0.16)
+			Fx.burst(par, at + Vector3(0, 0.6, 0), DungeonTheme.c("boss_trim"), 12, 5.0, 0.1)
+		if is_instance_valid(self) and net_puppet:
+			set_burrowed(false))
+
+func _build_shaman() -> void:
+	_make_shape(0.45, 1.8)
+	attack_range = 0.0   # never melees
+	center_y = 1.0
+	hit_r = 1.0
+	shoot_cd = randf_range(2.0, SHAMAN_EVERY)
+	var dark := DungeonTheme.c("enemy_dark")
+	var heal := Color(0.45, 1.0, 0.5)
+	var robe := Gfx.cone(0.55, 1.3)   # a hooded robe of moss
+	robe.top_radius = 0.22
+	visual.add_child(Gfx.actor(robe, Color(0.22, 0.32, 0.16), Vector3(0, 0.65, 0)))
+	var cap := Gfx.actor(Gfx.cone(0.6, 0.9), Color(0.45, 0.2, 0.5), Vector3(0, 1.75, 0))   # a tall drooping cap
+	cap.rotation.x = 0.25
+	visual.add_child(cap)
+	var brim := Gfx.actor(Gfx.cyl(0.62, 0.06), Color(0.35, 0.15, 0.4), Vector3(0, 1.35, 0))
+	visual.add_child(brim)
+	for sx: float in [-0.13, 0.13]:   # eyes glowing under the cap
+		visual.add_child(Gfx.actor(Gfx.sphere(0.06), heal, Vector3(sx, 1.2, 0.3), true))
+	var staff := Gfx.actor(Gfx.cyl(0.04, 2.0), dark, Vector3(0.5, 1.0, 0.2))
+	staff.rotation.z = -0.1
+	visual.add_child(staff)
+	visual.add_child(Gfx.actor(Gfx.sphere(0.17), heal, Vector3(0.6, 2.05, 0.2), true))   # glowing orb on top
+	for k in 4:   # little mushrooms growing on its shoulders
+		var a := k * TAU / 4.0 + 0.4
+		var m := Gfx.actor(Gfx.sphere(0.09), Color(0.9, 0.5, 0.3), Vector3(cos(a) * 0.3, 1.25, sin(a) * 0.3))
+		m.scale.y = 0.5
+		visual.add_child(m)
+
+## Host: every few seconds it stops, channels, and heals everything round it
+func _shaman_tick(delta: float) -> void:
+	if _chan_t > 0.0:
+		_chan_t -= delta
+		if _chan_t <= 0.0:
+			for e in get_tree().get_nodes_in_group("enemies"):
+				if e == self or e.dead or e.is_boss() or e.global_position.distance_to(global_position) > SHAMAN_RADIUS:
+					continue
+				var gain: float = e.max_hp * SHAMAN_HEAL * (0.5 if e.rank == 2 else 1.0)
+				if e.hp < e.max_hp:
+					e.hp = minf(e.max_hp, e.hp + gain)
+					Fx.beam(get_parent(), global_position + Vector3(0, 2.0, 0), e.global_position + Vector3(0, e.center_y, 0), Color(0.45, 1.0, 0.5))
+		return
+	shoot_cd -= delta
+	if shoot_cd <= 0.0:
+		shoot_cd = SHAMAN_EVERY
+		_chan_t = SHAMAN_CHANNEL
+		_play_attack()
+
+func _pulse_fx() -> void:
+	var at := global_position
+	var par := get_parent()
+	Fx.burst(par, at + Vector3(0, 2.0, 0), Color(0.45, 1.0, 0.5), 14, 2.5, 0.1)
+	Sfx.play("boss_shoot", -12.0, 1.6)
+	var t := get_tree().create_timer(SHAMAN_CHANNEL)
+	t.timeout.connect(func():
+		if is_instance_valid(par):
+			Fx.shockwave(par, at + Vector3(0, 0.1, 0), SHAMAN_RADIUS, Color(0.45, 1.0, 0.5)))

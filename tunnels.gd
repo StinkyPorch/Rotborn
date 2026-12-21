@@ -17,7 +17,7 @@ extends Node3D
 ## Loaded by path from scenery.gd and enemy.gd (no class_name, like lava_river.gd).
 
 const C := 4.0              # grid cell size = corridor width (m)
-const DEPTH := 5.0          # tunnel floor height is -DEPTH
+const DEPTH := 6.0          # tunnel floor height is -DEPTH (2026-12-21: was 5; a 5 m ceiling now, was 4)
 const CEIL := -1.0          # tunnel ceiling: the underside of the ground slab
 const RAMP_CELLS := 3       # a ramp is 3 cells long (12 m down 5 m: about 23 degrees)
 const EXITS := 3            # branches from the junction (fewer if they don't fit)
@@ -345,6 +345,7 @@ func _build_geometry() -> void:
 					_shroom(body, foot + side * randf_range(-1.4, 1.4) - Vector3(dv.x, 0, dv.y) * randf_range(0.0, 0.4), randf_range(0.3, 0.8), col)
 		if randf() < 0.3:
 			_sac(body, ctr + Vector3(randf_range(-1.0, 1.0), CEIL - 0.3, randf_range(-1.0, 1.0)), _col())
+		_dress(body, c, ctr)
 		if (c == junction or n_cell % 6 == 0) and _lights < MAX_LIGHTS:
 			_lights += 1
 			var l: OmniLight3D = sc._omni(body, ctr + Vector3(0, -DEPTH + 2.6, 0), _col(), 1.6, 9.0)
@@ -352,6 +353,8 @@ func _build_geometry() -> void:
 	for r in ramps:
 		_build_ramp(body, r, wall, floor_mat)
 	_build_ribs(body)
+	_build_mine_cart(body)
+	sc._flush_vines(self)   # the roots hanging from the ceilings (scenery.gd draws them in bulk)
 
 ## A ramp: one tilted slab from the corridor floor up to the ground, rock walls down both
 ## sides, a low rail round the hole at the surface (open at the top end, where you walk in),
@@ -550,6 +553,79 @@ func _gateway(body: StaticBody3D, edge: Vector3, dn: Vector3, side: Vector3, col
 		_lights += 1
 		var l: OmniLight3D = sc._omni(body, hang - Vector3(0, 0.7, 0), Color(1.0, 0.72, 0.4), 1.6, 8.0)
 		l.shadow_enabled = false
+
+# ---- Things down here (2026-12-21) ----
+# Roots and vines hanging from the ceiling, crystal clusters in the corners, glowing spore
+# pools, old mine rails along the straight runs (and one abandoned cart), bones, and the odd
+# giant mushroom growing up to the roof. Only visual, nothing to bump into but the cart.
+var _cart_spot := []   # [centre, axis] of a straight cell for the mine cart
+func _dress(body: StaticBody3D, c: Vector2i, ctr: Vector3) -> void:
+	var fy := -DEPTH
+	var lr := randf()
+	if lr < 0.45:   # roots through the ceiling
+		for k in randi_range(3, 6):
+			sc._vine(body, ctr + Vector3(randf_range(-1.6, 1.6), CEIL - 0.25, randf_range(-1.6, 1.6)), randf_range(0.8, 3.0), Vector3(0.3, 0, 0.3), randf() < 0.3)
+	for dv: Vector2i in [Vector2i(1, 0), Vector2i(0, 1)]:   # mine rails along straight runs
+		if c == junction or not _straight(c, dv) or not cells.has(c + dv) and not cells.has(c - dv):
+			continue
+		if not (_joins(c, dv) or _joins(c, -dv)):
+			continue
+		var ax := Vector3(dv.x, 0, dv.y)
+		var across := Vector3(dv.y, 0, dv.x)
+		for sx: float in [-0.45, 0.45]:
+			body.add_child(Gfx.part(Gfx.box(Vector3(0.07, 0.08, C) if dv.y != 0 else Vector3(C, 0.08, 0.07)), Color(0.32, 0.26, 0.22), ctr + across * sx + Vector3(0, fy + 0.2, 0)))
+		for k in 5:
+			var sl := Gfx.part(Gfx.box(Vector3(1.3, 0.1, 0.22) if dv.y != 0 else Vector3(0.22, 0.1, 1.3)), Color(0.3, 0.2, 0.12), ctr + ax * (-C * 0.5 + 0.4 + k * 0.8) + Vector3(0, fy + 0.08, 0))
+			sl.rotation.y = randf_range(-0.06, 0.06)
+			body.add_child(sl)
+		if randf() < 0.3:
+			_cart_spot = [ctr, ax]
+		break
+	var r := randf()
+	var corner := ctr + Vector3(signf(randf() - 0.5) * 1.3, fy, signf(randf() - 0.5) * 1.3)
+	if r < 0.18:   # crystals
+		CavernFlora.crystal_cluster(body, corner, _col(), randi_range(3, 6), randf_range(0.6, 1.4), 0.5)
+	elif r < 0.3:   # a glowing spore pool
+		var pool := Gfx.part(Gfx.cyl(randf_range(0.6, 1.0), 0.04), _col().darkened(0.2), ctr + Vector3(randf_range(-0.6, 0.6), fy + 0.03, randf_range(-0.6, 0.6)), true)
+		pool.scale = Vector3(1.0, 1.0, randf_range(0.6, 1.0))
+		body.add_child(pool)
+	elif r < 0.38:   # bones
+		for k in randi_range(3, 6):
+			var b := Gfx.part(Gfx.cyl(0.04, randf_range(0.3, 0.6)), Color(0.85, 0.82, 0.72), corner + Vector3(randf_range(-0.4, 0.4), 0.05, randf_range(-0.4, 0.4)))
+			b.rotation = Vector3(PI * 0.5, randf() * TAU, 0)
+			body.add_child(b)
+		body.add_child(Gfx.part(Gfx.sphere(0.15), Color(0.88, 0.85, 0.76), corner + Vector3(0, 0.13, 0)))
+	elif r < 0.46 and c != junction:   # a giant mushroom up to the roof
+		var col := _col()
+		var h := DEPTH + CEIL - 0.6
+		body.add_child(Gfx.part(Gfx.cyl(0.14, h), Color(0.82, 0.78, 0.68), corner + Vector3(0, h * 0.5, 0)))
+		var cap := Gfx.part(Gfx.sphere(0.8), col, corner + Vector3(0, h, 0), true)
+		cap.scale = Vector3(1.0, 0.35, 1.0)
+		body.add_child(cap)
+
+## One abandoned mine cart, tipped a little, spilling crystals, on a stretch of rails
+func _build_mine_cart(body: StaticBody3D) -> void:
+	if _cart_spot.is_empty():
+		return
+	var ctr: Vector3 = _cart_spot[0]
+	var ax: Vector3 = _cart_spot[1]
+	var cart := Node3D.new()
+	cart.position = ctr + Vector3(0, -DEPTH + 0.25, 0)
+	cart.rotation = Vector3(0, atan2(ax.x, ax.z), 0.08)
+	body.add_child(cart)
+	var iron := Color(0.28, 0.25, 0.23)
+	cart.add_child(Gfx.part(Gfx.box(Vector3(1.1, 0.12, 1.5)), iron, Vector3(0, 0.3, 0)))
+	for sx: float in [-0.55, 0.55]:
+		cart.add_child(Gfx.part(Gfx.box(Vector3(0.08, 0.6, 1.5)), iron.lightened(0.1), Vector3(sx, 0.6, 0)))
+	for sz: float in [-0.75, 0.75]:
+		cart.add_child(Gfx.part(Gfx.box(Vector3(1.1, 0.6, 0.08)), iron.lightened(0.1), Vector3(0, 0.6, sz)))
+	for sx: float in [-0.45, 0.45]:
+		for sz: float in [-0.5, 0.5]:
+			var w := Gfx.part(Gfx.cyl(0.18, 0.08), iron.darkened(0.3), Vector3(sx, 0.18, sz))
+			w.rotation.z = PI * 0.5
+			cart.add_child(w)
+	CavernFlora.crystal_cluster(cart, Vector3(0, 0.5, 0), _col(), 5, 0.7, 0.35)
+	_solid(body, cart.position + Vector3(0, 0.5, 0), Vector3(1.2, 1.0, 1.6) if absf(ax.z) > 0.5 else Vector3(1.6, 1.0, 1.2))
 
 func _solid(body: StaticBody3D, pos: Vector3, size: Vector3) -> void:
 	var cs := CollisionShape3D.new()

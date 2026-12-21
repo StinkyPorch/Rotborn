@@ -149,7 +149,7 @@ func build_snapshot(_id: int) -> Array:
 		e_ids.append(e.net_id)
 		e_kinds.append(e.kind if e.rank == 0 else ("%s:%d" % [e.kind, e.rank] + (":" + e.affix if e.affix != "" else "")))   # "grunt:2", "grunt:1:fast"
 		e_pos.append(e.global_position)
-		e_num.append_array([e.rotation.y, e.hp, e.max_hp, e.speed])
+		e_num.append_array([e.rotation.y, e.hp, e.max_hp, -e.speed if e.burrowed else e.speed])   # (negative speed: a burrower under the ground)
 		e_atk.append(e.net_attacks)
 	var d_ids := PackedInt32Array()
 	var d_kinds := PackedStringArray()
@@ -284,7 +284,7 @@ func _apply_enemies(a: Array) -> void:
 			e.net_puppet = true
 			e.net_id = id
 			e.hp = hp
-			e.speed = num[i * 4 + 3]
+			e.speed = absf(num[i * 4 + 3])
 			main.add_child(e)
 			e.global_position = pos[i]
 			e.rotation.y = num[i * 4]
@@ -296,7 +296,9 @@ func _apply_enemies(a: Array) -> void:
 			e.net_hit_flash()
 		e.hp = hp
 		e.max_hp = num[i * 4 + 2]
-		e.speed = num[i * 4 + 3]
+		e.speed = absf(num[i * 4 + 3])
+		if e.kind == "burrower" and (num[i * 4 + 3] < 0.0) != e.burrowed:
+			e.set_burrowed(num[i * 4 + 3] < 0.0)
 		e.net_pos = pos[i]
 		e.net_yaw = num[i * 4]
 		e.net_missing = 0

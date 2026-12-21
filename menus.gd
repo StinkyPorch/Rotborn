@@ -227,7 +227,7 @@ func _screen(heading: String, with_panel: bool = true, pad: int = 28) -> Array:
 		h.text = heading
 		h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		h.add_theme_font_size_override("font_size", 34)
-		h.add_theme_color_override("font_color", DungeonTheme.c("light").lightened(0.3))
+		h.add_theme_color_override("font_color", Color(0.56, 0.8, 0.36).lightened(0.3))
 		col.add_child(h)
 	return [center, col]
 
@@ -315,7 +315,7 @@ func _build_title() -> void:
 	title_panel.resized.connect(_fit_title)
 	col.minimum_size_changed.connect(_fit_title)
 
-	var accent: Color = DungeonTheme.c("light").lightened(0.25)
+	var accent: Color = Color(0.56, 0.8, 0.36).lightened(0.25)   # mossy green (2026-12-21)
 	var t := Label.new()
 	t.text = TITLE
 	t.add_theme_font_size_override("font_size", 92)
@@ -415,6 +415,7 @@ func _start_title_scene() -> void:
 	_title_cam.current = true
 	if p.model != null:
 		p.model.process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_title_stage(p)
 	_title_t = 0.0
 	_title_tick(0.0)
 	_fit_title.call_deferred()
@@ -432,25 +433,304 @@ func _end_title_scene() -> void:
 	if _title_cam != null:
 		_title_cam.queue_free()
 		_title_cam = null
+	if _stage != null:
+		_stage.queue_free()
+		_stage = null
+		_stage_heroes.clear()
+		if p != null:
+			p.body.rotation.y = _stage_old_yaw
 
 func _title_tick(delta: float) -> void:
 	if _title_cam == null or not is_instance_valid(main.player):
 		return
 	_title_t += delta
-	var focus: Vector3 = main.player.global_position + Vector3(0, 1.3, 0)
-	var a := 2.4 + _title_t * 0.07                        # slow orbit
-	var r := 5.6 + 0.5 * sin(_title_t * 0.11)             # gentle push in and out
-	var h := 1.6 + 0.6 * sin(_title_t * 0.083 + 1.0)
-	_title_cam.global_position = focus + Vector3(cos(a) * r, h, sin(a) * r)
+	var focus: Vector3 = main.player.global_position + Vector3(0, 1.35, 0)
+	# (2026-12-21) a slow cinematic drift in front of the stage, never round the back of it:
+	# swings ±20 degrees, pushes in and out, rises and falls
+	var a := _stage_yaw + 0.35 * sin(_title_t * 0.06)
+	var r := 6.4 + 0.9 * sin(_title_t * 0.09 + 0.6)
+	var h := 0.9 + 0.5 * sin(_title_t * 0.071 + 1.0)
+	var fwd := Vector3(sin(a), 0, cos(a))
+	_title_cam.global_position = focus + fwd * r + Vector3(0, h, 0)
 	# frame the hero right of center so the menu on the left has room
-	var side := Vector3(-sin(a), 0, cos(a)) * 1.6
-	_title_cam.look_at(focus + side, Vector3.UP)
-	_title_cam.fov = 48.0 + 2.0 * sin(_title_t * 0.17)
+	var left := fwd.cross(Vector3.UP).normalized()
+	_title_cam.look_at(focus + left * 1.7 + Vector3(0, 0.6, 0), Vector3.UP)
+	_title_cam.fov = 46.0 + 2.0 * sin(_title_t * 0.17)
+	_stage_tick(delta)
 	if _title_logo != null:   # logo glow breathes
 		var k := 0.5 + 0.5 * sin(_title_t * 1.6)
 		var c: Color = _title_logo.get_theme_color("font_shadow_color")
 		c.a = 0.3 + 0.45 * k
 		_title_logo.add_theme_color_override("font_shadow_color", c)
+
+# ---------------- Title stage (2026-12-21) ----------------
+# A first impression: the hero stands in a glowing rune circle at the foot of a pillared hall,
+# a grand archway behind them with banners and braziers, three more heroes posed round them
+# (they swing their weapons now and then), spores drifting through a shaft of light, and the
+# beacon tower glowing far off through the arch. Built round the hero; gone when play starts.
+var _stage: Node3D
+var _stage_heroes: Array = []
+var _stage_yaw := 0.0       # the direction the camera looks from (hero -> camera)
+var _stage_old_yaw := 0.0
+var _stage_swing := 2.5
+var _flames: Array = []
+const STAGE_STONE := Color(0.5, 0.47, 0.42)
+const STAGE_TRIM := Color(0.95, 0.72, 0.32)
+
+func _build_title_stage(p) -> void:
+	if _stage != null:
+		_stage.queue_free()
+	_stage_heroes.clear()
+	_flames.clear()
+	var at: Vector3 = p.global_position
+	var back: Vector3 = Vector3(0, 0, -20) - at   # behind the hero: toward the beacon tower
+	back.y = 0.0
+	if back.length() < 6.0:
+		back = Vector3(0, 0, -1)
+	back = back.normalized()
+	_stage_yaw = atan2(-back.x, -back.z)
+	_stage = Node3D.new()
+	_stage.process_mode = Node.PROCESS_MODE_ALWAYS
+	main.add_child(_stage)
+	_stage.global_position = Vector3(at.x, at.y, at.z)
+	_stage.rotation.y = _stage_yaw   # local +Z points at the camera, -Z into the hall
+	_stage_old_yaw = p.body.rotation.y
+	p.body.rotation.y = _stage_yaw   # the hero faces the camera
+	var glow := Color(0.56, 0.8, 0.36)
+	# a rune circle round the hero
+	for k in 3:
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 1.25 + k * 0.45
+		tm.outer_radius = tm.inner_radius + (0.06 if k != 1 else 0.03)
+		tm.rings = 48
+		ring.mesh = tm
+		ring.position.y = 0.03
+		ring.scale.y = 0.15
+		ring.material_override = _glow_mat(glow if k != 1 else STAGE_TRIM, 2.2)
+		_stage.add_child(ring)
+	for k in 12:   # rune marks between the rings
+		var a := k * TAU / 12.0
+		var mk := _sbox(Vector3(0.08, 0.02, 0.28), Vector3(cos(a) * 1.92, 0.035, sin(a) * 1.92), _glow_mat(glow, 2.0))
+		mk.rotation.y = -a
+		_stage.add_child(mk)
+	# the hall: flagstone floor, three pairs of pillars, the archway at the back
+	var floor_m := Gfx.material(Color(0.3, 0.28, 0.25), false)
+	_stage.add_child(_sbox(Vector3(9.5, 0.12, 13.0), Vector3(0, 0.0, -5.0), floor_m))
+	for z: float in [-1.5, -5.0, -8.5]:
+		for sx: float in [-1.0, 1.0]:
+			_pillar(Vector3(sx * 4.2, 0, z), 6.2)
+	var arch_z := -6.0
+	for sx: float in [-1.0, 1.0]:   # the archway's own piers
+		_stage.add_child(_sbox(Vector3(1.3, 5.4, 1.3), Vector3(sx * 2.7, 2.7, arch_z), _stone()))
+		_stage.add_child(_sbox(Vector3(1.6, 0.35, 1.6), Vector3(sx * 2.7, 5.55, arch_z), _stone()))
+		_stage.add_child(_sbox(Vector3(1.6, 0.5, 1.6), Vector3(sx * 2.7, 0.25, arch_z), _stone()))
+		var banner := _sbox(Vector3(1.0, 3.2, 0.06), Vector3(sx * 2.7, 3.4, arch_z + 0.7), Gfx.material(Color(0.16, 0.3, 0.12), false))
+		_stage.add_child(banner)   # mossy banners with a gold border and a cap sigil
+		_stage.add_child(_sbox(Vector3(1.08, 0.1, 0.07), Vector3(sx * 2.7, 4.98, arch_z + 0.7), _glow_mat(STAGE_TRIM, 0.6)))
+		_stage.add_child(_sbox(Vector3(0.1, 3.2, 0.07), Vector3(sx * 2.7 - 0.5, 3.4, arch_z + 0.71), _glow_mat(STAGE_TRIM, 0.4)))
+		_stage.add_child(_sbox(Vector3(0.1, 3.2, 0.07), Vector3(sx * 2.7 + 0.5, 3.4, arch_z + 0.71), _glow_mat(STAGE_TRIM, 0.4)))
+		var sig := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.32
+		sm.height = 0.32
+		sm.is_hemisphere = true
+		sig.mesh = sm
+		sig.material_override = _glow_mat(STAGE_TRIM, 1.2)
+		sig.position = Vector3(sx * 2.7, 3.9, arch_z + 0.74)
+		sig.rotation.x = PI * 0.5
+		sig.scale = Vector3(1.0, 0.3, 0.7)
+		_stage.add_child(sig)
+		_stage.add_child(_sbox(Vector3(0.12, 0.4, 0.07), Vector3(sx * 2.7, 3.55, arch_z + 0.74), _glow_mat(STAGE_TRIM, 1.0)))
+	var n := 13
+	for i in n:   # the arch: wedge stones on a half circle, a glowing keystone
+		var a := PI * (i + 0.5) / n
+		var w := _sbox(Vector3(0.75, 0.55, 1.3), Vector3(cos(a) * 2.7, 5.7 + sin(a) * 2.2, arch_z), _stone() if i != n / 2 else _glow_mat(glow, 1.4))
+		w.rotation.z = a - PI * 0.5
+		_stage.add_child(w)
+	_brazier(Vector3(-2.7, 5.9, arch_z + 0.2))
+	_brazier(Vector3(2.7, 5.9, arch_z + 0.2))
+	# a shaft of light falling through the arch, and spores drifting in it
+	var beam := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.6
+	cm.bottom_radius = 1.7
+	cm.height = 12.0
+	beam.mesh = cm
+	var bm := StandardMaterial3D.new()
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	bm.albedo_color = Color(0.75, 0.95, 0.6, 0.025)
+	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	beam.material_override = bm
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.position = Vector3(0.4, 6.0, -1.5)
+	beam.rotation.x = -0.32
+	_stage.add_child(beam)
+	var motes := CPUParticles3D.new()
+	motes.amount = 90
+	motes.lifetime = 7.0
+	motes.preprocess = 7.0
+	motes.position = Vector3(0, 2.5, -2.5)
+	motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	motes.emission_box_extents = Vector3(4.5, 2.5, 4.0)
+	motes.gravity = Vector3(0.05, 0.08, 0)
+	motes.initial_velocity_min = 0.05
+	motes.initial_velocity_max = 0.2
+	motes.direction = Vector3(0, 1, 0)
+	motes.spread = 180.0
+	var mm := SphereMesh.new()
+	mm.radius = 0.025
+	mm.height = 0.05
+	mm.radial_segments = 4
+	mm.rings = 2
+	mm.material = _glow_mat(Color(0.8, 1.0, 0.6), 2.5)
+	motes.mesh = mm
+	_stage.add_child(motes)
+	# lights: a warm key from the front, a green rim from behind, a cool fill
+	var key := SpotLight3D.new()
+	key.light_color = Color(1.0, 0.85, 0.65)
+	key.light_energy = 3.0
+	key.spot_range = 14.0
+	key.spot_angle = 28.0
+	key.shadow_enabled = true
+	key.position = Vector3(2.0, 5.0, 5.0)
+	_stage.add_child(key)
+	key.look_at(_stage.to_global(Vector3(0, 1.0, 0)), Vector3.UP)
+	var rim := OmniLight3D.new()
+	rim.light_color = glow
+	rim.light_energy = 3.0
+	rim.omni_range = 5.0
+	rim.position = Vector3(0, 2.2, -1.6)
+	_stage.add_child(rim)
+	var fill := OmniLight3D.new()
+	fill.light_color = Color(0.55, 0.65, 1.0)
+	fill.light_energy = 0.8
+	fill.omni_range = 9.0
+	fill.position = Vector3(-4.0, 2.0, 3.5)
+	_stage.add_child(fill)
+	# glowing mushrooms at the pillar feet and along the hall
+	var pal := [glow, Color(0.4, 0.85, 1.0), Color(0.85, 0.5, 1.0)]
+	for k in 14:
+		var sx := -1.0 if k % 2 == 0 else 1.0
+		var pos := Vector3(sx * randf_range(3.3, 3.8), 0, randf_range(-9.0, 0.5))
+		var mu := CavernFlora.placed(["Mushroom_Common", "Mushroom_RedCap", "Mushroom_Oyster"][k % 3], randf_range(0.4, 0.9), pos, randf() * TAU)
+		if mu != null:
+			CavernFlora.glow_model(mu, pal[k % 3], 0.8)
+			_stage.add_child(mu)
+	# the other heroes, posed round the hall
+	var others: Array = Heroes.ids().filter(func(id): return id != p.hero_id)
+	others.shuffle()
+	var spots := [[Vector3(-3.1, 0, -2.6), 0.55], [Vector3(3.2, 0, -3.1), -0.5], [Vector3(-0.9, 0, -8.2), 0.15]]
+	for i in mini(3, others.size()):
+		var d: Dictionary = Heroes.data(others[i])
+		var hm := HeroModel.new()
+		hm.process_mode = Node.PROCESS_MODE_ALWAYS
+		hm.hat_color = d.get("hat", Color(0, 0, 0, 0))
+		hm.gear = d.get("gear", {})
+		var holder := Node3D.new()
+		holder.position = spots[i][0]
+		holder.rotation.y = spots[i][1]
+		_stage.add_child(holder)
+		holder.add_child(hm)
+		if not hm.setup(Heroes.look(others[i]), d.get("weapon", "")):
+			holder.queue_free()
+			continue
+		_stage_heroes.append(hm)
+
+func _stone() -> Material:
+	return Gfx.material(STAGE_STONE, false)
+
+func _glow_mat(c: Color, energy: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = energy
+	return m
+
+func _sbox(size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	return mi
+
+## A fluted column: base, shaft of rings, capital, a little moss and a hanging vine
+func _pillar(pos: Vector3, h: float) -> void:
+	_stage.add_child(_sbox(Vector3(1.4, 0.45, 1.4), pos + Vector3(0, 0.22, 0), _stone()))
+	var shaft := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.48
+	cm.bottom_radius = 0.55
+	cm.height = h - 1.0
+	cm.radial_segments = 12
+	shaft.mesh = cm
+	shaft.material_override = _stone()
+	shaft.position = pos + Vector3(0, 0.45 + cm.height * 0.5, 0)
+	_stage.add_child(shaft)
+	for y: float in [1.2, h - 1.3]:
+		var band := MeshInstance3D.new()
+		var bc := CylinderMesh.new()
+		bc.top_radius = 0.6
+		bc.bottom_radius = 0.6
+		bc.height = 0.16
+		bc.radial_segments = 12
+		band.mesh = bc
+		band.material_override = _glow_mat(STAGE_TRIM, 0.35) if y < 2.0 else _stone()
+		band.position = pos + Vector3(0, y, 0)
+		_stage.add_child(band)
+	_stage.add_child(_sbox(Vector3(1.45, 0.4, 1.45), pos + Vector3(0, h - 0.35, 0), _stone()))
+	var moss := _sbox(Vector3(1.5, 0.08, 1.5), pos + Vector3(0, h - 0.1, 0), Gfx.material(Color(0.2, 0.34, 0.12), false))
+	_stage.add_child(moss)
+	for k in 2:
+		var v := _sbox(Vector3(0.05, randf_range(1.0, 2.4), 0.05), Vector3.ZERO, Gfx.material(Color(0.15, 0.3, 0.1), false))
+		var bm := v.mesh as BoxMesh
+		v.position = pos + Vector3(randf_range(-0.6, 0.6), h - 0.2 - bm.size.y * 0.5, 0.72 * (1 if k == 0 else -1))
+		_stage.add_child(v)
+
+func _brazier(pos: Vector3) -> void:
+	var bowl := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.42
+	cm.bottom_radius = 0.22
+	cm.height = 0.35
+	bowl.mesh = cm
+	bowl.material_override = Gfx.material(Color(0.2, 0.17, 0.15), false)
+	bowl.position = pos
+	_stage.add_child(bowl)
+	var fire := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.3
+	sm.height = 0.75
+	fire.mesh = sm
+	fire.material_override = _glow_mat(Color(1.0, 0.6, 0.2), 4.0)
+	fire.position = pos + Vector3(0, 0.4, 0)
+	_stage.add_child(fire)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.65, 0.3)
+	l.light_energy = 2.0
+	l.omni_range = 7.0
+	l.position = pos + Vector3(0, 0.6, 0)
+	_stage.add_child(l)
+	_flames.append([fire, l, randf() * 10.0])
+
+## Flicker the braziers; now and then one of the posed heroes swings its weapon
+func _stage_tick(delta: float) -> void:
+	for f in _flames:
+		f[2] += delta
+		var k: float = 0.5 + 0.25 * sin(f[2] * 9.0) + 0.25 * sin(f[2] * 13.7 + 1.0)
+		(f[1] as OmniLight3D).light_energy = 1.6 + 0.8 * k
+		(f[0] as Node3D).scale = Vector3(1.0 - 0.1 * k, 0.9 + 0.25 * k, 1.0 - 0.1 * k)
+	_stage_swing -= delta
+	if _stage_swing <= 0.0 and not _stage_heroes.is_empty():
+		_stage_swing = randf_range(2.5, 4.5)
+		var hm = _stage_heroes.pick_random()
+		if is_instance_valid(hm):
+			hm.attack(0.8)
 
 func _build_pause() -> void:
 	var s := _screen("Paused")
@@ -634,7 +914,7 @@ func _section(grid: GridContainer, text: String) -> void:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", 22)
-	l.add_theme_color_override("font_color", DungeonTheme.c("light").lightened(0.3))
+	l.add_theme_color_override("font_color", Color(0.56, 0.8, 0.36).lightened(0.3))
 	grid.add_child(l)
 	grid.add_child(Control.new())
 
@@ -900,7 +1180,7 @@ func _hero_action() -> void:
 
 # ---------------- Look ----------------
 func _make_theme() -> Theme:
-	var accent := DungeonTheme.c("light")
+	var accent := Color(0.56, 0.8, 0.36)   # mossy green
 	var t := Theme.new()
 	t.default_font_size = 20
 	var base := DungeonTheme.c("bg").lerp(Color(0.1, 0.09, 0.08), 0.6)
