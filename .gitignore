@@ -14,3 +14,8 @@ __pycache__/
 
 # backups
 *.orig
+
+# local test harness (temporary)
+_harness.gd
+_harness.gd.uid
+override.cfg
