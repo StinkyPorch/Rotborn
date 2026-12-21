@@ -50,6 +50,16 @@ const MINI_SPIT_SHOTS := 3     # Spore Matron: globs per spit...
 const MINI_SPIT_SPREAD := 0.22 # ...this many radians apart
 const MINI_COINS := 8
 const MINI_XP := 6
+# Melee swings (2026-12-21): damage used to land the instant you were in reach, measured centre
+# to centre, so big enemies hit you from what looked like well clear of them. Now a swing
+# starts a bit closer in and lands after a short windup, only if you're still close.
+const SWING_TIME := 0.22     # windup before the hit lands (s)
+const SWING_BIG := 0.4       # for big ones (bosses, mini bosses), easier to read
+const SWING_START := 0.9     # a swing starts within this share of attack_range...
+const SWING_HOLD := 1.15     # ...and lands if you're still within this share
+# Co-op XP (2026-12-21): the killer's drop is the biggest chunk; every other hero still
+# standing gets this share of it straight away, wherever they are
+const XP_SHARE := 0.3
 
 # Flying bugs
 const BUG_ALT := 3.2           # cruising height
@@ -82,6 +92,7 @@ var attack_delay: float = 0.8
 var center_y: float = 1.0   # height shots aim at
 var hit_r: float = 1.1      # size of the area shots can hit
 var attack_cd: float = 0.0
+var _swing_t := 0.0   # >0 while a melee swing winds up
 var shoot_cd: float = 2.0
 var summon_cd: float = 5.0
 var target: Player            # the hero it's after: the nearest living one, looked at again every RETARGET_EVERY s
@@ -607,9 +618,15 @@ func _physics_process(delta: float) -> void:
 	elif dir.length() > 0.01:
 		rotation.y = atan2(dir.x, dir.z)
 	attack_cd -= delta
-	if d < attack_range and attack_cd <= 0.0 and absf(target.global_position.y - global_position.y) < (2.2 if rank == 2 else 1.6):
-		target.hurt(_hit_power() * touch_damage, self)
-		attack_cd = attack_delay
+	var reach_dy := 2.2 if rank == 2 else 1.6
+	if _swing_t > 0.0:   # mid-swing: it lands only if you're still there (step or dash out to dodge it)
+		_swing_t -= delta
+		if _swing_t <= 0.0 and is_instance_valid(target) and not target.is_dead and d < attack_range * SWING_HOLD \
+				and absf(target.global_position.y - global_position.y) < reach_dy:
+			target.hurt(_hit_power() * touch_damage, self)
+	elif d < attack_range * SWING_START and attack_cd <= 0.0 and absf(target.global_position.y - global_position.y) < reach_dy:
+		_swing_t = SWING_BIG if hit_r >= 1.5 else SWING_TIME
+		attack_cd = attack_delay + _swing_t
 		_play_attack()
 	elif at_gate and attack_cd <= 0.0:
 		sanctum.hit_gate(touch_damage * power)
@@ -1359,6 +1376,11 @@ func die() -> void:
 		if is_boss():
 			killer.bosses_killed += 1
 		last_hit_by = killer
+	if killer != null and is_instance_valid(killer):   # co-op: the rest of the team gets a share
+		var orbs := 8 if is_boss() else (MINI_XP if rank == 2 else (2 if rank == 1 else 1))
+		for p in Player.living(get_tree()):
+			if p != killer:
+				p.add_xp(orbs * XP_SHARE * p.xp_mult)
 	Sfx.play("boss_die" if is_boss() else ("hound_die" if kind == "hound" else "enemy_die"))
 	if kind == "bloater":
 		_burst()

@@ -152,3 +152,8 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 
 ## Smoothness at high refresh rates (2026-12-20)
 - Physics interpolation is on (project.godot) for heroes, enemies and shots, and the camera is placed every rendered frame from the hero's smoothed position and the current mouse angle (player.gd _update_cam). Before, everything moved 60 times a second, so at 240 Hz three frames in four repeated the last one: it read as lag. Check: does it feel smooth at 144/240 Hz now? Any streaks when enemies spawn or heroes teleport?
+
+## Co-op XP, enemy swings, settings tabs (2026-12-21)
+- Co-op XP: the killer's orbs are the biggest share; every other living hero gets 30% of that kill's XP straight away (enemy.gd XP_SHARE).
+- Enemy melee: a swing starts a little closer in (90% of reach) and lands after a short windup (0.22 s, 0.4 s for big ones) only if you're still within 115% of reach. Step or dash out to dodge. Tune with SWING_* in enemy.gd.
+- Settings are in tabs (Display, Graphics, Interface, Audio, Controls). New: HUD size (70-150%, in-game HUD only), next to the menu and text size.

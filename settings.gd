@@ -24,12 +24,16 @@ static func monitor_hz() -> int:
 	return roundi(hz) if hz > 0.0 else 60
 
 ## Frames per second the "refresh" setting allows (0 = no limit)
+static func hud_scale() -> float:
+	return HUD_SCALES[clampi(get_value("hud_scale"), 0, HUD_SCALES.size() - 1)]
+
 static func refresh_fps() -> int:
 	var r: int = REFRESH_RATES[clampi(get_value("refresh"), 0, REFRESH_RATES.size() - 1)]
 	return monitor_hz() if r < 0 else r
 const RENDER_SCALES := [0.5, 0.67, 0.75, 0.85, 1.0]        # 3D resolution, lower = faster
 const SHADOW_LEVELS := ["High", "Medium", "Off"]
 const UI_SCALES := [0.8, 0.9, 1.0, 1.15, 1.3, 1.5]   # on top of the automatic window scaling
+const HUD_SCALES := [0.7, 0.8, 0.9, 1.0, 1.15, 1.3, 1.5]   # the in-game HUD only (2026-12-21)
 ## Quality presets: one pick sets the heavy graphics options together. On an integrated GPU
 ## (laptop graphics) Medium or Low is where 60 fps lives; see README "Frame rate".
 const QUALITY_NAMES := ["Low", "Medium", "High", "Ultra", "Custom"]
@@ -71,6 +75,7 @@ const DEFAULTS := {
 	"antialias": 4,          # index into AA_MODES (4 = MSAA 4x without the FXAA blur)
 	"show_fps": false,
 	"ui_scale": 2,           # index into UI_SCALES (2 = 100%)
+	"hud_scale": 3,          # index into HUD_SCALES (3 = 100%)
 	"outline_strength": 0.5, # colored rims on enemies and the hero: 0 = off, 1 = the old full rim
 	"outline_enemy": Color(1.0, 0.55, 0.2),   # rim color on enemies (bosses stay red)
 	"outline_hero": Color(0.55, 0.95, 1.0),   # rim color on your hero
@@ -135,6 +140,11 @@ static func apply(key: String) -> void:
 	match key:
 		"window_mode", "resolution":
 			_apply_window()
+		"hud_scale":
+			var t2 := Engine.get_main_loop() as SceneTree
+			var m2 = t2.current_scene if t2 != null else null
+			if m2 != null and m2.get("hud") != null:
+				m2.hud.set_hud_scale(hud_scale())
 		"ui_scale":
 			var tree := Engine.get_main_loop() as SceneTree
 			if tree != null:

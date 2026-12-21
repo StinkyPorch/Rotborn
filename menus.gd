@@ -536,20 +536,15 @@ func _build_settings() -> void:
 	var s := _screen("Settings", true, 16)
 	settings_panel = s[0]
 	var col: VBoxContainer = s[1]
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 28)
-	grid.add_theme_constant_override("v_separation", 4)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# scrolls: the list outgrew a 720 p screen (follows keyboard / controller focus)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(640, 500)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	col.add_child(scroll)
-	scroll.add_child(grid)
+	# Tabs (2026-12-21): one group at a time instead of one long scrolling list
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 6)
+	col.add_child(tabs)
+	var holder := VBoxContainer.new()
+	holder.custom_minimum_size = Vector2(640, 380)
+	col.add_child(holder)
 
-	_section(grid, "Display")
 	var res_names := []
 	for r in Settings.RESOLUTIONS:
 		res_names.append("%d x %d" % [r.x, r.y])
@@ -559,11 +554,22 @@ func _build_settings() -> void:
 	var scale_names := []
 	for sc in Settings.RENDER_SCALES:
 		scale_names.append("%d%%" % roundi(sc * 100.0))
-	_quality_row(grid)
+	var ui_names := []
+	for k in Settings.UI_SCALES:
+		ui_names.append("%d%%" % roundi(k * 100.0))
+	var hud_names := []
+	for k in Settings.HUD_SCALES:
+		hud_names.append("%d%%" % roundi(k * 100.0))
+
+	var grid := _settings_page(holder, tabs, "Display")
 	_option(grid, "Window mode", "window_mode", Settings.WINDOW_MODES, func(_i): _sync_settings())
 	_option(grid, "Resolution", "resolution", res_names)
 	_check(grid, "VSync", "vsync")
-	_option(grid, "Refresh rate (frame cap)", "refresh", hz_names)
+	_option(grid, "Frame cap", "refresh", hz_names)
+	_check(grid, "Show FPS", "show_fps", func(on): show_fps = on)
+
+	grid = _settings_page(holder, tabs, "Graphics")
+	_quality_row(grid)
 	_option(grid, "3D render scale", "render_scale", scale_names, func(_i): _sync_quality())
 	_check(grid, "Heavy effects (glow, fog, AO)", "fancy_fx", func(on):
 		main.scenery.fx_on = on
@@ -573,25 +579,23 @@ func _build_settings() -> void:
 		main.scenery.apply_shadows(i)
 		_sync_quality())
 	_option(grid, "Anti-aliasing", "antialias", Settings.AA_MODES, func(_i): _sync_quality())
-	var ui_names := []
-	for k in Settings.UI_SCALES:
-		ui_names.append("%d%%" % roundi(k * 100.0))
-	_option(grid, "Interface size", "ui_scale", ui_names)
-	_check(grid, "Show FPS", "show_fps", func(on): show_fps = on)
 
-	_section(grid, "Controls")
-	_slider(grid, "Mouse sensitivity", "mouse_sens", Settings.MOUSE_SENS_MIN, Settings.MOUSE_SENS_MAX, 0.05,
-		func(v: float) -> String: return "%.2fx" % v)
-
-	_section(grid, "Visibility")
+	grid = _settings_page(holder, tabs, "Interface")
+	_option(grid, "HUD size (in game)", "hud_scale", hud_names)
+	_option(grid, "Menu and text size", "ui_scale", ui_names)
 	_slider(grid, "Outline strength (0% = off)", "outline_strength")
 	_color(grid, "Enemy outline color", "outline_enemy")
 	_color(grid, "Hero outline color", "outline_hero")
 
-	_section(grid, "Audio")
+	grid = _settings_page(holder, tabs, "Audio")
 	_check(grid, "Music", "music_on")
 	_slider(grid, "Music volume", "music_volume")
 	_slider(grid, "Sound volume", "sfx_volume")
+
+	grid = _settings_page(holder, tabs, "Controls")
+	_slider(grid, "Mouse sensitivity", "mouse_sens", Settings.MOUSE_SENS_MIN, Settings.MOUSE_SENS_MAX, 0.05,
+		func(v: float) -> String: return "%.2fx" % v)
+	_show_settings_tab("Display")
 
 	var note := Label.new()
 	note.text = "Changes apply and save straight away."
@@ -601,6 +605,30 @@ func _build_settings() -> void:
 	col.add_child(note)
 	_button(col, "Back", _back)
 	first_focus[settings_panel] = w["window_mode"]
+
+## One settings tab: a button in the row and a two-column grid of options under it
+var _settings_tabs := {}   # name -> [Button, GridContainer]
+func _settings_page(holder: Container, tabs: HBoxContainer, name: String) -> GridContainer:
+	var b := Button.new()
+	b.text = name
+	b.toggle_mode = true
+	b.custom_minimum_size = Vector2(112, 40)
+	b.pressed.connect(_show_settings_tab.bind(name))
+	tabs.add_child(b)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 28)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	holder.add_child(grid)
+	_settings_tabs[name] = [b, grid]
+	return grid
+
+func _show_settings_tab(name: String) -> void:
+	for n in _settings_tabs:
+		var on: bool = n == name
+		(_settings_tabs[n][0] as Button).set_pressed_no_signal(on)
+		(_settings_tabs[n][1] as GridContainer).visible = on
 
 func _section(grid: GridContainer, text: String) -> void:
 	var l := Label.new()

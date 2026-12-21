@@ -141,6 +141,8 @@ func build() -> void:
 	prompt_label.position.y += 110
 
 	_build_cards()
+	set_hud_scale(Settings.hud_scale())
+	get_viewport().size_changed.connect(_fit_root)
 	_build_quick()
 	_build_spectate()
 
@@ -180,6 +182,23 @@ func _label(size: int, col: Color, outline: int = 6, use_bold: bool = false) -> 
 		l.add_theme_font_override("font", bold)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
+
+# ---------------- HUD size (Settings > Interface, 2026-12-21) ----------------
+# The whole HUD is laid out in a smaller (or bigger) rectangle and scaled back up to fill the
+# screen, so everything anchored to a corner or an edge stays there, only bigger or smaller.
+var _hud_scale := 1.0
+func set_hud_scale(s: float) -> void:
+	_hud_scale = s
+	_fit_root()
+
+func _fit_root() -> void:
+	if root == null:
+		return
+	var view := get_viewport().get_visible_rect().size
+	root.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	root.position = Vector2.ZERO
+	root.scale = Vector2(_hud_scale, _hud_scale)
+	root.size = view / _hud_scale
 
 # ---------------- Run tracker strip (HUD G1, 2026-12-20) ----------------
 # One strip across the top middle: the round, how the round stands (enemies left, or the
