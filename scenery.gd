@@ -61,6 +61,8 @@ func build() -> void:
 	_build_pillars()
 	_build_wall_dressing()
 	_build_cliffs()
+	if theme_id == "caverns":
+		_build_terraces()
 	_build_ring_dressing()
 	_build_cover()
 	var under: Node3D = null
@@ -467,6 +469,8 @@ func _build_landmarks() -> void:
 	if theme_id == "caverns":
 		_build_bridge_trees()
 		_build_points_of_interest()
+	if theme_id == "caverns":
+		_build_fungal_shelves()   # (before the rim, which leaves a gap where each one meets the ring)
 	ledge.build_rim()   # after the bridges: the inner wall leaves gaps where they meet the ring
 	for i in 8:
 		var a := i * TAU / 8.0 + 0.2
@@ -476,7 +480,7 @@ func _build_landmarks() -> void:
 
 func _centerpiece(pos: Vector3) -> void:
 	if theme_id == "caverns":
-		_ruin_altar(pos)
+		_watchtower(pos)   # (2026-12-21; the ruined dais was _ruin_altar)
 		return
 	var cyl := CylinderShape3D.new()
 	cyl.radius = 2.2
@@ -685,13 +689,275 @@ func _ruin_altar(pos: Vector3) -> void:
 
 ## One broken pillar: base, shaft (snapped off with a jagged top unless it is whole), moss
 ## wrapping part of the shaft and shelf fungus climbing it
+# ---------------- The watchtower (the altar, 2026-12-21) ----------------
+# A ruined stone watchtower in the middle of the map with a beacon fire on top and a beam of
+# light over it, so you can always see where the altar is. The shop works at its foot (main.gd
+# ALTAR_RANGE). Not climbable: enemies can't follow you up, so it would be a safe perch.
+const TOWER_H := 13.0
+const BEACON := Color(1.0, 0.6, 0.22)
+func _watchtower(pos: Vector3) -> void:
+	var t := StaticBody3D.new()
+	t.position = pos
+	t.rotation.y = atan2(-pos.x, -pos.z)   # its door (+Z) faces the middle
+	add_child(t)
+	_reserve(pos, 7.0, true)
+	var cs := CollisionShape3D.new()
+	var cy := CylinderShape3D.new()
+	cy.radius = 2.8
+	cy.height = TOWER_H + 2.0
+	cs.shape = cy
+	cs.position.y = cy.height * 0.5
+	t.add_child(cs)
+	var plinth := CylinderMesh.new()
+	plinth.top_radius = 3.2
+	plinth.bottom_radius = 3.5
+	plinth.height = 0.8
+	plinth.radial_segments = 8
+	t.add_child(Gfx.part(plinth, RUIN_STONE, Vector3(0, 0.4, 0)))
+	var shaft := CylinderMesh.new()
+	shaft.top_radius = 2.2
+	shaft.bottom_radius = 2.7
+	shaft.height = TOWER_H
+	shaft.radial_segments = 8
+	t.add_child(Gfx.part(shaft, RUIN_STONE, Vector3(0, 0.8 + TOWER_H * 0.5, 0)))
+	for y in [4.0, 8.5, 12.6]:   # stone bands
+		var band := CylinderMesh.new()
+		var r := lerpf(2.7, 2.2, (y - 0.8) / TOWER_H) + 0.18
+		band.top_radius = r
+		band.bottom_radius = r
+		band.height = 0.35
+		band.radial_segments = 8
+		t.add_child(Gfx.part(band, RUIN_STONE, Vector3(0, y, 0)))
+	for k in 3:   # glowing window slits
+		var a := PI * 0.5 + k * TAU / 3.0
+		var y := 5.5 + k * 2.2
+		var r2 := lerpf(2.7, 2.2, (y - 0.8) / TOWER_H)
+		var slit := Gfx.part(Gfx.box(Vector3(0.3, 1.1, 0.2)), BEACON, Vector3(cos(a) * r2, y, sin(a) * r2), true)
+		slit.rotation.y = -a + PI * 0.5
+		t.add_child(slit)
+	# top: platform, battlements, a brazier with a big fire
+	var top := CylinderMesh.new()
+	top.top_radius = 3.0
+	top.bottom_radius = 2.4
+	top.height = 0.8
+	top.radial_segments = 8
+	var ty := 0.8 + TOWER_H
+	t.add_child(Gfx.part(top, RUIN_STONE, Vector3(0, ty, 0)))
+	for k in 8:
+		var a := k * TAU / 8.0
+		var merlon := Gfx.part(Gfx.box(Vector3(0.9, 1.0, 0.5)), RUIN_STONE, Vector3(cos(a) * 2.75, ty + 0.9, sin(a) * 2.75))
+		merlon.rotation.y = -a + PI * 0.5
+		t.add_child(merlon)
+	var bowl := CylinderMesh.new()
+	bowl.top_radius = 1.3
+	bowl.bottom_radius = 0.8
+	bowl.height = 0.8
+	t.add_child(Gfx.part(bowl, Color(0.18, 0.16, 0.15), Vector3(0, ty + 0.8, 0), false, 0.0, 0.4, 0.8))
+	t.add_child(Gfx.part(Gfx.sphere(0.7), BEACON, Vector3(0, ty + 1.3, 0), true))
+	var fire := CPUParticles3D.new()
+	fire.amount = 60
+	fire.lifetime = 1.1
+	fire.position = Vector3(0, ty + 1.2, 0)
+	fire.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	fire.emission_sphere_radius = 0.7
+	fire.direction = Vector3.UP
+	fire.spread = 15.0
+	fire.gravity = Vector3(0, 2.5, 0)
+	fire.initial_velocity_min = 1.0
+	fire.initial_velocity_max = 2.2
+	var fc := Curve.new()
+	fc.add_point(Vector2(0.0, 1.0))
+	fc.add_point(Vector2(1.0, 0.0))
+	fire.scale_amount_curve = fc
+	var fg := Gradient.new()
+	fg.set_color(0, Color(1.0, 0.9, 0.5, 1.0))
+	fg.set_color(1, Color(1.0, 0.3, 0.05, 0.0))
+	fire.color_ramp = fg
+	var fm := SphereMesh.new()
+	fm.radius = 0.45
+	fm.height = 1.0
+	fm.radial_segments = 8
+	fm.rings = 4
+	var fmat := StandardMaterial3D.new()
+	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fmat.vertex_color_use_as_albedo = true
+	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	fm.material = fmat
+	fire.mesh = fm
+	t.add_child(fire)
+	_omni(t, Vector3(0, ty + 2.5, 0), BEACON, 5.0, 34.0)
+	var beam := CylinderMesh.new()   # a pillar of light over the beacon, seen from anywhere
+	beam.top_radius = 0.2
+	beam.bottom_radius = 0.9
+	beam.height = CEILING_Y - ty - 2.0
+	beam.radial_segments = 10
+	var bm := StandardMaterial3D.new()
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	bm.albedo_color = Color(BEACON, 0.22)
+	var bmi := MeshInstance3D.new()
+	bmi.mesh = beam
+	bmi.material_override = bm
+	bmi.position.y = ty + 2.0 + beam.height * 0.5
+	bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	t.add_child(bmi)
+	# the door with a torch either side
+	t.add_child(Gfx.part(Gfx.box(Vector3(1.6, 2.6, 0.4)), Color(0.05, 0.04, 0.03), Vector3(0, 2.1, 2.55)))
+	t.add_child(Gfx.part(Gfx.box(Vector3(2.2, 0.4, 0.6)), RUIN_STONE, Vector3(0, 3.55, 2.6)))
+	for sx: float in [-1.3, 1.3]:
+		t.add_child(Gfx.part(Gfx.cyl(0.07, 0.6), Color(0.3, 0.2, 0.1), Vector3(sx, 2.4, 2.75)))
+		t.add_child(Gfx.part(Gfx.sphere(0.16), BEACON, Vector3(sx, 2.8, 2.75), true))
+	_omni(t, Vector3(0, 2.8, 3.6), BEACON, 2.0, 9.0)
+	# moss, shelf fungus and mushrooms round the foot
+	var col := CavernFlora.palette(T)
+	for k in 5:
+		var a := randf() * TAU
+		var y := randf_range(1.5, 9.0)
+		var r3 := lerpf(2.7, 2.2, (y - 0.8) / TOWER_H)
+		var f := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.6, 1.0), Vector3(cos(a) * r3, y, sin(a) * r3), -a + PI * 0.5)
+		if f != null:
+			CavernFlora.glow_model(f, col, 0.6)
+			t.add_child(f)
+	for k in 8:
+		var a := randf() * TAU
+		var sm := CavernFlora.placed(SMALL_SHROOMS[k % 3], randf_range(0.4, 1.1), Vector3(cos(a), 0, sin(a)) * randf_range(3.6, 4.6), randf() * TAU)
+		if sm != null:
+			CavernFlora.glow_model(sm, CavernFlora.palette(T), 0.5)
+			t.add_child(sm)
+	# glowing stones from the middle of the map to the door
+	var door := pos + (Vector3.ZERO - pos).normalized() * 3.6
+	var n := int(door.length() / 1.7)
+	for i in n:
+		var p := Vector3.ZERO.lerp(door, (i + 1.0) / (n + 1.0)) + Vector3(randf_range(-0.35, 0.35), 0.03, randf_range(-0.35, 0.35))
+		var st := Gfx.part(Gfx.cyl(randf_range(0.25, 0.38), 0.06), BEACON.lerp(Color(1, 1, 1), 0.2), p, true)
+		st.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(st)
+
+# ---------------- Terraced cliffs and fungal shelves (the ring, 2026-12-21) ----------------
+# The ring read as one straight wall in a square. Now its cliff faces are broken by rounded
+# rock terraces (two rows, overhanging: each step is taller than a double jump, so nobody climbs
+# past the lock), and giant shelf fungus ledges grow out from the ring's inner edge at its
+# height: once the ring is open you can walk out onto them (they count as ring, ledge.bridges).
+const TERRACE_ROWS := [4.6, 9.2]
+## y < 0: keep off the whole ramp (shelves: so you can't step onto one from the ramp before the
+## ring opens). A terrace at height y may sit over the ramp with headroom, or under its surface.
+func _terrace_skip(side: int, along: float, margin: float, y: float = -1.0) -> bool:
+	if not _in_grotto(side, along, margin).is_empty():
+		return true   # the temple's mouth
+	var a0 := Ledge.RAMP_A0 - 3.0 - margin
+	var a1 := Ledge.RAMP_A1 + 4.0 + margin
+	if along < a0 or along > a1:
+		return false
+	if y < 0.0:
+		return true
+	var span := Ledge.RAMP_A1 - Ledge.RAMP_A0
+	var h0 := Ledge.H * clampf((along - margin - Ledge.RAMP_A0) / span, 0.0, 1.0)
+	var h1 := Ledge.H * clampf((along + margin + 2.0 - Ledge.RAMP_A0) / span, 0.0, 1.0)
+	return not (y - 1.0 > h1 + 3.0 or y + 1.0 < h0 - 0.6)
+
+func _build_terraces() -> void:
+	var moss: Color = T.get("moss_colors", [Color(0.1, 0.3, 0.25, 1.0)])[0]
+	moss = Color(moss.r, moss.g, moss.b)
+	for side in 4:
+		var body := StaticBody3D.new()
+		add_child(body)
+		for row in TERRACE_ROWS.size():
+			var y: float = TERRACE_ROWS[row]
+			var along := -FLOOR + randf_range(1.0, 4.0)
+			while along < FLOOR - 2.0:
+				var w := randf_range(3.5, 6.5)
+				var a := along + w * 0.5
+				along += w + randf_range(0.5, 3.0)
+				if _terrace_skip(side, a, w * 0.5, y) or randf() < 0.15:
+					continue
+				var depth := randf_range(1.4, 2.6) * (0.8 if row == 1 else 1.0)
+				var r := Vector3(w * 0.5, randf_range(0.6, 0.9), depth)
+				var c := Ledge.side_point(side, a, -0.2, y)
+				var lump := Gfx.part(Gfx.sphere(1.0), T["wall"], c)
+				lump.scale = r if side % 2 == 0 else Vector3(r.z, r.y, r.x)
+				body.add_child(lump)
+				var cs := CollisionShape3D.new()
+				cs.shape = _ellipsoid_shape(lump.scale)
+				cs.position = c
+				body.add_child(cs)
+				var cap := Gfx.part(Gfx.sphere(1.0), moss, c + Vector3(0, r.y * 0.35, 0) - Ledge.normal(side) * 0.1)
+				cap.scale = lump.scale * Vector3(0.9, 0.75, 0.9)
+				body.add_child(cap)
+				if randf() < 0.55:   # glowing shelf fungus under the lip
+					var f := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.8, 1.4), Ledge.side_point(side, a + randf_range(-w * 0.3, w * 0.3), -depth + 0.3, y - r.y - 0.4), 0.0)
+					if f != null:
+						var out := -Ledge.normal(side)
+						f.rotation.y = atan2(out.x, out.z)
+						CavernFlora.glow_model(f, CavernFlora.palette(T), 0.5)
+						body.add_child(f)
+
+func _build_fungal_shelves() -> void:
+	var shelf_col := Color(0.78, 0.5, 0.26)
+	var ends: Array = []
+	for b in ledge.bridges:
+		ends.append(b[1])
+	for side in 4:
+		var count := randi_range(2, 3)
+		for k in count:
+			for tries in 20:
+				var along := randf_range(-FLOOR + 10.0, FLOOR - 10.0)
+				var r := randf_range(3.0, 4.4)
+				if _terrace_skip(side, along, r + 3.0):
+					continue
+				var c := Ledge.side_point(side, along, -r * 0.75, Ledge.H)
+				var clear := true
+				for e: Vector3 in ends:
+					if Vector2(e.x - c.x, e.z - c.z).length() < r + 5.0:
+						clear = false
+				if not clear:
+					continue
+				ends.append(c)
+				_fungal_shelf(side, along, c, r, shelf_col)
+				break
+
+func _fungal_shelf(side: int, along: float, c: Vector3, r: float, col: Color) -> void:
+	var body := StaticBody3D.new()
+	body.position = c
+	add_child(body)
+	var lean := Vector3(r, 0.55, r * 0.85) if side % 2 == 0 else Vector3(r * 0.85, 0.55, r)
+	var cap := Gfx.part(Gfx.sphere(1.0), col, Vector3(0, -0.35, 0), false, 0.25, 0.75)
+	cap.scale = lean
+	body.add_child(cap)
+	var glow := CavernFlora.palette(T)
+	var gills := Gfx.part(Gfx.sphere(1.0), glow.darkened(0.3), Vector3(0, -0.6, 0), true)   # the glowing underside
+	gills.scale = lean * Vector3(0.92, 0.6, 0.92)
+	body.add_child(gills)
+	var top := Gfx.part(Gfx.cyl(1.0, 0.08), col.lightened(0.15), Vector3(0, -0.02, 0))
+	top.scale = Vector3(lean.x * 0.92, 1.0, lean.z * 0.92)
+	body.add_child(top)
+	var cs := CollisionShape3D.new()
+	var cy := CylinderShape3D.new()
+	cy.radius = r * 0.82
+	cy.height = 0.6
+	cs.shape = cy
+	cs.position.y = -0.3
+	body.add_child(cs)
+	for k in 6:   # smaller shelves stacked round the rim and under it
+		var a := randf() * TAU
+		var f := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.7, 1.3), Vector3(cos(a) * r * 0.8, randf_range(-1.6, -0.6), sin(a) * r * 0.7), -a + PI * 0.5)
+		if f != null:
+			CavernFlora.glow_model(f, glow, 0.6)
+			body.add_child(f)
+	_omni(body, Vector3(0, -1.2, 0), glow, 1.2, 7.0).shadow_enabled = false
+	# it counts as ring (high ground, enemy routing) and the rim leaves a gap where it meets it
+	ledge.bridges.append([c, Ledge.side_point(side, along, 1.0, Ledge.H), r * 0.5])
+	ledge.bridges.append([c, c, r * 0.8])
+
 # ---------------- Points of interest (2026-12-21) ----------------
 # The ground floor felt empty, and the box hallways near the corners (a tunnel through a
 # mountain, three grottos cut into the cliffs) felt out of place now there are real tunnels
 # underground. Those are off (GROTTOS_ON, _mountain's tunnel) and these fill the floor
 # instead: a few of each, wherever there's room, each one solid where it should be.
 const GROTTOS_ON := false
-const POI_KINDS := ["fallen", "arch", "garden", "ring", "fallen", "arch", "garden", "ring"]
+const POI_KINDS := ["fallen", "arch", "garden", "ring", "arch", "colonnade", "rotunda", "ruinwall", "obelisk",
+	"colonnade", "ruinwall", "obelisk"]   # (2026-12-21: more ruins)
 var poi_spots: Array = []   # [kind, position] of each one built
 func _build_points_of_interest() -> void:
 	var kinds := POI_KINDS.duplicate()
@@ -709,6 +975,10 @@ func _build_points_of_interest() -> void:
 				"fallen": _poi_fallen(pos)
 				"arch": _poi_arch(pos)
 				"garden": _poi_garden(pos)
+				"colonnade": _poi_colonnade(pos)
+				"rotunda": _poi_rotunda(pos)
+				"ruinwall": _poi_ruinwall(pos)
+				"obelisk": _poi_obelisk(pos)
 				_: _poi_ring(pos)
 			made += 1
 			poi_spots.append([kind, pos])
@@ -783,6 +1053,98 @@ func _poi_garden(pos: Vector3) -> void:
 		CavernFlora.crystal_cluster(body, Vector3(cos(a), 0, sin(a)) * randf_range(3.0, 4.0), CavernFlora.palette(T), randi_range(3, 4), randf_range(1.0, 1.8), 0.4)
 	_omni(body, Vector3(0, 2.5, 0), col, 1.6, 9.0).shadow_enabled = false
 	_reserve(pos, 5.0, true)
+
+## A colonnade: a row of pillars, some snapped off, drums lying where they fell
+func _poi_colonnade(pos: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos
+	body.rotation.y = randf() * TAU
+	add_child(body)
+	var n := randi_range(4, 5)
+	for i in n:
+		var x := (i - (n - 1) * 0.5) * 2.6
+		var broken := randf() < 0.45
+		_ruin_pillar(body, Vector3(x, 0, 0), randf_range(5.0, 6.2) * (0.4 if broken else 1.0), PI * 0.5, broken)
+		if broken:
+			var drum := Gfx.part(Gfx.cyl(0.5, 1.4), RUIN_STONE, Vector3(x + randf_range(-0.5, 0.5), 0.5, randf_range(1.2, 2.2)))
+			drum.rotation = Vector3(0, randf() * TAU, PI * 0.5)
+			body.add_child(drum)
+	body.add_child(Gfx.part(Gfx.box(Vector3(n * 2.6 + 0.8, 0.25, 1.8)), RUIN_STONE, Vector3(0, 0.12, 0)))   # the old floor
+	_reserve(pos, n * 1.5 + 1.5, true)
+
+## A rotunda: a ring of pillars round a small round dais, a glow in the middle
+func _poi_rotunda(pos: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos
+	add_child(body)
+	body.add_child(Gfx.part(Gfx.cyl(3.4, 0.3), RUIN_STONE, Vector3(0, 0.15, 0)))
+	for i in 6:
+		var a := i * TAU / 6.0
+		_ruin_pillar(body, Vector3(cos(a) * 3.0, 0.3, sin(a) * 3.0), randf_range(3.5, 5.0) * (0.5 if i % 3 == 1 else 1.0), a, i % 3 == 1)
+	var col := CavernFlora.palette(T)
+	body.add_child(Gfx.part(Gfx.cyl(0.6, 0.6), RUIN_STONE, Vector3(0, 0.6, 0)))
+	body.add_child(Gfx.part(Gfx.sphere(0.3), col, Vector3(0, 1.2, 0), true))
+	_omni(body, Vector3(0, 1.6, 0), col, 1.4, 8.0).shadow_enabled = false
+	_reserve(pos, 4.6, true)
+
+## A ruined wall: a broken stretch of masonry with an arched window, moss along its foot
+func _poi_ruinwall(pos: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos
+	body.rotation.y = randf() * TAU
+	add_child(body)
+	var segs := [[-3.2, 4.2], [-1.6, 2.2], [1.6, 2.2], [3.2, randf_range(2.0, 3.8)]]   # x, height (a gap in the middle is the window)
+	for sg in segs:
+		var h: float = sg[1]
+		var part := Gfx.part(Gfx.box(Vector3(1.6, h, 0.8)), RUIN_STONE, Vector3(sg[0], h * 0.5, 0))
+		body.add_child(part)
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(1.6, h, 0.8)
+		cs.shape = bs
+		cs.position = Vector3(sg[0], h * 0.5, 0)
+		body.add_child(cs)
+	body.add_child(Gfx.part(Gfx.box(Vector3(1.8, 0.9, 0.8)), RUIN_STONE, Vector3(0, 0.45, 0)))   # the sill under the window
+	var lin := Gfx.part(Gfx.box(Vector3(5.0, 0.6, 0.9)), RUIN_STONE, Vector3(0, 3.0, 0))
+	body.add_child(lin)
+	for k in 3:
+		var rub := Gfx.part(Gfx.box(Vector3(randf_range(0.4, 0.8), 0.4, randf_range(0.4, 0.7))), RUIN_STONE, Vector3(randf_range(-3, 3), 0.2, randf_range(0.8, 1.6)))
+		rub.rotation = Vector3(randf_range(-0.3, 0.3), randf() * TAU, randf_range(-0.3, 0.3))
+		body.add_child(rub)
+	body.add_child(Gfx.part(Gfx.box(Vector3(7.0, 0.05, 1.6)), RUIN_MOSS, Vector3(0, 0.03, 0.6)))
+	_reserve(pos, 4.8, true)
+
+## An obelisk: a tall tapering standing stone with glowing runes up one face
+func _poi_obelisk(pos: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos
+	body.rotation.y = randf() * TAU
+	add_child(body)
+	body.add_child(Gfx.part(Gfx.box(Vector3(2.2, 0.5, 2.2)), RUIN_STONE, Vector3(0, 0.25, 0)))
+	var h := randf_range(6.0, 8.0)
+	var shaft := CylinderMesh.new()
+	shaft.top_radius = 0.35
+	shaft.bottom_radius = 0.75
+	shaft.height = h
+	shaft.radial_segments = 4
+	var sp := Gfx.part(shaft, RUIN_STONE, Vector3(0, 0.5 + h * 0.5, 0))
+	sp.rotation.y = PI * 0.25
+	body.add_child(sp)
+	var cs := CollisionShape3D.new()
+	var cy := CylinderShape3D.new()
+	cy.radius = 0.9
+	cy.height = h + 0.5
+	cs.shape = cy
+	cs.position.y = (h + 0.5) * 0.5
+	body.add_child(cs)
+	var col := CavernFlora.palette(T)
+	for k in 5:
+		var y := 1.2 + k * (h - 2.0) / 5.0
+		var rune := Gfx.part(Gfx.box(Vector3(0.22, 0.22, 0.05)), col, Vector3(0, y, 0.75 - y / h * 0.4), true)
+		rune.rotation.z = PI * 0.25
+		body.add_child(rune)
+	_omni(body, Vector3(0, 2.0, 1.4), col, 1.0, 6.0).shadow_enabled = false
+	_reserve(pos, 2.6, true)
 
 ## A fairy ring: glowing mushrooms in a circle, a soft light in the middle (walk-through)
 func _poi_ring(pos: Vector3) -> void:

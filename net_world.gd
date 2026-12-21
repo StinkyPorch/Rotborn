@@ -147,7 +147,7 @@ func build_snapshot(_id: int) -> Array:
 		if e.dead or e.net_puppet:
 			continue
 		e_ids.append(e.net_id)
-		e_kinds.append(e.kind if e.rank == 0 else "%s:%d" % [e.kind, e.rank])   # elites and mini bosses: "grunt:2"
+		e_kinds.append(e.kind if e.rank == 0 else ("%s:%d" % [e.kind, e.rank] + (":" + e.affix if e.affix != "" else "")))   # "grunt:2", "grunt:1:fast"
 		e_pos.append(e.global_position)
 		e_num.append_array([e.rotation.y, e.hp, e.max_hp, e.speed])
 		e_atk.append(e.net_attacks)
@@ -280,6 +280,7 @@ func _apply_enemies(a: Array) -> void:
 			e = Enemy.new()
 			e.kind = kinds[i].get_slice(":", 0)
 			e.rank = kinds[i].get_slice(":", 1).to_int() if kinds[i].contains(":") else 0
+			e.affix = kinds[i].get_slice(":", 2) if kinds[i].count(":") >= 2 else ""
 			e.net_puppet = true
 			e.net_id = id
 			e.hp = hp
@@ -417,6 +418,10 @@ func on_event(kind: String, a: Array) -> void:
 			_enemies.erase(a[0])
 			if e != null and is_instance_valid(e):
 				e.net_die()
+		"merchant":
+			m._merchant_at(a[0])
+		"merchant_gone":
+			m._merchant_leave(false)
 		"menu":
 			if not m.game_over:
 				m._queue_menu(a[0])

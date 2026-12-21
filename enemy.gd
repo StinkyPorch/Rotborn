@@ -181,11 +181,63 @@ func _ready() -> void:
 		_bake_visual()
 	if rank > 0:
 		_apply_rank()
+	if rank == 1:
+		_apply_affix()
 	set_process(false)
 	_flash.call_deferred(false)   # puts the outline on once the model is in place
 
 ## Elites and mini bosses: the same model and moves, scaled up (body, reach and hit box).
 ## Elites get a gold outline, mini bosses the bosses' red one and a glow.
+# Elite affixes (2026-12-21): every elite gets one, shown by a coloured ring at its feet and
+# its name over its head. Fast: quicker, attacks sooner. Shielded: a bubble that soaks up half
+# its health before it pops. Volatile: bursts when it dies (like a bloater). Better drops.
+const AFFIXES := {"fast": [Color(1.0, 0.85, 0.25), "FAST"], "shielded": [Color(0.45, 0.75, 1.0), "SHIELDED"],
+	"volatile": [Color(1.0, 0.38, 0.2), "VOLATILE"]}
+var affix := ""
+var shield := 0.0
+var _bubble: MeshInstance3D
+
+func _apply_affix() -> void:
+	if not AFFIXES.has(affix):
+		return
+	var col: Color = AFFIXES[affix][0]
+	match affix:
+		"fast":
+			speed *= 1.35
+			attack_delay *= 0.8
+		"shielded":
+			shield = hp * 0.5
+			var bm := SphereMesh.new()
+			bm.radius = hit_r + 0.45
+			bm.height = (hit_r + 0.45) * 2.0
+			var mat := StandardMaterial3D.new()
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.albedo_color = Color(col, 0.18)
+			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			_bubble = MeshInstance3D.new()
+			_bubble.mesh = bm
+			_bubble.material_override = mat
+			_bubble.position.y = center_y
+			_bubble.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(_bubble)
+	var ring := TorusMesh.new()
+	ring.inner_radius = hit_r + 0.15
+	ring.outer_radius = hit_r + 0.32
+	var r := Gfx.part(ring, col, Vector3(0, 0.06, 0), true)
+	r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(r)
+	var tag := Label3D.new()
+	tag.text = AFFIXES[affix][1]
+	tag.font_size = 28
+	tag.pixel_size = 0.01
+	tag.modulate = col
+	tag.outline_size = 8
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.no_depth_test = true
+	tag.position.y = center_y * 2.0 + 0.9
+	add_child(tag)
+
 func _apply_rank() -> void:
 	var s := MINI_SCALE if rank == 2 else ELITE_SCALE
 	base_scale *= s
@@ -1274,6 +1326,15 @@ func take_damage(amount: float, crit: bool = false) -> void:
 	if dead:
 		return
 	_take_knock()
+	if shield > 0.0:   # a shielded elite's bubble takes it first
+		var soak := minf(shield, amount)
+		shield -= soak
+		amount -= soak
+		if shield <= 0.0 and _bubble != null:
+			Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), AFFIXES["shielded"][0], 22, 6.0, 0.1)
+			Sfx.play("hit", 0.0, 0.6)
+			_bubble.queue_free()
+			_bubble = null
 	hp -= amount
 	Sfx.play("hit", -6.0, 1.3 if crit else 1.0)
 	if kind == "spitter":
@@ -1437,9 +1498,15 @@ func die() -> void:
 		if title != "" and m != null and m.has_method("_banner"):
 			m._banner("%s is slain!" % title, 2.5)
 	else:
-		if rank == 1:   # elite: a little extra
+		if rank == 1:   # elite: a little extra (and an affix elite a little more)
 			_drop("coin")
 			_drop("xp")
+			if affix != "":
+				_drop("coin")
+				if randf() < 0.15:
+					_drop_pouch()
+			if affix == "volatile" and kind != "bloater":
+				_burst()
 		var night: bool = get_parent() != null and get_parent().get("is_night") == true
 		for i in randi_range(1, 2) + (1 if night else 0):
 			_drop("coin")
