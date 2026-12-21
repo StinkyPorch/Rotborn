@@ -699,7 +699,7 @@ func _ruin_altar(pos: Vector3) -> void:
 const TOWER_H := 13.0
 ## Altar look (2026-12-21 prototypes): "classic" (stone tower, three roof mushrooms),
 ## "rootbound", "lantern" or "heart". See _altar_* below.
-var altar_look := "heart"
+var altar_look := "lantern"
 const BEACON := Color(1.0, 0.6, 0.22)
 # ---- Altar look prototypes (2026-12-21): same stone tower, more fungus, much more glow ----
 const ALTAR_BARK := Color(0.32, 0.22, 0.15)
@@ -786,29 +786,21 @@ func _altar_rootbound(t: Node3D, ty: float, glow: Color) -> void:
 		for i in 4:   # spreading over the floor
 			var rr := 6.2 - i * 0.9
 			pts.append(Vector3(cos(a0 - 0.5 + i * 0.12) * rr, 0.15 + i * 0.12, sin(a0 - 0.5 + i * 0.12) * rr))
-		var n := 26
-		for i in n:   # then coiling up
+		var n := 64
+		for i in n:   # then coiling up, hugging the stone
 			var y := 0.9 + i * (ty - 0.6) / n
-			var a := a0 + i * 0.32
-			var rr := _tower_r(y) + 0.3
+			var a := a0 + i * 0.12
+			var rr := _tower_r(y) + 0.22
 			pts.append(Vector3(cos(a) * rr, y, sin(a) * rr))
 		for i in pts.size() - 1:
-			var thick := lerpf(0.42, 0.16, float(i) / pts.size())
+			var thick := lerpf(0.4, 0.14, float(i) / pts.size())
 			_seg(t, pts[i], pts[i + 1], thick, ALTAR_BARK.lerp(Color(0.2, 0.3, 0.15), randf() * 0.3))
-			if i % 2 == 0:   # glowing vein along the root's top
+			if true:   # glowing vein along the root
 				_seg(t, pts[i] + Vector3(0, thick * 0.85, 0), pts[i + 1] + Vector3(0, thick * 0.85, 0), 0.05, glow, true)
-			if i % 5 == 3:   # a glowing nodule
+			if i % 9 == 5:   # a glowing nodule
 				var nod := Gfx.part(Gfx.sphere(thick * 0.75), glow2, pts[i] + Vector3(0, thick * 0.4, 0), true)
 				t.add_child(nod)
 				_halo(t, nod.position, 1.1, glow2, 0.4)
-			if i % 6 == 4 and i > 4:   # glowing shelf fungus on the root
-				var out := Vector3(pts[i].x, 0, pts[i].z).normalized()
-				var sh := Gfx.part(Gfx.sphere(1.0), Color(0.85, 0.55, 0.3), pts[i] + out * 0.45, false)
-				sh.scale = Vector3(0.7, 0.16, 0.7)
-				t.add_child(sh)
-				var g := Gfx.part(Gfx.sphere(1.0), glow, pts[i] + out * 0.45 + Vector3(0, -0.07, 0), true)
-				g.scale = Vector3(0.62, 0.1, 0.62)
-				t.add_child(g)
 		_glow_shroom(t, pts[0] + Vector3(0, 0.1, 0), 0.9, 0.45, glow2)   # root tip
 	# the crown: glowing mushrooms bursting out of the roof
 	_glow_shroom(t, Vector3(0, ty + 0.3, 0), 4.0, 2.2, glow)
@@ -906,7 +898,7 @@ func _altar_heart(t: Node3D, ty: float, glow: Color) -> void:
 		var tip := Vector3(cos(a) * 2.6, ty + 3.6, sin(a) * 2.6)
 		_seg(t, base, tip, 0.18, ALTAR_STALK)
 		var petal := Gfx.part(Gfx.sphere(1.0), Color(0.82, 0.5, 0.3), tip, false)
-		petal.basis = Basis(Vector3.UP, -a) * Basis(Vector3.FORWARD, -0.55)
+		petal.basis = Basis(Vector3.UP, -a) * Basis(Vector3.FORWARD, 0.55)
 		petal.scale = Vector3(0.9, 0.22, 0.9)
 		t.add_child(petal)
 		var under := Gfx.part(Gfx.sphere(1.0), glow, tip + Vector3(0, -0.1, 0), true)
