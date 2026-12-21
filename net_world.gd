@@ -388,6 +388,8 @@ func on_event(kind: String, a: Array) -> void:
 					Fx.beam(m, f[0], f[1], f[2])
 				"shockwave":
 					Fx.shockwave(m, f[0], f[1], f[2])
+				"warn":
+					Fx.warn(m, f[0], f[1], f[2], f[3])
 		"sound":
 			Sfx.play(a[0], a[1], a[2])
 		"mood":

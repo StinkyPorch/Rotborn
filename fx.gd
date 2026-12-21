@@ -155,6 +155,45 @@ static func beam(parent: Node, a: Vector3, b: Vector3, color: Color) -> void:
 
 ## Ring that races outward along the floor (slams, bursts)
 static var _ring_mesh: TorusMesh   # one shared ring (it was rebuilt for every shockwave)
+## A warning circle on the ground: a glowing rim and a faint fill that stays `secs` seconds
+## (boss attacks about to land there, and spore pools). Shown on joined screens too.
+static func warn(parent: Node, pos: Vector3, radius: float, color: Color, secs: float) -> void:
+	if Net.is_host():
+		Net.fx_all("warn", [pos, radius, color, secs])
+	var root := Node3D.new()
+	parent.add_child(root)
+	root.global_position = pos + Vector3(0, 0.04, 0)
+	var rim := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = radius - 0.12
+	tm.outer_radius = radius
+	tm.rings = 40
+	tm.ring_segments = 4
+	rim.mesh = tm
+	rim.scale.y = 0.2
+	rim.material_override = Gfx.material(color, true)
+	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(rim)
+	var fill := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = radius
+	cm.bottom_radius = radius
+	cm.height = 0.02
+	cm.radial_segments = 32
+	fill.mesh = cm
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.albedo_color = Color(color, 0.22)
+	fill.material_override = fm
+	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(fill)
+	var tw := root.create_tween()
+	tw.tween_property(fill, "scale", Vector3.ONE, minf(secs, 1.2)).from(Vector3(0.1, 1.0, 0.1))
+	tw.tween_interval(maxf(secs - 1.2, 0.0))
+	tw.tween_property(root, "scale", Vector3(1.0, 0.0, 1.0), 0.15)
+	tw.tween_callback(root.queue_free)
+
 static func shockwave(parent: Node, pos: Vector3, radius: float, color: Color) -> void:
 	if Net.is_host():
 		Net.fx_all("shockwave", [pos, radius, color])

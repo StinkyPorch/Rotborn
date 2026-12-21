@@ -194,3 +194,9 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - Title: the hero stands in a glowing rune circle in a pillared hall under a grand arch with banners and braziers, three other heroes posed round it, spores drifting in a light shaft; the camera drifts in front.
 - Known: the Meshy miner (grunt) and fungal giant (boss) models are broken in the files themselves (holes) - they need re-exporting.
 - (later) Default grunt is now the Sporebound and default boss the Mushroom King; the broken Meshy miner and giant are last in the lists (enemy_skins.gd) and no longer prewarmed.
+
+## Spore Matriarch overhaul (2026-12-21)
+- 1.5x health (300 at round 10, was 200), walks at 3.4 (was 2.8) and 35% faster when you're 10 m+ away.
+- Three phases (under 60% and 30% health): a roar, a shockwave and a banner; she gets faster each time and every cooldown shrinks (x0.75, then x0.55).
+- Moves, each with a wind-up: aimed spore fan (5 globs, 7 in phase 3, leads you); slam when you're close (6 m ring shown first, 24 dmg); from phase 2 spore rain (circles under every hero, mortars land 1.15 s later for 16 dmg and leave a pool that hurts 8/s for 4 s), a charge when you're 9 m+ away (26 dmg on contact) and a brood (a bloater and grunts bud out of her).
+- Test (round 10, hero standing still with no i-frames): about 100 damage per 14 s in phase 1, far more in phases 2-3. Moving should cut that a lot; tune M_* in enemy.gd if it's too much.

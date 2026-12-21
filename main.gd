@@ -10,6 +10,8 @@ const BOSS_HP_BASE := 80.0
 const BOSS_HP_PER_ROUND := 12.0
 const BOSS2_EVERY := 20         # every 20th round brings the second boss instead
 const BOSS2_HP_MULT := 1.25     # second boss has this much more health
+const BOSS1_HP_MULT := 1.5      # the Spore Matriarch (2026-12-21: was 1.0, far too weak)
+const BOSS1_SPEED := 3.4        # (was 2.8; 3.7 felt a touch fast)
 const BOSS2_SPEED := 3.4        # second boss walk speed (2026-12-20: was 2.3, far too slow; see enemy.gd BOSS2_*)
 const SPITTER_FROM := 3         # spitters join normal rounds from this round...
 const SPITTER_CHANCE := 0.2     # ...as this share of spawns
@@ -940,9 +942,9 @@ func _spawn_enemy(kind: String, rank: int = 0) -> Enemy:
 		"hound":
 			e.hp = 1.0 + round_num * 0.15
 			e.speed = minf(7.5 + round_num * 0.1, _speed_cap(10.0))
-		"boss":
-			e.hp = BOSS_HP_BASE + BOSS_HP_PER_ROUND * round_num
-			e.speed = 2.8
+		"boss":   # (2026-12-21 overhaul: was 1x health and 2.8 speed)
+			e.hp = (BOSS_HP_BASE + BOSS_HP_PER_ROUND * round_num) * BOSS1_HP_MULT
+			e.speed = BOSS1_SPEED
 		"boss2":
 			e.hp = (BOSS_HP_BASE + BOSS_HP_PER_ROUND * round_num) * BOSS2_HP_MULT
 			e.speed = BOSS2_SPEED

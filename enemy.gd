@@ -659,10 +659,21 @@ func _physics_process(delta: float) -> void:
 	var move := 0.0 if (hold or _spit_wind > 0.0 or _tell_t > 0.0) else speed * _chill_mult() * _hop_speed() * omen_speed
 	if kind == "boss2" and d > BOSS2_SURGE_FROM:
 		move *= BOSS2_SURGE
-	if _lunge_t > 0.0:   # Pack Alpha mid-leap: straight on, fast
+	if kind == "boss" and d > M_SURGE_FROM:
+		move *= M_SURGE * (1.15 if _phase >= 3 else 1.0)
+	if kind == "boss":
+		_tick_pools(delta)
+	if _lunge_t > 0.0:   # Pack Alpha mid-leap (or the Matriarch's charge): straight on, fast
 		_lunge_t -= delta
 		dir = _lunge_dir
-		move = speed * MINI_LUNGE_SPEED * _chill_mult()
+		move = speed * (M_CHARGE_SPEED if kind == "boss" else MINI_LUNGE_SPEED) * _chill_mult()
+		if kind == "boss" and not _charge_hit:
+			for p in Player.living(get_tree()):
+				var off: Vector3 = p.global_position - global_position
+				if Vector2(off.x, off.z).length() < hit_r + 1.0 and absf(off.y) < 2.5:
+					_charge_hit = true
+					p.add_trauma(0.6)
+					p.hurt(_hit_power() * M_CHARGE_DMG, self)
 	if kind == "burrower":
 		move = _burrow_move(delta, d, move)
 	_check_stuck(delta, dir, move, d, at_gate)
@@ -707,10 +718,7 @@ func _physics_process(delta: float) -> void:
 		_mini_attacks(delta, d)
 	match kind:
 		"boss":
-			shoot_cd -= delta
-			if shoot_cd <= 0.0:
-				shoot_cd = 3.5
-				_shoot_fan()
+			_boss1_attacks(delta, d)
 		"boss2":
 			_boss2_attacks(delta)
 		"spitter":
@@ -924,6 +932,26 @@ func _release(act: String) -> void:
 			_lunge_dir = Vector3(aim.x, 0, aim.z).normalized()
 			_lunge_t = MINI_LUNGE_TIME
 			Sfx.play("howl", -6.0, 1.5)
+		"m_fan":
+			_m_fan()
+		"m_slam":
+			_m_slam()
+		"m_rain":
+			_m_rain()
+		"m_charge":
+			var aim := _aim_at(global_position + Vector3(0, 1.0, 0), speed * M_CHARGE_SPEED, 0.5)
+			_lunge_dir = Vector3(aim.x, 0, aim.z).normalized()
+			_lunge_t = M_CHARGE_TIME
+			_charge_hit = false
+			Sfx.play("boss_roar", -4.0, 1.2)
+		"m_brood":
+			var m := get_parent()
+			if m.has_method("_spawn_enemy"):
+				Sfx.play("howl", -6.0, 0.9)
+				for i in (2 if _phase < 3 else 3):
+					var e = m._spawn_enemy("bloater" if i == 0 else "grunt")
+					if e != null:
+						e.global_position = global_position + Vector3(randf_range(-3, 3), 0.3, randf_range(-3, 3))
 
 ## Second boss: paired rings, aimed shard fans between them, and summons
 func _boss2_attacks(delta: float) -> void:
@@ -1777,3 +1805,156 @@ func _pulse_fx() -> void:
 	t.timeout.connect(func():
 		if is_instance_valid(par):
 			Fx.shockwave(par, at + Vector3(0, 0.1, 0), SHAMAN_RADIUS, Color(0.45, 1.0, 0.5)))
+
+
+# ---------------- The Spore Matriarch (first boss), 2026-12-21 overhaul ----------------
+# She was slow and only fired three slow globs every 3.5 s. Now she has three phases (100%,
+# under 60%, under 30% health) and five moves, each with a wind-up you can read:
+#   fan    - an aimed spread of spore globs (5, then 7), leading where you run
+#   slam   - when you're close: a big shockwave round her (the ring shows its reach)
+#   rain   - glowing circles appear under every hero; a moment later spore mortars land there
+#            and leave a pool that hurts while you stand in it (phase 2+)
+#   charge - when you're far: she roars, then barrels at you in a straight line (phase 2+)
+#   brood  - buds a bloater and grunts out of her body (phase 2+, slow cooldown)
+# Phase changes: a roar, a shockwave and a banner; every cooldown gets shorter.
+const M_SURGE_FROM := 10.0     # walks faster when her target is this far...
+const M_SURGE := 1.35          # ...by this much (was 1.45)
+const M_TELL := 0.6            # wind-up for most moves
+const M_FAN_EVERY := 3.0
+const M_FAN_DMG := 14.0
+const M_FAN_SPEED := 17.0
+const M_SLAM_EVERY := 4.5
+const M_SLAM_RADIUS := 6.0
+const M_SLAM_DMG := 24.0
+const M_RAIN_EVERY := 7.5
+const M_RAIN_DELAY := 1.15     # from the circles showing to the mortars landing
+const M_RAIN_RADIUS := 2.3
+const M_RAIN_DMG := 16.0
+const M_POOL_TIME := 4.0       # the spore pool a mortar leaves...
+const M_POOL_DPS := 8.0        # ...hurts this much a second while you stand in it
+const M_CHARGE_EVERY := 8.0
+const M_CHARGE_FROM := 9.0     # only charges at a target further than this
+const M_CHARGE_SPEED := 3.4    # times her walk speed
+const M_CHARGE_TIME := 1.1
+const M_CHARGE_DMG := 26.0
+const M_BROOD_EVERY := 16.0
+var _phase := 1
+var _m_cd := {"fan": 1.5, "slam": 2.0, "rain": 4.0, "charge": 5.0, "brood": 8.0}
+var _charge_hit := false
+var _pools: Array = []          # [pos, seconds left]
+var _rain_at: Array = []        # spots the next mortars land on
+var _rain_t := 0.0
+
+func _boss1_attacks(delta: float, d: float) -> void:
+	var want := 3 if hp < max_hp * 0.3 else (2 if hp < max_hp * 0.6 else 1)
+	if want > _phase:
+		_phase = want
+		_enrage()
+	var quick: float = [1.0, 1.0, 0.75, 0.55][_phase]   # cooldowns shrink each phase
+	for k in _m_cd:
+		_m_cd[k] -= delta / quick
+	if _rain_t > 0.0:
+		_rain_t -= delta
+		if _rain_t <= 0.0:
+			_m_rain_land()
+	if _tell_t > 0.0 or _lunge_t > 0.0:
+		return
+	var tp := target.global_position
+	if d < M_SLAM_RADIUS - 0.5 and _m_cd["slam"] <= 0.0 and absf(tp.y - global_position.y) < 2.5:
+		_m_cd["slam"] = M_SLAM_EVERY
+		Fx.warn(get_parent(), global_position, M_SLAM_RADIUS, DungeonTheme.c("boss_trim"), M_TELL + 0.15)
+		_tell("m_slam", M_TELL + 0.15)
+	elif _phase >= 2 and d > M_CHARGE_FROM and _m_cd["charge"] <= 0.0:
+		_m_cd["charge"] = M_CHARGE_EVERY
+		_m_cd["fan"] = maxf(_m_cd["fan"], 1.5)
+		_tell("m_charge", M_TELL + 0.2)
+	elif _phase >= 2 and _m_cd["rain"] <= 0.0:
+		_m_cd["rain"] = M_RAIN_EVERY
+		_tell("m_rain", 0.4)
+	elif _phase >= 2 and _m_cd["brood"] <= 0.0:
+		_m_cd["brood"] = M_BROOD_EVERY
+		_tell("m_brood", M_TELL)
+	elif _m_cd["fan"] <= 0.0 and d < 26.0:
+		_m_cd["fan"] = M_FAN_EVERY
+		_tell("m_fan", M_TELL * 0.75)
+
+func _enrage() -> void:
+	Sfx.play("boss_roar", 0.0, 0.85 if _phase == 2 else 0.7)
+	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 9.0, DungeonTheme.c("boss_trim"))
+	for p in Player.living(get_tree()):
+		p.add_trauma(0.5)
+	var m := get_parent()
+	if m.has_method("_banner"):
+		var nm: String = m.boss_title if m.get("boss_title") else "The boss"
+		m._banner("%s %s!" % [nm.to_upper(), "IS ENRAGED" if _phase == 2 else "IS FRENZIED"], 2.5)
+	speed *= 1.12
+	visual.scale = base_scale * 1.05   # swells a little each phase
+	base_scale = visual.scale
+
+func _m_fan() -> void:
+	Sfx.play("boss_shoot", 0.0, 0.9)
+	target.add_trauma(0.2)
+	var origin := global_position + Vector3(0, center_y + 0.8, 0)
+	var aim := _aim_at(origin, M_FAN_SPEED, 0.6)
+	var n := 5 if _phase < 3 else 7
+	for i in n:
+		var ang := (i - (n - 1) * 0.5) * 0.16
+		_hostile_shot(origin, aim.rotated(Vector3.UP, ang), M_FAN_DMG, M_FAN_SPEED, 3.0, "spore")
+
+func _m_slam() -> void:
+	Sfx.play("boss_shoot", 2.0, 0.5)
+	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), M_SLAM_RADIUS, DungeonTheme.c("hit"))
+	Fx.burst(get_parent(), global_position + Vector3(0, 0.4, 0), DungeonTheme.c("boss_trim"), 30, 8.0, 0.15)
+	for p in Player.living(get_tree()):
+		var to: Vector3 = p.global_position - global_position
+		if Vector2(to.x, to.z).length() < M_SLAM_RADIUS + 3.0:
+			p.add_trauma(0.45)
+		if Vector2(to.x, to.z).length() < M_SLAM_RADIUS and absf(to.y) < 2.5:
+			p.hurt(_hit_power() * M_SLAM_DMG, self)
+
+## Circles under every hero (and, later on, a couple more round them); mortars land after a beat
+func _m_rain() -> void:
+	_rain_at.clear()
+	var col := DungeonTheme.c("boss_trim")
+	for p in Player.living(get_tree()):
+		var ahead: Vector3 = p.global_position + Vector3(p.velocity.x, 0, p.velocity.z) * 0.5
+		_rain_at.append(Vector3(ahead.x, p.global_position.y, ahead.z))
+		for k in (1 if _phase < 3 else 3):
+			var a := randf() * TAU
+			_rain_at.append(p.global_position + Vector3(cos(a), 0, sin(a)) * randf_range(3.0, 5.5))
+	for at: Vector3 in _rain_at:
+		Fx.warn(get_parent(), at, M_RAIN_RADIUS, col, M_RAIN_DELAY)
+	_rain_t = M_RAIN_DELAY
+	Sfx.play("boss_shoot", -4.0, 0.7)
+	Fx.burst(get_parent(), global_position + Vector3(0, center_y + 1.5, 0), col, 20, 6.0, 0.14)
+
+func _m_rain_land() -> void:
+	var col := DungeonTheme.c("boss_trim")
+	for at: Vector3 in _rain_at:
+		Fx.burst(get_parent(), at + Vector3(0, 0.4, 0), col, 16, 6.0, 0.14)
+		for p in Player.living(get_tree()):
+			var to: Vector3 = p.global_position - at
+			if Vector2(to.x, to.z).length() < M_RAIN_RADIUS and absf(to.y) < 2.5:
+				p.add_trauma(0.3)
+				p.hurt(_hit_power() * M_RAIN_DMG, self)
+		Fx.warn(get_parent(), at, M_RAIN_RADIUS * 0.8, col.darkened(0.3), M_POOL_TIME)   # the pool left behind
+		_pools.append([at, M_POOL_TIME])
+	Sfx.play("boss_shoot", -2.0, 0.6)
+	_rain_at.clear()
+
+var _pool_tick := 0.0
+func _tick_pools(delta: float) -> void:
+	_pool_tick -= delta
+	var bite := _pool_tick <= 0.0   # hurts in ticks, twice a second
+	if bite:
+		_pool_tick = 0.5
+	for i in range(_pools.size() - 1, -1, -1):
+		_pools[i][1] -= delta
+		if _pools[i][1] <= 0.0:
+			_pools.remove_at(i)
+			continue
+		var at: Vector3 = _pools[i][0]
+		for p in Player.living(get_tree()):
+			var to: Vector3 = p.global_position - at
+			if bite and Vector2(to.x, to.z).length() < M_RAIN_RADIUS * 0.8 and absf(to.y) < 1.5:
+				p.hurt(_hit_power() * M_POOL_DPS * 0.5, null)
