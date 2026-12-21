@@ -601,8 +601,10 @@ func _physics_process(delta: float) -> void:
 		dir = _lunge_dir
 		move = speed * MINI_LUNGE_SPEED * _chill_mult()
 	_check_stuck(delta, dir, move, d, at_gate)
-	velocity.x = dir.x * move
-	velocity.z = dir.z * move
+	move *= 1.0 - clampf(_knock.length() / 2.5, 0.0, 0.95)   # staggered while being knocked back
+	velocity.x = dir.x * move + _knock.x
+	velocity.z = dir.z * move + _knock.z
+	_knock = _knock.move_toward(Vector3.ZERO, _knock.length() * KNOCK_DECAY * delta + 0.5 * delta)
 	var push := _separation()
 	velocity.x += push.x
 	velocity.z += push.y
@@ -1243,9 +1245,35 @@ func _shoot_fan() -> void:
 		get_parent().add_child(pr)
 		pr.global_position = origin
 
+# Knockback (2026-12-21): heroes' hits push enemies back from whoever hit them; melee hits
+# push hard and break a swing that's winding up, so getting in close and hitting first works.
+const KNOCK_MELEE := 7.0      # m/s of push from a claymore, hammer or scythe hit (about 1 m)
+const KNOCK_ORBS := 2.5
+const KNOCK_RANGED := 1.4
+const KNOCK_DECAY := 6.0      # how fast the push dies away
+const MELEE_WEAPONS := ["cleave", "slam", "spin"]
+var _knock := Vector3.ZERO
+
+func _take_knock() -> void:
+	var by := last_hit_by
+	if by == null or not is_instance_valid(by):
+		return
+	var away := global_position - by.global_position
+	away.y = 0.0
+	if away.length() < 0.01:
+		return
+	var melee: bool = by.weapon in MELEE_WEAPONS
+	var k: float = KNOCK_MELEE if melee else (KNOCK_ORBS if by.weapon == "orbs" else KNOCK_RANGED)
+	k *= 0.15 if is_boss() else (0.35 if rank == 2 else (0.7 if rank == 1 else 1.0))
+	_knock = (_knock + away.normalized() * k).limit_length(KNOCK_MELEE * 1.4)
+	if melee and not is_boss() and rank < 2 and _swing_t > 0.0:   # the swing is broken
+		_swing_t = 0.0
+		attack_cd = maxf(attack_cd, 0.35)
+
 func take_damage(amount: float, crit: bool = false) -> void:
 	if dead:
 		return
+	_take_knock()
 	hp -= amount
 	Sfx.play("hit", -6.0, 1.3 if crit else 1.0)
 	if kind == "spitter":

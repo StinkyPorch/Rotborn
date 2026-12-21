@@ -21,7 +21,7 @@ const ROSTER := {
 		"ability": "Volley", "ability_desc": "Loose 16 arrows in a ring around you.", "cooldown": 12.0,
 		"unlock": {"type": "free"},
 		"color": Color(0.3, 0.95, 0.9),
-		"gear": {"cape": Color(0.1, 0.3, 0.22), "cape_trim": Color(0.3, 0.95, 0.9), "tint": Color(0.6, 0.85, 1.0)},   # hooded-ranger green cape
+		"gear": {"tint": Color(0.6, 0.85, 1.0)},   # (capes removed 2026-12-21)
 	},
 	"huntress": {
 		"name": "Huntress", "role": "Fast skirmisher",
@@ -65,7 +65,7 @@ const ROSTER := {
 		"ability": "Shield wall", "ability_desc": "Can't be hurt for 3 seconds.", "cooldown": 15.0,
 		"unlock": {"type": "coins", "amount": 300},
 		"color": Color(0.35, 0.55, 1.0),
-		"gear": {"pauldrons": Color(0.35, 0.55, 1.0), "cape": Color(0.14, 0.22, 0.55), "cape_trim": Color(1.0, 0.78, 0.35)},
+		"gear": {"pauldrons": Color(0.35, 0.55, 1.0)},
 	},
 	"emily": {
 		"name": "Emily", "role": "Starweaver (spells)",
@@ -87,7 +87,7 @@ const ROSTER := {
 		"ability": "Death mark", "ability_desc": "6 s of double damage and 30% faster swings.", "cooldown": 18.0,
 		"unlock": {"type": "bosses", "amount": 1},
 		"color": Color(1.0, 0.35, 0.7),
-		"gear": {"horns": Color(1.0, 0.35, 0.7), "cape": Color(0.07, 0.05, 0.09), "cape_trim": Color(1.0, 0.35, 0.7)},
+		"gear": {"horns": Color(1.0, 0.35, 0.7)},
 	},
 }
 
@@ -118,8 +118,10 @@ static func set_current(id: String) -> void:
 	_save()
 
 ## Model option per hero (the in-game look picker)
+## Each hero has one look of their own (2026-12-21: the model switcher is gone; old saved
+## choices are ignored)
 static func look(id: String) -> String:
-	return _c().get_value("looks", id, data(id)["look"])
+	return data(id)["look"]
 
 static func set_look(id: String, look_id: String) -> void:
 	_c().set_value("looks", id, look_id)

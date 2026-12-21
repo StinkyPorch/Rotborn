@@ -1133,8 +1133,8 @@ func _current_prompt() -> String:
 	var s := scenery.sanctum.prompt()
 	if s != "":
 		return s
-	if _near_altar():
-		return "Press {key} to use the altar"
+	if _near_altar() and _altar_dismissed:
+		return "Press {key} to open the altar"
 	if _near_ledge():
 		return "Press {key} to open the upper ring  [Cost: %d]\nor free at %d kills (%d/%d)" % [Ledge.UNLOCK_COST, Ledge.FREE_AT_KILLS, _team_kills(), Ledge.FREE_AT_KILLS]
 	return ""
@@ -1159,8 +1159,9 @@ func _check_ledge() -> void:
 		_open_ledge(false)
 
 func _interact() -> void:
-	if _shop_strip_open():   # E again (or X) puts the co-op altar strip away
+	if _shop_strip_open():   # E again (or X) puts the altar strip away
 		_close_current_menu()
+		_altar_dismissed = _near_altar()
 		return
 	if Net.is_client():
 		if _downed_near(player) == null and scenery.sanctum.prompt() == "" and _near_altar():
@@ -1321,6 +1322,18 @@ func _update_shop_strip() -> void:
 	else:
 		hud.set_quick_hint(_shop_hint())
 
+## The altar opens when you walk into its ring and closes when you walk out (2026-12-21).
+## Put away by hand while still inside, it stays shut until you've left (E opens it again).
+var _altar_dismissed := false
+func _update_altar_walk_in() -> void:
+	var inside := not player.is_dead and _near_altar() and not game_over
+	if not inside:
+		_altar_dismissed = false
+		return
+	if _altar_dismissed or _shop_strip_open() or menu.visible or menus.is_open() or quick_pick or not pending.is_empty():
+		return
+	_queue_menu("shop")
+
 ## A strip choice in the shop: buy it if you can
 func _shop_take(i: int) -> void:
 	if i < 0 or i >= choices.size():
@@ -1464,7 +1477,7 @@ func _queue_menu(kind: String) -> void:
 		_show_menu()
 
 func _show_menu() -> void:
-	if not can_pause():   # co-op: a strip you pick from on the move (the altar shop too)
+	if not can_pause() or pending[0] == "shop":   # co-op: a strip you pick from on the move; the altar shop is one solo too (2026-12-21)
 		if menu.visible:   # (coming back from the altar shop: put its cards away)
 			menu.hide()
 			if not menus.is_open():
@@ -1558,6 +1571,7 @@ func _quick_input(event: InputEvent) -> bool:
 func _update_menu_hold(delta: float) -> void:
 	player.input_blocked = menu.visible or menus.is_open()
 	_update_shop_strip()
+	_update_altar_walk_in()
 	if menu.visible and _menu_grace > 0.0 and not can_pause():
 		_menu_grace -= delta
 		player.invuln = maxf(player.invuln, 0.1)
@@ -1641,6 +1655,7 @@ func reroll_for(p: Player) -> void:
 func _on_reroll() -> void:
 	if _shop_strip_open():   # (4 on the altar strip: leave)
 		_close_current_menu()
+		_altar_dismissed = _near_altar()
 		return
 	if player.coins < REROLL_COST:
 		return

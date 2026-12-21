@@ -941,8 +941,8 @@ func _fall_hurt(dmg: float) -> void:
 # stops endless spam. Kept by whoever moves the hero (your own screen for your hero, the host
 # for test bots); other players' heroes on your screen never spend it.
 const STAMINA_MAX := 100.0
-const STAMINA_REGEN := 32.0    # per second once it comes back (empty to full in about 3 s; 2026-12-20: was 45)
-const STAMINA_DELAY := 0.8     # seconds after spending before it starts coming back (was 0.5)
+const STAMINA_REGEN := 38.0    # per second once it comes back (2026-12-21: was 32, a little more generous)
+const STAMINA_DELAY := 0.65    # seconds after spending before it starts coming back (2026-12-21: was 0.8)
 const JUMP_COST := 10.0        # jump off the ground (was 8)
 const AIR_JUMP_COST := 15.0    # double jump (any jump in mid air; was 12)
 const DASH_COST := 22.0        # slide on the ground, or air dash (landing rolls are free; was 16)

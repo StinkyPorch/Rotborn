@@ -792,7 +792,9 @@ func _build_heroes() -> void:
 	nxt.custom_minimum_size = Vector2(44, 38)
 	nxt.pressed.connect(_cycle_look.bind(1))
 	look_row.add_child(nxt)
+	look_row.visible = false   # (2026-12-21: one look per hero, no switcher)
 	var look_hint := Label.new()
+	look_hint.visible = false
 	look_hint.text = "Model option (saved per hero)"
 	look_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	look_hint.add_theme_font_size_override("font_size", 13)

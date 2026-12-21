@@ -157,3 +157,11 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - Co-op XP: the killer's orbs are the biggest share; every other living hero gets 30% of that kill's XP straight away (enemy.gd XP_SHARE).
 - Enemy melee: a swing starts a little closer in (90% of reach) and lands after a short windup (0.22 s, 0.4 s for big ones) only if you're still within 115% of reach. Step or dash out to dodge. Tune with SWING_* in enemy.gd.
 - Settings are in tabs (Display, Graphics, Interface, Audio, Controls). New: HUD size (70-150%, in-game HUD only), next to the menu and text size.
+
+## Knockback, walk-in altar, temple in the cliff, landmarks (2026-12-21)
+- Hero hits knock enemies back from whoever hit them: claymore, hammer and scythe hard (about 1 m, and it breaks a swing that's winding up), orbs a little, shots a nudge; bosses barely move. KNOCK_* in enemy.gd.
+- Stamina recovers a bit faster (38/s, was 32) and starts sooner (0.65 s, was 0.8).
+- Capes are gone, and so is the hero model switcher: each hero always uses their own look (heroes.gd look()).
+- The altar opens its offerings when you walk into its ring and closes them when you walk out (solo too, and the game keeps going). Put away with E inside, it stays shut until you leave; E opens it again.
+- The sealed room (Buried Temple) is built into the west cliff: the rock is cut out round it and its front is flush with the cliff face (scenery.gd _add_sanctum, TEMPLE_ALONG).
+- The corner hallways are gone (the tunnel through a mountain, the three cliff grottos). New landmarks on the floor instead: fallen giant mushrooms, ruined archways, crystal gardens and fairy rings (scenery.gd _build_points_of_interest).

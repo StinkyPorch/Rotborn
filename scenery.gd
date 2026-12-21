@@ -454,7 +454,7 @@ func _omni(parent: Node3D, pos: Vector3, color: Color, energy: float, rng: float
 func _build_landmarks() -> void:
 	_reserve(Vector3.ZERO, 6.0, false)   # keep the player's start area open
 	_centerpiece(Vector3(0, 0, -20))
-	_add_sanctum(Vector3(-34, 0, 2))
+	_add_sanctum()
 	if theme_id == "forge":   # 2026-12-20: a river of lava across the map instead of the round lava pool
 		lava = LavaRiver.new()
 		add_child(lava)
@@ -466,6 +466,7 @@ func _build_landmarks() -> void:
 	_build_formations()
 	if theme_id == "caverns":
 		_build_bridge_trees()
+		_build_points_of_interest()
 	ledge.build_rim()   # after the bridges: the inner wall leaves gaps where they meet the ring
 	for i in 8:
 		var a := i * TAU / 8.0 + 0.2
@@ -684,6 +685,121 @@ func _ruin_altar(pos: Vector3) -> void:
 
 ## One broken pillar: base, shaft (snapped off with a jagged top unless it is whole), moss
 ## wrapping part of the shaft and shelf fungus climbing it
+# ---------------- Points of interest (2026-12-21) ----------------
+# The ground floor felt empty, and the box hallways near the corners (a tunnel through a
+# mountain, three grottos cut into the cliffs) felt out of place now there are real tunnels
+# underground. Those are off (GROTTOS_ON, _mountain's tunnel) and these fill the floor
+# instead: a few of each, wherever there's room, each one solid where it should be.
+const GROTTOS_ON := false
+const POI_KINDS := ["fallen", "arch", "garden", "ring", "fallen", "arch", "garden", "ring"]
+var poi_spots: Array = []   # [kind, position] of each one built
+func _build_points_of_interest() -> void:
+	var kinds := POI_KINDS.duplicate()
+	kinds.shuffle()
+	var made := 0
+	for kind in kinds:
+		for tries in 40:
+			var pos := Vector3(randf_range(-FLOOR + 10.0, FLOOR - 10.0), 0, randf_range(-FLOOR + 10.0, FLOOR - 10.0))
+			if pos.length() < 14.0 or not _is_free(pos, 5.5):
+				continue
+			pos.y = ground_y(pos.x, pos.z)
+			if pos.y > 0.05:
+				continue   # (not on the hills)
+			match kind:
+				"fallen": _poi_fallen(pos)
+				"arch": _poi_arch(pos)
+				"garden": _poi_garden(pos)
+				_: _poi_ring(pos)
+			made += 1
+			poi_spots.append([kind, pos])
+			break
+	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
+		print("map: %d points of interest" % made)
+
+## A giant mushroom that toppled over: you can hide behind it
+func _poi_fallen(pos: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos
+	body.rotation.y = randf() * TAU
+	add_child(body)
+	var m := CavernFlora.placed_fit(CavernFlora.BIG_SHROOMS[randi() % CavernFlora.BIG_SHROOMS.size()], 9.0, 4.5, Vector3.ZERO, randf() * TAU)
+	if m != null:
+		var lie := Node3D.new()   # tipped over onto its side, the stem toward -X
+		lie.rotation.z = -PI * 0.5 + 0.12
+		lie.position = Vector3(-3.6, 0.9, 0)
+		body.add_child(lie)
+		lie.add_child(m)
+		CavernFlora.glow_model(m, CavernFlora.palette(T), 0.5)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(8.5, 1.8, 2.2)
+	cs.shape = bs
+	cs.position = Vector3(0.6, 0.9, 0)
+	body.add_child(cs)
+	for k in 5:   # new growth sprouting from the fallen trunk
+		var sm := CavernFlora.placed(SMALL_SHROOMS[k % 3], randf_range(0.4, 0.9), Vector3(randf_range(-3.0, 3.0), 1.6, randf_range(-0.6, 0.6)), randf() * TAU)
+		if sm != null:
+			CavernFlora.glow_model(sm, CavernFlora.palette(T), 0.5)
+			body.add_child(sm)
+	_reserve(pos, 5.5, true)
+
+## A ruined archway: two worked-stone pillars (one may have snapped) and a lintel or its pieces
+func _poi_arch(pos: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos
+	body.rotation.y = randf() * TAU
+	add_child(body)
+	var whole := randf() < 0.6
+	var h := randf_range(5.0, 6.5)
+	_ruin_pillar(body, Vector3(-2.2, 0, 0), h, PI, false)
+	_ruin_pillar(body, Vector3(2.2, 0, 0), h if whole else h * 0.45, 0.0, not whole)
+	if whole:
+		body.add_child(Gfx.part(Gfx.box(Vector3(6.0, 0.7, 1.1)), RUIN_STONE, Vector3(0, h + 0.3, 0)))
+	else:   # the lintel lies broken at its foot
+		var piece := Gfx.part(Gfx.box(Vector3(3.2, 0.7, 1.1)), RUIN_STONE, Vector3(3.2, 0.35, 1.2))
+		piece.rotation.y = 0.5
+		body.add_child(piece)
+	for k in 4:
+		var moss := Gfx.part(Gfx.cyl(randf_range(0.6, 1.2), 0.04), RUIN_MOSS, Vector3(randf_range(-3, 3), 0.02, randf_range(-2, 2)))
+		body.add_child(moss)
+	_reserve(pos, 5.0, true)
+
+## A crystal garden: a ring of clusters round a tall one, softly lit
+func _poi_garden(pos: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos
+	add_child(body)
+	var col := CavernFlora.palette(T)
+	CavernFlora.crystal_cluster(body, Vector3.ZERO, col, 6, randf_range(3.5, 4.5), 0.5)
+	var cs := CollisionShape3D.new()
+	var cy := CylinderShape3D.new()
+	cy.radius = 1.0
+	cy.height = 3.0
+	cs.shape = cy
+	cs.position.y = 1.5
+	body.add_child(cs)
+	for k in 5:
+		var a := k * TAU / 5.0 + randf_range(-0.3, 0.3)
+		CavernFlora.crystal_cluster(body, Vector3(cos(a), 0, sin(a)) * randf_range(3.0, 4.0), CavernFlora.palette(T), randi_range(3, 4), randf_range(1.0, 1.8), 0.4)
+	_omni(body, Vector3(0, 2.5, 0), col, 1.6, 9.0).shadow_enabled = false
+	_reserve(pos, 5.0, true)
+
+## A fairy ring: glowing mushrooms in a circle, a soft light in the middle (walk-through)
+func _poi_ring(pos: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = pos
+	add_child(root)
+	var col := CavernFlora.palette(T)
+	var r := randf_range(2.6, 3.6)
+	for k in 14:
+		var a := k * TAU / 14.0 + randf_range(-0.08, 0.08)
+		var sm := CavernFlora.placed(SMALL_SHROOMS[k % 3], randf_range(0.45, 0.9), Vector3(cos(a), 0, sin(a)) * r, randf() * TAU)
+		if sm != null:
+			CavernFlora.glow_model(sm, col, 0.6)
+			root.add_child(sm)
+	_omni(root, Vector3(0, 1.2, 0), col, 1.4, r * 2.4).shadow_enabled = false
+	_reserve(pos, r + 1.0, false)
+
 func _ruin_pillar(t: Node3D, pp: Vector3, h: float, a: float, broken: bool) -> void:
 	var cs := CollisionShape3D.new()
 	var cyl := CylinderShape3D.new()
@@ -728,13 +844,22 @@ func _ruin_pillar(t: Node3D, pp: Vector3, h: float, a: float, broken: bool) -> v
 			t.add_child(f)
 
 # Same slot as the old building, but hollow: a room you can unseal with coins.
-func _add_sanctum(pos: Vector3) -> void:
+# 2026-12-21: the room is built into the west cliff (it stood alone on the floor and looked
+# lacklustre): the ring's rock is cut out round it like a grotto (_pick_grottos adds the cut),
+# its front wall is flush with the cliff face and rough rock frames the doorway.
+const TEMPLE_SIDE := 3        # the west cliff (Ledge.normal(3) is -X)
+const TEMPLE_ALONG := -38.0   # clear of that side's ramp (along -16 .. 30)
+var temple_cut := {}
+func _add_sanctum() -> void:
 	sanctum = Sanctum.new()
-	sanctum.position = pos
-	sanctum.rotation.y = atan2(-pos.x, -pos.z)   # door faces the middle of the map
+	sanctum.position = Ledge.side_point(TEMPLE_SIDE, TEMPLE_ALONG, Sanctum.HD + 0.1)
+	var out := -Ledge.normal(TEMPLE_SIDE)
+	sanctum.rotation.y = atan2(out.x, out.z)   # its door (+Z) faces out of the cliff
 	add_child(sanctum)
 	sanctum.build(T, theme_id)
-	_reserve(pos, Sanctum.HW + 5.0, true)   # keeps a walking lane clear around the walls
+	temple_cut = {"side": TEMPLE_SIDE, "along": TEMPLE_ALONG, "width": Sanctum.HW * 2.0 + 0.6,
+		"depth": Sanctum.HD * 2.0 + 0.6, "height": 5.6, "kind": "temple"}
+	_reserve(Ledge.side_point(TEMPLE_SIDE, TEMPLE_ALONG, -4.0), 6.5, true)   # a clear way to the door
 
 # Old solid building, no longer used (kept for reference)
 func _building(pos: Vector3) -> void:
@@ -1044,7 +1169,9 @@ const GROTTO_KINDS := ["crystal", "spring", "fungus"]
 var grottos: Array = []
 func _pick_grottos() -> void:
 	grottos.clear()
-	if theme_id != "caverns":
+	if not temple_cut.is_empty():
+		grottos.append(temple_cut)   # the sealed room's hollow in the cliff
+	if theme_id != "caverns" or not GROTTOS_ON:
 		return
 	var sides := [0, 1, 2, 3]
 	sides.shuffle()
@@ -1091,7 +1218,7 @@ func _build_grotto(g: Dictionary) -> void:
 		var lump := _grotto_box(root, g, a + randf_range(-w * 0.35, w * 0.35), hc - randf_range(0.1, 0.5), randf_range(1.0, d - 0.8),
 			Vector3(randf_range(1.0, 2.2), randf_range(0.6, 1.4), randf_range(1.0, 2.2)))
 		lump.rotation = Vector3(randf_range(-0.3, 0.3), randf() * TAU, randf_range(-0.3, 0.3))
-	for k in 6:   # boulders along the inside walls
+	for k in (0 if g["kind"] == "temple" else 6):   # boulders along the inside walls (not in the temple)
 		var sgn := -1.0 if k % 2 == 0 else 1.0
 		var sz := randf_range(0.8, 1.6)
 		var rk := CavernFlora.placed("Rock_Medium_%d" % randi_range(1, 4), sz, Ledge.side_point(side, a + sgn * (w * 0.5 - 0.5), randf_range(1.0, d - 1.0)), randf() * TAU)
@@ -1113,6 +1240,8 @@ func _build_grotto(g: Dictionary) -> void:
 			Ledge.side_point(side, a + randf_range(-w * 0.45, w * 0.45), -1.25, hc - 0.4 - len * 0.5)))
 	# inside, by kind
 	var col := CavernFlora.palette(T)
+	if g["kind"] == "temple":   # the sealed room fills it (sanctum.gd): just the rock round its mouth
+		return
 	match g["kind"]:
 		"crystal":   # lined with crystals, brightest at the back
 			for k in 7:
@@ -1388,7 +1517,7 @@ func _build_formations() -> void:
 		for m in choices:
 			var pos := Vector3(m[0], 0, m[1])
 			if _is_free(pos, m[2]):
-				_mountain(pos, m[2], first and theme_id == "caverns")
+				_mountain(pos, m[2], false)   # (2026-12-21: no tunnel hallway through it any more)
 				first = false
 				break
 	# (2026-12-18: the two free-standing caves are gone. Caves are now part of the map: the
