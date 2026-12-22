@@ -41,6 +41,7 @@ var public_address := ""         # host: the router's internet address, when UPn
 var _snap_t := 0.0
 var _host_port := 0
 var _lan_text := ""
+var finding_address := false     # host: still asking the router (the lobby shows "Finding your address")
 
 func is_host() -> bool:
 	return mode == Mode.HOST
@@ -91,19 +92,22 @@ func host(port: int = PORT, bind: String = "") -> bool:
 		peer.set_bind_ip(bind)
 	var err := peer.create_server(port, MAX_PLAYERS - 1)
 	if err != OK:
-		_set_status("Couldn't host on port %d (is another game using it?)" % port)
+		_set_status("Couldn't host. Is another game already hosting on this PC?")
 		return false
 	multiplayer.multiplayer_peer = peer
 	mode = Mode.HOST
 	ready_peers.clear()
 	_host_port = port
 	public_address = ""
+	online_note = ""
 	_lan_text = "On your network: %s" % ", ".join(local_addresses())
-	if use_upnp and not bind.begins_with("127."):
-		_set_status("Hosting on port %d. Asking your router to open it (UPnP)...\n%s" % [port, _lan_text])
+	finding_address = use_upnp and not bind.begins_with("127.")
+	# (2026-12-22: no port numbers in the messages any more; README.md has them)
+	if finding_address:
+		_set_status("Getting ready for friends online...\n" + _lan_text)
 		_upnp_open(port)
 	else:
-		_set_status("Hosting on port %d.\n%s" % [port, _lan_text])
+		_set_status(_lan_text)
 	return true
 
 func join(address: String, port: int = PORT) -> bool:
@@ -115,7 +119,7 @@ func join(address: String, port: int = PORT) -> bool:
 		return false
 	multiplayer.multiplayer_peer = peer
 	mode = Mode.CLIENT
-	_set_status("Joining %s:%d ..." % [address, port])
+	_set_status("Joining %s ..." % address)
 	return true
 
 ## Stop hosting or leave the host's game
@@ -167,17 +171,19 @@ func _upnp_done(attempt: int, u: UPNP, port: int, ok: bool, address: String) -> 
 		if ok:   # we stopped hosting while it was still asking: give the port back
 			u.delete_port_mapping(port, "UDP")
 		return
+	finding_address = false
 	if not ok:
-		_set_status(("Hosting on port %d. Your router didn't open it automatically (UPnP is off or not supported).\n"
-			+ "Friends on the internet need UDP %d forwarded to this PC, or a virtual LAN like Tailscale.\n%s") % [port, port, _lan_text])
+		online_note = "Your router didn't let friends in from the internet. Turn on UPnP on it, or use Tailscale."
+		_set_status(online_note + "\n" + _lan_text)
 		return
 	_upnp = u
 	_upnp_port = port
 	public_address = address
-	var text := "Hosting on port %d. Your router opened it (UPnP).\nFriends on the internet join with: %s\n%s" % [port, address, _lan_text]
+	var text := "Friends on the internet join with: %s\n%s" % [address, _lan_text]
 	if _shared_address(address):
-		text = ("Hosting on port %d. Your router opened it, but its outside address (%s) isn't a public one: your provider\n"
-			+ "shares it (CGNAT) or there's a second router in between. Use a virtual LAN like Tailscale or a tunnel like playit.gg.\n%s") % [port, address, _lan_text]
+		public_address = ""   # (no use to friends)
+		online_note = "Your internet provider shares your address, so friends online need Tailscale or playit.gg to join."
+		text = online_note + "\n" + _lan_text
 	_set_status(text)
 
 ## Close the port we opened (quick: the router is already known)
@@ -205,6 +211,20 @@ func _exit_tree() -> void:   # quitting the game: don't leave the port open on t
 		_upnp_thread = null
 	if mode == Mode.HOST:
 		_upnp_close()
+
+var online_note := ""   # host: why friends on the internet can't get in ("" = they can, or still asking)
+
+## Host: the one address to give friends: the public one if the router let us through,
+## otherwise this PC's address on the home network
+func share_address() -> String:
+	if public_address != "":
+		return public_address
+	var all := local_addresses()
+	for start in ["192.168.", "10."]:   # (home networks before virtual ones)
+		for a in all:
+			if str(a).begins_with(start):
+				return str(a)
+	return str(all[0])
 
 ## This computer's addresses on the local network (to tell friends; over the internet they
 ## need your public address, and port 7000 (UDP) open: UPnP above, or forwarded by hand)
@@ -338,11 +358,11 @@ func _lobby_state(state: Dictionary, theme_name: String) -> void:
 	lobby = state
 	lobby_theme = theme_name
 	if first:
-		_set_status("In the host's lobby. Press Ready when you are.")
+		_set_status("In the host's lobby. Press Ready up when you are.")
 	lobby_changed.emit()
 
 func _on_failed() -> void:
-	_set_status("Couldn't reach the host. Check the address, and that port %d (UDP) is open on their side." % PORT)
+	_set_status("Couldn't reach the host. Check the address, and that their game is still open.")
 	leave()
 
 func _on_server_gone() -> void:

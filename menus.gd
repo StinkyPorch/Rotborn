@@ -248,7 +248,32 @@ func _button(col: Container, text: String, action: Callable, screen: Control = n
 	col.add_child(b)
 	if screen != null and not first_focus.has(screen):
 		first_focus[screen] = b
+	_one_pick.call_deferred(b)   # (deferred: once its styles are set)
 	return b
+
+## One highlighted button at a time (2026-12-22): the mouse and the keys / controller used to
+## light up a button each. Moving the mouse onto a button now picks it (gives it focus), and
+## only the picked one wears the hover look, wherever the mouse is resting.
+func _one_pick(b) -> void:
+	if not is_instance_valid(b) or b.has_meta("one_pick"):
+		return
+	b.set_meta("one_pick", true)
+	var plain: StyleBox = b.get_theme_stylebox("normal")
+	var lit: StyleBox = b.get_theme_stylebox("hover")
+	var plain_font: Color = b.get_theme_color("font_color")
+	var lit_font: Color = b.get_theme_color("font_focus_color")
+	var dress := func(on: bool):
+		b.add_theme_stylebox_override("normal", lit if on else plain)
+		b.add_theme_stylebox_override("hover", lit if on else plain)
+		b.add_theme_color_override("font_color", lit_font if on else plain_font)
+		b.add_theme_color_override("font_hover_color", lit_font if on else plain_font)
+	b.focus_entered.connect(dress.bind(true))
+	b.focus_exited.connect(dress.bind(false))
+	b.gui_input.connect(func(ev: InputEvent):   # (real mouse movement only, so a resting mouse never steals the pick from the keys)
+		if ev is InputEventMouseMotion and ev.relative != Vector2.ZERO and not b.disabled and not b.has_focus():
+			if not (get_viewport().gui_get_focus_owner() is LineEdit):   # (not while typing a name or address)
+				b.grab_focus())
+	dress.call(b.has_focus())
 
 func _build_title() -> void:
 	# Left-aligned menu over a slow cinematic camera (see _title_tick), with a dark
@@ -397,12 +422,10 @@ func _build_title() -> void:
 		_button(buttons, "Testing tools", func(): main.dev.open(true))   # dev_tools.gd (F1 or ` in a run)
 	_button(buttons, "Quit", get_tree().quit)
 	rail.buttons = buttons.get_children()
-	for b in buttons.get_children():   # mossy panels, and they nudge right when hovered or focused
+	for b in buttons.get_children():   # mossy panels, and the picked one nudges right (_one_pick)
 		var btn: Button = b
 		_moss_button(btn)
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.mouse_entered.connect(func(): _nudge(btn, true))
-		btn.mouse_exited.connect(func(): _nudge(btn, false))
 		btn.focus_entered.connect(func(): _nudge(btn, true))
 		btn.focus_exited.connect(func(): _nudge(btn, false))
 
@@ -933,6 +956,7 @@ func _refresh_upgrades() -> void:
 				_refresh_upgrades()
 				upgrades_list.get_child(1).grab_focus())
 		upgrades_list.add_child(b)
+		_one_pick(b)
 	if upgrades_title_btn != null:
 		upgrades_title_btn.text = "Upgrades (%d spores)" % Meta.spores()
 	first_focus[upgrades_panel] = upgrades_list.get_child(1)
@@ -1322,6 +1346,7 @@ func _build_heroes() -> void:
 	hero_action.custom_minimum_size = Vector2(360, 48)
 	hero_action.pressed.connect(_hero_action)
 	right.add_child(hero_action)
+	_one_pick.call_deferred(hero_action)
 	_button(right, "Back", _back)
 
 func _open_heroes() -> void:
@@ -1354,6 +1379,7 @@ func _refresh_heroes() -> void:
 			hero_sel = id
 			_refresh_heroes())
 		hero_list.add_child(b)
+		_one_pick(b)
 	hero_purse.text = "Coin purse: %d   (coins you still carry when a run ends are saved here)" % Heroes.coin_purse()
 	hero_purse.visible = not Heroes.ALL_FREE   # (only buys heroes, and they're all free)
 	var d: Dictionary = Heroes.data(hero_sel)
@@ -1506,6 +1532,7 @@ func _build_coop() -> void:
 	join_btn.pressed.connect(_on_join)
 	coop_address.text_submitted.connect(func(_t): _on_join())
 	row.add_child(join_btn)
+	_one_pick.call_deferred(join_btn)
 	coop_status = Label.new()
 	coop_status.text = Net.status
 	coop_status.add_theme_font_size_override("font_size", 16)
@@ -1526,52 +1553,115 @@ func _on_net_status(text: String) -> void:
 # Host: "Host a game" opens this. Friends who join appear in the list; they pick a hero and
 # press Ready; the host presses Start and everyone loads into the host's run together.
 var lobby_panel: Control
-var lobby_info: Label        # dungeon, and where friends connect (host)
-var lobby_list: VBoxContainer
+const LOBBY_UI := preload("res://lobby_ui.gd")
+var lobby_info: Label        # dungeon and how many players
+var lobby_cards: Array = []  # four spots (lobby_ui.gd), filled in the order people joined
 var lobby_name: LineEdit
+var lobby_address: Label     # host: what friends type in; joined players: whose lobby it is
+var lobby_note: Label        # a line under the players when something needs saying
+var lobby_copy_btn: Button
 var lobby_ready_btn: Button  # joined players
 var lobby_start_btn: Button  # host
 var lobby_hero_btn: Button
 
 func _build_lobby() -> void:
-	var s := _screen("Co-op lobby")
+	var s := _screen("", true, 16)
 	lobby_panel = s[0]
 	var col: VBoxContainer = s[1]
+	col.add_theme_constant_override("separation", 8)
+	var panel: PanelContainer = lobby_panel.get_child(0)
+	var skin := _box(Color(0.03, 0.05, 0.028, 0.93), Color(0.3, 0.46, 0.2), 2, 0)
+	skin.set_corner_radius_all(18)
+	skin.shadow_color = Color(0, 0, 0, 0.6)
+	skin.shadow_size = 24
+	panel.add_theme_stylebox_override("panel", skin)
+	var frame: Control = LOBBY_UI.new()
+	frame.mode = "frame"
+	panel.add_child(frame)   # (over the panel's edge)
+
+	var logo: Control = FUNGAL_UI.new()   # the title's toadstool lettering, with mushroom caps for the O's
+	logo.logo_style = "toadstool"
+	logo.toad_variant = "b"
+	logo.text = "CO-OP LOBBY"
+	logo.redraw_hz = 30.0
+	var logo_box := Control.new()
+	logo_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	logo_box.custom_minimum_size = Vector2(0, 64)
+	col.add_child(logo_box)
+	logo_box.add_child(logo)
+	logo.scale = Vector2(0.5, 0.5)
+	logo_box.resized.connect(func():
+		logo.size = logo.get_combined_minimum_size()
+		logo.position = Vector2((logo_box.size.x - logo.size.x * 0.5) * 0.5, -20))
 	lobby_info = Label.new()
 	lobby_info.add_theme_font_size_override("font_size", 16)
-	lobby_info.add_theme_color_override("font_color", DungeonTheme.c("coin"))
-	lobby_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lobby_info.add_theme_color_override("font_color", Color(0.78, 0.86, 0.68))
 	lobby_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lobby_info.custom_minimum_size = Vector2(560, 0)
 	col.add_child(lobby_info)
-	var name_row := HBoxContainer.new()
-	name_row.add_theme_constant_override("separation", 8)
-	name_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_child(name_row)
+
+	var top := HBoxContainer.new()   # your name on the left, the address for friends on the right
+	top.add_theme_constant_override("separation", 10)
+	col.add_child(top)
 	var name_label := Label.new()
 	name_label.text = "Your name"
-	name_row.add_child(name_label)
+	name_label.add_theme_font_size_override("font_size", 17)
+	top.add_child(name_label)
 	lobby_name = LineEdit.new()
 	lobby_name.max_length = 16
 	lobby_name.placeholder_text = "Type your name"
-	lobby_name.custom_minimum_size = Vector2(240, 44)
+	lobby_name.custom_minimum_size = Vector2(210, 40)
 	lobby_name.text_submitted.connect(func(t): Net.set_my_name(t))
 	lobby_name.focus_exited.connect(func(): Net.set_my_name(lobby_name.text))
-	name_row.add_child(lobby_name)
-	var players_head := Label.new()
-	players_head.text = "Players"
-	players_head.add_theme_font_size_override("font_size", 20)
-	col.add_child(players_head)
-	lobby_list = VBoxContainer.new()
-	lobby_list.add_theme_constant_override("separation", 4)
-	lobby_list.custom_minimum_size = Vector2(560, 4 * 34)
-	col.add_child(lobby_list)
-	lobby_hero_btn = _button(col, "Change hero", _open_heroes)
-	lobby_ready_btn = _button(col, "Ready", func():
+	top.add_child(lobby_name)
+	lobby_address = Label.new()
+	lobby_address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lobby_address.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lobby_address.add_theme_font_size_override("font_size", 18)
+	lobby_address.add_theme_color_override("font_color", DungeonTheme.c("coin"))
+	top.add_child(lobby_address)
+	lobby_copy_btn = _button(top, "Copy", func():
+		DisplayServer.clipboard_set(Net.share_address())
+		lobby_copy_btn.text = "Copied"
+		get_tree().create_timer(1.5).timeout.connect(func(): lobby_copy_btn.text = "Copy"))
+	lobby_copy_btn.custom_minimum_size = Vector2(96, 40)
+
+	var gap := Control.new()   # (room for the mushrooms on top of the cards)
+	gap.custom_minimum_size = Vector2(0, 6)
+	col.add_child(gap)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	col.add_child(row)
+	for i in Net.MAX_PLAYERS:
+		var card: Control = LOBBY_UI.new()
+		card.mode = "card"
+		row.add_child(card)
+		lobby_cards.append(card)
+	var roots: Control = LOBBY_UI.new()
+	roots.mode = "roots"
+	roots.cards = lobby_cards
+	col.add_child(roots)
+
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	actions.add_theme_constant_override("separation", 14)
+	col.add_child(actions)
+	lobby_hero_btn = _button(actions, "Change hero", _open_heroes)
+	lobby_ready_btn = _button(actions, "Ready", func():
 		var me: Dictionary = Net.lobby.get(Net.my_id(), {})
 		Net.lobby_set_ready(not bool(me.get("ready", false))))
-	lobby_start_btn = _button(col, "Start run", _on_lobby_start)
-	_button(col, "Leave lobby", _back)
+	lobby_start_btn = _button(actions, "Start run", _on_lobby_start)
+	var leave := _button(actions, "Leave lobby", _back)
+	for b in [lobby_hero_btn, lobby_ready_btn, lobby_start_btn, leave, lobby_copy_btn]:
+		_moss_button(b)
+	lobby_hero_btn.custom_minimum_size = Vector2(200, 48)
+	lobby_ready_btn.custom_minimum_size = Vector2(340, 48)
+	lobby_start_btn.custom_minimum_size = Vector2(340, 48)
+	leave.custom_minimum_size = Vector2(200, 48)
+	lobby_note = Label.new()
+	lobby_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lobby_note.add_theme_font_size_override("font_size", 15)
+	lobby_note.add_theme_color_override("font_color", Color(0.75, 0.8, 0.7, 0.8))
+	col.add_child(lobby_note)
 	Net.lobby_changed.connect(_on_lobby_changed)
 
 func _on_lobby_changed() -> void:
@@ -1596,42 +1686,28 @@ func _refresh_lobby() -> void:
 	if not lobby_name.has_focus():
 		lobby_name.text = "" if Net.my_name() == "Player" else Net.my_name()
 	var host := Net.is_host()
-	var head := "Dungeon: %s     Players %d / %d" % [Net.lobby_theme, Net.lobby.size(), Net.MAX_PLAYERS]
-	lobby_info.text = head + ("\n\n" + Net.status if host else "")
-	for c in lobby_list.get_children():
-		lobby_list.remove_child(c)
-		c.queue_free()
+	lobby_info.text = "%s   -   %d of %d players" % [Net.lobby_theme, Net.lobby.size(), Net.MAX_PLAYERS]
 	var ids := Net.lobby.keys()
-	ids.sort()
-	for id in ids:
-		var e: Dictionary = Net.lobby[id]
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		lobby_list.add_child(row)
-		var hero_id := str(e.get("hero", ""))
-		var hd: Dictionary = Heroes.data(hero_id) if Heroes.ids().has(hero_id) else {}
-		var n := Label.new()
-		n.text = str(e.get("name", "Player")) + ("  (host)" if id == 1 else "") + ("  (you)" if id == Net.my_id() else "")
-		n.custom_minimum_size = Vector2(260, 30)
-		n.add_theme_font_size_override("font_size", 18)
-		row.add_child(n)
-		var h := Label.new()
-		h.text = str(hd.get("name", "?"))
-		h.custom_minimum_size = Vector2(160, 30)
-		h.add_theme_font_size_override("font_size", 18)
-		if hd.has("color"):
-			h.add_theme_color_override("font_color", hd["color"])
-		row.add_child(h)
-		var r := Label.new()
-		var ok := bool(e.get("ready", false))
-		r.text = "READY" if ok else "not ready"
-		r.add_theme_font_size_override("font_size", 18)
-		r.add_theme_color_override("font_color", Color(0.55, 1.0, 0.6) if ok else Color(0.7, 0.7, 0.72))
-		row.add_child(r)
+	ids.erase(1)   # the host first, then the others in the order they joined
+	if Net.lobby.has(1):
+		ids.push_front(1)
+	for i in lobby_cards.size():
+		var id: int = ids[i] if i < ids.size() else 0
+		lobby_cards[i].set_player(id, Net.lobby.get(id, {}))
+	lobby_copy_btn.visible = host
+	lobby_copy_btn.disabled = Net.finding_address
+	if host:
+		lobby_address.text = "Finding your address..." if Net.finding_address else "Friends join with   " + Net.share_address()
+		lobby_note.text = Net.online_note
+		if Net.public_address != "":
+			lobby_note.text = "On the same Wi-Fi? They can use " + ", ".join(Net.local_addresses())
+	else:
+		lobby_address.text = "%s's lobby" % str(Net.lobby.get(1, {}).get("name", "Host"))
+		lobby_note.text = "The run starts when everyone is ready and the host presses Start run."
 	var me: Dictionary = Net.lobby.get(Net.my_id(), {})
 	var me_ready := bool(me.get("ready", false))
 	lobby_ready_btn.visible = not host
-	lobby_ready_btn.text = "Not ready" if me_ready else "Ready"
+	lobby_ready_btn.text = "Cancel ready" if me_ready else "Ready up"
 	lobby_hero_btn.disabled = me_ready and not host   # (un-ready to change hero)
 	lobby_start_btn.visible = host
 	var all_ready := Net.lobby_all_ready()
@@ -1642,7 +1718,10 @@ func _refresh_lobby() -> void:
 		lobby_start_btn.text = "Start run (%d players)" % Net.lobby.size()
 	else:
 		lobby_start_btn.text = "Waiting for everyone to be ready"
-	first_focus[lobby_panel] = lobby_start_btn if host else lobby_ready_btn
+	var main_btn := lobby_start_btn if host else lobby_ready_btn
+	first_focus[lobby_panel] = lobby_hero_btn if main_btn.disabled else main_btn
+	if lobby_start_btn.has_focus() and lobby_start_btn.disabled:   # (someone joined: a greyed-out button can't stay picked)
+		lobby_hero_btn.grab_focus()
 
 func _on_lobby_start() -> void:
 	if not Net.is_host() or not Net.lobby_all_ready():

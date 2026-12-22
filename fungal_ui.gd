@@ -12,6 +12,8 @@ var text := "ROTBORN"
 var font_size := 92
 var buttons: Array = []        # "rail": the buttons it runs beside
 var _t := 0.0
+var redraw_hz := 0.0           # 0 = every frame; the co-op lobby uses 30 (it has a lot to draw)
+var _due := 0.0
 var _seed := 0
 
 const MOSS := Color(0.56, 0.8, 0.36)
@@ -35,6 +37,11 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if redraw_hz > 0.0:
+		_due -= delta
+		if _due > 0.0:
+			return
+		_due = maxf(_due + 1.0 / redraw_hz, 0.0)
 	if mode != "amanita_dots" and mode != "amanita_face":   # (still pieces)
 		queue_redraw()
 
@@ -382,6 +389,7 @@ func _ensure_toad_spots() -> void:
 		return
 	_spots = load("res://fungal_ui.gd").new()
 	_spots.mode = "toad_face"
+	_spots.redraw_hz = redraw_hz
 	_spots.text = text
 	_spots.font_size = font_size
 	_spots.toad_variant = toad_variant
@@ -390,6 +398,7 @@ func _ensure_toad_spots() -> void:
 	_spots.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var dots: Control = load("res://fungal_ui.gd").new()
 	dots.mode = "toad_dots"
+	dots.redraw_hz = redraw_hz
 	dots.text = text
 	dots.font_size = font_size
 	dots.toad_variant = toad_variant
@@ -497,7 +506,7 @@ func _draw_rail() -> void:
 		var c: Control = b
 		var y := c.global_position.y - global_position.y + c.size.y * 0.5
 		y /= maxf(get_global_transform().get_scale().y, 0.001)
-		var on: bool = c.has_focus() or (c is BaseButton and (c as BaseButton).is_hovered())
+		var on: bool = c.has_focus()   # (the mouse moves the focus too: menus.gd _one_pick)
 		var col: Color = MOSS.lightened(0.45) if on else Color(0.35, 0.55, 0.25)
 		if on:
 			draw_circle(Vector2(14, y), 11.0, Color(MOSS, 0.25))
