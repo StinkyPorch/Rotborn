@@ -28,6 +28,19 @@ const LOOKS := {
 		"tint": Color(0.78, 0.6, 1.0), "hat": Color(0.32, 0.16, 0.5),
 		"robe": {"top": Color(0.4, 0.2, 0.62), "bottom": Color(0.07, 0.06, 0.2),
 			"trim": Color(1.0, 0.78, 0.35), "star": Color(1.0, 0.86, 0.62)}},
+	# (2026-12-22) The seven heroes' own models, made in Blender (../blender/bl_heroes.py): head,
+	# clothes and gear in one file. "whole": they replace the body's meshes instead of going on top
+	# (the bare body used to poke through the clothes). Skeleton and clips are still the body's.
+	"delver": {"name": "Delver", "body": "Superhero_Male", "outfit": "rot/Delver", "hair": [], "whole": true},
+	"huntress": {"name": "Huntress", "body": "Superhero_Female", "outfit": "rot/Huntress", "hair": [], "whole": true},
+	"sellsword": {"name": "Sellsword", "body": "Superhero_Male", "outfit": "rot/Sellsword", "hair": [], "whole": true},
+	"witch": {"name": "Spore Witch", "body": "Superhero_Female", "outfit": "rot/Witch", "hair": [], "whole": true},
+	"bulwark": {"name": "Bulwark", "body": "Superhero_Male", "outfit": "rot/Bulwark", "hair": [], "whole": true},
+	"emily": {"name": "Emily", "body": "Superhero_Female", "outfit": "rot/Emily", "hair": ["Hair_Long"], "whole": true,
+		"hat": Color(0.32, 0.16, 0.5),
+		"robe": {"top": Color(0.4, 0.2, 0.62), "bottom": Color(0.07, 0.06, 0.2),
+			"trim": Color(1.0, 0.78, 0.35), "star": Color(1.0, 0.86, 0.62)}},
+	"reaper": {"name": "Reaper", "body": "Superhero_Female", "outfit": "rot/Reaper", "hair": [], "whole": true},
 	"mannequin": {"name": "Faceless mannequin", "body": "Mannequin_F", "outfit": "", "hair": []},
 	"kaykit_rogue": {"name": "KayKit rogue (old, cartoony)", "body": "", "outfit": "", "hair": []},
 }
@@ -103,6 +116,10 @@ func setup(p_look: String, p_weapon: String, p_map: Dictionary = {}, p_attack: S
 	_root = ps.instantiate()
 	add_child(_root)
 	skeleton = _root.find_children("*", "Skeleton3D", true, false)[0]
+	if L.get("whole", false) and _scene(L["outfit"]) != null:
+		for mi in skeleton.find_children("*", "MeshInstance3D", true, false):
+			mi.get_parent().remove_child(mi)
+			mi.free()
 	# outfit and hair: move their skinned meshes onto our skeleton (skins bind by bone name)
 	var extra: Array = L["hair"].duplicate()
 	if L["outfit"] != "":
@@ -134,6 +151,7 @@ func setup(p_look: String, p_weapon: String, p_map: Dictionary = {}, p_attack: S
 		_add_hat(hat)
 	_add_gear(gear, L)
 	_build_anim(_ual_lib(), UAL if _custom_map.is_empty() else _custom_map)
+	CharLight.mark(self)
 	return true
 
 func _setup_kaykit() -> bool:
@@ -1043,6 +1061,7 @@ func _attach_weapons() -> void:
 			basis = Basis(y, back.cross(y), back)
 		basis = basis.rotated(basis.y, w.get("roll", 0.0))
 		var inst: Node3D = _wand() if w.has("proc") else ps.instantiate()
+		_brighten_weapon(inst)
 		var aabb := _local_aabb(inst)
 		var model_len := maxf(aabb.size.y, 0.001)
 		# bone space units -> meters: the skeleton's own scale times our fit scale
@@ -1051,6 +1070,28 @@ func _attach_weapons() -> void:
 		var grip := m_l * 0.55
 		inst.transform = Transform3D(basis.scaled(Vector3.ONE * s), grip - basis.scaled(Vector3.ONE * s) * Vector3(0, w["grip"], 0))
 		att.add_child(inst)
+
+## The weapon models are fully metallic, so with little around to reflect they showed up almost
+## black. Less mirror and a soft rim of light make them read (shared materials).
+static var _weapon_mats: Dictionary = {}
+static func _brighten_weapon(inst: Node3D) -> void:
+	for mi in inst.find_children("*", "MeshInstance3D", true, false):
+		for i in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(i) as BaseMaterial3D
+			if src == null or src.emission_enabled:
+				continue
+			if not _weapon_mats.has(src):
+				var m: BaseMaterial3D = src.duplicate()
+				var c := m.albedo_color
+				m.metallic = minf(m.metallic, 0.45)
+				m.roughness = clampf(m.roughness, 0.35, 0.6)
+				c.v = clampf(c.v * 0.62 + 0.04, 0.0, 1.0)
+				m.albedo_color = c
+				m.rim_enabled = true
+				m.rim = 0.35
+				m.rim_tint = 0.4
+				_weapon_mats[src] = m
+			mi.set_surface_override_material(i, _weapon_mats[src])
 
 static func _local_aabb(root: Node3D) -> AABB:
 	var out := AABB()

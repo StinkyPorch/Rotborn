@@ -109,6 +109,7 @@ var visual: Node3D
 var base_scale: Vector3 = Vector3.ONE
 var skin: Node3D             # chosen model (enemy_skins.gd) or null for the classic shapes
 var _anim: AnimationPlayer
+var _wings: Array = []       # the moth's wing pivots (_animate flaps them)
 var _hero_skin = null        # HeroModel or MeshyRig (both have set_state / attack)
 var _gait_t := 0.0
 var _attack_anim_t := 0.0
@@ -176,7 +177,7 @@ func _ready() -> void:
 			visual.remove_child(c)
 			c.free()
 		visual.add_child(skin)
-		if kind == "bug":   # flyers: center the model on the node (that's where shots aim)
+		if kind == "bug" and float(EnemySkins.option(kind, EnemySkins.choice(kind))[3]) > 0.0:   # flyers: center the model on the node (that's where shots aim)
 			skin.position.y = -0.5 * float(EnemySkins.option(kind, EnemySkins.choice(kind))[3])
 		visual.scale = Vector3.ONE   # model is already the right size (bosses too)
 		base_scale = Vector3.ONE
@@ -190,6 +191,7 @@ func _ready() -> void:
 		_apply_rank()
 	if rank == 1:
 		_apply_affix()
+	CharLight.mark(visual)
 	set_process(false)
 	_flash.call_deferred(false)   # puts the outline on once the model is in place
 
@@ -1108,11 +1110,21 @@ func _animate(delta: float, moving: bool) -> void:
 			visual.rotation.z = sin(t * 3.0) * 0.06
 			visual.rotation.x = 0.05
 		"bug":   # wings flap fast, body bobs
-			for w in visual.get_children():
-				if w.name.begins_with("wing_"):
+			if _wings.is_empty():
+				_wings = visual.find_children("wing_*", "", true, false)
+			for w in _wings:
+				if is_instance_valid(w):
 					var sgn := 1.0 if w.name.begins_with("wing_l") else -1.0
 					w.rotation.z = sgn * sin(t * 38.0 + (0.6 if w.name.ends_with("1") else 0.0)) * 0.8
 			visual.position.y = sin(t * 5.0) * 0.12
+		"burrower":   # rears and plunges as it crawls
+			visual.position.y = absf(sin(t * 5.0)) * 0.10 * bs
+			visual.rotation.x = sin(t * 5.0) * 0.09
+			visual.rotation.y = sin(t * 2.5) * 0.10
+		"shaman":   # sways along, leaning on the staff
+			visual.position.y = absf(sin(t * 3.5)) * 0.07 * bs
+			visual.rotation.z = sin(t * 3.5) * 0.07
+			visual.rotation.x = 0.06 if moving else 0.0
 
 ## Spitter frog: hops instead of running (a jump clip plus a real arc), squashes on landing,
 ## puffs up before spitting, flinches when hit. Its average speed is unchanged (_hop_speed).
@@ -1589,7 +1601,7 @@ func _leave_corpse() -> void:
 	_flash_t = 0.0
 	for c in visual.find_children("*", "GeometryInstance3D", true, false):
 		c.material_overlay = null   # corpses drop the outline
-	if skin != null:   # models play their own death clip, then sink into the floor
+	if skin != null and (_anim != null or _hero_skin != null):   # models play their own death clip, then sink into the floor
 		if _hero_skin != null:
 			_hero_skin.set_state("dead")
 		elif _anim != null and skin.get_meta("death", "") != "":

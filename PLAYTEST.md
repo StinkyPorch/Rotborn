@@ -229,3 +229,17 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - (2026-12-21) Glowing floor fungus (scenery.gd _build_glow_floor, caverns): 110 spots of tall glowing mushroom clusters (18 with a soft light), glowing puffball mounds, coral fungus fingers, fairy rings of tiny glowing caps, and glowing mycelium threads, in the map palette. Walk-through (no collision); merged into the map chunks.
 - (2026-12-22) Menus: one highlighted button at a time. Moving the mouse onto a button picks it (focus) and the arrow keys / controller carry on from there; a resting mouse no longer lights a second one (menus.gd _one_pick; every menu button, plus the vine marker on the title).
 - (2026-12-22) Co-op lobby redone (lobby_ui.gd): four spots with each player's hero on a toadstool, vines and mushrooms growing on a card when that player is ready, mycelium threads joining them, one address with a Copy button. Port numbers and UPnP details are gone from all on-screen messages (they're in README.md). Check with real friends: does the address shown let them in?
+- (2026-12-22) Meshy miner and giant remade in Blender (models/meshy/*_v2.glb): closed bodies instead of loose scraps, glow, moss, mushrooms. The miner is now the standard zombie and the giant is the Spore Matriarch (first entries in enemy_skins.gd). About 40 zombies: 27.5 ms a frame, was 44 with the old model. Check on a weaker PC, and in co-op.
+
+## New hero and enemy models (2026-12-22)
+All seven heroes and six enemies (hound, spitter, bloater, moth, grub, shaman) were remade in Blender.
+- Do any clothes or gear poke through each other on Q abilities? (Standing, running, attacking, jumping and sliding were checked in still pictures.)
+- Can you tell the enemies apart quickly in a crowd, at night and in mist?
+- Do the Witch's cap, the Huntress's antlers or the Reaper's horns get in the way of the camera?
+- Does co-op run as smoothly as before with four heroes on screen?
+
+## Character light, merchant and shop (2026-12-22)
+- Heroes and enemies now get a soft light from the camera (char_light.gd ENERGY). Too bright, too dark, or right?
+- The merchant opens the full card screen. Alone it pauses the break; in co-op the clock keeps running. Is 30 s enough there?
+- One of each ware per visit, and your price goes up each time (MERCHANT_STEP in main.gd). Still worth saving for a relic?
+- The merchant opens by itself when you walk up. Handy, or does it ever open when you were only passing?

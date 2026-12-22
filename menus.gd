@@ -489,6 +489,7 @@ func _start_title_scene() -> void:
 		return
 	if _title_cam == null:
 		_title_cam = Camera3D.new()
+		CharLight.follow(_title_cam)
 		_title_cam.fov = 50.0
 		_title_cam.process_mode = Node.PROCESS_MODE_ALWAYS
 		main.add_child(_title_cam)

@@ -8,3 +8,5 @@ released under CC0 1.0 Universal (public domain): https://creativecommons.org/pu
 
 Fetched 2026-12-15 from the GitHub mirror github.com/Dallolz/moorfall-assets, which states the same
 CC0 license and sources. Credit is optional; Quaternius has a Patreon if you want to support the work.
+
+rot/*.glb (2026-12-22): the seven heroes, made in Blender from the heads, outfits and hair above, recoloured, with new gear.

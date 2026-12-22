@@ -45,6 +45,8 @@ const REVIVE_BASE := 5.0
 const REVIVE_STEP := 5.0
 const REVIVE_RANGE := 2.2        # metres (flat) a teammate must be from the body
 var revive_tier := 0
+var blessings := 0   # altar blessings bought this run (each costs more)
+var trades := {}      # merchant wares bought this run: ware -> how many (main.gd merchant_price)
 var rerolls := 0   # upgrade rerolls this run: each costs more (main.gd reroll_cost)
 var revive_progress := 0.0       # seconds stood on so far while down
 
@@ -230,6 +232,7 @@ func _ready() -> void:
 	pivot.position = Vector3(0, 1.7, 0)
 	add_child(pivot)
 	cam = Camera3D.new()
+	CharLight.follow(cam)
 	cam.position = Vector3(0, 0, 8)
 	cam.fov = BASE_FOV
 	pivot.add_child(cam)

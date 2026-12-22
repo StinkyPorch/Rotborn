@@ -614,6 +614,7 @@ func _build_cards() -> void:
 	var dim := ColorRect.new()
 	dim.color = Color(0.0, 0.03, 0.0, 0.62)
 	menu.add_child(dim)
+	_cards_dim = dim
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
 	menu.add_child(center)
@@ -638,7 +639,26 @@ func _build_cards() -> void:
 
 ## cards: [{name, desc, tag, icon, color, price (optional, -1 = none), disabled, action}]
 ## extras: [[text, callable, disabled]] small buttons under the cards (reroll, leave)
-func show_cards(title: String, sub: String, cards: Array, extras: Array) -> void:
+## opts: header = a control shown in place of the title (the merchant's), cancel = what E, Esc
+## or B does (else they do nothing here). With a cancel, focus starts on the last extra button, so
+## a jump press as the screen opens can't buy anything.
+var _cards_header: Control
+var _cards_dim: ColorRect
+var _cards_cancel := Callable()
+func show_cards(title: String, sub: String, cards: Array, extras: Array, opts: Dictionary = {}) -> void:
+	var head: Control = opts.get("header")
+	if _cards_header != head:
+		if _cards_header != null:
+			_cards_header.hide()
+		_cards_header = head
+		if head != null:
+			if head.get_parent() == null:
+				_cards_title.get_parent().add_child(head)
+				_cards_title.get_parent().move_child(head, 0)
+			head.show()
+	_cards_title.visible = head == null
+	_cards_dim.color.a = 0.62 if head == null else 0.93   # (nothing to watch behind the merchant's)
+	_cards_cancel = opts.get("cancel", Callable())
 	for c in _cards_row.get_children():
 		_cards_row.remove_child(c)
 		c.queue_free()
@@ -677,6 +697,8 @@ func show_cards(title: String, sub: String, cards: Array, extras: Array) -> void
 		b.pressed.connect(e[1])
 		_cards_extra.add_child(b)
 	menu.show()
+	if _cards_cancel.is_valid() and _cards_extra.get_child_count() > 0:
+		first = _cards_extra.get_child(-1)
 	if first != null:
 		var f := first
 		(func(): if is_instance_valid(f) and f.is_inside_tree(): f.grab_focus()).call_deferred()
@@ -779,10 +801,25 @@ func set_quick_hint(hint: String) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not menu.visible or not (event is InputEventKey) or not event.pressed or event.echo:
 		return
-	var idx: int = event.physical_keycode - KEY_1
-	if idx >= 0 and idx < _card_actions.size() and _card_actions[idx].is_valid():
+	var key: int = event.physical_keycode
+	var idx: int = key - (KEY_KP_1 if key >= KEY_KP_1 and key <= KEY_KP_9 else KEY_1)
+	if idx >= 0 and idx < _card_actions.size():
 		get_viewport().set_input_as_handled()
-		_card_actions[idx].call()
+		if _card_actions[idx].is_valid():
+			_card_actions[idx].call()
+		else:
+			Sfx.play("hurt", -8.0, 1.5)   # sold, or not enough coins
+
+## Screens you can walk away from (the merchant's): E, Esc or B leaves
+func _input(event: InputEvent) -> void:
+	if not menu.visible or not _cards_cancel.is_valid() or event.is_echo():
+		return
+	if event.is_action_pressed("interact") or event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
+		var pause_menu = get_tree().current_scene.get("menus")
+		if pause_menu != null and pause_menu.is_open():
+			return
+		get_viewport().set_input_as_handled()
+		_cards_cancel.call()
 
 # =====================================================================
 # Small drawing helpers (inner classes, so the HUD stays in one file)
@@ -1050,8 +1087,23 @@ class UpgradeCard extends Button:
 			draw_string(font, Vector2(0, name_y + 42 + i * 22), lines[i], HORIZONTAL_ALIGNMENT_CENTER, s.x, 16, Color(0.85, 0.9, 0.8, dim + 0.2))
 		var price: int = d.get("price", -1)
 		if price >= 0:
+			var note: String = d.get("note", "")   # "SOLD" or how many coins you're short
 			var ptxt := "%d coins" % price
-			draw_string(bold_font, Vector2(0, s.y - 18), ptxt, HORIZONTAL_ALIGNMENT_CENTER, s.x, 18, Color(1.0, 0.82, 0.3) if not disabled else Color(0.6, 0.55, 0.45))
+			var gold_c := Color(1.0, 0.82, 0.3) if not disabled else Color(0.6, 0.55, 0.45)
+			if note != "SOLD":
+				var w := bold_font.get_string_size(ptxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+				var y := s.y - (18 if note == "" else 40)
+				draw_circle(Vector2(s.x * 0.5 - w * 0.5 - 6, y - 7), 9.0, gold_c.darkened(0.3))
+				draw_circle(Vector2(s.x * 0.5 - w * 0.5 - 6, y - 7), 6.5, gold_c)
+				draw_string(bold_font, Vector2(10, y), ptxt, HORIZONTAL_ALIGNMENT_CENTER, s.x, 20, gold_c)
+				if note != "":
+					draw_string(bold_font, Vector2(0, s.y - 16), note, HORIZONTAL_ALIGNMENT_CENTER, s.x, 15, Color(1.0, 0.5, 0.42))
+			else:   # stamped across the card
+				draw_set_transform(Vector2(s.x * 0.5, s.y * 0.74), -0.16)
+				draw_rect(Rect2(-72, -27, 144, 48), Color(0.05, 0.02, 0.02, 0.85))
+				draw_rect(Rect2(-72, -27, 144, 48), Color(1.0, 0.42, 0.34), false, 3.0)
+				draw_string(bold_font, Vector2(-72, 9), "SOLD", HORIZONTAL_ALIGNMENT_CENTER, 144, 32, Color(1.0, 0.42, 0.34))
+				draw_set_transform(Vector2.ZERO)
 	func _wrap(font: Font, text: String, width: float, fs: int) -> Array:
 		var out: Array = []
 		for para in text.split("\n"):

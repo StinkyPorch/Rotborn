@@ -135,7 +135,7 @@ var boss_title: String = ""
 var banner_t: float = 0.0
 
 # Menus
-var pending: Array = []   # queued menus: "level", "milestone", "chest", "relic", "shop", "blessing"
+var pending: Array = []   # queued menus: "level", "milestone", "chest", "relic", "shop", "merchant", "blessing"
 var choices: Array = []
 var blessings_bought: int = 0
 var prompt_label: Label
@@ -1095,7 +1095,7 @@ func _input(event: InputEvent) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode == KEY_ENTER or event.physical_keycode == KEY_KP_ENTER) \
-			and not round_active and not game_over and not Net.is_client() and intermission > 1.0 and not menus.is_open():
+			and not round_active and not game_over and not Net.is_client() and intermission > 1.0 and not menus.is_open() and not menu.visible:   # (Enter on a card is a choice, not "start now")
 		intermission = 0.5   # skip the rest of the break
 		get_viewport().set_input_as_handled()
 		return
@@ -1180,6 +1180,8 @@ func _current_prompt() -> String:
 	var s := scenery.sanctum.prompt()
 	if s != "":
 		return s
+	if _near_merchant() and pending.is_empty():
+		return "Press {key} to trade with the merchant"
 	if _near_altar() and _altar_dismissed:
 		return "Press {key} to open the altar"
 	if _near_ledge():
@@ -1209,6 +1211,10 @@ func _interact() -> void:
 	if _shop_strip_open():   # E again (or X) puts the altar strip away
 		_close_current_menu()
 		_altar_dismissed = _near_altar()
+		return
+	if _near_merchant() and _downed_near(player) == null:   # (opens on your own screen, joined or not)
+		if pending.is_empty():
+			_queue_menu("merchant")
 		return
 	if Net.is_client():
 		if _downed_near(player) == null and scenery.sanctum.prompt() == "" and _near_altar():
@@ -1304,8 +1310,9 @@ func _open_pouch(p: SporePouch, who: Player = null) -> void:
 func draught_heal(p: Player) -> float:
 	return SHOP_HEAL_AMOUNT + SHOP_HEAL_MAX_HP_FRAC * p.max_hp + SHOP_HEAL_PER_ROUND * round_num
 
-func _bless_cost() -> int:
-	return SHOP_BLESS_COST + SHOP_BLESS_STEP * blessings_bought
+## (2026-12-22: counts hero p's own blessings; in co-op a teammate's used to raise your price)
+func _bless_cost(p: Player = null) -> int:
+	return SHOP_BLESS_COST + SHOP_BLESS_STEP * (p if p != null else player).blessings
 
 func _build_shop() -> void:
 	hud.show_cards("ALTAR OFFERINGS", "You have %d coins.  Keys 1-3 to buy." % player.coins, _shop_items(),
@@ -1313,12 +1320,10 @@ func _build_shop() -> void:
 
 ## The altar's three offerings, for the cards (alone) or the strip (co-op)
 func _shop_items() -> Array:
-	if shop_kind == "merchant":
-		return _merchant_items()
 	var gold := DungeonTheme.c("coin")
 	return [
-		{"name": "Healing draught", "desc": "Heal %d health" % int(draught_heal(player)), "tag": "restore", "icon": "potion",
-			"color": Color(1.0, 0.35, 0.45), "price": SHOP_HEAL_COST, "disabled": player.coins < SHOP_HEAL_COST, "action": _buy_heal},
+		{"name": "Healing draught", "desc": "Heal %d health" % int(draught_heal(player)) if player.hp < player.max_hp else "You are already at full health", "tag": "restore", "icon": "potion",
+			"color": Color(1.0, 0.35, 0.45), "price": SHOP_HEAL_COST, "disabled": player.coins < SHOP_HEAL_COST or player.hp >= player.max_hp, "action": _buy_heal},
 		{"name": "%s vial" % DungeonTheme.s("rush_name").capitalize(), "desc": Player.rush_desc(round_num), "tag": "boost", "icon": "rate",
 			"color": DungeonTheme.c("rush"), "price": SHOP_RUSH_COST, "disabled": player.coins < SHOP_RUSH_COST, "action": _buy_rush},
 		{"name": "Blessing", "desc": "Pick 1 of 3 upgrades.\nCosts %d more each time." % SHOP_BLESS_STEP, "tag": "upgrade", "icon": "star",
@@ -1342,8 +1347,8 @@ func _show_shop_strip() -> void:
 		var short: int = it["price"] - player.coins
 		items.append({"name": "%s  (%d)" % [it["name"], it["price"]],
 			"desc": it["desc"].replace("\n", " ") + ("" if short <= 0 else "\nNeed %d more coins" % short),
-			"color": it["color"] if short <= 0 else it["color"].darkened(0.55)})
-	hud.show_quick("TRAVELLING MERCHANT" if shop_kind == "merchant" else "ALTAR OFFERINGS", items, _shop_hint())
+			"color": it["color"] if not it["disabled"] else it["color"].darkened(0.55)})
+	hud.show_quick("ALTAR OFFERINGS", items, _shop_hint())
 	if using_pad:
 		hud.quick_highlight(_quick_sel)
 
@@ -1363,9 +1368,7 @@ func _update_shop_strip() -> void:
 	if not _shop_strip_open():
 		return
 	var at := player.global_position
-	var c := _shop_center()
-	var r := (MERCHANT_RANGE if shop_kind == "merchant" else ALTAR_RANGE) + ALTAR_LEAVE
-	if player.is_dead or Vector2(at.x - c.x, at.z - c.z).length() > r or (shop_kind == "merchant" and merchant == null):
+	if player.is_dead or Vector2(at.x - ALTAR_POS.x, at.z - ALTAR_POS.z).length() > ALTAR_RANGE + ALTAR_LEAVE:
 		_close_current_menu()
 		return
 	if _shop_signature() != _shop_sig:
@@ -1378,14 +1381,13 @@ func _update_shop_strip() -> void:
 var _altar_dismissed := false
 func _update_altar_walk_in() -> void:
 	var at_merchant := _near_merchant()
-	var inside := not player.is_dead and (_near_altar() or at_merchant) and not game_over
+	var inside := not player.is_dead and not game_over and (_near_altar() or _near_merchant(null, 1.0 if _altar_dismissed else 0.0))
 	if not inside:
 		_altar_dismissed = false
 		return
 	if _altar_dismissed or _shop_strip_open() or menu.visible or menus.is_open() or quick_pick or not pending.is_empty():
 		return
-	shop_kind = "merchant" if at_merchant else "altar"
-	_queue_menu("shop")
+	_queue_menu("merchant" if at_merchant else "shop")
 
 ## A strip choice in the shop: buy it if you can
 func _shop_take(i: int) -> void:
@@ -1420,13 +1422,17 @@ func _buy_blessing() -> void:
 ## Your purchase at the altar. Joined, it's sent to the host (your coins there pay for it)
 ## and the coins come off here until the host's next report.
 func _buy(what: String) -> bool:
-	var cost: int = {"heal": SHOP_HEAL_COST, "rush": SHOP_RUSH_COST, "blessing": _bless_cost()}.get(what, MERCHANT_PRICES.get(what, 9999))
-	if player.coins < cost:
+	var cost: int = {"heal": SHOP_HEAL_COST, "rush": SHOP_RUSH_COST, "blessing": _bless_cost()}.get(what, merchant_price(player, what) if MERCHANT_PRICES.has(what) else 9999)
+	if player.coins < cost or _is_sold(player, what) or (what == "heal" and player.hp >= player.max_hp):
 		return false
 	if Net.is_client():
 		Net.request("buy", [what])
 		player.coins -= cost
-		Sfx.play("mega" if what == "blessing" else "powerup")
+		if what == "blessing":
+			player.blessings += 1
+		elif MERCHANT_PRICES.has(what):
+			_mark_sold(player, what)
+		Sfx.play("mega" if what in ["blessing", "m_relic"] else "powerup")
 		return true
 	return buy_for(player, what)
 
@@ -1434,7 +1440,7 @@ func _buy(what: String) -> bool:
 func buy_for(p: Player, what: String) -> bool:
 	match what:
 		"heal":
-			if p.coins < SHOP_HEAL_COST:
+			if p.coins < SHOP_HEAL_COST or p.hp >= p.max_hp:   # (full health: keep your coins)
 				return false
 			p.coins -= SHOP_HEAL_COST
 			p.hp = minf(p.max_hp, p.hp + draught_heal(p))
@@ -1446,17 +1452,19 @@ func buy_for(p: Player, what: String) -> bool:
 			p.start_rush(round_num)
 			_sound_for(p, "powerup")
 		"blessing":
-			var cost := _bless_cost()
+			var cost := _bless_cost(p)
 			if p.coins < cost:
 				return false
 			p.coins -= cost
-			blessings_bought += 1
+			blessings_bought += 1   # (the team's total)
+			p.blessings += 1
 			_sound_for(p, "mega")
 		"m_relic", "m_heart", "m_luck", "m_pouch":   # the travelling merchant
-			var price: int = MERCHANT_PRICES[what]
-			if p.coins < price:
+			var price := merchant_price(p, what)
+			if merchant == null or p.coins < price or _is_sold(p, what):
 				return false
 			p.coins -= price
+			_mark_sold(p, what)
 			match what:
 				"m_relic":
 					_offer(p, "relic")
@@ -1469,7 +1477,7 @@ func buy_for(p: Player, what: String) -> bool:
 					var sp := SporePouch.new()
 					sp.player = p
 					add_child(sp)
-					sp.global_position = p.global_position + Basis(Vector3.UP, p.yaw) * Vector3(0, 0.3, -1.6)
+					sp.global_position = p.global_position   # (at your feet: bursts as soon as you're back)
 			_sound_for(p, "mega" if what == "m_relic" else "powerup")
 		_:
 			return false
@@ -1478,45 +1486,104 @@ func buy_for(p: Player, what: String) -> bool:
 # ---------------- The break and the travelling merchant (2026-12-21) ----------------
 # Breaks between rounds are 30 s (Enter starts the next round early). From round MERCHANT_FROM
 # a merchant's cart rolls in near the middle for the break: a gold light beam and a sign make
-# it easy to spot, and walking up opens its wares on the strip (like the altar). It leaves
+# it easy to spot, and walking up opens its wares on the full card screen. It leaves
 # when the next round starts.
 const BREAK_TIME := 30.0
 const MERCHANT_FROM := 2
-const MERCHANT_RANGE := 4.0
+const MERCHANT_RANGE := 3.4
 const MERCHANT_PRICES := {"m_relic": 90, "m_heart": 40, "m_luck": 30, "m_pouch": 20}
+const MERCHANT_STEP := {"m_relic": 30, "m_heart": 10, "m_luck": 15, "m_pouch": 0}   # dearer for you each time you buy one
+const QUIPS := {"hello": ["Mind the caps, friend. Everything's fresh from the rot!", "Ah, a live one! Come, look, touch nothing sticky.", "No enemies, no hurry. Have a proper look."],
+	"m_relic": ["That one hums at night. Good luck with it."], "m_heart": ["Tastes of bark. Works like a charm."],
+	"m_luck": ["Tuck it behind your ear. Don't ask."], "m_pouch": ["Stand back when it goes. Or don't."]}
+var _sold := {}                # hero (instance id) -> wares they bought this visit
+var _trade_head: TradeHead     # the top of the merchant's screen
+var _trade_quip := ""
 var merchant: Node3D = null
-var shop_kind := "altar"   # which shop the strip shows: "altar" or "merchant"
 
-func _shop_center() -> Vector3:
-	return merchant.global_position if shop_kind == "merchant" and merchant != null else ALTAR_POS
-
-func _near_merchant() -> bool:
+func _near_merchant(p: Player = null, extra: float = 0.0) -> bool:
 	if merchant == null:
 		return false
-	var a := player.global_position
+	var a := (p if p != null else player).global_position
 	var m := merchant.global_position
-	return Vector2(a.x - m.x, a.z - m.z).length() < MERCHANT_RANGE
+	return Vector2(a.x - m.x, a.z - m.z).length() < MERCHANT_RANGE + extra
+
+## What a ware costs hero p now: each one they've bought this run raises that ware's price
+func merchant_price(p: Player, what: String) -> int:
+	return MERCHANT_PRICES[what] + MERCHANT_STEP[what] * int(p.trades.get(what, 0))
+
+func _is_sold(p: Player, what: String) -> bool:
+	return what in _sold.get(p.get_instance_id(), [])
+
+## Hero p bought it: gone until the merchant's next visit, and dearer after that
+func _mark_sold(p: Player, what: String) -> void:
+	var id := p.get_instance_id()
+	_sold[id] = _sold.get(id, []) + [what]
+	p.trades[what] = int(p.trades.get(what, 0)) + 1
 
 func _merchant_items() -> Array:
-	var rows := [["m_relic", "Relic of the deep", "Pick 1 of 3 relics (mega upgrades)", "star", DungeonTheme.c("boss_trim").lerp(DungeonTheme.c("coin"), 0.5)],
-		["m_heart", "Heartwood draught", "+15 max health for the rest of the run", "health", Color(1.0, 0.4, 0.45)],
+	var rows := [["m_relic", "Relic of the deep", "Pick 1 of 3 relics:\nmega upgrades for the rest of the run", "crit", DungeonTheme.c("boss_trim").lerp(DungeonTheme.c("coin"), 0.5)],
+		["m_heart", "Heartwood draught", "+15 max health for the rest of the run\n(now %d)" % roundi(player.max_hp), "health", Color(1.0, 0.4, 0.45)],
 		["m_luck", "Lucky spore", "Potions, vials and pouches drop 25% more often", "potion", Color(0.55, 1.0, 0.5)],
-		["m_pouch", "Spore pouch", "A pouch, right here: walk into it", "star", SporePouch.RARITY["upgrade"]]]
+		["m_pouch", "Spore pouch", "Bursts open when you leave: coins, healing, a buff or a free upgrade", "star", SporePouch.RARITY["upgrade"]]]
 	var out: Array = []
-	for r in rows:
-		var price: int = MERCHANT_PRICES[r[0]]
-		var what: String = r[0]
-		out.append({"name": r[1], "desc": r[2], "tag": "merchant", "icon": r[3], "color": r[4], "price": price,
-			"disabled": player.coins < price, "action": func(): if _buy(what): _refresh_menu()})
+	for row in rows:
+		var what: String = row[0]
+		var price := merchant_price(player, what)
+		var note := ""
+		if _is_sold(player, what):
+			note = "SOLD"
+		elif player.coins < price:
+			note = "Need %d more" % (price - player.coins)
+		out.append({"name": row[1], "desc": row[2], "tag": "one per visit", "icon": row[3], "color": row[4], "price": price,
+			"note": note, "disabled": note != "", "action": _buy_ware.bind(what)})
 	return out
+
+## The merchant's screen (2026-12-22): the full card screen, since nothing attacks during the
+## break. Alone it pauses the game (and the break's clock); in co-op the clock keeps running.
+func _build_trade() -> void:
+	if _trade_head == null:
+		_trade_head = TradeHead.new()
+	_trade_head.refresh(player.coins, _trade_quip)
+	hud.show_cards("", "Keys 1-4 to buy.  Every ware is one per visit, and costs a little more next time." if can_pause()
+		else "Keys 1-4 to buy.  The break's clock is still running!", _merchant_items(), [["Leave  (%s)" % ("B" if using_pad else "E"), _leave_trade, false]],
+		{"header": _trade_head, "cancel": _leave_trade})
+
+func _leave_trade() -> void:
+	if pending.is_empty() or pending[0] != "merchant" or menus.is_open():
+		return
+	_altar_dismissed = true   # stays shut until you've walked away (E opens it again)
+	_close_current_menu()
+
+func _buy_ware(what: String) -> void:
+	if not _buy(what):
+		return
+	_trade_quip = QUIPS[what].pick_random()
+	if not pending.is_empty() and pending[0] == "merchant":   # (a relic's pick is already on screen)
+		_rebuild_menu()
+
+## Nothing solid (fallen logs, rubble) where the stand would go or just in front of it
+func _stand_fits(p: Vector3, room: float) -> bool:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(6.5 * room, 2.0, 7.5 * room)
+	q.shape = box
+	var yaw := Basis(Vector3.UP, atan2(-p.x, -p.z))
+	q.transform = Transform3D(yaw, Vector3(p.x, scenery.ground_y(p.x, p.z) + 1.35, p.z) + yaw * Vector3(0, 0, 1.0 * room))
+	q.collision_mask = 1
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 ## Host / solo: pick a spot near the middle and set up (joined screens get the spot)
 func _spawn_merchant() -> void:
-	var pos := Vector3.ZERO
-	for i in 60:
+	var pos := Vector3(0, 0, 14.0)
+	for i in 180:
 		var a := randf() * TAU
 		var p := Vector3(cos(a), 0, sin(a)) * randf_range(12.0, 22.0)
-		if _spot_is_clear(p, 3.0):
+		if Vector2(p.x - ALTAR_POS.x, p.z - ALTAR_POS.z).length() < ALTAR_RANGE + MERCHANT_RANGE + 3.0:
+			continue   # (not in the altar's ring)
+		if players.any(func(h): return Vector2(h.global_position.x - p.x, h.global_position.z - p.z).length() < 6.0):
+			continue
+		if _spot_is_clear(p, 3.4 if i < 120 else 2.4) and _stand_fits(p, 1.0 if i < 120 else 0.7):   # (takes a tighter spot if there's no roomy one)
 			pos = p
 			break
 	pos.y = scenery.ground_y(pos.x, pos.z)
@@ -1525,114 +1592,44 @@ func _spawn_merchant() -> void:
 		Net.event_all("merchant", [pos])
 	_banner("A travelling merchant has set up shop!\nFollow the gold beam. It leaves when the next round starts (Enter: start now).", 4.0)
 
-## Builds the cart: a wagon with a striped canopy, a lantern, a mushroom trader, a gold beam
-## The merchant's cart (2026-12-21 rework): a mossy wagon overgrown with vines and shelf fungus,
-## a mushroom-cap roof, crates of wares, hanging lanterns, and the keeper: a round little
-## mushroom man with a big spotted cap, a satchel and a lantern on a stick, who bobs and waves.
+## The merchant's stand (2026-12-22: models made in Blender, models/merchant): a living wagon
+## under a huge toadstool, shelves of potions, lanterns and vines, with its keeper out front.
 func _merchant_at(pos: Vector3) -> void:
 	_merchant_leave(false)
+	_sold.clear()   # fresh stock every visit
+	_trade_quip = QUIPS["hello"].pick_random()
 	var m := Node3D.new()
 	add_child(m)
 	m.global_position = pos
 	m.rotation.y = atan2(-pos.x, -pos.z)   # facing the middle of the map
-	var wood := Color(0.4, 0.27, 0.15)
-	var dark := wood.darkened(0.35)
-	var moss := Color(0.2, 0.32, 0.12)
-	var glow := CavernFlora.palette(DungeonTheme.get_data())
-	var cart := Node3D.new()   # the wagon, behind the keeper
+	var cart: Node3D = (load("res://models/merchant/Cart.glb") as PackedScene).instantiate()
 	cart.position = Vector3(0, 0, -0.9)
 	m.add_child(cart)
-	cart.add_child(Gfx.part(Gfx.box(Vector3(2.6, 0.18, 1.5)), dark, Vector3(0, 0.62, 0)))   # bed
-	for sz: float in [-0.72, 0.72]:   # plank sides
-		for k in 3:
-			cart.add_child(Gfx.part(Gfx.box(Vector3(2.6, 0.16, 0.08)), wood.lightened(0.05 * k), Vector3(0, 0.8 + k * 0.18, sz)))
-	for sx: float in [-1.28, 1.28]:
-		cart.add_child(Gfx.part(Gfx.box(Vector3(0.08, 0.55, 1.5)), wood, Vector3(sx, 0.98, 0)))
-	for sx: float in [-0.85, 0.85]:   # spoked wheels
-		for sz: float in [-0.8, 0.8]:
-			var w := Gfx.part(Gfx.cyl(0.48, 0.12), dark, Vector3(sx, 0.48, sz))
-			w.rotation.x = PI * 0.5
-			cart.add_child(w)
-			var hub := Gfx.part(Gfx.cyl(0.12, 0.16), wood.lightened(0.2), Vector3(sx, 0.48, sz))
-			hub.rotation.x = PI * 0.5
-			cart.add_child(hub)
-			for k in 3:
-				var sp := Gfx.part(Gfx.box(Vector3(0.06, 0.86, 0.04)), wood, Vector3(sx, 0.48, sz + signf(sz) * 0.02))
-				sp.rotation.z = k * PI / 3.0
-				cart.add_child(sp)
-	for sx: float in [-1.2, 1.2]:   # posts holding up the roof
-		for sz: float in [-0.65, 0.65]:
-			cart.add_child(Gfx.part(Gfx.cyl(0.06, 1.9), wood, Vector3(sx, 1.65, sz)))
-	var roof := Gfx.part(Gfx.sphere(1.0), Color(0.62, 0.2, 0.18), Vector3(0, 2.65, 0))   # a mushroom-cap roof
-	roof.scale = Vector3(1.75, 0.55, 1.2)
-	cart.add_child(roof)
-	var gills := Gfx.part(Gfx.sphere(1.0), glow.darkened(0.3), Vector3(0, 2.5, 0), true)
-	gills.scale = Vector3(1.65, 0.3, 1.12)
-	cart.add_child(gills)
-	for k in 9:   # pale spots
-		var a := randf() * TAU
-		var sp := Gfx.part(Gfx.sphere(0.13), Color(1.0, 0.94, 0.82), Vector3(cos(a) * randf_range(0.4, 1.3), 3.05, sin(a) * randf_range(0.3, 0.8)))
-		sp.scale.y = 0.45
-		cart.add_child(sp)
-	for k in 4:   # crates and sacks of wares
-		var c := Gfx.part(Gfx.box(Vector3(0.45, 0.4, 0.45)), wood.lightened(0.15), Vector3(-0.9 + k * 0.6, 0.92, randf_range(-0.3, 0.3)))
-		c.rotation.y = randf_range(-0.3, 0.3)
-		cart.add_child(c)
-	for k in 3:   # potions on the crates
-		cart.add_child(Gfx.part(Gfx.sphere(0.11), [Color(0.9, 0.2, 0.25), Color(0.3, 0.8, 0.4), Color(0.4, 0.5, 1.0)][k], Vector3(-0.6 + k * 0.6, 1.25, 0.1), true))
-	cart.add_child(Gfx.part(Gfx.sphere(0.2), DungeonTheme.c("coin"), Vector3(1.0, 1.2, 0.2), true))   # a pile of coins
-	for sx: float in [-1.35, 1.35]:   # lanterns hanging off the roof
-		cart.add_child(Gfx.part(Gfx.cyl(0.015, 0.4), Color(0.15, 0.12, 0.1), Vector3(sx, 2.15, 0.75)))
-		cart.add_child(Gfx.part(Gfx.box(Vector3(0.22, 0.28, 0.22)), dark, Vector3(sx, 1.85, 0.75)))
-		cart.add_child(Gfx.part(Gfx.sphere(0.1), Color(1.0, 0.75, 0.35), Vector3(sx, 1.85, 0.75), true))
-	for k in 12:   # vines down from the roof and along the sides
-		var a := randf() * TAU
-		var p := Vector3(cos(a) * 1.6, 2.5, sin(a) * 1.05)
-		var len := randf_range(0.5, 1.6)
-		var v := Gfx.part(Gfx.box(Vector3(0.05, len, 0.05)), moss.lightened(randf() * 0.2), p - Vector3(0, len * 0.5, 0))
-		v.rotation.z = randf_range(-0.15, 0.15)
-		cart.add_child(v)
-		for j in 2:
-			var lf := Gfx.part(Gfx.sphere(0.09), moss.lightened(0.25), p - Vector3(0, len * (0.3 + j * 0.4), 0))
-			lf.scale = Vector3(1.0, 0.4, 0.7)
-			cart.add_child(lf)
-	for k in 6:   # shelf fungus on the sides and wheels, little glowing mushrooms on the roof
-		var f := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.35, 0.55), Vector3(randf_range(-1.2, 1.2), randf_range(0.7, 1.2), 0.78 * (1 if k % 2 == 0 else -1)), 0.0 if k % 2 == 0 else PI)
-		if f != null:
-			CavernFlora.glow_model(f, glow, 0.5)
-			cart.add_child(f)
-	for k in 3:
-		var sm := CavernFlora.placed("Mushroom_Common", randf_range(0.35, 0.5), Vector3(-0.8 + k * 0.8, 3.0, randf_range(-0.3, 0.3)), randf() * TAU)
-		if sm != null:
-			CavernFlora.glow_model(sm, glow, 0.7)
-			cart.add_child(sm)
-	var mossy := Gfx.part(Gfx.box(Vector3(2.7, 0.05, 1.6)), moss, Vector3(0, 0.73, 0))   # moss on the bed's edge
-	mossy.scale = Vector3(1.0, 1.0, 1.0)
-	cart.add_child(mossy)
-	var l := OmniLight3D.new()
-	l.light_color = Color(1.0, 0.8, 0.45)
-	l.light_energy = 2.4
-	l.omni_range = 8.0
-	l.position = Vector3(0, 2.0, 1.2)
-	m.add_child(l)
-	var keeper := _mushroom_man()
-	keeper.position = Vector3(0.9, 0, 0.6)
-	keeper.rotation.y = -0.3
+	var keeper := TradeHead.keeper()
+	keeper.position = Vector3(1.05, 0, 0.75)
+	keeper.rotation.y = -0.25
 	m.add_child(keeper)
-	var bob := keeper.create_tween().set_loops()   # bobs on the spot
-	bob.tween_property(keeper, "scale", Vector3(1.04, 0.95, 1.04), 0.45).set_trans(Tween.TRANS_SINE)
-	bob.tween_property(keeper, "scale", Vector3.ONE, 0.45).set_trans(Tween.TRANS_SINE)
-	var arm: Node3D = keeper.get_meta("wave_arm")
-	var wave := arm.create_tween().set_loops()   # and waves now and then
-	wave.tween_interval(1.6)
-	for k in 2:
-		wave.tween_property(arm, "rotation:z", 2.4, 0.22)
-		wave.tween_property(arm, "rotation:z", 1.6, 0.22)
-	wave.tween_property(arm, "rotation:z", 0.35, 0.3)
+	CharLight.mark(m)
+	var body := StaticBody3D.new()   # solid: you used to walk straight through it
+	for part: Array in [[Vector3(4.4, 3.0, 2.1), Vector3(0, 1.5, -0.9)], [Vector3(0.9, 1.6, 0.8), Vector3(1.05, 0.8, 0.75)]]:
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = part[0]
+		cs.shape = box
+		cs.position = part[1]
+		body.add_child(cs)
+	m.add_child(body)
+	for at: Vector3 in [Vector3(-1.1, 1.9, 0.9), Vector3(1.1, 1.9, 0.9)]:   # lantern light
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.72, 0.38)
+		l.light_energy = 1.6
+		l.omni_range = 6.0
+		l.position = at
+		m.add_child(l)
 	var beam := CylinderMesh.new()   # a gold pillar of light, seen from anywhere on the map
 	beam.top_radius = 0.05
 	beam.bottom_radius = 0.35
-	beam.height = 22.0
+	beam.height = 20.0
 	beam.radial_segments = 10
 	var bm := StandardMaterial3D.new()
 	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1642,7 +1639,7 @@ func _merchant_at(pos: Vector3) -> void:
 	var b := MeshInstance3D.new()
 	b.mesh = beam
 	b.material_override = bm
-	b.position.y = 11.0
+	b.position = Vector3(0, 13.4, -0.9)   # (rises from the roof)
 	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.add_child(b)
 	var sign := Label3D.new()
@@ -1653,67 +1650,10 @@ func _merchant_at(pos: Vector3) -> void:
 	sign.outline_size = 12
 	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	sign.no_depth_test = true
-	sign.position.y = 4.0
+	sign.position = Vector3(0, 4.7, -0.9)
 	m.add_child(sign)
 	Fx.burst(self, pos + Vector3(0, 1.0, 0), DungeonTheme.c("coin"), 24, 5.0, 0.1)
 	merchant = m
-
-## The merchant: a stout mushroom man about 1.5 m tall. Meta "wave_arm" is his right arm.
-func _mushroom_man() -> Node3D:
-	var k := Node3D.new()
-	var skin := Color(0.93, 0.86, 0.72)
-	var body := Gfx.part(Gfx.sphere(0.42), skin, Vector3(0, 0.62, 0))   # round stalk body
-	body.scale = Vector3(1.0, 1.25, 0.9)
-	k.add_child(body)
-	k.add_child(Gfx.part(Gfx.box(Vector3(0.7, 0.14, 0.62)), Color(0.35, 0.22, 0.12), Vector3(0, 0.55, 0)))   # belt
-	k.add_child(Gfx.part(Gfx.box(Vector3(0.12, 0.1, 0.05)), DungeonTheme.c("coin"), Vector3(0, 0.55, 0.32), true))   # buckle
-	for sx: float in [-0.16, 0.16]:   # stubby legs and boots
-		k.add_child(Gfx.part(Gfx.cyl(0.1, 0.3), skin.darkened(0.1), Vector3(sx, 0.18, 0)))
-		k.add_child(Gfx.part(Gfx.box(Vector3(0.18, 0.1, 0.26)), Color(0.25, 0.16, 0.08), Vector3(sx, 0.05, 0.04)))
-	var cap := Gfx.part(Gfx.sphere(0.6), Color(0.78, 0.16, 0.14), Vector3(0, 1.22, 0))   # big red cap
-	cap.scale = Vector3(1.15, 0.6, 1.15)
-	k.add_child(cap)
-	var rim := Gfx.part(Gfx.cyl(0.6, 0.06), Color(0.95, 0.88, 0.75), Vector3(0, 1.0, 0))
-	k.add_child(rim)
-	for i in 8:
-		var a := i * TAU / 8.0 + 0.3
-		var sp := Gfx.part(Gfx.sphere(0.08 if i % 2 else 0.11), Color(1, 0.97, 0.9), Vector3(cos(a) * 0.42, 1.36, sin(a) * 0.42))
-		sp.scale.y = 0.5
-		k.add_child(sp)
-	k.add_child(Gfx.part(Gfx.sphere(0.12), Color(1, 0.97, 0.9), Vector3(0, 1.55, 0)))
-	for sx: float in [-0.13, 0.13]:   # eyes, cheeks
-		k.add_child(Gfx.part(Gfx.sphere(0.075), Color(0.05, 0.04, 0.03), Vector3(sx, 0.86, 0.36)))
-		k.add_child(Gfx.part(Gfx.sphere(0.025), Color(1, 1, 1), Vector3(sx + 0.02, 0.89, 0.42), true))
-		var ch := Gfx.part(Gfx.sphere(0.06), Color(0.95, 0.55, 0.5), Vector3(sx * 1.7, 0.76, 0.33))
-		ch.scale.z = 0.4
-		k.add_child(ch)
-	var mouth := Gfx.part(Gfx.box(Vector3(0.14, 0.03, 0.03)), Color(0.3, 0.1, 0.08), Vector3(0, 0.72, 0.38))
-	k.add_child(mouth)
-	var beard := Gfx.part(Gfx.sphere(0.2), Color(0.3, 0.42, 0.18), Vector3(0, 0.62, 0.3))   # a mossy beard
-	beard.scale = Vector3(1.1, 0.8, 0.5)
-	k.add_child(beard)
-	var satchel := Gfx.part(Gfx.box(Vector3(0.28, 0.3, 0.14)), Color(0.45, 0.3, 0.15), Vector3(-0.38, 0.55, 0.1))
-	satchel.rotation.z = 0.15
-	k.add_child(satchel)
-	# left arm holds a stick with a lantern; the right arm waves
-	var la := Node3D.new()
-	la.position = Vector3(-0.4, 0.75, 0.05)
-	la.rotation.z = -0.5
-	k.add_child(la)
-	la.add_child(Gfx.part(Gfx.cyl(0.07, 0.38), skin, Vector3(0, -0.17, 0)))
-	var stick := Gfx.part(Gfx.cyl(0.03, 1.4), Color(0.35, 0.22, 0.1), Vector3(-0.55, 0.65, 0.18))
-	stick.rotation.z = 0.3
-	k.add_child(stick)
-	k.add_child(Gfx.part(Gfx.box(Vector3(0.18, 0.22, 0.18)), Color(0.18, 0.14, 0.1), Vector3(-0.78, 1.2, 0.18)))
-	k.add_child(Gfx.part(Gfx.sphere(0.09), Color(1.0, 0.75, 0.35), Vector3(-0.78, 1.2, 0.18), true))
-	var ra := Node3D.new()
-	ra.position = Vector3(0.4, 0.75, 0.05)
-	ra.rotation.z = 0.35
-	k.add_child(ra)
-	ra.add_child(Gfx.part(Gfx.cyl(0.07, 0.4), skin, Vector3(0, -0.18, 0)))
-	ra.add_child(Gfx.part(Gfx.sphere(0.09), skin, Vector3(0, -0.4, 0)))
-	k.set_meta("wave_arm", ra)
-	return k
 
 ## Packs up (round start); joined screens hear it too
 func _merchant_leave(tell: bool = true) -> void:
@@ -1723,6 +1663,11 @@ func _merchant_leave(tell: bool = true) -> void:
 		Fx.burst(self, merchant.global_position + Vector3(0, 1.0, 0), DungeonTheme.c("coin"), 18, 4.0, 0.1)
 		merchant.queue_free()
 	merchant = null
+	if pending.has("merchant"):   # (co-op: the round started while you were still browsing)
+		if pending[0] == "merchant":
+			_close_current_menu()
+		else:
+			pending.erase("merchant")
 	if tell and Net.is_host():
 		Net.event_all("merchant_gone", [])
 
@@ -1792,15 +1737,22 @@ func _queue_menu(kind: String) -> void:
 		_menu_grace = 0.0
 		_show_menu()
 		return
+	if kind == "merchant" and pending.has("merchant"):
+		return
+	if kind == "relic" and not pending.is_empty() and pending[0] == "merchant":   # just bought: pick it now, then back to the wares
+		pending.push_front(kind)
+		_show_menu()
+		return
 	pending.append(kind)
 	if quick_pick:   # one more waiting: the strip's title counts it
 		_show_quick()
 	if not menu.visible and not quick_pick:
-		_menu_grace = 0.0 if kind == "shop" else MENU_GRACE
+		_menu_grace = 0.0 if kind in ["shop", "merchant"] else MENU_GRACE
 		_show_menu()
 
 func _show_menu() -> void:
-	if not can_pause() or pending[0] == "shop":   # co-op: a strip you pick from on the move; the altar shop is one solo too (2026-12-21)
+	var big: bool = pending[0] == "merchant" or (pending.size() > 1 and pending[1] == "merchant")   # the merchant's screen, or a relic bought there
+	if (not can_pause() and not big) or pending[0] == "shop":   # co-op: a strip you pick from on the move; the altar shop is one solo too (2026-12-21)
 		if menu.visible:   # (coming back from the altar shop: put its cards away)
 			menu.hide()
 			if not menus.is_open():
@@ -1817,7 +1769,7 @@ func _show_menu() -> void:
 	if can_pause():
 		get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	if pending[0] != "shop":
+	if pending[0] != "shop" and pending[0] != "merchant":
 		_roll_choices()
 	_rebuild_menu()
 	menu.show()
@@ -1907,6 +1859,9 @@ func _roll_choices() -> void:
 func _rebuild_menu() -> void:
 	if pending[0] == "shop":
 		_build_shop()
+		return
+	if pending[0] == "merchant":
+		_build_trade()
 		return
 	var title := ""
 	var sub := "Keys 1-3 to pick."

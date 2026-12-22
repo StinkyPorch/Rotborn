@@ -12,12 +12,12 @@ const PARENT := [-1, 0, 1, 1, 3, 1, 5, 0, 7, 0, 9]
 ## Joint spots in mesh units, left side given (x > 0); the right side mirrors it.
 ## "r" = how thick each body part is, so wide parts don't pull in their neighbours.
 const SPECS := {
-	"miner": {"file": "res://models/meshy/fungal_miner.glb",
+	"miner": {"file": "res://models/meshy/fungal_miner_v2.glb",
 		"pelvis": Vector3(0, -0.22, 0), "chest": Vector3(0, 0.2, 0), "neck": Vector3(0, 0.6, 0), "top": Vector3(0, 0.95, 0),
 		"shoulder": Vector3(0.29, 0.36, -0.03), "elbow": Vector3(0.45, 0.08, 0.02), "hand": Vector3(0.51, -0.15, 0.05), "tip": Vector3(0.53, -0.22, 0.05),
 		"hip": Vector3(0.12, -0.25, 0.0), "knee": Vector3(0.23, -0.58, -0.04), "ankle": Vector3(0.27, -0.88, 0.0),
 		"r_torso": 0.22, "r_head": 0.12, "r_arm": 0.07, "r_leg": 0.09, "lean": 0.18, "arm_fwd": 0.55},
-	"giant": {"file": "res://models/meshy/fungal_giant.glb",
+	"giant": {"file": "res://models/meshy/fungal_giant_v2.glb",
 		"pelvis": Vector3(0, -0.4, 0), "chest": Vector3(0, 0.15, 0), "neck": Vector3(0, 0.55, 0), "top": Vector3(0, 0.95, 0),
 		"shoulder": Vector3(0.45, 0.3, -0.03), "elbow": Vector3(0.56, -0.05, 0.04), "hand": Vector3(0.55, -0.35, 0.06), "tip": Vector3(0.51, -0.47, 0.07),
 		"hip": Vector3(0.2, -0.42, -0.03), "knee": Vector3(0.28, -0.68, -0.04), "ankle": Vector3(0.33, -0.88, -0.01),

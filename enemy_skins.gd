@@ -11,30 +11,42 @@ const DIR := "res://models/monsters/"
 
 ## kind -> ordered options. Each: [id, label, file ("" = built in code), height in meters]
 const OPTIONS := {
-	# (2026-12-21) the Meshy miner and giant are last: their files were cut down so far they're
-	# full of holes. Move them back to the front once they're re-exported (models/meshy/).
-	"grunt": [["sporebound", "Sporebound (fungus-eaten human)", "@sporebound", 1.85],
+	# (2026-12-22) the Meshy miner and giant were rebuilt in Blender without the holes
+	# (models/meshy/*_v2.glb) and are now the standard zombie and first boss. The second entry
+	# must be a non-Meshy model: it's the fallback when a rig can't be built (see build).
+	"grunt": [["miner", "Fungal miner (Meshy)", "@meshy:miner", 1.85],
+		["sporebound", "Sporebound (fungus-eaten human)", "@sporebound", 1.85],
 		["classic", "Shroomkin (classic shapes)", "", 0.0],
 		["mushnub", "Mushnub (cartoon)", "Mushnub", 1.5],
-		["mushnub_evolved", "Fanged Mushnub (cartoon)", "Mushnub_Evolved", 1.7],
-		["miner", "Fungal miner (Meshy)", "@meshy:miner", 1.85]],
-	"hound": [["wolf", "Cave wolf", "Wolf", 1.15],
+		["mushnub_evolved", "Fanged Mushnub (cartoon)", "Mushnub_Evolved", 1.7]],
+	# (2026-12-22) Rot* models: made in Blender (../blender/bl_enemies.py); only the body. The skeleton,
+	# clips and size come from the CC0 animal or monster named last, which wears it (see _wear). "@fixed:" ones are sculpted at their real size,
+	# with no clips (enemy.gd _animate moves them).
+	"hound": [["rot_hound", "Rot hound", "RotHound", 1.15, "Wolf"],
+		["wolf", "Cave wolf", "Wolf", 1.15],
 		["fox", "Cave fox", "Fox", 1.0],
 		["classic", "Crawler (classic shapes)", "", 0.0]],
-	"spitter": [["frog", "Spore toad (cartoon)", "Frog", 1.5],
+	"spitter": [["rot_toad", "Rot toad", "RotToad", 1.5, "Frog"],
+		["frog", "Spore toad (cartoon)", "Frog", 1.5],
 		["wizard", "Spore wisp blob (cartoon)", "Wizard", 1.5],
 		["classic", "Spitter stalk (classic shapes)", "", 0.0]],
-	"bloater": [["spiky", "Spiky puffball (cartoon)", "Green_Spiky_Blob", 1.7],
+	"bloater": [["rot_puffball", "Rot puffball", "RotPuffball", 1.7, "Green_Spiky_Blob"],
+		["spiky", "Spiky puffball (cartoon)", "Green_Spiky_Blob", 1.7],
 		["pink", "Pink slime (cartoon)", "Pink_Slime", 1.6],
 		["classic", "Bloater (classic shapes)", "", 0.0]],
-	"bug": [["classic", "Spore moth (classic shapes)", "", 0.0],
+	"bug": [["rot_moth", "Spore moth", "@fixed:RotMoth", 0.0],
+		["classic", "Spore moth (classic shapes)", "", 0.0],
 		["glub", "Glub (winged, cartoon)", "Glub", 1.0],
 		["demon", "Imp bat (cartoon)", "Demon", 0.8],
 		["skull", "Ghost skull", "Ghost_Skull", 1.0]],
-	"boss": [["mushroom_king", "Mushroom King (cartoon)", "Mushroom_King", 5.6],
+	"burrower": [["rot_grub", "Tunnel grub", "@fixed:RotGrub", 0.0],
+		["classic", "Burrower (classic shapes)", "", 0.0]],
+	"shaman": [["rot_shaman", "Moss shaman", "@fixed:RotShaman", 0.0],
+		["classic", "Shaman (classic shapes)", "", 0.0]],
+	"boss": [["giant", "Fungal giant (Meshy)", "@meshy:giant", 5.6],
+		["mushroom_king", "Mushroom King (cartoon)", "Mushroom_King", 5.6],
 		["classic", "Spore Matriarch (classic shapes)", "", 0.0],
-		["yeti", "Cave yeti (cartoon)", "Yeti", 5.2],
-		["giant", "Fungal giant (Meshy)", "@meshy:giant", 5.6]],
+		["yeti", "Cave yeti (cartoon)", "Yeti", 5.2]],
 	"boss2": [["orc", "Warden brute (cartoon)", "Orc", 5.6],
 		["classic", "Crystal golem (classic shapes)", "", 0.0]],
 }
@@ -84,18 +96,26 @@ static func build(kind: String, id: String = "") -> Node3D:
 		h.set_meta("anim", null)
 		h.set_meta("hero", rig)
 		return h
-	var path := DIR + file + ".glb"
+	var fixed := file.begins_with("@fixed:")
+	var path := DIR + file.trim_prefix("@fixed:") + ".glb"
 	if not _scenes.has(path):
 		_scenes[path] = load(path) if ResourceLoader.exists(path) else null
 	if _scenes[path] == null:
 		return null
 	var holder := Node3D.new()
-	var m: Node3D = _scenes[path].instantiate()
+	var worn: bool = o.size() > 4 and ResourceLoader.exists(DIR + str(o[4]) + ".glb")
+	var m: Node3D = (load(DIR + str(o[4]) + ".glb") if worn else _scenes[path]).instantiate()
 	holder.add_child(m)
+	if fixed:
+		holder.set_meta("anim", null)
+		holder.set_meta("hero", null)
+		return holder
 	var aabb := HeroModel._local_aabb(m)
 	var s := height / maxf(aabb.size.y, 0.01)
 	m.scale = Vector3.ONE * s
 	m.position.y = -aabb.position.y * s
+	if worn:   # (after measuring: mushrooms on top don't shrink the body)
+		_wear(m, _scenes[path])
 	var aps := m.find_children("*", "AnimationPlayer", true, false)
 	var ap: AnimationPlayer = aps[0] if not aps.is_empty() else null
 	holder.set_meta("anim", ap)
@@ -113,6 +133,22 @@ static func build(kind: String, id: String = "") -> Node3D:
 		if r != "":
 			ap.play(r)
 	return holder
+
+## Swaps a model's meshes for the ones in `body`, on the model's own skeleton (skins bind by
+## bone name), so all its clips keep working
+static func _wear(m: Node3D, body: PackedScene) -> void:
+	var sk: Skeleton3D = m.find_children("*", "Skeleton3D", true, false)[0]
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		mi.get_parent().remove_child(mi)
+		mi.free()
+	var b := body.instantiate()
+	for mi in b.find_children("*", "MeshInstance3D", true, false):
+		mi.owner = null
+		mi.get_parent().remove_child(mi)
+		sk.add_child(mi)
+		mi.transform = Transform3D.IDENTITY
+		mi.skeleton = NodePath("..")
+	b.free()
 
 static func _find(ap: AnimationPlayer, wanted: Array) -> String:
 	var all := ap.get_animation_list()

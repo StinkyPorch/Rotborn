@@ -2,3 +2,6 @@ Monster models in this folder are by Quaternius (Ultimate Monsters, Animated Ani
 https://creativecommons.org/publicdomain/zero/1.0/
 Fetched 2026-12-15 from the GitHub mirror github.com/Dallolz/moorfall-assets (which repacked the
 animations, keeping the CC0 license). Credit is optional: quaternius.com
+
+RotHound, RotToad and RotPuffball (2026-12-22) are Wolf, Frog and Green_Spiky_Blob with new textures and added
+mushrooms, made in Blender. RotMoth, RotGrub and RotShaman were made from scratch for Rotborn.
