@@ -69,7 +69,7 @@ jobs:
           ~/godot/godot --headless --path . --export-release "Linux" build/linux/Rotborn.x86_64
           chmod +x build/linux/Rotborn.x86_64
           ls -la build/windows build/linux
-          test -s build/windows/Rotborn.exe && test -s build/linux/Rotborn.x86_64
+          test -s build/windows/Rotborn.exe && test -s build/windows/Rotborn.pck && test -s build/linux/Rotborn.x86_64 && test -s build/linux/Rotborn.pck
           (cd build/windows && zip -q -r "../Rotborn-${VERSION}-windows.zip" .)
           (cd build/linux && zip -q -r "../Rotborn-${VERSION}-linux.zip" .)
 
