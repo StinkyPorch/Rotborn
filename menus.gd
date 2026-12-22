@@ -384,7 +384,8 @@ func _build_title() -> void:
 	# changes as you go, every 20 rounds)
 	_button(buttons, "Settings", func(): _push(settings_panel))
 	_button(buttons, "Controls", func(): _push(controls_panel))
-	_button(buttons, "Testing tools", func(): main.dev.open(true))   # dev_tools.gd (F1 or ` in a run)
+	if main.DEV_TOOLS.enabled():   # (not in release exports)
+		_button(buttons, "Testing tools", func(): main.dev.open(true))   # dev_tools.gd (F1 or ` in a run)
 	_button(buttons, "Quit", get_tree().quit)
 	rail.buttons = buttons.get_children()
 	for b in buttons.get_children():   # mossy panels, and they nudge right when hovered or focused

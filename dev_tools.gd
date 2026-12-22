@@ -58,11 +58,19 @@ static func _map_id(v: String) -> String:
 			return id
 	return ""
 
+## Testing tools only exist in debug builds (running from the editor or `godot --path .`).
+## Release exports (what players get from itch.io) have no panel, no F1 / ` key and ignore the
+## launch arguments, so nobody can give themselves spores or god mode. (2026-12-21)
+static func enabled() -> bool:
+	return OS.is_debug_build()
+
 ## Launch arguments, read once per game start (restarts keep them through dev_opts)
 static func _read_args() -> void:
 	if Engine.has_meta("dev_args_read"):
 		return
 	Engine.set_meta("dev_args_read", true)
+	if not enabled():
+		return
 	var o := {}
 	var any := false
 	var title := false
@@ -154,6 +162,8 @@ func _physics_process(_delta: float) -> void:
 	p.hp = p.max_hp                  # (fall damage clears invuln first)
 
 func _input(event: InputEvent) -> void:
+	if not enabled():
+		return
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	var k: int = event.physical_keycode
@@ -169,6 +179,8 @@ func _input(event: InputEvent) -> void:
 
 # ---------------- Opening and closing ----------------
 func open(title_mode: bool = false) -> void:
+	if not enabled():
+		return
 	if Net.is_client():
 		main._banner_local("Testing tools: only the host can use them online.", 2.5)
 		return
