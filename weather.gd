@@ -31,6 +31,7 @@ var _mist: Array = []
 var _aurora: Array = []      # ShaderMaterial
 var _rain: GPUParticles3D
 var _spores: GPUParticles3D
+var _air: GPUParticles3D   # always-on spores floating through the air round you (2026-12-21)
 var _noise: NoiseTexture2D
 
 func build(theme: Dictionary) -> void:
@@ -80,6 +81,7 @@ func build(theme: Dictionary) -> void:
 		_aurora.append(mat)
 	_rain = _particles_rain()
 	_spores = _particles_spores()
+	_air = _particles_air()
 	for w in ["Clear", "Mist", "Dripping rain", "Spore drift", "Glowfall"]:
 		_mix[w] = 0.0
 	_mix["Clear"] = 1.0
@@ -186,9 +188,15 @@ static func _fade_curve() -> CurveTexture:
 	ct.curve = fade
 	return ct
 
-const SPORE_AMOUNT := 220     # weather spores (was 500)
+const SPORE_AMOUNT := 660     # weather spores (2026-12-21: tripled, was 220)
 const SPORE_SIZE := 0.055     # (was 0.09)
 const SPORE_GLOW := 1.1       # brightness (was 1.3 by day, 1.6 at night)
+## (2026-12-21) spore size, weather and vents alike: a bit bigger by day, much bigger at night
+## (eased with the daylight, so they swell through dusk)
+const SPORE_DAY_SCALE := 2.6
+const SPORE_NIGHT_SCALE := 4.8
+var _spore_quads: Array = []   # [QuadMesh, base size]
+var _spore_k := -1.0
 func _particles_spores() -> GPUParticles3D:
 	var p := GPUParticles3D.new()
 	p.amount = SPORE_AMOUNT
@@ -212,6 +220,7 @@ func _particles_spores() -> GPUParticles3D:
 	p.process_material = pm
 	var q := QuadMesh.new()
 	q.size = Vector2(SPORE_SIZE, SPORE_SIZE)
+	_spore_quads.append([q, q.size])
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -223,6 +232,51 @@ func _particles_spores() -> GPUParticles3D:
 	q.material = m
 	p.draw_pass_1 = q
 	p.emitting = false
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(p)
+	return p
+
+## Spores always hanging in the air round you, drifting every which way (not only in Spore
+## drift weather): about two thirds as many by day as at night
+const AIR_AMOUNT := 1400
+const AIR_BOX := Vector3(26, 7, 26)   # half-size of the volume round you they fill
+func _particles_air() -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = AIR_AMOUNT
+	p.lifetime = 12.0
+	p.preprocess = 12.0
+	p.local_coords = false
+	p.visibility_aabb = AABB(-AIR_BOX - Vector3(6, 4, 6), (AIR_BOX + Vector3(6, 4, 6)) * 2.0)
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = AIR_BOX
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 180.0
+	pm.initial_velocity_min = 0.05
+	pm.initial_velocity_max = 0.35
+	pm.gravity = Vector3(0, 0.025, 0)
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 0.6
+	pm.turbulence_noise_scale = 5.0
+	pm.scale_min = 0.5
+	pm.scale_max = 1.1
+	pm.scale_curve = _fade_curve()
+	pm.color_initial_ramp = spore_ramp(T)
+	pm.color = Color(1, 1, 1) * SPORE_GLOW
+	p.process_material = pm
+	var q := QuadMesh.new()
+	q.size = Vector2(SPORE_SIZE, SPORE_SIZE)
+	_spore_quads.append([q, q.size])
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.billboard_keep_scale = true
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = _dot_texture()
+	q.material = m
+	p.draw_pass_1 = q
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(p)
 	return p
@@ -279,7 +333,7 @@ func set_current(w: String) -> String:
 # Little plumes of spores always rising from the ground at the spots Scenery picks (round the
 # mushrooms, along the lava river, ...). Each is a small particle ring that only draws near you.
 const VENT_MAX := 22          # plumes per map
-const VENT_AMOUNT := 12       # spores in each
+const VENT_AMOUNT := 36       # spores in each (2026-12-21: tripled, was 12)
 const VENT_RADIUS := 2.2      # spread round the spot (m)
 const VENT_RANGE := 45.0      # drawn only this close to the camera
 var _vents: Array = []
@@ -307,6 +361,7 @@ func build_vents(spots: Array, embers: bool = false) -> void:
 	pm.color = Color(1, 1, 1) * (1.6 if embers else 1.25)
 	var q := QuadMesh.new()
 	q.size = Vector2(0.06, 0.06) if embers else Vector2(0.05, 0.05)
+	_spore_quads.append([q, q.size])
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -341,6 +396,11 @@ func _process(delta: float) -> void:
 	for w in _mix:
 		_mix[w] = move_toward(_mix[w], 1.0 if w == current else 0.0, delta / FADE)
 	var night := 1.0 - daylight
+	var sk := lerpf(SPORE_DAY_SCALE, SPORE_NIGHT_SCALE, smoothstep(0.0, 1.0, clampf(night, 0.0, 1.0)))
+	if absf(sk - _spore_k) > 0.02:   # (resizing rebuilds the quad: only when it has changed)
+		_spore_k = sk
+		for e in _spore_quads:
+			(e[0] as QuadMesh).size = (e[1] as Vector2) * sk
 	if env != null:
 		env.fog_density = fog_base * fog_mult()
 	var center := player.global_position if player != null else Vector3.ZERO
@@ -388,5 +448,8 @@ func _process(delta: float) -> void:
 	_rain.global_position = Vector3(center.x, 30.0, center.z)
 	var sp: float = maxf(_mix["Spore drift"], _mix["Glowfall"])
 	_spores.emitting = sp > 0.3 and not below
+	_air.emitting = not below
+	_air.amount_ratio = lerpf(0.65, 1.0, clampf(night, 0.0, 1.0))
+	_air.global_position = Vector3(center.x, center.y + AIR_BOX.y * 0.6, center.z)
 	_spores.amount_ratio = clampf(sp, 0.05, 1.0)
 	_spores.global_position = Vector3(center.x, center.y + (9.0 if current == "Glowfall" else 0.2), center.z)   # (from the floor up, or drifting down)

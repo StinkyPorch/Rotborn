@@ -64,6 +64,7 @@ func build() -> void:
 	if theme_id == "caverns":
 		_build_terraces()
 		_build_overgrowth()
+		_build_glow_floor()
 	_build_ring_dressing()
 	_build_cover()
 	var under: Node3D = null
@@ -2564,6 +2565,86 @@ func _build_undergrowth() -> Node3D:
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					root.add_child(mi)
 	return root
+
+# ---------------- Glowing floor fungus (2026-12-21) ----------------
+# Bioluminescent things scattered over the cave floor, in the map's glow colours:
+# - clusters of tall glowing mushrooms (some with a soft light)
+# - puffball mounds: little heaps of glowing spheres
+# - coral fungus: clumps of glowing fingers reaching up
+# - fairy rings: a circle of tiny glowing caps
+# - mycelium threads: glowing veins branching across the floor
+# None of it blocks movement. It all merges into the map chunks (Gfx.bake) except the halos.
+const GLOW_SPOTS := 110
+const GLOW_LIGHTS := 18
+func _build_glow_floor() -> void:
+	var pal: Array = T.get("palette", [T["light"]])
+	var lights := 0
+	var placed := 0
+	for attempt in GLOW_SPOTS * 6:
+		if placed >= GLOW_SPOTS:
+			break
+		var pos := Vector3(randf_range(-FLOOR + 4.0, FLOOR - 4.0), 0, randf_range(-FLOOR + 4.0, FLOOR - 4.0))
+		if not _is_free(pos, 1.6):
+			continue
+		pos.y = ground_y(pos.x, pos.z)
+		placed += 1
+		var col: Color = pal[randi() % pal.size()]
+		var kind := randi() % 5
+		match kind:
+			0:   # tall glowing mushroom cluster
+				for k in randi_range(3, 6):
+					var a := randf() * TAU
+					var p := pos + Vector3(cos(a), 0, sin(a)) * randf_range(0.0, 1.1)
+					p.y = ground_y(p.x, p.z) - 0.02
+					_glow_shroom(self, p, randf_range(0.45, 1.6), randf_range(0.22, 0.5), col if randf() < 0.75 else pal[randi() % pal.size()])
+				if lights < GLOW_LIGHTS:
+					lights += 1
+					_omni(self, pos + Vector3(0, 1.2, 0), col, 0.9, 6.0)
+			1:   # puffball mound
+				for k in randi_range(5, 11):
+					var a := randf() * TAU
+					var rr := randf_range(0.08, 0.3)
+					var p := pos + Vector3(cos(a), 0, sin(a)) * randf_range(0.0, 0.8)
+					p.y = ground_y(p.x, p.z) + rr * 0.6
+					var ball := Gfx.part(Gfx.sphere(rr), col.lerp(Color(1, 1, 1), randf() * 0.25), p, true)
+					ball.scale.y = 0.85
+					add_child(ball)
+				_halo(self, pos + Vector3(0, 0.3, 0), 1.6, col, 0.3)
+			2:   # coral fungus: glowing fingers
+				for k in randi_range(6, 12):
+					var a := randf() * TAU
+					var p := pos + Vector3(cos(a), 0, sin(a)) * randf_range(0.0, 0.6)
+					p.y = ground_y(p.x, p.z) - 0.02
+					var h := randf_range(0.25, 0.85)
+					var tip := p + Vector3(randf_range(-0.18, 0.18), h, randf_range(-0.18, 0.18))
+					_seg(self, p, tip, randf_range(0.035, 0.06), col.darkened(0.35))
+					add_child(Gfx.part(Gfx.sphere(0.07), col.lightened(0.3), tip, true))
+				_halo(self, pos + Vector3(0, 0.5, 0), 1.4, col, 0.28)
+			3:   # fairy ring of tiny glowing caps
+				var rad := randf_range(1.0, 1.8)
+				var n := int(rad * 9.0)
+				for k in n:
+					var a := k * TAU / n + randf_range(-0.1, 0.1)
+					var p := pos + Vector3(cos(a), 0, sin(a)) * rad * randf_range(0.92, 1.08)
+					p.y = ground_y(p.x, p.z) - 0.01
+					var h := randf_range(0.06, 0.18)
+					add_child(Gfx.part(Gfx.cyl(0.02, h), Color(0.9, 0.88, 0.8), p + Vector3(0, h * 0.5, 0)))
+					var cap := Gfx.part(Gfx.sphere(randf_range(0.05, 0.09)), col, p + Vector3(0, h, 0), true)
+					cap.scale.y = 0.5
+					add_child(cap)
+			_:   # mycelium threads branching over the floor, a glowing knot in the middle
+				for k in randi_range(5, 8):
+					var dir := randf() * TAU
+					var p := pos + Vector3(0, 0.03, 0)
+					for st in 4:
+						dir += randf_range(-0.5, 0.5)
+						var q := p + Vector3(cos(dir), 0, sin(dir)) * randf_range(0.4, 0.8)
+						q.y = ground_y(q.x, q.z) + 0.03
+						_seg(self, p, q, 0.025, col, true)
+						p = q
+				var knot := Gfx.part(Gfx.sphere(0.16), col.lightened(0.3), pos + Vector3(0, 0.08, 0), true)
+				knot.scale.y = 0.5
+				add_child(knot)
 
 func _hill_height(r: float, radius: float, height: float, flat: bool) -> float:
 	if r >= radius:

@@ -223,3 +223,7 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 
 - (2026-12-21) Intro: the first title of each launch fades in from black on the cover shot (heroes under the archway, big toadstool logo), holds ~3.6 s with a slow push in, then glides to the usual title drift while the menu fades in (any key/click skips). menus.gd _begin_intro/_intro_tick.
 - (2026-12-21) Minimap (minimap.gd, top-right of the HUD): turns with the camera; you (arrow), teammates (hero colours), enemies (red; elites orange; bosses big purple, kept on the rim), altar (gold diamond) and merchant ($) pinned to the rim when far. Range 38 m.
+
+- (2026-12-21) Spores (Spore drift weather and the ground vents) are 2.6x bigger by day and swell to 4.8x through dusk into night, and there are 3x as many (660 weather spores, 36 per vent) (weather.gd SPORE_DAY_SCALE / SPORE_NIGHT_SCALE).
+- (2026-12-21) Air spores: an always-on layer of 1400 spores drifting every which way through a 52 x 14 x 52 m box round you (65% of them by day, all at night), on top of the weather and vents. Off in the tunnels. weather.gd _particles_air / AIR_AMOUNT.
+- (2026-12-21) Glowing floor fungus (scenery.gd _build_glow_floor, caverns): 110 spots of tall glowing mushroom clusters (18 with a soft light), glowing puffball mounds, coral fungus fingers, fairy rings of tiny glowing caps, and glowing mycelium threads, in the map palette. Walk-through (no collision); merged into the map chunks.
