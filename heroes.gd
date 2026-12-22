@@ -16,7 +16,7 @@ const ROSTER := {
 		"name": "Delver", "role": "Ranged hunter",
 		"look": "ranger_m", "weapon": "bow", "weapon_name": "Longbow",
 		"weapon_desc": "Arrows at the nearest enemy. Long range.",
-		"range": 18.0, "damage": 0.75, "delay": 0.7, "hp": 100.0, "speed": 8.0,
+		"range": 18.0, "damage": 0.9, "delay": 0.62, "hp": 100.0, "speed": 8.0,   # (balance 2026-12-21: was 0.75 / 0.7, the weakest)
 		"passive": "Keen eye: +5% critical chance.",
 		"ability": "Volley", "ability_desc": "Loose 16 arrows in a ring around you.", "cooldown": 12.0,
 		"unlock": {"type": "free"},
@@ -27,9 +27,9 @@ const ROSTER := {
 		"name": "Huntress", "role": "Fast skirmisher",
 		"look": "ranger_f", "weapon": "knives", "weapon_name": "Throwing knives",
 		"weapon_desc": "Fans of 3 knives that pierce one enemy. Medium range.",
-		"range": 12.0, "damage": 0.6, "delay": 0.55, "hp": 85.0, "speed": 9.2,
+		"range": 12.0, "damage": 0.45, "delay": 0.6, "hp": 85.0, "speed": 9.2,   # (balance: was 0.6 / 0.55, 2-3x everyone up close)
 		"passive": "Light step: +15% move speed (already included).",
-		"ability": "Shadow dash", "ability_desc": "Dash 9 m and can't be hurt for half a second.", "cooldown": 5.0,
+		"ability": "Shadow dash", "ability_desc": "Dash 9 m and can't be hurt for half a second.", "cooldown": 6.0,
 		"unlock": {"type": "kills", "amount": 300},
 		"color": Color(0.55, 1.0, 0.3),
 		"gear": {"headband": Color(0.55, 1.0, 0.3), "tint": Color(1.0, 1.0, 0.5)},
@@ -49,7 +49,7 @@ const ROSTER := {
 		"name": "Spore Witch", "role": "Area control",
 		"look": "peasant_f", "weapon": "orbs", "weapon_name": "Spore orbs",
 		"weapon_desc": "3 glowing orbs circle you and hurt what they touch. +1 orb per extra shot upgrade.",
-		"range": 2.8, "damage": 0.9, "delay": 0.5, "hp": 90.0, "speed": 8.0,
+		"range": 2.8, "damage": 0.75, "delay": 0.5, "hp": 95.0, "speed": 8.0,   # (balance: was 0.9 dmg, 90 hp)
 		"passive": "Regrowth: heals 1 health per second.",
 		"ability": "Bloom", "ability_desc": "Spore burst: 60 damage within 7 m and heal 20.", "cooldown": 14.0,
 		"unlock": {"type": "round", "amount": 10},
@@ -60,9 +60,9 @@ const ROSTER := {
 		"name": "Bulwark", "role": "Tank",
 		"look": "hero_m", "weapon": "slam", "weapon_name": "Quake hammer",
 		"weapon_desc": "Slams the ground, hitting and pushing back everything close.",
-		"range": 3.3, "damage": 1.9, "delay": 1.4, "hp": 170.0, "speed": 7.0,
+		"range": 3.3, "damage": 1.5, "delay": 1.4, "hp": 170.0, "speed": 7.0,   # (balance: was 1.9, top crowd damage and top survival)
 		"passive": "Shield: blocks one hit every 8 seconds.",
-		"ability": "Shield wall", "ability_desc": "Can't be hurt for 3 seconds.", "cooldown": 15.0,
+		"ability": "Shield wall", "ability_desc": "Can't be hurt for 3 seconds.", "cooldown": 18.0,
 		"unlock": {"type": "coins", "amount": 300},
 		"color": Color(0.35, 0.55, 1.0),
 		"gear": {"pauldrons": Color(0.35, 0.55, 1.0)},
@@ -71,7 +71,7 @@ const ROSTER := {
 		"name": "Emily", "role": "Starweaver (spells)",
 		"look": "starweaver", "weapon": "stars", "weapon_name": "Star bolts",
 		"weapon_desc": "Homing star bolts that curve onto the nearest enemy. Every 4th bolt bursts into 3 little stars on impact.",
-		"range": 14.0, "damage": 0.7, "delay": 0.62, "hp": 90.0, "speed": 8.4,
+		"range": 14.0, "damage": 0.8, "delay": 0.62, "hp": 90.0, "speed": 8.4,   # (balance: was 0.7)
 		"passive": "Spells: Moon ward goes off by itself every 9 s (slows and pushes back everything within 6 m).",
 		"ability": "Starfall", "ability_desc": "7 shooting stars crash down on the biggest crowd within 16 m (30 damage each, 2.6 m blast).", "cooldown": 11.0,
 		"unlock": {"type": "free"},
@@ -82,7 +82,7 @@ const ROSTER := {
 		"name": "Reaper", "role": "Glass cannon",
 		"look": "hero_f", "weapon": "spin", "weapon_name": "Scythe",
 		"weapon_desc": "Sweeps a full circle around you.",
-		"range": 3.0, "damage": 1.5, "delay": 1.2, "hp": 80.0, "speed": 8.4,
+		"range": 3.0, "damage": 1.6, "delay": 1.1, "hp": 80.0, "speed": 8.4,   # (balance: was 1.5 / 1.2: a glass cannon should hit hardest)
 		"passive": "Harvest: heals 1 health per kill.",
 		"ability": "Death mark", "ability_desc": "6 s of double damage and 30% faster swings.", "cooldown": 18.0,
 		"unlock": {"type": "bosses", "amount": 1},
