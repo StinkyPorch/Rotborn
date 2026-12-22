@@ -44,6 +44,8 @@ var _cards_title: Label
 var _cards_sub: Label
 var _cards_extra: HBoxContainer
 var _card_actions: Array = []   # callables for keys 1..4
+const MINIMAP := preload("res://minimap.gd")
+var minimap: Control   # top-right radar (minimap.gd)
 
 func build() -> void:
 	accent = MOSS   # (2026-12-21: every theme's HUD is mossy green now; was DungeonTheme.c("light"))
@@ -146,6 +148,15 @@ func build() -> void:
 	get_viewport().size_changed.connect(_fit_root)
 	_build_quick()
 	_build_spectate()
+	minimap = MINIMAP.new()
+	root.add_child(minimap)
+	var mw: float = minimap.custom_minimum_size.x
+	minimap.anchor_left = 1.0
+	minimap.anchor_right = 1.0
+	minimap.offset_left = -mw - 20.0
+	minimap.offset_right = -20.0
+	minimap.offset_top = 48.0   # (under the FPS counter)
+	minimap.offset_bottom = 48.0 + mw
 
 ## Shows a banner (first line big, the rest small under it) with a quick punch-in, or fades the
 ## current one out when text is "". main.gd decides how long it stays.
@@ -495,6 +506,7 @@ func show_spectate(text: String) -> void:
 ## health, level and buffs). Coins and kills stay your own.
 var _night_shown := -1   # 0 day, 1 night, as last styled
 func refresh(m: Node) -> void:
+	minimap.main = m
 	var me: Player = m.player
 	var p: Player = m.hud_hero()
 	var watching := p != me

@@ -145,6 +145,15 @@ func _hide_all() -> void:
 		if s != null:
 			s.hide()
 
+## Intro: any key, button or click skips to the glide into the menu (and is used up, so Enter
+## can't press a hidden button)
+func _input(event: InputEvent) -> void:
+	if _intro < 0.0 or _intro >= INTRO_HOLD:
+		return
+	if (event is InputEventKey or event is InputEventJoypadButton) and event.pressed:
+		get_viewport().set_input_as_handled()
+		_skip_intro()
+
 func _unhandled_input(event: InputEvent) -> void:
 	# In a run only "pause" (Esc / Start) opens the pause menu: the controller's B button is
 	# ui_cancel too, and it's also slide. In menus, B / Esc / Start all go back.
@@ -468,11 +477,20 @@ func _start_title_scene() -> void:
 	_title_tick(0.0)
 	_fit_title.call_deferred()
 	title_panel.modulate.a = 0.0   # fade the menu in
+	if not Engine.has_meta("intro_seen"):   # first title of this launch: the intro (below) first
+		Engine.set_meta("intro_seen", true)
+		_begin_intro()
+		return
 	var tw := title_panel.create_tween()
 	tw.tween_interval(0.3)
 	tw.tween_property(title_panel, "modulate:a", 1.0, 1.2)
 
 func _end_title_scene() -> void:
+	if _intro_layer != null:   # (play pressed mid-intro)
+		_intro_layer.queue_free()
+		_intro_layer = null
+		_intro_logo = null
+	_intro = -1.0
 	var p = main.player
 	if p != null:
 		p.cam.current = true
@@ -504,12 +522,92 @@ func _title_tick(delta: float) -> void:
 	var left := fwd.cross(Vector3.UP).normalized()
 	_title_cam.look_at(focus + left * 1.7 + Vector3(0, 0.6, 0), Vector3.UP)
 	_title_cam.fov = 46.0 + 2.0 * sin(_title_t * 0.17)
+	if _intro >= 0.0:
+		_intro_tick(delta)
 	_stage_tick(delta)
 	if _title_logo != null and is_instance_valid(_title_logo):   # (the fungal logo breathes by itself now)
 		var k := 0.5 + 0.5 * sin(_title_t * 1.6)
 		var c: Color = _title_logo.get_theme_color("font_shadow_color")
 		c.a = 0.3 + 0.45 * k
 		_title_logo.add_theme_color_override("font_shadow_color", c)
+
+# ---------------- Intro (2026-12-21) ----------------
+# The first time the title comes up in a launch: fade in from black on the cover shot (the
+# heroes under the archway, the big toadstool logo across the top, a slow push in), hold, then
+# the camera glides to the usual title drift while the big logo fades and the menu fades in.
+# Any key or click skips straight to the glide.
+const INTRO_FADE := 1.2
+const INTRO_HOLD := 3.6   # (from the start, fade included)
+const INTRO_BLEND := 2.2
+var _intro := -1.0
+var _intro_layer: Control
+var _intro_logo: Control
+var _intro_black: ColorRect
+
+func _begin_intro() -> void:
+	_intro = 0.0
+	_intro_layer = Control.new()
+	_intro_layer.mouse_filter = Control.MOUSE_FILTER_STOP   # (clicks skip instead of pressing hidden buttons)
+	root.add_child(_intro_layer)
+	_intro_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_intro_layer.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed:
+			_skip_intro())
+	var t: Control = FUNGAL_UI.new()
+	t.mode = "logo"
+	t.logo_style = "toadstool"
+	t.text = TITLE
+	t.font_size = 92
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_intro_layer.add_child(t)
+	_intro_logo = t
+	_intro_logo.modulate.a = 0.0
+	_intro_black = ColorRect.new()
+	_intro_black.color = Color.BLACK
+	_intro_black.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_intro_layer.add_child(_intro_black)
+	_intro_black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_place_intro_logo(0.0)
+
+## Big and centred near the top, as wide as fits (it shrinks a little as it fades out)
+func _place_intro_logo(shrink: float) -> void:
+	if _intro_logo == null or _intro_logo.size.x < 1.0:
+		return
+	var vs := _intro_layer.size
+	var ls := _intro_logo.size
+	var s := minf(vs.x * 0.7 / ls.x, vs.y * 0.42 / ls.y) * (1.0 - 0.12 * shrink)
+	_intro_logo.scale = Vector2(s, s)
+	_intro_logo.position = Vector2((vs.x - ls.x * s) * 0.5, vs.y * 0.05 - 20.0 * shrink)
+
+func _skip_intro() -> void:
+	if _intro >= 0.0 and _intro < INTRO_HOLD:
+		_intro = INTRO_HOLD
+
+## Runs after _title_tick has put the camera on its usual drift: blends from the cover shot to it
+func _intro_tick(delta: float) -> void:
+	_intro += delta
+	var p = main.player
+	var fwd := Vector3(sin(_stage_yaw), 0, cos(_stage_yaw))
+	var hp: Vector3 = p.global_position
+	var push := clampf(_intro / (INTRO_HOLD + INTRO_BLEND), 0.0, 1.0)
+	var cover := Transform3D(Basis(), hp + fwd * lerpf(6.3, 5.4, push) + Vector3(0, 1.1, 0))
+	cover = cover.looking_at(hp + Vector3(0, 2.3, 0), Vector3.UP)
+	var k := smoothstep(INTRO_HOLD, INTRO_HOLD + INTRO_BLEND, _intro)
+	var drift_xf := _title_cam.global_transform
+	_title_cam.global_transform = cover.interpolate_with(drift_xf, k)
+	_title_cam.fov = lerpf(48.0, _title_cam.fov, k)
+	_intro_black.color.a = 1.0 - smoothstep(0.0, INTRO_FADE, _intro)
+	_intro_logo.modulate.a = smoothstep(0.5, INTRO_FADE + 0.6, _intro) * (1.0 - smoothstep(INTRO_HOLD, INTRO_HOLD + INTRO_BLEND * 0.6, _intro))
+	_place_intro_logo(k)
+	title_panel.modulate.a = smoothstep(INTRO_HOLD + INTRO_BLEND * 0.35, INTRO_HOLD + INTRO_BLEND, _intro)
+	if _intro >= INTRO_HOLD:
+		_intro_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if _intro >= INTRO_HOLD + INTRO_BLEND:
+		_intro = -1.0
+		title_panel.modulate.a = 1.0
+		_intro_layer.queue_free()
+		_intro_layer = null
+		_intro_logo = null
 
 # ---------------- Title stage (2026-12-21) ----------------
 # A first impression: the hero stands in a glowing rune circle at the foot of a pillared hall,
