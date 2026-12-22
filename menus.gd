@@ -251,6 +251,18 @@ func _build_title() -> void:
 	root.add_child(title_panel)
 	title_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+	var ver := Label.new()   # build version (set by the release workflow from the git tag)
+	var vs := str(ProjectSettings.get_setting("application/config/version", "dev"))
+	ver.text = "dev build" if vs == "dev" else "v" + vs
+	ver.z_index = 10   # (over the letterbox bars added below)
+	ver.add_theme_font_size_override("font_size", 14)
+	ver.modulate = Color(1, 1, 1, 0.45)
+	ver.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_panel.add_child(ver)
+	ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
+	ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
+
 	var shade := TextureRect.new()   # black on the left fading out by the middle of the screen
 	var g := Gradient.new()
 	g.set_color(0, Color(0, 0, 0, 0.85))

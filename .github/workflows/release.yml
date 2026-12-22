@@ -1,0 +1,94 @@
+# Builds Rotborn for Windows and Linux when you push a version tag (v0.1.0, v0.2.0, ...),
+# attaches the zips to a GitHub Release, and uploads them to itch.io so the itch app
+# updates everyone automatically. See RELEASING.md.
+#
+# Needs (once, in the repo's Settings > Secrets and variables > Actions):
+#   secret   BUTLER_API_KEY  your itch.io API key (itch.io > Settings > API keys)
+#   variable ITCH_GAME       your itch page as user/game, e.g. stinkyporch/rotborn
+# Without them the build still runs and the GitHub Release is still made; only the itch
+# upload is skipped.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:   # (Actions tab > Release > Run workflow: a test build, no release)
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.8"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+      ITCH_GAME: ${{ vars.ITCH_GAME }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version from the tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; else V="test-${GITHUB_SHA::7}"; fi
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          sed -i "s|^config/version=.*|config/version=\"$V\"|" project.godot
+          grep -n 'config/version' project.godot
+
+      - name: Cache Godot
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-stable
+
+      - name: Install Godot and export templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          mkdir -p ~/godot "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          cd ~/godot
+          wget -q "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q "Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" godot
+          wget -q "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q "Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          mv templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+          rm -rf templates *.zip *.tpz
+
+      - name: Import assets
+        run: ~/godot/godot --headless --path . --import || true
+
+      - name: Export Windows and Linux
+        run: |
+          mkdir -p build/windows build/linux
+          ~/godot/godot --headless --path . --export-release "Windows Desktop" build/windows/Rotborn.exe
+          ~/godot/godot --headless --path . --export-release "Linux" build/linux/Rotborn.x86_64
+          chmod +x build/linux/Rotborn.x86_64
+          ls -la build/windows build/linux
+          test -s build/windows/Rotborn.exe && test -s build/linux/Rotborn.x86_64
+          (cd build/windows && zip -q -r "../Rotborn-${VERSION}-windows.zip" .)
+          (cd build/linux && zip -q -r "../Rotborn-${VERSION}-linux.zip" .)
+
+      - name: Keep the zips (Actions tab download)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rotborn-${{ env.VERSION }}
+          path: build/*.zip
+
+      - name: GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" build/*.zip --title "Rotborn $VERSION" --generate-notes
+
+      - name: Upload to itch.io
+        if: startsWith(github.ref, 'refs/tags/v') && env.BUTLER_API_KEY != '' && env.ITCH_GAME != ''
+        run: |
+          curl -sL -o butler.zip https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
+          unzip -q butler.zip -d butler && chmod +x butler/butler
+          ./butler/butler push build/windows "$ITCH_GAME:windows" --userversion "$VERSION"
+          ./butler/butler push build/linux "$ITCH_GAME:linux" --userversion "$VERSION"
