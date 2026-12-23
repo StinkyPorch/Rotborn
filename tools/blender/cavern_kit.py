@@ -369,7 +369,7 @@ def cliffbox(name, seed, nx, nz, ny, inset, top_rough):
         c = cells[i1]
         e = math.sqrt(d2) - math.sqrt(d1)
         v = c[2] * 0.8 + c[3] * (x - c[0]) + c[4] * (z - c[1])
-        crack = (1 - sstep(0.0, 0.09, e)) * 0.55
+        crack = (1 - sstep(0.0, 0.2, e)) * 0.25
         return clamp(v, 0, 1) + crack * 0.8
     m = M(); vs = []; idx = {}
     def put(x, y, z):   # box point -> pushed-in point
@@ -395,27 +395,27 @@ def cliffbox(name, seed, nx, nz, ny, inset, top_rough):
             fs.append((put(-0.5, Y[j + 1], Z[k]), put(-0.5, Y[j], Z[k]), put(-0.5, Y[j], Z[k + 1]), put(-0.5, Y[j + 1], Z[k + 1])))
             fs.append((put(0.5, Y[j], Z[k]), put(0.5, Y[j + 1], Z[k]), put(0.5, Y[j + 1], Z[k + 1]), put(0.5, Y[j], Z[k + 1])))
     def col(i, p):   # cracks and undercuts darker
-        c = 1.0 - 0.6 * (1 - sstep(0.0, 0.1, _edge(cells, p.x, p.z)))
+        c = 1.0 - 0.3 * (1 - sstep(0.0, 0.2, _edge(cells, p.x, p.z)))
         return (c, c, c)
     m.add(vs, fs, col)
-    finish(m, name, 28, ao=0.0, recalc=False, ground=False)
+    finish(m, name, 60, ao=0.0, recalc=False, ground=False)
 def _edge(cells, x, z):
     ds = sorted(((x - c[0]) ** 2 + ((z - c[1]) * 4.5) ** 2) for c in cells)
     return math.sqrt(ds[1]) - math.sqrt(ds[0])
 
-def boulder(name, seed, size, z0, parts, bev=0.05):
+def boulder(name, seed, size, z0, parts, bev=0.13):
     """A few chiselled lumps leaning together; close to convex, so its collision wrap fits"""
     rr = random.Random(seed); m = M()
     z = -1.0; k = 0   # tilted slabs of strata, each a little further in
     for r, hh in ((1.0, 0.8), (0.93, 0.7), (0.76, 0.5)):
-        vs, fs = chisel(rr, r, r, hh * 0.62, 22 if r == 1.0 else 15, 0.85 if r == 1.0 else 0.5, bev * 0.7, 0.12)
+        vs, fs = chisel(rr, r, r, hh * 0.62, 22 if r == 1.0 else 15, 0.85 if r == 1.0 else 0.5, bev, 0.12)
         m.add(vs, fs, GREY, xf=Matrix.Translation((rr.uniform(-0.05, 0.05), rr.uniform(-0.05, 0.05), z + hh * 0.5)) @ Matrix.Rotation(rr.uniform(-0.1, 0.1), 4, 'X') @ Matrix.Rotation(rr.uniform(-0.08, 0.08), 4, 'Y')); z += hh * 0.93
     for k in range(parts):
         a = rr.random() * TAU; s = rr.uniform(0.42, 0.6)
         vs, fs = chisel(rr, s, s, s * rr.uniform(0.7, 1.1), 16, 0.6, bev, 0.1)
         m.add(vs, fs, GREY, xf=Matrix.Translation((math.cos(a) * 0.62, math.sin(a) * 0.62, -1 + s * 0.8)) @ Matrix.Rotation(rr.uniform(-0.3, 0.3), 4, 'X'))
     for p in m.v: p.z = max(p.z, -0.95)   # sits flat on the ground
-    finish(m, name, 14, reach=0.6, fit=(size, z0))
+    finish(m, name, 58, ao=0.7, reach=0.6, fit=(size, z0))
 
 def rocks():
     big = [(5.2, 4.45, 4.58), (5.77, 5.82, 3.81)]
@@ -429,14 +429,14 @@ def rocks():
         z = -0.05; r = 0.5; ox = oy = 0.0; k = 0
         while z < 2.75:
             hh = rr.uniform(0.35, 0.62); t = clamp(z / 3.0); r = lerp(0.47, 0.1, t ** 1.15) * rr.uniform(0.92, 1.08)
-            vs, fs = chisel(rr, r, r, hh * 0.85, 15, 0.35, 0.045, 0.3 + 0.3 * t)
+            vs, fs = chisel(rr, r, r, hh * 0.85, 15, 0.35, 0.11, 0.3 + 0.3 * t)
             m.add(rough(vs, 0.05, 4, v), fs, GREY, xf=Matrix.Translation((ox, oy, z + hh * 0.5)) @ Matrix.Rotation(rr.uniform(-0.09, 0.09), 4, 'X') @ Matrix.Rotation(rr.random() * TAU, 4, 'Z'))
             z += hh * 0.72; ox += rr.uniform(-0.035, 0.035); oy += rr.uniform(-0.035, 0.035); k += 1
         for k in range(3):   # small ones round its foot
             a = k * TAU / 3 + rr.random(); hh = rr.uniform(0.45, 0.95)
             vs, fs = chisel(rr, 0.17, 0.17, hh * 0.5, 14, 0.3, 0.1, 0.75)
             m.add(vs, fs, GREY, xf=Matrix.Translation((math.cos(a) * 0.36, math.sin(a) * 0.36, hh * 0.45)))
-        finish(m, "Spire_" + "abcd"[v], 14, reach=0.4, fit=((1, 1, 3), 0))
+        finish(m, "Spire_" + "abcd"[v], 60, ao=0.7, reach=0.4, fit=((1, 1, 3), 0))
     for v in range(4): cliffbox("Cliff_" + "abcd"[v], 620 + v, 7, 24, 2, 0.3, 0.0)
     for v in range(3): cliffbox("Crag_" + "abc"[v], 640 + v, 7, 14, 3, 0.26, 0.09)
     for v in range(4):   # the low wall along the ring's edge: two or three rough stones, box -0.5..0.5, z 0..1
@@ -445,9 +445,9 @@ def rocks():
         for row, (z0, z1) in enumerate([(0, 0.56), (0.5, 1.0)]):
             cs = cuts if row == 0 else [-0.5] + [c + 0.13 for c in cuts[1:-1]] + [0.5]
             for i in range(len(cs) - 1):
-                w = cs[i + 1] - cs[i]; vs, fs = chisel(rr, w * 0.53, 0.5 if row == 0 else 0.44, (z1 - z0) * 0.55, 13, 0.8, 0.045)
+                w = cs[i + 1] - cs[i]; vs, fs = chisel(rr, w * 0.53, 0.5 if row == 0 else 0.44, (z1 - z0) * 0.55, 13, 0.8, 0.09)
                 m.add(vs, fs, GREY, xf=Matrix.Translation(((cs[i] + cs[i + 1]) / 2, 0, (z0 + z1) / 2)))
-        finish(m, "Rim_" + "abcd"[v], 30, reach=0.3, fit=((1, 1, 1), 0))
+        finish(m, "Rim_" + "abcd"[v], 58, reach=0.3, fit=((1, 1, 1), 0))
     for v in range(3):   # overhanging ledge of rock, radius 1 (fits its ellipsoid collision)
         rr = random.Random(680 + v); vs, fs = ico(3); m = M(); out = []
         planes = [(Vector((rr.gauss(0, 1), rr.gauss(0, 1), rr.gauss(0, 0.8))).normalized(), rr.uniform(0.84, 0.97)) for _ in range(26)]
@@ -458,7 +458,7 @@ def rocks():
                 if e > 0: q = q - nrm * e
             out.append(q * (1 + 0.03 * n3(p, 4, v)))
         m.add(out, fs, lambda i, p: (lambda c: (c, c, c))(lerp(0.62, 1.0, sstep(-0.7, 0.3, p.z))))
-        finish(m, "Lump_" + "abc"[v], 24, ao=0, ground=False)
+        finish(m, "Lump_" + "abc"[v], 60, ao=0, ground=False)
     for v in range(2):   # moss draped over a ledge (radius 1): a soft top with ragged tongues hanging off the rim
         seg = 30; rr = random.Random(690 + v); hang = [rr.uniform(0.1, 0.75) if k % 2 else rr.uniform(0.0, 0.18) for k in range(seg)]
         prof = [(0.05, 0.98), (0.45, 0.9), (0.8, 0.62), (1.0, 0.18)]

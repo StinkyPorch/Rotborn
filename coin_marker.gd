@@ -1,6 +1,6 @@
 class_name CoinMarker
 extends Node3D
-## In-world sign for a place where coins can be spent (altar shop, sealed room, gate).
+## In-world sign for a place where coins can be spent (the altar shop).
 ## A glowing ring on the floor. (The floating 3D price tag is gone, 2026-12-17: it showed
 ## through models from far away. Standing in the ring shows an on-screen prompt instead.)
 ## Gold and pulsing = you can afford it now. Grey with "need N more" = not yet.

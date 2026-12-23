@@ -484,7 +484,7 @@ func _knives() -> void:
 		var a := i * TAU / KNIVES
 		var pr := Projectile.new()
 		pr.shooter = p
-		pr.damage = p.damage * p.dmg_mult * p.high_ground()
+		pr.damage = p.damage * p.dmg_mult
 		pr.crit_chance = p.crit_chance
 		pr.crit_mult = p.crit_mult
 		pr.look = "knife"

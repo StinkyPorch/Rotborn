@@ -22,6 +22,7 @@ func tick(delta: float) -> void:
 		t = react * randf_range(0.7, 1.3)
 		if not chased: _think()
 	p.move_input = Vector2(dir.x, dir.z)
+	if _event(): return
 	var v := Vector2(p.velocity.x, p.velocity.z).length()
 	stuck = stuck + delta if dir.length() > 0.5 and v < 1.2 else 0.0
 	for w in main.rounds._waves:   # jump the rings
@@ -159,7 +160,6 @@ func _chase(delta: float) -> bool:
 		main.add_child(nav)
 	nav.global_position = me
 	var goal: Vector3 = best.global_position
-	if main.scenery.sanctum != null: goal = main.scenery.sanctum.waypoint(me, goal)
 	var tn = load("res://tunnels.gd").current
 	if tn != null: goal = tn.waypoint(me, goal)
 	if main.scenery.ledge != null: goal = main.scenery.ledge.waypoint(me, goal)
@@ -167,4 +167,24 @@ func _chase(delta: float) -> bool:
 	dir = goal - me
 	dir.y = 0
 	dir = dir.normalized()
+	return true
+
+# Rising rot and rockfall: go where the game's own bots go (player_bot.gd)
+var _aim := Vector3.INF
+var _hop := false
+func _event() -> bool:
+	var ev = main.get("round_ev")
+	if ev == null: return false
+	var safe: Vector3 = ev.bot_goal(p)
+	if not safe.is_finite(): return false
+	var me: Vector3 = p.global_position
+	if me.distance_to(safe) <= 3.0: p.move_input = Vector2.ZERO; return true
+	if p.is_on_floor() or not _hop or me.y < _aim.y - 3.5:
+		_aim = ev.steer(me, safe)
+		_hop = p.is_on_floor() and _aim.y > 0.9
+	var to: Vector3 = _aim - me
+	var flat := Vector2(to.x, to.z).length()
+	if to.y > 0.7 and to.y < 2.2 and flat < 8.6 and p.is_on_floor(): p.want_jump = true
+	elif to.y > -0.4 and to.y < 2.2 and flat < 8.6 and flat > 1.0 and not p.is_on_floor() and p.velocity.y < -1.0 and p.jumps_left > 0 and me.y > 0.5: p.want_jump = true
+	p.move_input = Vector2(to.x, to.z).normalized()
 	return true

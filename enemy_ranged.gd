@@ -39,6 +39,8 @@ const FLY_WIND := 0.5
 const FLY_SPEED := 14.0
 const FLY_DAMAGE := 9.0
 const FLY_ALT := 4.8
+const FLY_LAP := 28.0      # of _weave (2.3 a second): every 12 s it swoops down beside you for 3.5 s,
+const FLY_LOW := 8.0       # so the short-range heroes can hit it too
 const CURSE_EVERY := 4.5
 const CURSE_RANGE := 18.0
 const CURSE_WIND := 0.65
@@ -236,7 +238,7 @@ static func tick(e, delta: float, d: float) -> void:
 			var tn = Enemy.TunnelNet.current
 			var tp: Vector3 = e.target.global_position
 			var roof: bool = tn != null and tn.underground(tp) and not tn.underground(e.global_position) and tn.cells[tn.cell_of(tp)]["ramp"] < 0   # (a ramp's hole is open to the sky)
-			if d < MORTAR_RANGE and not roof and not (Sanctum.current != null and Sanctum.current.holds(e.target)):
+			if d < MORTAR_RANGE and not roof:
 				e.shoot_cd = MORTAR_EVERY
 				_wind(e, "lob", MORTAR_WIND)
 				Fx.charge(par, _muzzle(e), 0.4, col, MORTAR_WIND)
@@ -338,11 +340,13 @@ static func shaman(e, delta: float, d: float) -> void:
 	Fx.charge(e.get_parent(), _muzzle(e), 0.45, CURSE_COL, CURSE_WIND)
 	Sfx.play("boss_shoot", -12.0, 1.9)
 
-## Spitfly: circles you at its own height and distance
+## Spitfly: circles you at its own height and distance, and now and then swoops down beside you
 static func fly_goal(e, dist: float) -> Vector3:
 	var t: Vector3 = e.target.global_position
 	var away: Vector3 = Vector3(e.global_position.x - t.x, 0, e.global_position.z - t.z)
 	away = away.normalized() if away.length() > 0.1 else Vector3.RIGHT
+	if fmod(e._weave, FLY_LAP) > FLY_LAP - FLY_LOW:
+		return t + away * 1.8 + Vector3(0, 1.2, 0)
 	var keep: float = STAND["spitfly"][0] - 2.0
 	var turn: float = 0.35 * e.side if dist < keep + 3.0 else 0.0
 	return t + away.rotated(Vector3.UP, turn) * keep + Vector3(0, FLY_ALT + sin(e._weave) * 0.6, 0)

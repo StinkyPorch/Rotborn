@@ -4,13 +4,13 @@ extends RefCounted
 ## probed against the real collision once the map is built (a box from knee to head height: logs,
 ## ruins, rocks, pillars, the tower, cliffs) and a ray down (tunnel holes and other drops). Paths
 ## come from Godot's AStarGrid2D (C++, fast). The other route makers still run first and hand
-## this a goal: the sanctum's door, a tunnel hole or corridor, a ramp up to the ring. This only
+## this a goal: a tunnel hole or corridor. This only
 ## finds the way across the floor to that goal, and only when the enemy and the goal are both
 ## down on the floor.
 ##
 ## Each enemy asks again every 0.3-0.5 s. If it can see the goal across free cells it walks
 ## straight at it; otherwise it follows the path, skipping ahead to the furthest point it can
-## see. No path (someone in a sealed room, say) = the old straight-line steering.
+## see. No path (someone where nobody can walk, say) = the old straight-line steering.
 ##
 ## Bosses (3 m across) and the Rot Brute have their own copy of the grid with every obstacle one
 ## cell fatter: on the normal one they were sent through gaps they don't fit and wedged there.
@@ -212,7 +212,7 @@ func steer(e: Node3D, goal: Vector3, delta: float) -> Vector3:
 					long += pts[k - 1].distance_to(pts[k])
 				var straight := Vector2(goal.x - from.x, goal.z - from.z).length()
 				e._nav_len = long if pts.size() >= 2 else straight * 3.0 + 20.0
-				e._nav_over = e._nav_len > straight * OVER_MULT + OVER_ADD and not (Sanctum.current != null and Sanctum.current.holds(e.target))
+				e._nav_over = e._nav_len > straight * OVER_MULT + OVER_ADD
 			else:
 				e._over_no -= e._nav_every
 	if e._nav_direct or e._nav_over:

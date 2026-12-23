@@ -1,6 +1,6 @@
 extends RefCounted
 ## (Loaded by path: const Climb := preload("res://climb.gd") in enemy.gd)
-## Enemies climb (2026-12-22): no rock, ruin, pillar, cliff or ring is a safe place to stand.
+## Enemies climb (2026-12-22): no rock, ruin, pillar, cliff or cap is a safe place to stand.
 ##
 ## An enemy that walks into something while its hero is up on it (or while the way round is much
 ## longer than the way over: nav_grid.gd _nav_over) plans one climb with a few rays: up the face,
@@ -8,10 +8,8 @@ extends RefCounted
 ## while it climbs, so a climbing enemy is cheaper than a walking one). It walks off the other
 ## side by itself and slides down (enemy.gd SLIDE_SPEED).
 ## Within reach of its hero on the way up, it clings there and swings, so a pillar top with no
-## room for two isn't safe either. Under something it can't climb (a branch bridge, an arch) it
+## room for two isn't safe either. Under something it can't climb (an arch) it
 ## leaps up after LEAP_WAIT s.
-## Never into the sanctum's room (closed, locked for a boss or gated): its footprint is left out
-## altogether, except for a hero standing on its roof.
 
 const SPEED := 0.85          # climb speed, times its walk speed...
 const SPEED_MIN := 3.2       # ...no slower than this (m/s)...
@@ -134,15 +132,6 @@ static func _column(space: PhysicsDirectSpaceState3D, p: Vector3, y0: float, low
 		h = _ray(space, Vector3(p.x, Scenery.RING_H + 14.0, p.z), Vector3(p.x, low, p.z))
 	return h
 
-static func _forbidden(e, p: Vector3) -> bool:
-	var s := Sanctum.current
-	if s == null:
-		return false
-	var l := s.to_local(p)
-	if absf(l.x) > Sanctum.HW + 0.2 or absf(l.z) > Sanctum.HD + 0.2:
-		return false
-	return p.y < Sanctum.COLL_H - 0.3 or e.target.global_position.y < Sanctum.COLL_H - 1.0
-
 ## Points up the wall in front and onto the first flat bit past its edge; empty = nothing to climb
 static func plan(e, to: Vector3, up: bool) -> PackedVector3Array:
 	var out := PackedVector3Array()
@@ -173,8 +162,6 @@ static func plan(e, to: Vector3, up: bool) -> PackedVector3Array:
 		if h.is_empty():
 			break
 		p.y = (h["position"] as Vector3).y
-		if _forbidden(e, p + Vector3(0, 0.1, 0)):
-			return PackedVector3Array()
 		var rise := p.y - prev.y
 		if rise > 0.45:   # up the face: hug it, whatever its shape
 			rose = i
@@ -209,7 +196,7 @@ static func _leap(e) -> bool:
 	var tn = Enemy.TunnelNet.current
 	if tn != null and tn.underground(from) != tn.underground(hero):
 		return false
-	if absf(e.target.velocity.y) > 1.0 or _forbidden(e, hero + Vector3(0, 0.1, 0)):   # (mid jump: they'll be down in a moment)
+	if absf(e.target.velocity.y) > 1.0:   # (mid jump: they'll be down in a moment)
 		return false
 	var space: PhysicsDirectSpaceState3D = e.get_world_3d().direct_space_state
 	var back := Vector3(from.x - hero.x, 0, from.z - hero.z)
@@ -253,7 +240,7 @@ static func tick(e, delta: float) -> void:
 	var face := Vector3(to.x, 0, to.z)
 	var reach: float = 2.0 if not e.is_boss() else 3.6
 	var close: bool = e.attack_range > 0.0 and d < e.attack_range * 0.85 and absf(to.y) < reach
-	e._melee(delta, d, reach, false)
+	e._melee(delta, d, reach)
 	if e.kind == "bloater" and d < 2.2 and absf(to.y) < 1.8:
 		e.die()
 		return

@@ -57,7 +57,7 @@ func add_remote_hero(id: int, hero_id: String, levels: Dictionary, pname: String
 	p.net_puppet = true
 	p.sim_combat = true
 	var lead: Player = main._lead_hero()
-	p.place_at(lead.global_position + Vector3(2.0, 0.5, 1.5))
+	p.place_at(main.round_ev.arrive(lead.global_position + Vector3(2.0, 0.5, 1.5)))
 	p.invuln = 2.0
 	p.player_name = pname if pname != "" else "Player %d" % main.players.size()
 	_heroes[id] = p
@@ -72,9 +72,14 @@ func add_remote_hero(id: int, hero_id: String, levels: Dictionary, pname: String
 ## while their game was still building the map.
 func _catch_up(id: int) -> void:
 	Net.event_to(id, "weather", [main.scenery.weather.current])
-	Net.event_to(id, "omens", [main.omens])
+	Net.event_to(id, "omens", [main.omens, main.omens_wait])
+	main.warn.catch_up(id)
+	main.entrance.catch_up(id)
 	Net.event_to(id, "mood", [Sfx.mood])
 	main.proto.catch_up(id)
+	main.round_ev.catch_up(id)
+	main.scenery.ledge.jobs.catch_up(id)
+	main.scenery.finds.catch_up(id)
 	if main.merchant != null and is_instance_valid(main.merchant):
 		Net.event_to(id, "merchant", [main.merchant.global_position, main.wares.stock])
 	if main.game_over:
@@ -152,8 +157,9 @@ func remote_hero_state(id: int, data: Array) -> void:
 	if not (data[0].is_finite() and data[1].is_finite() and is_finite(data[2]) and is_finite(data[4])):
 		return   # (one bad number would spread to every enemy that chases them)
 	_heard[id] = Time.get_ticks_msec()
-	p.net_pos = data[0]
-	p.velocity = data[1]
+	if data.size() < 6 or data[5] == p.net_warps:   # (sent before it heard it was moved: that put it back, and the rot carried a body off three times)
+		p.net_pos = data[0]
+		p.velocity = data[1]
 	p.net_body_yaw = data[2]
 	p.net_anim = data[3]
 	p.yaw = data[4]
@@ -175,6 +181,8 @@ func on_request(id: int, kind: String, args: Array) -> void:
 					return
 				if not main._apply_pick(p, k, str(args[1])):
 					main._auto_pick(p, k)   # their list was a little out of date: one at random
+		"skip_intro":
+			main.entrance.vote(id)
 		"reroll":
 			main.reroll_for(p)
 		"buy":
@@ -188,6 +196,8 @@ func on_request(id: int, kind: String, args: Array) -> void:
 						return
 		"move":   # Shift or Ctrl: their screen moves the hero, the damage and safety are ours (hero_moves.gd)
 			p.moves.from_peer(args)
+		"rot":   # the rising rot got them
+			main.round_ev.from_peer(p)
 		"fall":
 			if args.size() == 1 and args[0] is float and is_finite(args[0]) and not p.is_dead:
 				var dmg := clampf(args[0], 0.0, 500.0)
@@ -198,7 +208,7 @@ func on_request(id: int, kind: String, args: Array) -> void:
 ## the others on their own (net.gd). A part: [snapshot number, which part, how many parts, kinds, bytes]
 const E_SIZE := 17
 const E_PER_PART := 60
-const E_FIRST := 20      # ...in the first part (it shares its packet with the heroes, drops and round)
+const E_FIRST := 9      # ...in the first part (it shares its packet with the heroes, drops and round)
 const POS_STEP := 200.0   # positions in half centimetres
 var _parts: Array = []
 func _pack_enemies() -> void:
@@ -239,19 +249,19 @@ static func _get_pos(b: PackedByteArray, o: int) -> Vector3:
 
 ## The enemy parts after the first (net.gd sends each on its own)
 func enemy_parts() -> Array:
-	return _parts.slice(1)
+	return _parts.slice(1) + ([["drops", _drops]] if not _drops.is_empty() else [])
+const DROPS_APART := 12   # more drops than this go in a packet of their own (45 coins took half of it)
+var _drops: Array = []
 
 ## The run as it is now (the same for every joined player)
 func build_snapshot() -> Array:
 	_snap_n += 1
 	var full := _snap_n % FULL_EVERY == 1
 	var m = main
-	var s: Sanctum = m.scenery.sanctum
-	var lg = m.scenery.ledge
 	var boss_id: int = m.boss.net_id if m.boss != null and is_instance_valid(m.boss) and not m.boss.dead else 0
 	var state := [m.round_num, m.round_kind, m.round_active, m.intermission, m.to_spawn + m.rounds.coming(), m.clock, m.day_num,
 		m.is_night, m.elapsed, m.map_tier, m.boss_title, boss_id, m.blessings_bought,
-		s.sealed, s.boss_lock, s.gate_down, s.gate_hp, s.gate_max, lg != null and lg.unlocked]
+		snappedf(m.scenery.healing.left, 0.5)]
 	var heroes := []
 	for p in m.players:
 		if not is_instance_valid(p):
@@ -261,13 +271,14 @@ func build_snapshot() -> Array:
 	_pack_enemies()
 	var d_ids := PackedInt32Array()
 	var d_kinds := PackedStringArray()
-	var d_pos := PackedVector3Array()
+	var d_pos := PackedByteArray()
 	for d in get_tree().get_nodes_in_group("pickups"):
 		if d.net_puppet or d.is_queued_for_deletion():
 			continue
 		d_ids.append(d.net_id)
 		d_kinds.append(d.kind)
-		d_pos.append(d.global_position)
+		d_pos.resize(d_ids.size() * 6)
+		_put_pos(d_pos, d_ids.size() * 6 - 6, d.global_position)
 	var b_ids := PackedInt32Array()
 	var b_pos := PackedVector3Array()
 	for b in get_tree().get_nodes_in_group("pouches"):
@@ -275,7 +286,9 @@ func build_snapshot() -> Array:
 			continue
 		b_ids.append(b.net_id)
 		b_pos.append(b.global_position)
-	return [state, heroes, _parts[0], [d_ids, d_kinds, d_pos], [b_ids, b_pos]]
+	var drops := [d_ids, d_kinds, d_pos]
+	_drops = drops if d_ids.size() > DROPS_APART else []
+	return [state, heroes, _parts[0], drops if _drops.is_empty() else null, [b_ids, b_pos]]
 
 func _stats(p: Player, names: Array) -> Array:
 	var out := []
@@ -293,12 +306,16 @@ func _process(delta: float) -> void:
 	_state_t = STATE_EVERY
 	var p: Player = main.player
 	if is_instance_valid(p):
-		Net.send_hero_state([p.global_position, p.velocity, p.body.rotation.y, p.anim_now(), p.yaw])
+		Net.send_hero_state([p.global_position, p.velocity, p.body.rotation.y, p.anim_now(), p.yaw, p.net_warps])
 
 func apply_snapshot(data: Array) -> void:
 	if data.size() == 5 and data[0] is int:   # more enemies (a part of its own)
 		if main.scenery != null:
 			_apply_enemies(data)
+		return
+	if data.size() == 2 and data[0] is String:   # the drops, when there are many
+		if main.scenery != null:
+			_apply_pickups(data[1])
 		return
 	if data.size() < 5 or main.scenery == null:
 		return
@@ -317,14 +334,11 @@ func apply_snapshot(data: Array) -> void:
 	m.boss_title = st[10]
 	m.blessings_bought = st[12]
 	m._apply_daylight()
-	var s: Sanctum = m.scenery.sanctum
-	if s != null:
-		s.net_sync(st[13], st[14], st[15], st[16], st[17])
-	if st[18] and m.scenery.ledge != null and not m.scenery.ledge.unlocked:
-		m.scenery.ledge.unlock()
+	m.scenery.healing.left = st[13]
 	_apply_heroes(data[1])
 	_apply_enemies(data[2])
-	_apply_pickups(data[3])
+	if data[3] != null:
+		_apply_pickups(data[3])
 	_apply_pouches(data[4])
 	var boss_id: int = st[11]
 	m.boss = _enemies.get(boss_id) if boss_id != 0 else null
@@ -452,7 +466,7 @@ func _apply_enemies(a: Array) -> void:
 func _apply_pickups(a: Array) -> void:
 	var ids: PackedInt32Array = a[0]
 	var kinds: PackedStringArray = a[1]
-	var pos: PackedVector3Array = a[2]
+	var pos: PackedByteArray = a[2]
 	var seen := {}
 	for i in ids.size():
 		var id := ids[i]
@@ -464,9 +478,9 @@ func _apply_pickups(a: Array) -> void:
 			d.net_puppet = true
 			d.net_id = id
 			main.add_child(d)
-			d.global_position = pos[i]
+			d.global_position = _get_pos(pos, i * 6)
 			_pickups[id] = d
-		d.net_pos = pos[i]
+		d.net_pos = _get_pos(pos, i * 6)
 	for id in _pickups.keys():
 		if not seen.has(id):
 			var d = _pickups[id]
@@ -508,6 +522,7 @@ func on_event(kind: String, a: Array) -> void:
 		"names":
 			_names = a[0]
 		"omens":   # main.gd OMENS (hero speed, stamina and the dark apply here)
+			m.omens_wait = a[1]
 			m.set_omens(a[0])
 		"rounds":
 			m.rounds.on_net(a[0], a[1])
@@ -599,15 +614,19 @@ func on_event(kind: String, a: Array) -> void:
 				m._queue_menu(a[0])
 		"warp":
 			m.player.place_at(a[0])
+			m.player.net_warps = a[1]
 		"shake":
 			m.player.add_trauma(a[0])
 		"frost":
 			m.player.frost(a[0])
 		"weather":
 			m.scenery.weather.set_current(a[0])
-		"ledge":
-			if m.scenery.ledge != null and not m.scenery.ledge.unlocked:
-				m.scenery.ledge.unlock()
+		"event":   # rising rot, rockfall (round_events.gd)
+			m.round_ev.on_net(a[0], a[1])
+		"job":   # a ledge's job (ledge_jobs.gd)
+			m.scenery.ledge.jobs.on_net(a[0], a[1])
+		"finds":   # ore and blooms (map_finds.gd)
+			m.scenery.finds.on_net(a[0])
 		"over":
 			if not m.game_over:
 				m._on_died()

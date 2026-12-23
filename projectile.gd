@@ -149,8 +149,7 @@ static func _trail(col: Color, amount: int, life: float, grav: float) -> CPUPart
 	tr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return tr
 
-# Walls, pillars, rocks and cover (physics layer 1) stop every shot. The player and the
-# sanctum gate bars are left out of the check.
+# Walls, pillars, rocks and cover (physics layer 1) stop every shot. The heroes are left out of the check.
 static var _ray: PhysicsRayQueryParameters3D
 static var _ray_frame: int = -1
 
@@ -162,8 +161,6 @@ func _blocked(from: Vector3, to: Vector3) -> bool:
 	if frame != _ray_frame:   # refresh the skip list once per frame
 		_ray_frame = frame
 		var ex: Array[RID] = Player.hero_rids(get_tree()).duplicate()   # every hero (hostile shots hit them below)
-		if Sanctum.current != null and is_instance_valid(Sanctum.current) and Sanctum.current.gate_body != null:
-			ex.append(Sanctum.current.gate_body.get_rid())
 		_ray.exclude = ex
 	_ray.from = from
 	_ray.to = to
@@ -228,7 +225,7 @@ func _physics_process(delta: float) -> void:
 		_enemies = get_tree().get_nodes_in_group("enemies")
 	var here := global_position
 	for e in _enemies:
-		if not is_instance_valid(e) or e.dead or e.burrowed:   # killed earlier this frame, or under the ground: shots pass over
+		if not is_instance_valid(e) or e.dead or e.burrowed or e.sunk:   # killed earlier this frame, or under the ground: shots pass over
 			continue
 		if here.distance_squared_to(e.global_position + Vector3(0, e.center_y, 0)) < e.hit_r * e.hit_r:
 			var id: int = e.get_instance_id()

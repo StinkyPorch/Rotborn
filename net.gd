@@ -269,6 +269,23 @@ func _be_patient(id: int) -> void:
 	var link := peer.get_peer(id) if peer != null else null
 	if link != null:
 		link.set_timeout(32, PATIENCE_MIN, PATIENCE_MAX)   # (32: ENet's own number of tries)
+		_measure(id, true)
+
+## Building the map freezes a game for seconds. Measured across that, the line looked seconds slow, and a
+## lost message was only sent again after that long: the omens or the rot came up to 9 s late. So measure
+## often, but never while either side is loading (2026-12-23).
+func _measure(id: int, on: bool) -> void:
+	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	var link := peer.get_peer(id) if peer != null else null
+	if link != null:
+		link.ping_interval(20 if on else 60000)
+
+## The run is over: everyone loads the next one soon (main.gd)
+func rest() -> void:
+	for id in ready_peers:
+		_measure(id, false)
+	if is_client():
+		_measure(1, false)
 
 func _on_peer_disconnected(id: int) -> void:
 	if is_host():
@@ -381,6 +398,9 @@ func _hello(pname: String, hero: String, version: String) -> void:
 	if version != mine and version != "dev" and mine != "dev":   # ("dev": run from the editor, which may be testing with a release)
 		_turn_away(id, "The host has version %s of the game and you have %s. You both need the same one." % [mine, version])
 		return
+	var w = _world()
+	if w != null and not in_lobby:   # back after a crash or a dead line: the old connection still had the seat ("That game is full")
+		w._free_ghost(id, hero, pname.strip_edges().left(16))
 	if not _seated.has(id) and _seated.size() >= MAX_PLAYERS - 1:
 		_turn_away(id, "That game is full (%d players)." % MAX_PLAYERS)
 		return
@@ -448,6 +468,7 @@ func send_welcome(id: int) -> void:
 	if s == null or not s.has_method("net_welcome_data"):
 		return
 	ready_peers.erase(id)
+	_measure(id, false)
 	_welcome.rpc_id(id, s.net_welcome_data(id))
 
 @rpc("authority", "call_remote", "reliable")
@@ -456,6 +477,10 @@ func _welcome(data: Dictionary) -> void:
 	_answer_t = 0.0
 	in_lobby = false   # (the host pressed Start, or the run had already begun)
 	lobby.clear()
+	_measure(1, false)
+	await get_tree().create_timer(0.3).timeout   # (our answers get out before the freeze)
+	if not is_client():
+		return
 	Engine.set_meta("skip_title", true)
 	get_tree().paused = false
 	Engine.time_scale = 1.0
@@ -463,6 +488,7 @@ func _welcome(data: Dictionary) -> void:
 
 ## Joined player: the map is built and our hero exists; ask the host for a hero of our own there
 func client_loaded(hero_id: String, meta_levels: Dictionary, pname: String) -> void:
+	_measure(1, true)
 	_client_ready.rpc_id(1, hero_id, meta_levels, pname)
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -470,6 +496,7 @@ func _client_ready(hero_id: String, meta_levels: Dictionary, pname: String) -> v
 	var id := multiplayer.get_remote_sender_id()
 	var w = _world()
 	if is_host() and w != null and _seated.has(id) and not ready_peers.has(id):   # (once per welcome)
+		_measure(id, true)
 		ready_peers[id] = true   # (first, so messages about their new hero reach them)
 		w.add_remote_hero(id, hero_id, meta_levels, pname.strip_edges().left(16))
 

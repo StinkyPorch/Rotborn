@@ -15,26 +15,17 @@ Every color, name and enemy word lives in dungeon_theme.gd, so the look can be t
 
 Controls: WASD move, arrow keys or mouse move the camera, Space jump (double jump), hold Tab for the team board,
 Shift and Ctrl (or C) the hero's two moves, M toggles music, F toggles heavy effects,
-E uses the altar or the sealed room's door, Esc frees the mouse, click recaptures it. Shots fire automatically.
+E uses the altar, Esc frees the mouse, click recaptures it. Shots fire automatically.
 
 ## Spending coins
 Coins drop from every kill (1 to 2 each, 10 from a boss, 10 from a treasure chest).
 Press E to use them:
 
-- Sealed room. The old building to the west is now a room with a rune-sealed door
-  (Sealed Sanctum / Buried Temple / Smelter Vault). Unseal it once per run for 40 coins.
-  Inside, a ward heals you 2 health per second. Enemies follow you in through the door.
-  While you're inside, the walls drop to waist height so the camera can see you.
-- Gate. Stand by the room's door and press E to drop the gate for 5 coins. Enemies can't get in;
-  they claw at the bars until it breaks (100 health, +15 per round; enemies do a quarter of
-  their normal damage to it). Your shots fly through the
-  bars. E again raises it for free. Boss shots still go through walls, and the boss is too big
-  for the door but can still reach you if you stand next to it.
 - Altar shop at the centerpiece: healing draught (10 coins, heal 40), rush vial (8 coins),
   blessing (25 coins, +15 each time, pick 1 of 3 upgrades).
 - Upgrade rerolls still cost 3.
 
-All prices are guesses and live at the top of sanctum.gd (room, gate, ward) and main.gd (shop).
+All prices are guesses and live at the top of main.gd (shop).
 
 Rounds: every 5th round is a hound round (fast, fragile, drops a treasure chest: full heal + free upgrade).
 Every 10th round is a boss (drops a relic: pick 1 of 3 mega upgrades).
@@ -47,7 +38,7 @@ Files:
 - enemy.gd          grunt, hound and boss behavior, drops and models per look
 - projectile.gd     player shots and boss shots
 - pickup.gd         xp, coins, potion, rush vial, treasure chest, relic
-- sanctum.gd        the coin-locked room: walls, seal, gate, ward, and enemy paths through its door
+- ledge.gd          ledges, mushroom caps, springs and vines (see "High and low" at the end)
 - scenery.gd        the map: lighting, fog, floor, walls, centerpiece, pillars, cover
 - fx.gd             particle bursts, damage numbers, hit-stop
 - shaders/          floor.gdshader (procedural floor for each look), vignette.gdshader
@@ -61,12 +52,11 @@ If it runs slowly, press F in game, or turn off FANCY_FX / FLOOR_SHADER at the t
 
 ## Merged build (2026-12-14)
 This copy combines the three feature copies: title/pause/settings menus (menus.gd, settings.gd),
-high scores (scores.gd) and the coin uses (sanctum.gd, altar shop). The title screen shows the best run.
+high scores (scores.gd) and the coin uses (altar shop). The title screen shows the best run.
 
 ## Performance changes (gameplay untouched)
 - Static scenery is merged at load into a few meshes per 25 m square (Gfx.bake): about 500-580 separate
-  mesh draws become 120-160, and each shadow cascade saves the same again. The sanctum is not merged
-  because its walls and roof move.
+  mesh draws become 120-160, and each shadow cascade saves the same again.
 - Each enemy's 12-22 parts are merged into one cached mesh with 3-5 surfaces per look and kind.
 - Shots, xp orbs, coins and hit sparks share meshes instead of building new ones each time.
   Hit-spark particle nodes are reused. Shots, xp orbs, coins and sparks no longer cast shadows.
@@ -77,9 +67,8 @@ high scores (scores.gd) and the coin uses (sanctum.gd, altar shop). The title sc
 
 ## Priority-list additions (2026-12-14)
 - Default look is now Fungal Caverns (dungeon_theme.gd DEFAULT = 1).
-- Coin markers (coin_marker.gd): a glowing floor ring and floating price tag at the altar shop and the
-  sanctum door. Gold and pulsing = you can afford it, grey with "need N more" = not yet. The door tag
-  switches from "Unseal" to "Drop the gate" once you're inside.
+- Coin markers (coin_marker.gd): a glowing floor ring and floating price tag at the altar shop.
+  Gold and pulsing = you can afford it, grey with "need N more" = not yet.
 - Player model in Fungal Caverns: KayKit Adventurers "Rogue_Hooded" (CC0, models/kaykit/) holding the
   1-handed crossbow, with Idle / Running / Jump / Dodge (slide) / Shoot / Death animations. Other looks keep
   the block figures. If the model file is missing the block figure is used.
@@ -97,7 +86,7 @@ high scores (scores.gd) and the coin uses (sanctum.gd, altar shop). The title sc
 ## Overhaul (2026-12-15)
 Done in five phases; a copy of the build after each phase is in dungeon-reskin/overhaul/.
 
-1. Fixes. Price tags (altar, sealed room) now draw on top of models, so the mushroom cap can't hide
+1. Fixes. Price tags (altar) now draw on top of models, so the mushroom cap can't hide
    them. The floor "puddles" were squashed spheres that stuck up through pillars and swallowed
    your feet; they are now Decals that paint only the floor. The shiny blue circles came from those
    spheres' bent normals, the mirror-smooth pool and a glowing disc that touched the edge of the big
@@ -133,14 +122,12 @@ Ultimate Monsters, Animated Animals and Stylized Nature MegaKit. License notes a
 
 ## Polish pass (2026-12-16)
 - Visibility: enemies get an orange outline (bosses red), the hero a cyan one (shaders/outline.gdshader, used as material_overlay). Toggle in Settings ("Outlines on enemies and hero"). Headlamp is twice as bright and wider, plus a soft light around the hero.
-- No hitting through walls: shots stop on anything solid (projectile.gd raycast, layer 1). Auto-aim and melee ignore enemies you can't see (player._can_see). Shots still pass between the sanctum gate bars. Spitters only stop to shoot when they can see you.
+- No hitting through walls: shots stop on anything solid (projectile.gd raycast, layer 1). Auto-aim and melee ignore enemies you can't see (player._can_see). Spitters only stop to shoot when they can see you.
 - Collision added to the cavern wall bulges, the big boulders at the walls and the crystal clusters there.
 - Enemy pathing: when blocked they slide along the obstacle, and if they barely moved for 0.6 s they switch sides and detour, backing off first when really wedged (enemy._check_stuck).
 - Icy pool: shaders/ice.gdshader. On it you get about 1/11 of the normal grip and slides last twice as long (player.ICE_ACCEL, Scenery.ice).
 - Title screen: slow orbiting camera around your hero, menu on the left over a dark gradient, letterbox bars, drifting spores, breathing logo glow, fade-in.
 - Music: 5 CC0 tracks from OpenGameArt in music/ (credits in music/CREDITS.txt). Title track, a 3-track playlist during runs, a boss track. Crossfades between them (sfx.gd set_mood).
-- (Replaced 2026-12-17 by the upper ring, see below.) Upper level (ledge.gd): a raised shelf in the north-east, 3.6 m high (too high to double jump), with a ramp. Pay 40 coins with E at the foot of the ramp, or it opens free at 150 kills. Standing on top gives +20% damage. Enemies go round to the ramp to reach you; flyers just fly up.
-- Boss rounds (Cam's call, 2026-12-16): the sanctum shuts while the boss lives. It raises the gate, puts you outside the door, stops the healing ward and blocks the door, then reopens free when the boss dies (Sanctum.lock_for_boss). Unseal price stays 40.
 
 ## Roadmap batch (2026-12-17)
 - Bigger crowds (merged from prototypes/crowd): enemies no longer collide with each other in the physics engine; a shared grid pushes them apart instead (enemy._separation). Alive cap 30 -> 80 (main.CROWD_CAP), growing 2 per round. 300 enemies went from about 46 ms to 13 ms a frame in the prototype test.
@@ -168,12 +155,6 @@ Ultimate Monsters, Animated Animals and Stylized Nature MegaKit. License notes a
   caps the frame rate at the monitor's refresh rate; 30-360 Hz or No limit can be picked. A saved FPS
   limit carries over. (Godot can't switch the monitor's own refresh rate; that's the OS display settings.)
 - Settings > Controls: Mouse sensitivity slider, 0.1x to 3x (1x = the old speed, 0.003 rad per pixel).
-- Upper ring: the glowing veils are gone. Each ramp top is blocked by a heap of rubble (boulders,
-  two crossed planks, a few glowing mushrooms) that crumbles when the ring opens (Ledge._build_barricade).
-  You pay on the flat landing at the ramp top, right in front of it, not at the ramp foot
-  (Ledge.gate_of / near_gate). A low rock wall (1.2 m, Ledge.build_rim) runs along the ring's whole
-  inner edge with gaps at the ramp tops and the bridge-tree branches. Only the player collides with
-  it (physics layer 4): enemies still drop off to chase you, and you can hop over it once the ring is open.
 - Known asset problem (not fixed): the Meshy fungal miner and fungal giant models have holes all
   over them; the floor shows through. It's in the .glb files themselves (the reduction from
   1.8M / 6M triangles tore the mesh), not in the rig or the outline. The orange specks still
@@ -222,17 +203,16 @@ straight in, and `-- --host` on the command line still skips the lobby.
   top of a mountain rock, a hill's mushroom or a crystal outcrop and stand hidden inside it (on
   a caverns mountain the box stopped 4.4 m below the rock's top). Now you land on the surface.
   Covers mountains, the tunnel mound, boulders and crystal outcrops, hill tops, and the rocks
-  and crystals on the ring wall. Rocks and crystals get a simplified wrap (cheap); mushrooms
+  and crystals at the walls. Rocks and crystals get a simplified wrap (cheap); mushrooms
   get an exact copy of their surface, so you can stand on a cap and still walk under it. Wall
   fungus shelves stay walk-through so they can't be climbed like a ladder. The old shapes stay.
   Pebbles, small mushrooms and shards (under 0.7 m) stay walk-through.
 - Emily's slide key is a normal slide now (and the air dash in mid air), like the other heroes,
   instead of Blink. `_blink()` is still in player.gd, unused.
-## Ring, hills and Emily (2026-12-17)
-- Upper ring (ledge.gd, rewritten): a 6.5 m high walkway all the way round the map, 14 m deep, so it's close to the ground floor in area. Four ramps, one per side. Pay 40 coins at any ramp foot (E / X), or it opens free at 150 kills. Until then a glowing veil blocks the ramp tops and an invisible rail stops jumps off the edge. Up there you get +20% damage and can look down on the floor, or jump off.
+## Hills and Emily (2026-12-17)
 - Fall damage (player.gd): drops over 6 m hurt, 2 hp per metre past that, at most 40% of max health (2026-12-20; was 4 m / 3 hp). A double jump or air dash in mid air breaks the fall (the drop restarts from there), and pressing slide just before landing rolls: 30% damage up to 0.4 s early, none within 0.15 s before or 0.12 s after landing.
 - Stamina (player.gd, 2026-12-20): 100, jump 8, double jump 12, slide / air dash 16, back at 45/s after 0.5 s. Thin gold bar under the health bar while it isn't full; it flashes red when a move is refused.
-- Wall exploit: the outer walls are now solid 80 m blocks with nothing to climb in front of them. The boulders and crystals that used to sit against the wall are up on the ring, against the outer wall. Player position is also hard-clamped inside the map, with a reset if you ever fall under it.
+- Wall exploit: the outer walls are now solid 80 m blocks with nothing to climb in front of them. Player position is also hard-clamped inside the map, with a reset if you ever fall under it.
 - New wall look: the ground floor is ringed by a broken rock cliff (random columns of different widths and depths) with moss, shelf fungus and crystals growing out of it.
 - Hills: 6 low mounds with a mushroom, crystal spire or rocks on top. Enemies walk over them.
 - Floor clutter: the little colored boxes are gone.
@@ -262,9 +242,6 @@ Online co-op: host only (joined players get a "host only" note). Adding bots and
 restarting into a test run are offline only, since they'd put joined players out of step.
 
 Update 2026-12-20 (later):
-- Ramps: a player standing on a ramp (or its top landing, where you pay to open the ring) no
-  longer makes enemies pile up at the cliff's foot: they go to that ramp's foot and climb it,
-  or walk round the ring to its landing (ledge.gd `_ramp_of`, `_to_ramp`).
 - Stamina is a bit less generous: jump 10, double jump 15, dash/slide 22, refills at 32 a second
   after 0.8 s (player.gd).
 - Bigger rounds: 4 + 2 enemies a round (was 3 + 1.5), more alive at once and a shorter spawn gap.
@@ -291,7 +268,7 @@ Update 2026-12-20 (later):
   aside as .broken and the backup used.
 - Shader patterns use a whole-number hash (floor.gdshader hash21): the old one cut stones in half.
 - Bosses and brutes have their own, roomier copy of the path grid (nav_grid.gd).
-- Extra features (prototypes.gd, all on, co-op too; the slow motion and the boss camera are solo only): Rot Hearts, Cursed shrine, Evolutions, boss entrance, last-kill slow motion, Deep glow lighting. F1 panel > Extra features, or -- --proto=heart,look1 for just those (--proto=none for none).
+- Extra features (prototypes.gd, all on, co-op too; the slow motion is solo only): Rot Hearts, Cursed shrine, Evolutions, boss entrance, last-kill slow motion, Deep glow lighting. F1 panel > Extra features, or -- --proto=heart,look1 for just those (--proto=none for none).
 - Arrows pierce 1 enemy and knives 2 from the start; Bloom and Starfall grow with half your damage; ability cooldown cuts stop at 60%.
 - 60% of spawns come in ahead of a running hero (main.SPAWN_AHEAD).
 - Quitting a run asks first and pays its spores and coins (main.quit_payout). Co-op: rejoin with the same name and hero to get your level, upgrades and coins back (net_world.gd _kept).
@@ -302,6 +279,8 @@ Update 2026-12-20 (later):
 - rounds_extra.gd (main.rounds): swarms (a horn, a banner that says from where, then 20 to 90 small ones; every 4th round is a swarm round), the rules of the omens, warning circles (`zone`) and floor rings you jump over (`wave`) that any attack can use, enemies running down whoever revives a teammate.
 - The map never changes during a run: you stay on the one you started on.
 - mini_moves.gd: 8 mini bosses (5 new: Bramble King, Bilemother, Deep Maw, Pale Prophet, Dusk Moth), and what bosses do with more heroes: a volley at each hero, more helpers, extra patterns, anger when the fight drags. Health per team size: main.gd BOSS_TEAM_HP / MINI_TEAM_HP.
+- Everything that makes a round different is announced on one card with a countdown and only then begins (round_warn.gd, main.warn: `coming`, `next`), then stays listed under the minimap.
+- Boss entrance (boss_intro.gd, main.entrance): the host stops the game on every screen, the camera goes to the boss, and all go on together. One a round; jump skips it when everyone has pressed.
 - Omens stack (main.gd OMENS, STACK_FROM) and are listed under the minimap; the Cursed shrine puts curses in the same list. Rot Hearts fight back and grow back when nobody holds the circle.
 - Whatever comes on top of the round's count (swarm packs, helpers, heart guards, the risen, extra mini bosses) has `pays = false`: no loot, no experience. The ones a swarm round counts pay like any others (main.gd _set_loot).
 - Enemies in snapshots are 17 bytes each, in parts that fit a packet (net_world.gd _pack_enemies); in crowds of 60+ the far ones think every 2nd or 3rd tick (enemy.gd _glide).
@@ -316,12 +295,12 @@ Update 2026-12-20 (later):
 - Shift (B) and Ctrl or C (RB) are two different moves per hero (they replaced the slide and the air dash): names, texts and cooldowns in heroes.gd ROSTER, the rest in hero_moves.gd, list in HEROES.md. Real cooldowns (5-8 s and 9-12 s, Fleet foot at most -35%), no stamina; Q, Shift and Ctrl have the same kind of HUD slot (ability_slot.gd: icon, countdown, flash when ready, shake when pressed too early). The hero's own screen moves it; damage, shoves and "can't be hurt" run on the host.
 - Emily's arm points her wand at the target (arm_aim.gd) and her bolts, Starfall and Moon ward leave from its tip, on every screen. The first bolt waits about a tenth of a second for the arm.
 
-## Map models: altar tower and sealed room (2026-12-22)
+## Map models: altar tower and tunnels (2026-12-22)
 `map_kit.gd` puts Blender models (`models/altar`) over the shapes the map code makes. The old boxes and cylinders are still built first: they set the collision and use the shared random numbers, so co-op maps stay the same. A missing model leaves the old shape. To change a model edit `tools/blender/b_altar.py` and run `blender -b -P tools/blender/b_altar.py`, then import. Keep LODs off in the `.import` file (merging would shave the bevels off).
-- `tools/blender/b_tunnel.py` makes `models/tunnel/Tunnel.glb` (2026-12-22): pit props, rubble, stalactites and roots in the tunnels, and the shrine, columns, candle niches and jars in the sealed room. No collision, placed by a hash of the cell, never the map dice.
+- `tools/blender/b_tunnel.py` makes `models/tunnel/Tunnel.glb` (2026-12-22): pit props, rubble, stalactites and roots in the tunnels. No collision, placed by a hash of the cell, never the map dice.
 
 ## Enemies (2026-12-22)
-- Every ground enemy, bosses too, climbs to a hero standing on something (climb.gd): up the wall, over the lip, or a leap when there is nothing to climb, and slides down after you. They also go over things when the way round is much longer. Never into the sanctum room.
+- Every ground enemy, bosses too, climbs to a hero standing on something (climb.gd): up the wall, over the lip, or a leap when there is nothing to climb, and slides down after you. They also go over things when the way round is much longer.
 - Ranged kinds (enemy_ranged.gd; first round, share and most at once: main.gd RANGED): thorn marksman, spore mortar, spore dervish, spit moth. Shamans throw a slow homing curse and put a rot circle under you.
 - Modifiers show as a glow on the body (enemy.gd AFFIXES, shaders/mod_glow.gdshader) and any enemy can carry one from round 4 (main.gd MOD_*): fast, shielded, volatile, regenerating, vampiric, splitting, frost. Elites start at round 9 and always have one.
 
@@ -333,6 +312,8 @@ Update 2026-12-20 (later):
 - Four areas (cavern_regions.gd and cavern_regions.gdshaderinc, keep both alike): Old Ruins, Ember Grove, Crystal Garden,
   Glow Marsh, each with its colours and a landmark high on its wall. Looks only.
 - Tinted fungi and crystals share one material once merged (Gfx.pack_info: the tint sits in UV2).
+- Ledges, caps, springs, vines, puff caps, job marks, ore, vents and the healing pool: `tools/blender/cavern_ring.py` makes `ring.glb`, `ring_models.gd` puts them in (called from `ring_looks.gd`). The caps' tops lie on their collision.
+- `rock_skin.gd` draws one soft face over all the cliff pieces round the map; their collision is unchanged.
 - Missing files fall back to the old shapes.
 
 ## Look of the small things (2026-12-22)
@@ -341,3 +322,8 @@ Drops, shots, orbiting blades and orbs, the Rot Heart, the cursed shrine, the ra
 ## Balance (2026-12-22)
 
 Damage and attack speed upgrades add up instead of multiplying (`player.gd` `add_damage`, `add_rate`), with limits on attack speed, crit, damage reduction, speed and healing from fighting (`RATE_MAX`, `CRIT_MAX`, `TAKEN_MIN`, `SPEED_MAX`, `LEECH_RATE`). Enemy numbers for 1 to 4 heroes are the `TEAM_*`, `BOSS_TEAM_HP` and `MINI_TEAM_HP` tables in `main.gd`; difficulty is one smooth climb per round (`_difficulty`). Loot and experience are paid per round and hero, not per enemy (`_set_loot`). Numbers pass of 2026-12-23: bosses and enemies hit softer, bosses take about 1 to 1.5 minutes, every hero gets 20% health back when a round is cleared (`REST_HEAL`), and Shift and Ctrl also come back slowly under Hollow lungs. The test harness is in `tools/balance`: `many.sh` plays whole runs with bots, `upg.sh` measures every upgrade; both take the project folder as their first argument. Set GODOT and ROTBORN_TMP first. GOON=1 goes on after a wipe (to see late rounds), CURSE=0.5 takes half the cursed shrines, HURT=1 with godot -d lists what hurt the heroes, and a file `balance/stop` in ROTBORN_TMP ends all runs.
+
+## High and low (2026-12-23)
+- `ledge.gd`: one ledge a side, 13 m up. Ways up: mushroom steps in each corner, a spring under each ledge; a vine leads back down. `ledge_jobs.gd`: a job with a reward on each. `area_rules.gd`: what the ground does in each of the four areas. `map_finds.gd`: puff caps, ore, blooms. Looks: `ring_looks.gd`.
+- `round_events.gd`: rising rot (go up) and rockfall (go down), in turn: round 7, then the next ordinary round five or more later. Warning on the shared card (14 s and 17 s). F7 in a testing build starts one. `--seed=N` gives the same map every time.
+- `healing_pool.gd`: in the Glow Marsh, 3 health a second for everyone in it, from a store of 50 + 3 a round for each hero that refills every round. It replaced the sealed room and its ward.

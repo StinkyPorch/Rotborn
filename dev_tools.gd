@@ -157,6 +157,9 @@ func _input(event: InputEvent) -> void:
 			close()
 		else:
 			open(main.menus != null and main.menus.on_title)
+	elif k == KEY_F7 and not Net.is_client() and not main.game_over:   # next round event, right now
+		get_viewport().set_input_as_handled()
+		main.round_ev.cycle()
 	elif _open and k == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
 		close()
@@ -214,7 +217,6 @@ func jump_to_round(n: int) -> void:
 	_clear_enemies()
 	main.to_spawn = 0
 	main.round_active = false
-	main.scenery.sanctum.lock_for_boss(false)
 	Sfx.set_mood("run")
 	main.round_num = n - 1
 	main.intermission = 2.0

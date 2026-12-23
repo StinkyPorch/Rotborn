@@ -10,9 +10,7 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - Do the generated sounds fit? Any that are too loud, harsh or annoying when repeated (shoot, hit, xp)?
 - Does the music loop without an obvious seam?
 
-## Coins (main.gd and sanctum.gd)
-- Round you could first afford to unseal the room (UNSEAL_COST 40). Too early or too late?
-- Did you ever buy the gate (GATE_COST 5)? Did it hold long enough to matter?
+## Coins (main.gd)
 - Which altar item did you buy most? Is the blessing (25, then +15 each time) worth it?
 
 ## Difficulty (main.gd and enemy.gd)
@@ -59,16 +57,13 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - Outlines: too thick or thin? Width is in enemy.gd outline_mat (0.045 enemies, 0.09 bosses, 0.06 hero).
 - Do shots stopping at pillars feel fair, or does it feel like the weapon misfires?
 - Ice: is 7.0 grip (player.ICE_ACCEL) fun or annoying? Lower = slipperier.
-- Ledge: 40 coins and 150 kills are guesses. Is +20% damage up top worth it? Does the ramp become too easy a choke point?
 - Music: I picked the tracks by name, length and a rough tempo check, without hearing them. Swap any file in music/ if one doesn't fit.
 - Title camera: does it clip through anything near spawn?
 
-## Ring, hills and Emily (2026-12-17) - nobody has seen these yet
+## Hills and Emily (2026-12-17) - nobody has seen these yet
 - Emily: is she fun? Too strong or weak next to the Delver? Numbers in heroes.gd ("emily") and player.gd (STAR_DMG, WARD_EVERY, BLINK_DIST).
 - Emily's hat: it's attached to the head bone with a computed angle. Check it sits on her head and isn't tilted or floating.
 - Delver's bow: flipped by guesswork from the code. Check it points forward when shooting.
-- Ring: is 40 coins / 150 kills still right now that it's a whole floor? Does fall damage (about 12 hp off the ring) feel fair?
-- Ring: can you see the floor well enough from up there, or does the cliff edge block the view?
 - Hills: any spot where you or enemies get stuck on the edge?
 - Shading: better, or now too dark? Ambient and saturation are in dungeon_theme.gd (caverns).
 - Prompts: is the bar under the crosshair in the way?
@@ -82,14 +77,11 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - Walls, cliffs and boulders: banded sediment rock (shaders/sediment.gdshader). Band thickness is band_h; colors are in band_color().
 - Look is a bit lighter and warmer (ambient and key light in dungeon_theme.gd caverns). Still dark enough?
 - Altar: stepped dais with broken pillars and a lantern (scenery.gd _ruin_altar). You can walk up it; the shop works from the top. Does the fallen column get in the way in a fight?
-- The Crystal Grotto is now the Buried Temple (sanctum.gd _build_temple): stone arch door, earth banked up the back and sides. Walls still squash down when you're inside.
 - Spore pouches (spore_pouch.gd): 4% drop from any enemy, bosses always drop one. Press E next to one. Odds are in TABLE: coins 36%, heal 22%, three 30 s buffs 11-12% each, free upgrade 8%. They rot after 45 s. Too rare? Too strong (double damage stacks with everything)?
 
-## Crystals, caves, bridge trees, weather and air dash (2026-12-18, later) - nobody has played these yet
+## Crystals, weather and air dash (2026-12-18, later) - nobody has played these yet
 - Crystals: new 7-8 sided shape with a faceted point, thicker, with a faint inner shimmer. Crystal spires grow from a low rock collar and a bed of shards instead of sitting on a boulder.
 - Undergrowth: small mushrooms, ferns, plants and pebbles in patches over the ground floor (scenery.gd _build_undergrowth). Thinner on Low and Medium quality. Too busy? Too sparse?
-- Caves: the free-standing caves are gone. Three grottos are cut into the cliffs under the ring each map (crystal, spring, fungus), and one mountain has a tunnel through its foot.
-- Bridge trees: two giant trees with a platform at ring height and branch bridges to the ring on both sides of their corner. They open with the ring. Fun shortcut, or too safe a spot to stand?
 - Weather: clouds under the ceiling, an aurora every night, plus one weather per day/night (mist, dripping rain, spore drift, glowfall). Shown next to the DAY/NIGHT timer. Odds are at the top of weather.gd.
 - Air dash: Shift / Ctrl / C in mid air, once per jump, about 6 m. AIR_DASH_SPEED / AIR_DASH_TIME in player.gd.
 - Map build time went from ~13 s to ~3 s (Gfx.bake no longer reads meshes back from the GPU for every merged part).
@@ -102,9 +94,7 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - Outlines: a clean rim only, no lines across the body? Check the hero while shooting and sliding, and the boss.
 - Where the hero and an enemy overlap, do both outlines still show?
 - Refresh rate: does "Match monitor" show your monitor's real Hz? Mouse sensitivity: is 0.1x-3x a wide enough range?
-- Ring rubble at the ramp tops: does it read as "blocked"? Does the crumble look right when you pay?
-- Inner ring wall: in the way when you want to jump down, or fine? Enemies pass through it when they drop off: noticeable?
-- Solo after the co-op groundwork: does everything still feel the same (enemies, pickups, sealed room, boss slow-mo)?
+- Solo after the co-op groundwork: does everything still feel the same (enemies, pickups, boss slow-mo)?
 - With `-- --bots=1`: does the bot keep up and stay out of the way? Is 1.6x enemies / 1.3x health about right for two?
 - With a bot, level up mid-fight: is 4 seconds of safety enough to read the cards? Does standing still while choosing feel fair?
 
@@ -112,7 +102,7 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - Host from the title screen, join from a second PC on the same network with the address the host's Play together screen shows. Does it connect? (Windows may ask to allow Godot through the firewall.)
 - Moving your own hero when joined: as smooth as solo? Do the host's hero and enemies glide, or jitter?
 - Joined: do your attacks show up promptly, and do hit numbers appear where you hit?
-- Joined: level-up cards while the fight goes on; pick, reroll, altar purchases, the sanctum door, spore pouches, the ring gate. Do they all work?
+- Joined: level-up cards while the fight goes on; pick, reroll, altar purchases, spore pouches. Do they all work?
 - Does the Huntress dash feel right when joined?
 - Join mid-run, leave mid-run, host quits: does everyone end up somewhere sensible?
 - Game over: does each player get their own end screen, and does the host's Play again bring everyone into the next run?
@@ -129,7 +119,6 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - Co-op only: upgrade picks no longer open the full cards (the game can't pause, so you stood still taking hits). A strip appears at the bottom; keep fighting and press 1, 2 or 3 (4 rerolls). Controller: LB moves the highlight, LT takes it. The altar shop still opens the full cards (a waiting pick keeps its three choices).
 - Co-op only: when you're down, the camera follows a teammate until the round is cleared. Space / A / click: next teammate.
 - Flying bugs: slower (base 4.8, cap 6.8, was 5.5 / 8), dive 1.5x (was 1.7x), 4 damage (was 5), 2.0 s between dives (was 1.6).
-- Ring pathing: enemies pick the ramp that gets them to you soonest, climb up the middle and step onto the ring at the landing. In a test 9 of 12 grunts reached a hero parked on the ring within 60 s (before: 0-4 in 30 s, mostly on the wrong side).
 - All heroes are unlocked (heroes.gd ALL_FREE; set it to false to bring the unlock rules back).
 
 ## Underground tunnels, pouches on touch (2026-12-20) - nobody has played these yet
@@ -158,12 +147,11 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - Enemy melee: a swing starts a little closer in (90% of reach) and lands after a short windup (0.22 s, 0.4 s for big ones) only if you're still within 115% of reach. Step or dash out to dodge. Tune with SWING_* in enemy.gd.
 - Settings are in tabs (Display, Graphics, Interface, Audio, Controls). New: HUD size (70-150%, in-game HUD only), next to the menu and text size.
 
-## Knockback, walk-in altar, temple in the cliff, landmarks (2026-12-21)
+## Knockback, walk-in altar, landmarks (2026-12-21)
 - Hero hits knock enemies back from whoever hit them: claymore, hammer and scythe hard (about 1 m, and it breaks a swing that's winding up), orbs a little, shots a nudge; bosses barely move. KNOCK_* in enemy.gd.
 - Stamina recovers a bit faster (38/s, was 32) and starts sooner (0.65 s, was 0.8).
 - Capes are gone, and so is the hero model switcher: each hero always uses their own look (heroes.gd look()).
 - The altar opens its offerings when you walk into its ring and closes them when you walk out (solo too, and the game keeps going). Put away with E inside, it stays shut until you leave; E opens it again.
-- The sealed room (Buried Temple) is built into the west cliff: the rock is cut out round it and its front is flush with the cliff face (scenery.gd _add_sanctum, TEMPLE_ALONG).
 - The corner hallways are gone (the tunnel through a mountain, the three cliff grottos). New landmarks on the floor instead: fallen giant mushrooms, ruined archways, crystal gardens and fairy rings (scenery.gd _build_points_of_interest).
 
 ## Breaks, merchant, elite affixes, more ruins (2026-12-21)
@@ -172,13 +160,11 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - Elites get an affix with a coloured ring and a name over their head: Fast, Shielded (a bubble soaks half its health), Volatile (bursts on death). They drop a little more (enemy.gd AFFIXES).
 - More ruins on the floor: colonnades, rotundas, ruined walls with a window, obelisks, beside the archways (12 landmarks a map).
 - (later) The altar is a ruined watchtower (scenery.gd _watchtower): 13 m stone tower with a beacon fire and a light beam you can see from anywhere, torches at its door, glowing stones leading to it from the start. Shop at its foot as before. Not climbable (it would be a safe perch).
-- The ring: rounded rock terraces in two rows break up the cliff faces (each step taller than a double jump), and giant fungal shelves grow out from the ring's inner edge at ring height. Once the ring is open you can walk out onto them; they count as ring (ledge.bridges). Shelves keep away from the ramps.
 
 ## Tunnel gateways and overgrowth (2026-12-21)
 - Tunnel holes: an arched stone gateway over the top of each ramp (keystone rune, hanging lantern), dressed-stone walls with capstones down both sides, sconces on the walls (tunnels.gd _gateway). The two big glowing mushrooms are gone.
-- Overgrowth: vines along the whole ring edge (some with glowing bulbs) and down the outer walls, a few down the watchtower; shelf fungus clusters up the cliffs; 5-6 walkable fungal shelves per side (was 2-3). Vines are MultiMeshes (scenery.gd _flush_vines).
+- Overgrowth: vines down the cliffs (some with glowing bulbs), a few down the watchtower; shelf fungus clusters up the cliffs. Vines are MultiMeshes (scenery.gd _flush_vines).
 - Load time: couldn't measure cleanly (another copy of the game was running, and even the previous version took 38 s to build here). Check how long a map takes to load on your PC.
-- (later) The high-ground damage bonus is gone (ledge.gd HIGH_GROUND_DMG = 1.0); the ring banner no longer mentions it.
 - (later) The watchtower is fungus-claimed: a giant glowing mushroom grows out of its top, shelf fungus spirals up it, spore veins glow in the stone, spores drift off the cap, and a soft spore-coloured beam replaces the fire. Not climbable (no high-ground bonus any more).
 
 ## Batch (2026-12-21, later)
@@ -248,5 +234,12 @@ All seven heroes and six enemies (hound, spitter, bloater, moth, grub, shaman) w
 The merchant notes further up are out of date: he now comes every 5th round with a random 4 of 10 new wares.
 - Hold Tab with friends: can you read everyone's upgrades? Is giving coins easy to find?
 - Do 4 wares every 5 rounds feel worth saving for? Which ones do you never buy?
-- Go through the tunnels under the altar, the merchant and the sealed room: nothing should open.
+- Go through the tunnels under the altar and the merchant: nothing should open.
 - Is it bright enough at night without the old night vision spores?
+
+## High and low (2026-12-23) - played by bots and two copies on one PC, not by people yet
+- Rising rot (rounds 7, 18, 29...): 14 s on the card, then the tunnels fill for 6 s, then the ground 5 s later. Enough time? Is it clear where to go?
+- Rockfall (rounds 13, 23, 34...): 17 s to get into the tunnels, then 36 s of rocks. Do the gas clouds keep it moving down there without being a nuisance?
+- The four ledge jobs (coin nest, crystal chimes, old grave, cap run): worth the climb? The slowest hero needs about 8 s of the 18 for the cap run.
+- Healing pool (west, green cross on the map): 3 health a second, 50 + 3 a round for each hero, full again every round. Too much, too little?
+- Four areas on the ground: do you notice what each one does (graves in the Old Ruins, vents in the Ember Grove, crystals that shatter, deep pools in the Marsh)?

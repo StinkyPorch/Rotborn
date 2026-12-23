@@ -7,6 +7,6 @@ for i in $(seq 1 30); do
   [ -f "$S/balance/stop" ] && break   # touch that file to stop all runs
   T=75 bash "$D/godot.sh" "$P" balance_$3_$4 --headless --fixed-fps ${FPS:-30} -s "$(cygpath -m "$D" 2>/dev/null || echo "$D")/run.gd" >> "$O.log" 2>&1
   [ -f "$STATE.done" ] && break
-  tail -5 "$O.log" | grep -q "|$TO|.*|ok|" && break
+  tail -5 "$O.log" | grep -qE "^R\|[^|]*\|$SEED\|$TEAM\|$TO\|[^|]*\|ok\|" && break
 done
 grep -aE "^(R|B|P|S)\||SCRIPT ERROR" "$O.log" | tr -d "\r" > "$O"; rm -f "$O.log"

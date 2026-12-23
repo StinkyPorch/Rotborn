@@ -13,6 +13,9 @@ const WARP_DIST := 45.0      # lost (fell off, wedged): pops back next to you
 
 var hero: Player
 var leader: Player           # the hero to stay with (yours)
+var plain := false           # only walks and jumps (tests)
+var _aim := Vector3.INF     # the cap it's jumping to, until it lands
+var _jumping := false
 var _stuck_t := 0.0
 var _wander := Vector3.ZERO
 var _wander_t := 0.0
@@ -36,12 +39,24 @@ func _physics_process(delta: float) -> void:
 		if d < close_d:
 			close_d = d
 			close = e
+	var ev = hero.get_parent().get("round_ev")   # rot or rocks send it somewhere (round_events.gd)
+	var safe: Vector3 = ev.bot_goal(hero) if ev != null else Vector3.INF
 	var down := _downed_mate(me)   # a teammate is down: go and stand on them (main.gd revives them)
 	var on_body := false
-	if down != null and (close == null or close_d > REVIVE_KITE_DIST):
+	if safe.is_finite() and me.distance_to(safe) > 3.0:
+		if hero.is_on_floor() or not _jumping or me.y < _aim.y - 3.5:
+			_aim = ev.steer(me, safe)
+			_jumping = hero.is_on_floor() and _aim.y > 0.9   # (thrown by a spring: it steers in the air)
+		var to: Vector3 = _aim - me
+		var flat := Vector2(to.x, to.z).length()
+		if to.y > 0.7 and to.y < 2.2 and flat < 8.6 and hero.is_on_floor():   # the next cap up
+			hero.want_jump = true
+		elif to.y > -0.4 and to.y < 2.2 and flat < 8.6 and flat > 1.0 and not hero.is_on_floor() and hero.velocity.y < -1.0 and hero.jumps_left > 0 and me.y > 0.5:
+			hero.want_jump = true
+		to.y = 0.0
+		want = to.normalized()
+	elif down != null and (close == null or close_d > REVIVE_KITE_DIST):
 		var goal := down.global_position
-		if Sanctum.current != null:
-			goal = Sanctum.current.waypoint(me, goal)
 		if Ledge.current != null:
 			goal = Ledge.current.waypoint(me, goal)
 		var to := goal - me
@@ -55,9 +70,7 @@ func _physics_process(delta: float) -> void:
 		want = away.normalized()
 	elif leader != null and is_instance_valid(leader) and not leader.is_dead:
 		var goal := leader.global_position
-		if Sanctum.current != null:
-			goal = Sanctum.current.waypoint(me, goal)
-		if Ledge.current != null:   # you're up on the ring (or it is): go round by a ramp
+		if Ledge.current != null:   # up on the caps or a ledge
 			goal = Ledge.current.waypoint(me, goal)
 		var to := goal - me
 		to.y = 0.0
@@ -82,9 +95,10 @@ func _physics_process(delta: float) -> void:
 			hero.want_jump = true
 	else:
 		_stuck_t = 0.0
-	if crowd >= 3 and hero.ability_cd <= 0.0:
+	if crowd >= 3 and hero.ability_cd <= 0.0 and not plain:
 		hero.want_ability = true
-	_use_moves(delta, want, close, close_d, crowd)
+	if not plain:
+		_use_moves(delta, want, close, close_d, crowd)
 
 ## The two movement moves (hero_moves.gd): Shift to get away, or into the fight for the heroes
 ## who hit up close; Ctrl to hop out of a crowd, land on one, or catch up.

@@ -3,6 +3,7 @@ extends Control
 ## so up is always the way you're looking. Shows:
 ## - you (arrow in the middle) and your teammates (dots in their hero colour)
 ## - enemies (red dots; elites orange; mini bosses and bosses big and purple)
+## - the healing pool (a green cross, grey when it's dry)
 ## - the altar (gold diamond) and the travelling merchant (coin), pinned to the rim when
 ##   they're out of range so you can always find them
 ## hud.gd builds it; main is set by hud.refresh().
@@ -77,6 +78,12 @@ func _draw() -> void:
 		draw_string(ThemeDB.fallback_font, mp + Vector2(-3.5, 4.5), "$", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.25, 0.18, 0.0))
 	for n in get_tree().get_nodes_in_group("proto_marks"):   # (prototypes.gd)
 		_mark_diamond(c + _pin(_to_map(me, n.global_position)), 6.0, n.get_meta("map_mark"))
+	var hp_pool = main.scenery.healing   # the healing pool: a cross, grey when it's dry
+	var hc: Color = hp_pool.COL if hp_pool.open() else Color(0.5, 0.55, 0.52)
+	var hp := c + _pin(_to_map(me, hp_pool.global_position))
+	draw_circle(hp, 7.5, Color(0.02, 0.08, 0.06, 0.95))
+	draw_rect(Rect2(hp - Vector2(5.5, 1.8), Vector2(11, 3.6)), hc)
+	draw_rect(Rect2(hp - Vector2(1.8, 5.5), Vector2(3.6, 11)), hc)
 	# teammates, then you on top
 	for p in Player.all_heroes(get_tree()):
 		if p == me_p or not is_instance_valid(p):

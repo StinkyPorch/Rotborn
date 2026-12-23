@@ -7,11 +7,11 @@ extends Node
 ##   heart         Rot Hearts: hold a circle somewhere on the map during a round, or the horde speeds up
 ##   shrine        Cursed shrine between rounds: stand in it to make the next round nastier, for a relic
 ##   evolve        Evolutions: two certain upgrades together unlock a new power
-##   intro         Boss entrance: letterbox, the camera turns to the boss, its name
+##   intro         Boss entrance: the game stops, the camera goes to the boss, its name (boss_intro.gd)
 ##   lastkill      The last kill of a round plays in slow motion
 ##
 ## Online the host runs all of it and tells joined players what to show ("extra" events,
-## on_net below). The slow motion and the boss camera are for playing alone only.
+## on_net below). The slow motion is for playing alone only.
 ## Loaded by path from main.gd (no class_name, like dev_tools.gd).
 
 const IDS := ["heart", "shrine", "evolve", "intro", "lastkill"]
@@ -105,15 +105,10 @@ func catch_up(id: int) -> void:
 var _tell_t := 0.0
 
 var _was_active := false
-var _boss_seen: Node = null
 func _process(delta: float) -> void:
 	if main == null or main.player == null or main.scenery == null:
 		return
 	_tick_look()
-	if main.boss != null and is_instance_valid(main.boss) and main.boss != _boss_seen:
-		_boss_seen = main.boss
-		if on("intro") and main.boss.hp >= main.boss.max_hp * 0.95 and main.round_active and not main.game_over:
-			_intro(main.boss)
 	if Net.is_client():
 		_show_heart(delta)
 		_show_shrine()
@@ -206,17 +201,22 @@ func _round_started() -> void:
 		main._set_loot()   # (more of them, the same pay in all)
 		var big: bool = main.players.size() >= 3
 		var pool: Array = main.OMENS.keys().filter(func(n): return main.OMENS[n].has("curse"))
+		if main.round_ev.special():   # (no quakes or darkness on top of rot or rocks)
+			pool = pool.filter(func(n): return main.round_ev.goes_with(n))
 		pool.shuffle()
 		var mine: Array = pool.slice(0, 1 + int(main.round_num >= CURSE_TWO_FROM) + int(big))
 		var all: Dictionary = main.omens.duplicate()
 		for n in mine:
 			all[n] = 1
 		main.set_omens(all)
+		main.announce_omens()
 		main._mini_due = maxi(main._mini_due, 2 if big or main.round_num >= CURSE_MINIS_FROM else 1)
-		Sfx.play("boss_roar", -3.0, 0.6)
-		main._banner("Round %d: CURSED\n%s. Survive it for a relic." % [main.round_num, " + ".join(mine)], 4.0)
-	if on("heart") and main.round_kind in ["normal", "swarm"] and main.round_num >= HEART_FROM and main.round_num % 2 == 0:
-		_heart_in = 6.0
+		if not main.has_rule("minis", true):
+			main.rounds.warn_mini()
+		main.warn.coming("cursed", {"name": "Cursed round", "line": "More of them, and worse. Survive it for a relic", "col": main.warn.CURSE})
+	if on("heart") and main.round_kind in ["normal", "swarm"] and not main.round_ev.special() and main.round_num >= HEART_FROM and main.round_num % 2 == 0:
+		_heart_in = main.warn.SECS
+		main.warn.coming("heart", {"name": "Rot Heart", "line": "Hold its circle, or they get faster"})
 
 func _round_cleared() -> void:
 	_heart_in = 0.0
@@ -558,7 +558,7 @@ var _cursed_next := false
 var _cursed := false
 
 func _tick_shrine(delta: float) -> void:
-	if _cursed:
+	if _cursed and not main.warn.is_coming("cursed"):
 		for e in get_tree().get_nodes_in_group("enemies"):
 			if not e.has_meta("cursed"):
 				e.set_meta("cursed", true)
@@ -575,6 +575,7 @@ func _tick_shrine(delta: float) -> void:
 	_show_shrine()
 	if _shrine_t >= SHRINE_SECS:
 		_cursed_next = true
+		main.warn.next("cursed", {"name": "Cursed round", "line": "You took the curse. Get ready for the worst", "col": main.warn.CURSE})
 		Fx.shockwave(main, _shrine.global_position + Vector3(0, 0.1, 0), 7.0, SHRINE_COL)
 		Sfx.play("howl", -4.0, 0.6)
 		_shake_all(0.35)
@@ -804,8 +805,7 @@ func _tick_hero(p, S: Dictionary, delta: float) -> void:
 					_blast(p, p.global_position, 8.0, 3.0, c)
 	S["slid"] = sliding
 
-# ---------------- Boss entrance and last kill ----------------
-const INTRO_SECS := 2.6
+# ---------------- Last kill (the boss entrance is boss_intro.gd) ----------------
 var _slow := false
 
 ## The last kill of a round: a blink of slow motion
@@ -817,101 +817,3 @@ func _slowmo() -> void:
 	get_tree().create_timer(0.55, true, false, true).timeout.connect(func():
 		_slow = false
 		Engine.time_scale = 1.0)
-
-func _intro(boss) -> void:
-	var p = main.player
-	var bars := CanvasLayer.new()
-	bars.layer = 8
-	add_child(bars)
-	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bars.add_child(root)
-	var strips: Array = []
-	for top in [true, false]:
-		var r := ColorRect.new()
-		r.color = Color(0.01, 0.015, 0.01)
-		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		r.set_anchors_preset(Control.PRESET_TOP_WIDE if top else Control.PRESET_BOTTOM_WIDE)
-		root.add_child(r)
-		strips.append(r)
-	var title := Label.new()
-	title.text = str(main.boss_title).to_upper()
-	title.add_theme_font_override("font", main.hud.bold)
-	title.add_theme_font_size_override("font_size", 64)
-	title.add_theme_color_override("font_color", Color(1.0, 0.9, 0.75))
-	title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	title.add_theme_constant_override("outline_size", 14)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	title.offset_top = -215
-	title.offset_bottom = -125
-	title.modulate.a = 0.0
-	root.add_child(title)
-	var tw := create_tween().set_parallel(true)
-	tw.tween_method(func(h: float):
-		strips[0].offset_bottom = h
-		strips[1].offset_top = -h, 0.0, 92.0, 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	tw.tween_property(title, "modulate:a", 1.0, 0.4).set_delay(0.5)
-	main.hud.show_banner("")
-	main.banner_t = 0.0
-	if main.players.size() <= 1 and not Net.online():   # alone: the camera goes and looks at it while both of you wait
-		p.invuln = maxf(p.invuln, INTRO_SECS + 1.0)
-		p.input_blocked = true
-		p.fire_cd = INTRO_SECS
-		main.hud.visible = false
-		boss.set_physics_process(false)
-		var cam := Camera3D.new()
-		main.add_child(cam)
-		cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		cam.fov = 58.0
-		var from: Transform3D = p.cam.global_transform
-		var bpos: Vector3 = boss.global_position
-		var dir: Vector3 = _open_side(bpos, ((p.global_position - bpos) * Vector3(1, 0, 1)).normalized(), boss)
-		var look_at_p: Vector3 = bpos + Vector3(0, 2.2, 0)
-		var near_pos: Vector3 = _clear_view(look_at_p, bpos + dir * 9.5 + Vector3(0, 2.6, 0), boss)
-		var to := Transform3D(Basis.IDENTITY, near_pos).looking_at(look_at_p, Vector3.UP)
-		cam.global_transform = from
-		cam.make_current()
-		if boss.visual != null:   # it turns to face you
-			boss.visual.rotation.y = atan2(dir.x, dir.z)
-		var ct := create_tween()
-		ct.tween_method(func(k: float): cam.global_transform = from.interpolate_with(to, k), 0.0, 1.0, 0.75).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
-		ct.tween_method(func(k: float): cam.global_transform = Transform3D(to.basis, to.origin.lerp(look_at_p, k)), 0.0, 0.12, INTRO_SECS - 1.35)
-		ct.tween_method(func(k: float): cam.global_transform = Transform3D(to.basis, to.origin.lerp(look_at_p, 0.12)).interpolate_with(p.cam.global_transform, k), 0.0, 1.0, 0.6).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
-		ct.tween_callback(func():
-			p.cam.make_current()
-			cam.queue_free()
-			p.input_blocked = false
-			main.hud.visible = true
-			if is_instance_valid(boss):
-				boss.set_physics_process(true))
-	var out := create_tween()
-	out.tween_interval(INTRO_SECS - 0.35)
-	out.tween_property(root, "modulate:a", 0.0, 0.35)
-	out.tween_callback(bars.queue_free)
-
-## Pull the intro camera in front of anything solid between it and the boss
-func _clear_view(from: Vector3, to: Vector3, boss) -> Vector3:
-	var q := PhysicsRayQueryParameters3D.create(from, to, 1, [boss.get_rid()])
-	var hit: Dictionary = main.get_world_3d().direct_space_state.intersect_ray(q)
-	return to if hit.is_empty() else from.lerp(hit["position"], 0.88)
-
-## The side of the boss with the most open ground, as near to the hero's side as possible, so
-## the camera doesn't end up behind a rock
-func _open_side(at: Vector3, want: Vector3, boss) -> Vector3:
-	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
-	var best := want
-	var best_score := -INF
-	for i in 12:
-		var d := want.rotated(Vector3.UP, i * TAU / 12.0)
-		var score := d.dot(want) * 2.0
-		for off in [-2.2, 0.0, 2.2]:
-			var side := d.cross(Vector3.UP) * float(off)
-			var q := PhysicsRayQueryParameters3D.create(at + side + Vector3(0, 2.0, 0), at + d * 10.5 + side * 0.6 + Vector3(0, 2.6, 0), 1, [boss.get_rid()])
-			var hit: Dictionary = space.intersect_ray(q)
-			score += 10.0 if hit.is_empty() else (hit["position"] as Vector3).distance_to(at) * 0.6
-		if score > best_score:
-			best_score = score
-			best = d
-	return best

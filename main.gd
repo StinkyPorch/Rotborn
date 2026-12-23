@@ -170,6 +170,11 @@ const DEV_TOOLS := preload("res://dev_tools.gd")   # testing panel (F1 or `) and
 var dev: Node
 const PROTOTYPES := preload("res://prototypes.gd")   # hearts, shrine, evolutions, boss entrance, lighting (F1 > Extra features)
 var proto: Node
+var round_ev: Node        # rising rot and rockfall (round_events.gd)
+const WARN := preload("res://round_warn.gd")   # what makes this round different: the card, the countdowns, the list
+var warn: Node
+const ENTRANCE := preload("res://boss_intro.gd")   # bosses' entrance, on every screen
+var entrance: Node
 const ROUNDS := preload("res://rounds_extra.gd")   # swarms, omen rules, warning circles, going for a reviver
 var rounds: Node
 const BOARD := preload("res://tab_board.gd")   # hold Tab: everyone's upgrades, kills and coins; giving coins
@@ -192,7 +197,7 @@ func _ready() -> void:
 		if id in [EnemySkins.choice("grunt"), EnemySkins.choice("boss")]:
 			MeshyRig.prewarm(id)
 	randomize()
-	map_seed = int(Net.welcome["seed"]) if joined else randi()
+	map_seed = int(Net.welcome["seed"]) if joined else (dev_seed() if dev_seed() != 0 else randi())
 	_setup_input()
 	Settings.apply_all()
 	scenery = Scenery.new()
@@ -205,7 +210,6 @@ func _ready() -> void:
 		var ids := Heroes.ids().filter(func(id): return id != player.hero_id)
 		var bot := _add_hero(false, ids[i % ids.size()] if not ids.is_empty() else "")
 		bot.global_position = Vector3(2.5 * (i + 1), 0.5, 1.5)
-	scenery.sanctum.player = player
 	scenery.weather.player = player
 	scenery.weather.roll(false)
 	set_omens({})   # (the multipliers are static: a restart starts clean)
@@ -221,9 +225,18 @@ func _ready() -> void:
 	proto = PROTOTYPES.new()
 	proto.main = self
 	add_child(proto)
+	round_ev = load("res://round_events.gd").new()
+	round_ev.main = self
+	add_child(round_ev)
 	rounds = ROUNDS.new()
 	rounds.main = self
 	add_child(rounds)
+	warn = WARN.new()
+	warn.main = self
+	add_child(warn)
+	entrance = ENTRANCE.new()
+	entrance.main = self
+	add_child(entrance)
 	wares = WARES.new()
 	wares.main = self
 	add_child(wares)
@@ -240,14 +253,20 @@ func _ready() -> void:
 		menus.show_title()
 	if Net.is_host() or joined:   # online co-op (net.gd): the part of the game that talks to the others
 		start_net()
-		if joined and Net.welcome.get("ledge", false) and scenery.ledge != null:
-			scenery.ledge.unlock()
 
 # ---- Online co-op (step 3) ----
 const NET_WORLD := preload("res://net_world.gd")
 const NavGrid := preload("res://nav_grid.gd")   # enemy pathing across the floor   # (by path: a new class_name needs the editor to register it)
 var net_world: Node        # net_world.gd while hosting or joined, else null
 var map_seed := 0          # the map's layout comes from this, so a joined player builds the same one
+
+## --seed=N: the same map every time (testing builds; 0 = random)
+static func dev_seed() -> int:
+	if OS.is_debug_build():
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--seed="):
+				return a.trim_prefix("--seed=").to_int()
+	return 0
 
 ## Build the map from the seed, then go back to real dice
 func _build_map() -> void:
@@ -286,7 +305,6 @@ func swap_local_hero(id: String) -> void:
 	player.global_position = pos
 	player.yaw = yaw
 	player.reset_physics_interpolation()
-	scenery.sanctum.player = player
 	scenery.weather.player = player
 	for mk in _markers:
 		if is_instance_valid(mk) and "player" in mk:
@@ -303,7 +321,7 @@ func lobby_hero_id() -> String:
 ## Host: what a joining player needs to build the same map
 func net_welcome_data(_id: int) -> Dictionary:
 	return {"seed": map_seed, "map_tier": map_tier,
-		"ledge": scenery.ledge != null and scenery.ledge.unlocked, "weather": scenery.weather.current,
+		"weather": scenery.weather.current,
 		"omens": omens}
 
 ## Hosting or joined: start the part of the game that talks to the other players (also from
@@ -329,8 +347,6 @@ func start_net() -> void:
 ## A hero left the run (its player disconnected)
 func remove_hero(p: Player) -> void:
 	players.erase(p)
-	if scenery.sanctum.player == p:
-		scenery.sanctum.player = player
 	p.queue_free()
 
 ## A joined player's hero on the host: moved by its player, fighting here
@@ -346,6 +362,7 @@ func _setup_input() -> void:
 	}
 	keys["pause"] = [KEY_ESCAPE]
 	keys["board"] = [KEY_TAB]
+	keys["start_now"] = []   # (Enter on the keyboard: _unhandled_input)
 	_pad_ui()
 	for action in keys:
 		if InputMap.has_action(action):
@@ -405,6 +422,7 @@ const PADS := {
 	"jump": [JOY_BUTTON_A], "slide": [JOY_BUTTON_B], "move2": [JOY_BUTTON_RIGHT_SHOULDER], "interact": [JOY_BUTTON_X],
 	"ability": [JOY_BUTTON_Y, Vector2i(JOY_AXIS_TRIGGER_RIGHT, 1)], "restart": [JOY_BUTTON_BACK],
 	"pause": [JOY_BUTTON_START],
+	"start_now": [JOY_BUTTON_RIGHT_STICK],   # hold it in
 	"board": [JOY_BUTTON_BACK],   # (hold; Back only restarts once the run is over)
 }
 
@@ -579,12 +597,7 @@ func _lead_hero() -> Player:
 	var team := Player.living(get_tree())
 	return team[0] if not team.is_empty() else player
 
-func _team_kills() -> int:
-	var n := 0
-	for p in players:
-		n += p.kills
-	return n
-
+var _start_hold := 0.0   # seconds the right stick has been held in (controller: start the next round)
 func _process(delta: float) -> void:
 	if Net.is_client():   # joined: the host runs the rounds, the clock and the drops
 		banner_t -= delta
@@ -599,7 +612,6 @@ func _process(delta: float) -> void:
 		Enemy.team_dmg = _team(TEAM_DMG)   # (heroes in the run right now: a joiner counts at once)
 		_fit_team_hp()
 		_update_day(delta)
-		_check_ledge()
 		_check_pouches()
 		_update_revives(delta)
 		banner_t -= delta
@@ -610,6 +622,9 @@ func _process(delta: float) -> void:
 			_update_round(delta)
 		else:
 			intermission -= delta
+			_start_hold = _start_hold + delta if Input.is_action_pressed("start_now") and not menus.is_open() and not menu.visible else 0.0
+			if _start_hold > 0.6 and intermission > 0.5:   # (held, so a bumped stick doesn't end the break)
+				intermission = 0.5
 			if intermission <= 0.0:
 				_start_round()
 	_update_menu_hold(delta)
@@ -662,7 +677,7 @@ func _round_count() -> int:
 		n = maxi(3, int(base * 0.3))   # only a few grunts so the boss is the main event
 	elif round_kind == "swarm":
 		n = int(base * 1.6)   # (small ones; the big packs come on top: rounds_extra.gd)
-	if round_kind != "boss" and has_rule("elites"):
+	if round_kind != "boss" and has_rule("elites", true):
 		n = int(n * 0.7)
 	return int(n * (minf(_team(TEAM_COUNT), BOSS_ADDS_TEAM) if round_kind == "boss" else _team(TEAM_COUNT)))
 
@@ -677,8 +692,7 @@ func _set_loot() -> void:
 func _start_round() -> void:
 	_merchant_leave()
 	round_num += 1
-	scenery.sanctum.round_num = round_num
-	scenery.sanctum.dmg_scale = _difficulty(false).z
+	warn.round_starts()
 	if round_num % BOSS_EVERY == 0:
 		round_kind = "boss"
 	elif round_num % HOUND_EVERY == 0:
@@ -700,10 +714,10 @@ func _start_round() -> void:
 	_mini_due = 0
 	match round_kind:
 		"hounds":
-			Sfx.play("howl")
-			_banner("Round %d: %s!\nFast but fragile. Clear them for a treasure chest." % [round_num, DungeonTheme.s("hounds")], 3.5)
-			if _mini_pending:
-				_spawn_mini()
+			warn.coming("hounds", {"name": DungeonTheme.s("hounds"), "line": "Fast but fragile. Clear them for a chest"})
+			spawn_cd = warn.SECS
+			if _mini_pending:   # (it comes with them)
+				_mini_due = _mini_count()
 		"boss":
 			Sfx.play("boss_roar")
 			for p in players:
@@ -714,16 +728,18 @@ func _start_round() -> void:
 			_banner("Round %d: %s!\nDefeat it for a relic." % [round_num, bname.to_upper()], 4.0)
 			boss = _spawn_enemy("boss2" if second else "boss")
 			Sfx.set_mood("boss")
-			if not scenery.sanctum.sealed:
-				scenery.sanctum.lock_for_boss(true)
-				_banner("Round %d: %s!\nThe %s shuts while it lives. Nowhere to hide." % [round_num, bname.to_upper(), Sanctum.room_name()], 4.0)
 		"swarm":
 			rounds.swarm_round()
+			spawn_cd = warn.SECS
 		_:
 			Sfx.play("round_start")
 			_banner("Round %d" % round_num, 2.5)
-	_roll_omens()
+	if not round_ev.special():   # (one of those is enough: no new omen on top)
+		_roll_omens()
+	announce_omens()
 	rounds.round_started()
+	if round_kind == "boss":
+		entrance.begin([boss], false)
 
 # ---- Omens (2026-12-20; many more and stacked 2026-12-22) ----
 # Things that change the fight for 1 or 2 rounds. Rolled by the host when a round starts, shown
@@ -770,11 +786,14 @@ const OMENS := {
 	"Hollow lungs": {"desc": "Stamina, abilities and moves come back slowly", "stamina": 0.4, "moves": 0.55, "run": "silence", "curse": true, "bad": true},
 	"Rotten harvest": {"desc": "The dead explode and split", "run": "burst split", "curse": true, "bad": true},
 }
-var omens := {}         # the omens running now: name -> rounds it still lasts, counting this one
+var omens := {}         # this round's omens: name -> rounds it still lasts, counting this one
+var omens_wait: Array = []   # those announced but not begun yet (round_warn.gd): no effect so far
 
 ## Is an omen running with this rule (OMENS "run")?
-func has_rule(rule: String) -> bool:
+func has_rule(rule: String, waiting := false) -> bool:   # waiting: also those that haven't begun
 	for n in omens:
+		if n in omens_wait and not waiting:
+			continue
 		if rule in str(OMENS[n].get("run", "")).split(" "):
 			return true
 	return false
@@ -802,10 +821,19 @@ func _roll_omens() -> void:
 	if fresh.is_empty():
 		return
 	set_omens(omens)
-	get_tree().create_timer(2.8, false).timeout.connect(func():
-		if not omens.is_empty() and round_active:
-			Sfx.play("howl" if fresh.any(func(n): return OMENS[n].get("bad", false)) else "powerup", -6.0, 0.7)
-			_banner("OMEN: %s\n%s." % [" + ".join(fresh).to_upper(), ". ".join(fresh.map(func(n): return OMENS[n]["desc"]))], 3.5))
+
+## Every omen of this round goes on the card; each begins when its countdown ends
+func announce_omens() -> void:
+	if Net.is_client() or omens.is_empty():
+		return
+	omens_wait = omens.keys()
+	set_omens(omens)
+	for n in omens:
+		var o: Dictionary = warn.omen_item(n)
+		o["start"] = func():
+			omens_wait.erase(n)
+			set_omens(omens)
+		warn.coming("omen:" + str(n), o)
 
 ## The omens running from now on (name -> rounds): sets the numbers everyone uses
 func set_omens(list: Dictionary) -> void:
@@ -813,9 +841,11 @@ func set_omens(list: Dictionary) -> void:
 	for n in list:
 		if OMENS.has(n) and int(list[n]) > 0:
 			omens[n] = int(list[n])
+	omens_wait = omens_wait.filter(func(n): return omens.has(n))
+	var on: Array = omens.keys().filter(func(n): return not n in omens_wait)
 	var all := func(key: String) -> float:
 		var v := 1.0
-		for n in omens:
+		for n in on:
 			v *= float(OMENS[n].get(key, 1.0))
 		return v
 	Enemy.omen_speed = all.call("e_speed")
@@ -826,10 +856,10 @@ func set_omens(list: Dictionary) -> void:
 	Player.omen_frail = all.call("frail")
 	Player.omen_moves = all.call("moves")
 	Player.omen_bond = 0.0
-	for n in omens:
+	for n in on:
 		Player.omen_bond = maxf(Player.omen_bond, float(OMENS[n].get("bond", 0.0)))
 	if Net.is_host():
-		Net.event_all("omens", [omens])
+		Net.event_all("omens", [omens, omens_wait])
 
 ## A round was cleared: every omen has one round less to go. Returns a line for the round's
 ## banner when some end (their own banner was replaced by that one before anyone could see it).
@@ -842,6 +872,7 @@ func _omen_round_done() -> String:
 		if omens[n] <= 0:
 			gone.append(str(n).to_lower())
 			omens.erase(n)
+	omens_wait = omens.keys()   # (the rest rest during the break, and are announced again)
 	set_omens(omens)
 	return "" if gone.is_empty() else "\nPassed: %s." % ", ".join(gone)
 
@@ -854,8 +885,6 @@ func _rescue_stuck(delta: float) -> void:
 	if _rescue_t < 1.0:
 		return
 	_rescue_t = 0.0
-	if scenery.sanctum.gate_down:   # they may be waiting at the gate
-		return
 	for e in get_tree().get_nodes_in_group("enemies"):
 		var h := Player.nearest_living(get_tree(), e.global_position)
 		if h == null or e.dead:
@@ -867,7 +896,7 @@ func _rescue_stuck(delta: float) -> void:
 		var away: float = info[2] + 1.0 if far > 14.0 and to_spawn <= 0 else 0.0
 		if still >= 12.0 and e.kind in ["spitter", "shaman", "sniper", "mortar", "spinner", "spitfly"] and h._can_see(e):
 			still = 0.0   # (they stand off and shoot)
-		if still >= 12.0 or away >= 40.0 or at.y < -30.0:
+		if still >= 12.0 or away >= 40.0 or at.y < -8.5:   # (fell through the world: the tunnels' floor is at -6)
 			var big: bool = e.kind == "boss" or e.kind == "boss2" or e.rank == 2
 			for attempt in 30:
 				var ang := randf() * TAU
@@ -888,12 +917,14 @@ func _rescue_stuck(delta: float) -> void:
 func _update_round(delta: float) -> void:
 	_rescue_stuck(delta)
 	var alive := get_tree().get_node_count_in_group("enemies")
+	if round_ev.grace():   # rot or rocks on their way: time to get clear first
+		return
 	var t: float = _team(TEAM_COUNT)
 	if t != _round_team:   # someone joined or left mid-round: the rest of the round follows
 		to_spawn = maxi(0, roundi(to_spawn * t / _round_team))
 		_round_team = t
 	spawn_cd -= delta
-	if _mini_due > 0 and round_kind != "boss" and rounds.t > 5.0:
+	if _mini_due > 0 and round_kind != "boss" and rounds.t > warn.SECS:
 		_spawn_mini(_mini_due)
 	if to_spawn > 0 and spawn_cd <= 0.0 and alive < _alive_cap():
 		if _spawn_enemy(rounds.swarm_kind if round_kind == "swarm" else ("hound" if round_kind == "hounds" else _pick_normal_kind()), 0, Vector3.INF, "swarm" if round_kind == "swarm" else "") != null:
@@ -906,7 +937,7 @@ func _update_round(delta: float) -> void:
 			_round_clear()
 		elif _mini_pending and boss.hp < boss.max_hp * MINI_AT_BOSS_HP:
 			_spawn_mini()
-	elif to_spawn == 0 and alive == 0 and _mini_due == 0 and not rounds.busy():
+	elif to_spawn == 0 and alive == 0 and _mini_due == 0 and not rounds.busy() and not round_ev.busy():
 		_round_clear()
 
 var _round_team := 1.0   # TEAM_COUNT when this round's count was set
@@ -937,6 +968,7 @@ func _spawn_mini(count: int = 0) -> void:
 	if count <= 0:
 		count = _mini_count()
 	var names: Array = []
+	var came: Array = []
 	var first: Enemy = null
 	for i in count:
 		var id := _next_mini()
@@ -949,10 +981,12 @@ func _spawn_mini(count: int = 0) -> void:
 		e.pays = planned and first == null
 		e.title = Enemy.Moves.MINIS[id]["name"]
 		names.append(e.title)
+		came.append(e)
 		if first == null:
 			first = e
 	if first == null:
 		return
+	warn.done("mini")
 	var who: String = " and ".join(names)
 	Sfx.play("boss_roar", -4.0, 1.3)
 	for p in players:
@@ -962,10 +996,8 @@ func _spawn_mini(count: int = 0) -> void:
 	else:
 		boss = first
 		boss_title = first.title
-		if round_kind == "hounds":
-			_banner("Round %d: %s, led by %s!\nKill it for a rich drop. Clear them all for a treasure chest." % [round_num, DungeonTheme.s("hounds"), who.to_upper()], 4.0)
-		else:
-			_banner(who.to_upper() + "!" + ("\nKill it for a rich drop." if planned and names.size() == 1 else ""), 4.0)
+		_banner(who.to_upper() + "!" + ("\nKill it for a rich drop." if planned and names.size() == 1 else ""), 3.0)
+	entrance.begin(came, true)
 
 # Mix of enemies in normal rounds (and the grunts that come with a boss)
 func _pick_normal_kind() -> String:
@@ -1023,12 +1055,13 @@ const REST_HEAL := 0.2   # share of full health back when a round is cleared
 func _round_clear() -> void:
 	round_active = false
 	Sfx.set_mood("run")
-	scenery.sanctum.lock_for_boss(false)   # the room opens again after a boss
 	intermission = BREAK_TIME
 	if _merchant_due() and not Net.is_client():
 		_spawn_merchant(3.0)
 	Sfx.play("round_clear")
 	var omen_line := _omen_round_done()
+	warn.round_over()
+	round_ev.news()
 	for p in get_tree().get_nodes_in_group("pickups"):
 		p.attracted = true   # leftover loot flies to you
 	for p in players:   # heroes who went down get back up
@@ -1048,7 +1081,7 @@ func _round_clear() -> void:
 		_spawn_pickup("chest", lead.global_position + Basis(Vector3.UP, lead.yaw) * Vector3(0, 1.2, -3.0))
 		_banner("Hound round cleared! Grab the treasure chest." + omen_line, 3.0)
 	else:
-		_banner("Round %d cleared" % round_num + omen_line, 2.0 if omen_line == "" else 3.0)
+		_banner("Round %d cleared" % round_num + omen_line, 2.0 if omen_line == "" else 4.0)
 
 func _spawn_pickup(kind: String, pos: Vector3) -> void:
 	var p := Pickup.new()
@@ -1122,12 +1155,12 @@ const SPAWN_AHEAD := 0.6   # share of spawns that come in ahead of a hero who is
 ## rank: 0 a normal spawn (may come as an elite late on), 2 a mini boss (_spawn_mini)
 ## at: exactly here (else it finds a place); variant: Enemy.variant
 func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, variant: String = "") -> Enemy:
+	if round_ev != null and variant == "":
+		kind = round_ev.swap_kind(kind, rank)
 	var pos := at if at != Vector3.INF else Vector3.ZERO
 	var ok := at != Vector3.INF
 	var big := kind == "boss" or kind == "boss2" or rank == 2
 	var dist_min := 18.0 if big else 22.0
-	# Once the upper ring is open, about a third of the small fry come in up there
-	var on_ring: bool = not big and Ledge.current != null and Ledge.current.unlocked and randf() < 0.33
 	# ground spawns come in round one hero picked at random (round you, when you're alone)
 	var team := Player.living(get_tree())
 	var who: Player = team.pick_random() if not team.is_empty() else player
@@ -1136,14 +1169,6 @@ func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, varian
 	var run: Vector3 = Enemy.run_ahead(who)
 	var ahead: bool = not big and run != Vector3.ZERO and randf() < SPAWN_AHEAD
 	for attempt in (0 if ok else 20):   # keep trying until the spot isn't inside a pillar
-		if on_ring:
-			var side := randi() % 4
-			pos = Ledge.side_point(side, randf_range(-Scenery.ARENA + 3.0, Scenery.ARENA - 3.0),
-				randf_range(2.5, 8.0), Scenery.RING_H + 0.3)   # depth past the cliff edge: the walkway, clear of the outer-wall rock (Scenery.RING_CLEAR)
-			if _clear_of_heroes(pos, dist_min):
-				ok = true
-				break
-			continue
 		var ang := randf() * TAU
 		if ahead and attempt < 12:
 			ang = atan2(run.z, run.x) + randf_range(-0.6, 0.6)
@@ -1158,7 +1183,7 @@ func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, varian
 	if not ok and not big:
 		return null
 	if not ok:   # a boss must come: search the whole floor for room (it used to appear at the
-		# last random spot tried, which could be inside a pillar or the sealed room)
+		# last random spot tried, which could be inside a pillar)
 		for attempt in 200:
 			var p2 := Vector3(randf_range(-Scenery.FLOOR + 5.0, Scenery.FLOOR - 5.0), 0.3, randf_range(-Scenery.FLOOR + 5.0, Scenery.FLOOR - 5.0))
 			if _spot_is_clear(p2, 2.6) and _room_to_stand(p2, true) and _clear_of_heroes(p2, 12.0):
@@ -1249,7 +1274,7 @@ func _banner(text: String, secs: float) -> void:
 ## Only on this screen
 func _banner_local(text: String, secs: float) -> void:
 	if hud != null:
-		hud.show_banner(text.replace("{key}", "X" if using_pad else "E"))   # (each screen says its own button)
+		hud.show_banner(text.replace("{key}", "X" if using_pad else "E").replace("{start}", "hold the right stick in" if using_pad else "Enter"))   # (each screen says its own button)
 		_banner_on = text != ""
 	banner_t = secs
 
@@ -1314,6 +1339,7 @@ func quit_payout() -> void:
 
 func _on_died() -> void:
 	game_over = true
+	Net.rest()
 	if quick_pick:
 		quick_pick = false
 		hud.hide_quick()
@@ -1421,7 +1447,7 @@ func note_for(p: Player, text: String, secs: float = 3.0) -> void:
 		Net.event_to(p.net_peer, "banner", [text, secs])
 
 # ---------------- Upgrade menus ----------------
-# ---------------- Coin uses: altar shop and the sanctum ----------------
+# ---------------- Coin uses: the altar shop ----------------
 # Glowing rings and floating price tags so you can see where coins can be spent
 func _add_coin_markers() -> void:
 	var altar := CoinMarker.new()
@@ -1432,40 +1458,13 @@ func _add_coin_markers() -> void:
 	add_child(altar)
 	_markers.append(altar)
 	altar.global_position = Vector3(ALTAR_POS.x, 0, ALTAR_POS.z)
-	var s := scenery.sanctum
-	var door := CoinMarker.new()
-	door.player = player
-	door.ring_radius = 2.2
-	door.tag_height = Sanctum.WALL_H + 1.6
-	door.info = func():
-		if not is_instance_valid(s) or not s.is_inside_tree():
-			return ["", -1]   # (its map is being swapped for a new one)
-		if s.sealed:
-			return ["Unseal the %s (E)" % Sanctum.room_name(), Sanctum.UNSEAL_COST]
-		if s.boss_lock:
-			return ["", -1]
-		if s.player_inside() and not s.gate_down:
-			return ["Drop the %s (E)" % Sanctum.gate_name(), Sanctum.GATE_COST]
-		return ["", -1]   # open room: nothing to buy until you're inside
-	add_child(door)
-	_markers.append(door)
-	door.global_position = s.to_global(Vector3(0, 0, Sanctum.HD + 1.6))
-	var lg := scenery.ledge
-	if lg != null:
-		for i in 4:
-			var foot := CoinMarker.new()
-			foot.player = player
-			foot.ring_radius = 2.0   # on the landing at the ramp top, in front of the rubble
-			foot.info = func():
-				return ["", -1] if lg.unlocked else ["Upper ring", Ledge.UNLOCK_COST]
-			add_child(foot)
-			_markers.append(foot)
-			foot.global_position = lg.gate_of(i)
 
 # Interaction for any hero p (yours by default). A joined player's E press reaches the host
 # as a request (net_world.gd) and runs here for their hero; their altar shop opens on their
 # own screen, and only the purchases go to the host.
 func _near_altar(p: Player = null, extra: float = 0.0) -> bool:
+	if round_ev != null and round_ev.altar_drowned():
+		return false
 	var at := (p if p != null else player).global_position
 	return Vector2(at.x - ALTAR_POS.x, at.z - ALTAR_POS.z).length() < ALTAR_RANGE + extra and same_level(at, ALTAR_POS.y, extra)
 
@@ -1477,35 +1476,11 @@ func _current_prompt() -> String:
 		var need := down.revive_need()
 		return "Reviving %s: %.1f / %d s  (stay on them)\nPress {key} to revive them now  [Cost: %d]" % [
 			down.display_name(), minf(down.revive_progress, need), roundi(need), revive_cost()]
-	var s := scenery.sanctum.prompt()
-	if s != "":
-		return s
 	if _near_merchant() and pending.is_empty():
 		return "Press {key} to trade with the merchant"
 	if _near_altar() and _altar_dismissed:
 		return "Press {key} to open the altar"
-	if _near_ledge():
-		return "Press {key} to open the upper ring  [Cost: %d]\nor free at %d kills (%d/%d)" % [Ledge.UNLOCK_COST, Ledge.FREE_AT_KILLS, _team_kills(), Ledge.FREE_AT_KILLS]
 	return ""
-
-func _near_ledge(p: Player = null) -> bool:
-	var lg := scenery.ledge
-	return lg != null and not lg.unlocked and lg.near_gate((p if p != null else player).global_position)
-
-func _open_ledge(paid: bool) -> void:
-	if scenery.ledge == null or not scenery.ledge.unlock():
-		return
-	if Net.is_host():
-		Net.event_all("ledge")
-	Sfx.play("mega")
-	_banner(("The upper ring is open." if paid else "%d kills: the upper ring opens on its own." % Ledge.FREE_AT_KILLS)
-		+ "\nMind the drop.", 4.0)
-
-## Free unlock once you have enough kills (checked from _process)
-func _check_ledge() -> void:
-	var lg := scenery.ledge
-	if lg != null and not lg.unlocked and _team_kills() >= Ledge.FREE_AT_KILLS:   # the whole team's kills
-		_open_ledge(false)
 
 func _interact() -> void:
 	if _shop_strip_open():   # E again (or X) puts the altar strip away
@@ -1517,7 +1492,7 @@ func _interact() -> void:
 			_queue_menu("merchant")
 		return
 	if Net.is_client():
-		if _downed_near(player) == null and scenery.sanctum.prompt() == "" and _near_altar():
+		if _downed_near(player) == null and _near_altar():
 			_queue_menu("shop")   # the shop opens here; what you buy is sent to the host
 		else:
 			Net.request("interact")
@@ -1535,25 +1510,8 @@ func interact_for(p: Player) -> void:
 		else:
 			_sound_for(p, "hurt", -8.0, 1.5)
 		return
-	var sanctum := scenery.sanctum
-	if sanctum.prompt_for(p) != "":
-		var was_sealed := sanctum.sealed
-		if sanctum.interact_for(p):
-			if was_sealed:
-				_banner("The %s is open.\nStand inside to heal. Press {key} at the door to drop the %s." % [Sanctum.room_name(), Sanctum.gate_name()], 4.0)
-		else:
-			_sound_for(p, "hurt", -8.0, 1.5)   # can't afford it (or standing in the doorway)
-		return
-	if _near_altar(p):
-		if p.is_local:
-			_queue_menu("shop")
-		return
-	if _near_ledge(p):
-		if p.coins >= Ledge.UNLOCK_COST:
-			p.coins -= Ledge.UNLOCK_COST
-			_open_ledge(true)
-		else:
-			_sound_for(p, "hurt", -8.0, 1.5)
+	if _near_altar(p) and p.is_local:
+		_queue_menu("shop")
 
 ## A sound only hero p's player hears (yours here, or on a joined player's screen)
 func _sound_for(p: Player, sound: String, db: float = 0.0, pitch: float = 1.0) -> void:
@@ -1861,7 +1819,7 @@ func _spawn_merchant(say_in: float) -> void:
 	get_tree().create_timer(say_in, false).timeout.connect(func():
 		if merchant != null and not round_active and not game_over:
 			var news := "A travelling merchant has set up shop!\nFollow the gold beam. It leaves when the next round starts"
-			_banner_local(news + " (Enter: start now).", 4.0)
+			_banner_local(news + " ({start}: start now).", 4.0)
 			Net.event_all("banner", [news + ".", 4.0]))   # (only the host can start it early)
 
 ## The merchant's stand (2026-12-22: models made in Blender, models/merchant): a living wagon
@@ -2090,11 +2048,19 @@ func _show_quick() -> void:
 	var items: Array = []
 	for ch in choices:
 		items.append({"name": ch["name"], "desc": ch["desc"], "color": ch.get("color", col)})
-	var hint := ("LB to choose, LT to take" if using_pad else "Press 1, 2 or 3") + \
-		("      4: reroll (%d coins)" % reroll_cost(player) if player.coins >= reroll_cost(player) and not using_pad else "")
-	hud.show_quick(title, items, hint)
+	hud.show_quick(title, items, _quick_line())
 	if using_pad:
 		hud.quick_highlight(_quick_sel)
+
+## The strip's bottom line. Controller: LB goes on to "reroll" after the last card.
+func _quick_line() -> String:
+	var cost := reroll_cost(player)
+	var can: bool = player.coins >= cost
+	if not using_pad:
+		return "Press 1, 2 or 3" + ("      4: reroll (%d coins)" % cost if can else "")
+	if _quick_sel >= choices.size():
+		return "LT to reroll for %d coins, LB back to the cards" % cost
+	return "LB to choose%s, LT to take" % (" (last: reroll)" if can else "")
 
 func _quick_take(i: int) -> void:
 	if _shop_strip_open():
@@ -2120,14 +2086,22 @@ func _quick_input(event: InputEvent) -> bool:
 			_on_reroll()
 			return true
 	elif event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_LEFT_SHOULDER:
-		_quick_sel = (_quick_sel + 1) % maxi(choices.size(), 1)
+		var shop := _shop_strip_open()
+		var more := 0 if shop or player.coins < reroll_cost(player) else 1
+		_quick_sel = (_quick_sel + 1) % maxi(choices.size() + more, 1)
 		hud.quick_highlight(_quick_sel)
+		if not shop:
+			hud.set_quick_hint(_quick_line())
 		return true
 	elif event is InputEventJoypadMotion and event.axis == JOY_AXIS_TRIGGER_LEFT:
 		var down: bool = event.axis_value > 0.6
 		if down and not _lt_down:
 			_lt_down = true
-			_quick_take(_quick_sel)
+			if _quick_sel >= choices.size() and not _shop_strip_open():
+				_quick_sel = 0
+				_on_reroll()
+			else:
+				_quick_take(_quick_sel)
 			return true
 		_lt_down = down
 	return false
@@ -2221,6 +2195,7 @@ func _close_current_menu() -> void:
 			hud.hide_quick()
 		menu.hide()
 		_menu_grace = 0.0
+		player.hush = 2   # (B leaves the merchant, and it's a move too)
 		if not menus.is_open():   # (the pause menu may be open on top)
 			get_tree().paused = false
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

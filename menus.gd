@@ -114,11 +114,16 @@ func resume() -> void:
 		main.hud.focus_cards()   # (the pause menu had the keys / controller)
 		return   # an upgrade menu is still waiting, leave the game paused
 	get_tree().paused = false
+	main.player.hush = 2   # (B closes the menu, and it's a move too)
 	if not main.game_over:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
+var _left_at := {}   # screen -> the button a deeper screen was opened from (2026-12-23: B back put you on the first one again)
 func _push(screen: Control) -> void:
+	if not stack.is_empty():
+		_left_at[stack.back()] = get_viewport().gui_get_focus_owner()
 	stack.append(screen)
+	_left_at.erase(screen)
 	_show(screen)
 
 func _back() -> void:
@@ -141,7 +146,10 @@ func _show(screen: Control) -> void:
 		Net.lobby_update_me()   # (back from Heroes: tell the others the new pick)
 		_refresh_lobby()
 	screen.show()
-	if first_focus.has(screen):
+	var was = _left_at.get(screen)
+	if is_instance_valid(was) and was.is_visible_in_tree() and not (was is BaseButton and was.disabled):
+		was.grab_focus.call_deferred()
+	elif first_focus.has(screen):
 		first_focus[screen].grab_focus.call_deferred()
 
 func _hide_all() -> void:
@@ -169,9 +177,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	# ui_cancel too, and it's also a move in the game. In menus, B / Esc / Start all go back.
 	var pause: bool = event.is_action_pressed("pause")
 	if stack.is_empty():
-		if pause:
+		if pause and not main.game_over:   # (run over: Start is Play again, main.gd; it was swallowed here)
 			get_viewport().set_input_as_handled()
-			open_pause()
+			if not main.entrance.active:   # (it came up afterwards, over the fight)
+				open_pause()
 		return
 	if not (pause or event.is_action_pressed("ui_cancel")):
 		return
@@ -1024,7 +1033,7 @@ const CONTROL_GROUPS := [
 		["Team, upgrades, give coins", ["Tab"], ["Back"]],
 		["Pick upgrade", ["1", "2", "3"], ["D-pad", "A"]],
 		["Altar and co-op picks", ["1", "2", "3"], ["LB", "LT"]],
-		["Start next round now", ["Enter"], []]]],
+		["Start next round now", ["Enter"], ["Hold R stick in"]]]],
 	["Menus and other", [
 		["Pause", ["Esc"], ["Start"]],
 		["Back (in menus)", ["Esc"], ["B"]],
@@ -1173,6 +1182,10 @@ func _build_settings() -> void:
 	holder.add_child(ref)
 	_settings_extra["Controls"] = ref
 	_show_settings_tab("Display")
+	var row := tabs.get_children()   # left / right go round the tabs (right on the last one fell onto Back)
+	for i in row.size():
+		row[i].focus_neighbor_left = row[i].get_path_to(row[i - 1])
+		row[i].focus_neighbor_right = row[i].get_path_to(row[(i + 1) % row.size()])
 
 	var note := Label.new()
 	note.text = "Changes apply and save straight away."
@@ -1598,7 +1611,11 @@ func _build_coop() -> void:
 	coop_status.custom_minimum_size = Vector2(420, 0)
 	col.add_child(coop_status)
 	Net.status_changed.connect(_on_net_status)
-	_button(col, "Back", _back)
+	var back := _button(col, "Back", _back)
+	# down goes address, Join, Back (left / right move the cursor in a text box: a controller never got to Join)
+	for pair in [[coop_address, join_btn], [join_btn, back]]:
+		pair[0].focus_neighbor_bottom = pair[0].get_path_to(pair[1])
+		pair[1].focus_neighbor_top = pair[1].get_path_to(pair[0])
 	if Net.news:   # (the host left mid-run: you used to land on the title with no word why)
 		Net.news = false
 		(func():

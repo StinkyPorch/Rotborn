@@ -60,10 +60,12 @@ void fragment() {
 	u += fract(row * 0.5) * 1.0 + hash21(vec2(row, 3.0)) * 0.3;   // stagger the joints
 	vec2 cell = vec2(floor(u), row);
 	vec2 f = vec2(fract(u), fract(v));
-	float joint = 1.0 - smoothstep(0.015, 0.045, min(min(f.x, 1.0 - f.x) * block.x, min(f.y, 1.0 - f.y) * block.y));
-	float tone = 0.86 + 0.22 * hash21(cell);   // each block a slightly different shade
+	float joint = 1.0 - smoothstep(0.0, 0.085, min(min(f.x, 1.0 - f.x) * block.x, min(f.y, 1.0 - f.y) * block.y));
+	float worn = smoothstep(0.35, 0.65, fbm(vec2(wp.x + wp.z, wp.y) * 0.45 + 3.0));   // (2026-12-23: whole stretches worn smooth, joints soft)
+	joint *= 0.35 + 0.65 * worn;
+	float tone = 0.95 + 0.08 * hash21(cell);   // each block a slightly different shade
 	vec3 col = stone * mix(1.0, tone, side) * (0.55 + 0.75 * lum);
-	col *= 1.0 - joint * side * 0.6;
+	col *= 1.0 - joint * side * 0.3;
 	// weathering: darker streaks running down from the tops
 	col *= 1.0 - 0.18 * smoothstep(0.5, 0.8, vnoise(vec2(wp.x * 1.3 + wp.z * 1.3, wp.y * 0.15)));
 
@@ -72,7 +74,7 @@ void fragment() {
 	float top = smoothstep(0.6, 0.9, wn.y) * smoothstep(0.35, 0.55, n);
 	float foot = 1.0 - smoothstep(0.1, 0.6 + n * 1.4, min(abs(wp.y), abs(wp.y + 6.0)));   // from the nearest floor (the tunnels are 6 m down)
 	float patch = smoothstep(0.62, 0.75, fbm(wp.xy * 0.9 + wp.zy * 0.9 + 11.0));
-	float moss = clamp(max(max(top, foot * 0.9), max(patch, joint * side * 0.5)), 0.0, 1.0);
+	float moss = clamp(max(max(top, foot * 0.9), max(patch, joint * side * 0.25)), 0.0, 1.0);
 	col = mix(col, moss_color * (0.7 + 0.6 * lum), moss);
 
 	ALBEDO = col * COLOR.rgb;   // (vertex color: joints and flutes of the Blender ruins, white on plain shapes)

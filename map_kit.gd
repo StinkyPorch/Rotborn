@@ -1,5 +1,5 @@
 extends RefCounted
-## Blender models for the altar tower, the sealed room and the tunnels (2026-12-22).
+## Blender models for the altar tower and the tunnels (2026-12-22).
 ## Source: tools/blender/b_altar.py -> models/altar/Altar.glb and b_tunnel.py -> models/tunnel/Tunnel.glb, sets of named meshes: "altar/ward" is
 ## the mesh ward in it. The map is still laid out by the old code (its shapes decide the collision
 ## and use up the shared random numbers, which co-op needs to be the same on every screen); this

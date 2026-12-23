@@ -59,6 +59,7 @@ func revive_need() -> float:
 var max_hp: float = 100.0
 var hp: float = 100.0
 var speed: float = 8.0
+static var entrance_safe := 0.0   # nobody can be hurt for this long after a boss's entrance (boss_intro.gd)
 static var omen_speed := 1.0   # omens (main.gd OMENS): heroes' speed and damage this round
 static var omen_dmg := 1.0
 static var omen_stamina := 1.0   # times stamina coming back
@@ -260,7 +261,7 @@ func _ready() -> void:
 	add_to_group("player")
 	reset_physics_interpolation.call_deferred()   # (once it's been put in place)
 	collision_layer = HERO_LAYER   # its own layer: heroes pass through each other (co-op)
-	collision_mask = 1 | Ledge.RIM_LAYER   # the world, plus the low wall round the ring's inner edge (enemies pass it)
+	collision_mask = 1 | Ledge.RIM_LAYER   # the world, plus what only heroes bump into (tunnels.gd)
 	var shape := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.45
@@ -633,7 +634,7 @@ func _dash_move() -> void:
 	slide_time = 0.3
 	slide_dir = d.normalized()
 
-## Put the hero somewhere (the sanctum throwing everyone out, a new map). A joined player's
+## Put the hero somewhere (the rot carrying them off, a new map). A joined player's
 ## hero is moved on their screen too, since they move it.
 ## Slowed for a moment by a frost enemy's hit (enemy.gd). Movement runs on your own screen, so
 ## a joined player's game is told.
@@ -644,6 +645,7 @@ func frost(secs: float) -> void:
 	if net_puppet and Net.is_host() and net_peer > 1:
 		Net.event_to(net_peer, "frost", [secs])
 
+var net_warps := 0   # how often the host has moved this hero (its own screen says which one it has done: net_world.gd)
 func place_at(pos: Vector3) -> void:
 	global_position = pos
 	net_pos = pos
@@ -652,7 +654,8 @@ func place_at(pos: Vector3) -> void:
 	_fall_pending = 0.0
 	reset_physics_interpolation()   # (a jump, not a move: no smoothing across it)
 	if net_puppet and Net.is_host() and net_peer > 1:
-		Net.event_to(net_peer, "warp", [pos])
+		net_warps += 1
+		Net.event_to(net_peer, "warp", [pos, net_warps])
 
 ## Your own hero: fill the input fields from the keyboard, mouse and controller.
 ## (Mouse look is in _unhandled_input; arrow keys move the camera too.)
@@ -668,8 +671,13 @@ func _read_local_input(delta: float) -> void:
 	want_slide = Input.is_action_just_pressed("slide")
 	want_move2 = Input.is_action_just_pressed("move2")
 	want_ability = Input.is_action_just_pressed("ability")
+	if hush > 0:   # (that press closed a menu)
+		hush -= 1
+		_clear_wants()
 	if board_pad:   # (A, X, Y and RB work the Tab board while Back is held)
 		_clear_wants()
+
+var hush := 0   # physics ticks in which button presses don't count (menus.gd, main.gd)
 
 ## The "just pressed" flags only count for one physics frame
 func _clear_wants() -> void:
@@ -895,7 +903,7 @@ func _place_camera(delta: float) -> void:
 			want = minf(want, maxf(room, 0.8))
 	if back.y > 0.001:
 		want = minf(want, maxf((Scenery.CEILING_Y - 0.8 - from.y) / back.y, 0.8))
-	# pillars, rocks and the sanctum (world collision, layer 1)
+	# pillars and rocks (world collision, layer 1)
 	var q := PhysicsRayQueryParameters3D.create(from, from + back * (want + 0.4), 1, [get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if not hit.is_empty():
@@ -922,6 +930,8 @@ var _fall_top := 0.0
 var _roll_age := INF         # seconds since Shift or Ctrl was last pressed in the air
 var _fall_pending := 0.0     # a hard landing's damage, held ROLL_LATE s in case you roll late
 var _fall_pending_t := 0.0
+## Thrown up by a spring, a vent or the rot (ledge.gd throw): that landing doesn't hurt
+var soft_land := false
 func _fall_check(was_air: bool, delta: float) -> void:
 	_roll_age = 0.0 if (want_slide or want_move2) and was_air else _roll_age + delta
 	if _fall_pending > 0.0:   # landed hard a moment ago and didn't roll in time
@@ -936,7 +946,8 @@ func _fall_check(was_air: bool, delta: float) -> void:
 		_fall_top = maxf(_fall_top, global_position.y)
 		return
 	if was_air:
-		var drop := _fall_top - global_position.y
+		var drop := _fall_top - global_position.y if not soft_land else 0.0
+		soft_land = false
 		if drop > FALL_SAFE and not is_dead:
 			var dmg := minf((drop - FALL_SAFE) * FALL_DMG, max_hp * FALL_MAX_FRAC)
 			if _roll_age <= ROLL_PERFECT:
@@ -998,6 +1009,8 @@ func _fall_hurt(dmg: float) -> void:
 	if not sim_combat:   # a joined player's own hero: the host keeps its health
 		Net.request("fall", [dmg])
 		return
+	if entrance_safe > 0.0 or get_tree().paused:   # (a joined player's fall can arrive during a boss's entrance)
+		return
 	if hero_id == "bulwark" and ability_time > 0.0:   # Shield wall: can't be hurt, by a fall either
 		return
 	invuln = 0.0
@@ -1036,12 +1049,6 @@ func _spend_stamina(cost: float) -> bool:
 	_stamina_wait = STAMINA_DELAY
 	return true
 
-## Standing on the upper ledge hits harder (ledge.gd)
-func high_ground() -> float:
-	if Ledge.current != null and Ledge.current.on_top(global_position):
-		return Ledge.HIGH_GROUND_DMG
-	return 1.0
-
 ## On a frozen pool? Then you barely grip: slow to start, slow to stop.
 const ICE_ACCEL := 7.0
 func on_ice() -> bool:
@@ -1057,7 +1064,7 @@ func on_ice() -> bool:
 func _enemies_in(radius: float, sight: bool = true) -> Array:
 	var here := global_position
 	var list := get_tree().get_nodes_in_group("enemies").filter(
-		func(e): return not e.dead and not e.burrowed and e.global_position.distance_squared_to(here) < (radius + e.hit_r) * (radius + e.hit_r))
+		func(e): return not e.dead and not e.burrowed and not e.sunk and e.global_position.distance_squared_to(here) < (radius + e.hit_r) * (radius + e.hit_r))
 	if sight:
 		list = list.filter(func(e): return _can_see(e))
 	return list
@@ -1073,8 +1080,6 @@ func _can_see(e) -> bool:
 	if f != _sight_frame:
 		_sight_frame = f
 		var ex: Array[RID] = hero_rids(get_tree()).duplicate()   # teammates don't block your shots
-		if Sanctum.current != null and is_instance_valid(Sanctum.current) and Sanctum.current.gate_body != null:
-			ex.append(Sanctum.current.gate_body.get_rid())
 		_sight_ray.exclude = ex
 	_sight_ray.from = global_position + Vector3(0, 1.4, 0)
 	_sight_ray.to = e.global_position + Vector3(0, e.center_y, 0)
@@ -1098,7 +1103,7 @@ func _nearest(list: Array) -> Array:
 func _hit(e, amount: float) -> void:
 	var crit := randf() < crit_chance
 	e.last_hit_by = self
-	e.take_damage(amount * dmg_mult * high_ground() * hit_scale(e) * (crit_mult if crit else 1.0), crit)
+	e.take_damage(amount * dmg_mult * hit_scale(e) * (crit_mult if crit else 1.0), crit)
 	after_hit(e)
 
 ## Damage multiplier from upgrades that depend on the target (shots ask too, projectile.gd)
@@ -1236,7 +1241,7 @@ func _shoot(list: Array) -> void:
 		pr.shooter = self
 		pr.from_hand = true
 		pr.pierce = 1 + pierce_bonus   # (arrows go through one enemy from the start)
-		pr.damage = damage * dmg_mult * high_ground() * (1.0 if i < (3 if knives else 1) else EXTRA_SHOT)
+		pr.damage = damage * dmg_mult * (1.0 if i < (3 if knives else 1) else EXTRA_SHOT)
 		pr.crit_chance = crit_chance
 		pr.crit_mult = crit_mult
 		pr.look = "knife" if knives else "arrow"
@@ -1341,7 +1346,7 @@ func _cast_stars(list: Array) -> void:
 		pr.pierce = pierce_bonus
 		pr.look = "star"
 		pr.speed = 19.0
-		pr.damage = damage * dmg_mult * high_ground() * (1.0 if i == 0 else EXTRA_SHOT)
+		pr.damage = damage * dmg_mult * (1.0 if i == 0 else EXTRA_SHOT)
 		pr.crit_chance = crit_chance
 		pr.crit_mult = crit_mult
 		pr.homing = t
@@ -1435,7 +1440,7 @@ func _drop_star(at: Vector3) -> void:
 func _star_impact(at: Vector3) -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if not e.dead and e.global_position.distance_to(at) < STAR_BLAST + e.hit_r:
-			_hit(e, STAR_DMG * maxf(1.0, damage / float(hero["damage"])) * high_ground())
+			_hit(e, STAR_DMG * maxf(1.0, damage / float(hero["damage"])))
 	Fx.shockwave(get_parent(), at + Vector3(0, 0.1, 0), STAR_BLAST, _emily_color())
 	Fx.burst(get_parent(), at + Vector3(0, 0.4, 0), Color(1.0, 0.9, 0.6), 16, 6.0, 0.08)
 	add_trauma(0.12)
@@ -1590,7 +1595,7 @@ func _use_ability() -> void:
 				var a := i * TAU / 16.0
 				var pr := Projectile.new()
 				pr.shooter = self
-				pr.damage = damage * 1.5 * dmg_mult * high_ground()
+				pr.damage = damage * 1.5 * dmg_mult
 				pr.crit_chance = crit_chance
 				pr.crit_mult = crit_mult
 				pr.look = "arrow"
@@ -1733,7 +1738,7 @@ func on_kill(pos: Vector3 = Vector3.INF, pays: bool = true) -> void:
 		_blossoming = false
 
 func hurt(amount: float, from = null) -> void:
-	if is_dead or invuln > 0.0:
+	if is_dead or invuln > 0.0 or entrance_safe > 0.0:
 		return
 	if thorns > 0.0 and from != null and is_instance_valid(from) and not from.dead:
 		from.last_hit_by = self

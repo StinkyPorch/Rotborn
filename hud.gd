@@ -617,11 +617,9 @@ func refresh(m: Node) -> void:
 	var chips: Array = []
 	if p.rush_time > 0.0:
 		chips.append(["%s %.0fs" % [DungeonTheme.s("rush_name"), ceilf(p.rush_time)], DungeonTheme.c("rush")])
-	var s: Sanctum = m.scenery.sanctum
-	if s.holds(p):
-		chips.append(["WARDED +%d/s" % int(Sanctum.WARD_REGEN), DungeonTheme.c("accent")])
-	if s.gate_down:
-		chips.append(["%s %d" % [Sanctum.gate_name().to_upper(), ceili(s.gate_hp)], Color(0.75, 0.72, 0.68)])
+	var hp_pool = m.scenery.healing
+	if hp_pool.holds(p) and hp_pool.open():
+		chips.append(["HEALING +%d/s  %d LEFT" % [int(hp_pool.HEAL), ceili(hp_pool.left)], hp_pool.COL])
 	for extra in p.status_chips():
 		chips.append(extra)
 	if watching:   # you, while you watch: down, and how far along a revive is

@@ -678,18 +678,11 @@ func _physics_process(delta: float) -> void:
 	to_player.y = 0.0
 	var d := to_player.length()
 	_far = d
-	# Walk to the player (or cut them off if they run in circles), or around the sanctum
-	# walls and through its door
+	# Walk to the player (or cut them off if they run in circles)
 	_track_kiting(get_tree())
 	var goal := _cut_off_goal(d)
-	var sanctum := Sanctum.current
-	if sanctum != null:
-		goal = sanctum.waypoint(global_position, goal)
 	if TunnelNet.current != null:   # either of you in the tunnels: by the holes and corridors
 		goal = TunnelNet.current.waypoint(global_position, goal)
-	var lg := Ledge.current
-	if lg != null and (lg.on_top(global_position) or (global_position.y > 0.8 and lg._on_ramp(global_position) >= 0)):   # up there already: round the ring, or on up the ramp (from the floor they climb the cliff: climb.gd)
-		goal = lg.waypoint(global_position, goal)
 	goal = Climb.floor_goal(self, goal)
 	if NavGrid.current != null and _lunge_t <= 0.0:   # across the floor: round logs, ruins and rocks (nav_grid.gd)
 		goal = NavGrid.current.steer(self, goal, delta)
@@ -706,13 +699,10 @@ func _physics_process(delta: float) -> void:
 			fleeing = true
 		else:
 			hold = d < stand[0] and _sees_player(delta)
-	var at_gate := sanctum != null and sanctum.holds(target) and sanctum.gate_blocks(global_position)
-	if not hold and not at_gate and not fleeing and _tell_t <= 0.0 and _lunge_t <= 0.0 and _swing_t <= 0.0 and _wind_t <= 0.0 \
+	if not hold and not fleeing and _tell_t <= 0.0 and _lunge_t <= 0.0 and _swing_t <= 0.0 and _wind_t <= 0.0 \
 			and Climb.watch(self, target.global_position if _at_foot else goal, delta):
 		return
-	if at_gate:   # stand at the bars and claw at them
-		dir = to.normalized() * 0.15 if gd > 0.01 else Vector3.ZERO
-	elif _detour_t > 0.0:   # keep sliding along whatever was in the way for a moment
+	if _detour_t > 0.0:   # keep sliding along whatever was in the way for a moment
 		_detour_t -= delta
 		dir = (_detour_dir * 0.85 + dir * 0.15).normalized()
 	elif blocked:   # walk around pillars, rocks and other enemies instead of pushing into them
@@ -757,7 +747,7 @@ func _physics_process(delta: float) -> void:
 			move *= SWING_STEP
 	if kind == "burrower":
 		move = _burrow_move(delta, d, move)
-	_check_stuck(delta, dir, move, d, at_gate)
+	_check_stuck(delta, dir, move, d)
 	move *= 1.0 - clampf(_knock.length() / 5.0, 0.0, 0.6)   # slowed while being knocked back (2026-12-21: was stopped dead)
 	velocity.x = dir.x * move + _knock.x
 	velocity.z = dir.z * move + _knock.z
@@ -781,7 +771,7 @@ func _physics_process(delta: float) -> void:
 		rotation.y = atan2(to_player.x, to_player.z)   # face the player while shooting
 	elif dir.length() > 0.01:
 		rotation.y = atan2(dir.x, dir.z)
-	_melee(delta, d, 3.4 if is_boss() else (2.2 if rank == 2 else 1.6), at_gate)
+	_melee(delta, d, 3.4 if is_boss() else (2.2 if rank == 2 else 1.6))
 	if _tell_t > 0.0:   # winding up a slam, a lunge or a volley
 		_tell_t -= delta
 		if _tell_t <= 0.0:
@@ -808,7 +798,7 @@ func _physics_process(delta: float) -> void:
 			Ranged.tick(self, delta, d)
 
 ## Swings and the gate (walking, or hanging on a wall beside you: climb.gd)
-func _melee(delta: float, d: float, reach_dy: float, at_gate: bool) -> void:
+func _melee(delta: float, d: float, reach_dy: float) -> void:
 	attack_cd -= delta
 	if _swing_t > 0.0:   # mid-swing: it lands only if you're still there (step or dash out to dodge it)
 		_swing_t -= delta
@@ -822,9 +812,6 @@ func _melee(delta: float, d: float, reach_dy: float, at_gate: bool) -> void:
 		_swing_t = SWING_BIG if hit_r >= 1.5 else SWING_TIME
 		attack_cd = attack_delay + _swing_t
 		_play_attack()
-	elif at_gate and attack_cd <= 0.0:
-		Sanctum.current.hit_gate(touch_damage * power)
-		attack_cd = attack_delay
 
 # ---- Crowd: soft spacing from a shared grid, rebuilt once per physics frame ----
 const SEP_CELL := 1.6          # grid cell size (m); about one normal enemy's spacing
@@ -955,8 +942,6 @@ func _cut_off_goal(d: float) -> Vector3:
 	var tp := target.global_position
 	if kind == "spitter" or kind == "shaman" or Ranged.KINDS.has(kind) or d < CUT_NEAR or tp.y > 3.0 or absf(global_position.y - tp.y) > 2.0:
 		return tp
-	if Sanctum.current != null and Sanctum.current.holds(target):
-		return tp
 	var k = _kite.get(target.get_instance_id())
 	if k == null or not k["moving"] or k["spd"] < KITE_SPEED or absf(k["turn"]) < KITE_TURN:
 		return tp
@@ -1071,6 +1056,7 @@ const TILT_CLIMB_MAN := 0.3   # ...two-legged ones lean into it and claw their w
 const TILT_SLIDE := 0.6
 var climbing := false
 var sliding := false
+var sunk := false             # head under the rising rot (round_events.gd): can't be seen or shot
 var body_r := 0.6             # radius of its body (_ready)
 var _climb_pts := PackedVector3Array()
 var _climb_i := 0
@@ -1206,12 +1192,12 @@ var _stuck_clock := 0.0
 var _stuck_from := Vector3.ZERO
 var _stuck_n := 0
 
-func _check_stuck(delta: float, dir: Vector3, move: float, d: float, at_gate: bool) -> void:
+func _check_stuck(delta: float, dir: Vector3, move: float, d: float) -> void:
 	_stuck_clock += delta
 	if _stuck_clock < 0.6:
 		return
 	var moved := Vector2(global_position.x - _stuck_from.x, global_position.z - _stuck_from.z).length()
-	var wanted := move > 0.01 and not at_gate and d > attack_range + 0.6
+	var wanted := move > 0.01 and d > attack_range + 0.6
 	if wanted and moved < move * _stuck_clock * 0.25:
 		_stuck_n += 1
 		side = -side
@@ -1396,28 +1382,10 @@ func _fly(delta: float) -> void:
 		if twp != target.global_position:
 			goal = twp + Vector3(0, 1.4, 0)
 			_dive = 0.0
-	var sanctum := Sanctum.current
-	if sanctum != null and _dive <= 0.0:
-		var wp := sanctum.waypoint(me, target.global_position)
-		if wp != target.global_position:
-			goal = Vector3(wp.x, 1.4, wp.z)
 	var to := goal - me
 	if to.length() > 0.05:
 		velocity = velocity.move_toward(to.normalized() * spd, 30.0 * delta)
 	var next := me + velocity * delta
-	# The sealed room has walls and a roof: flyers only get in or out through the open door.
-	# With the gate down they bounce off it and claw at it like everyone else.
-	if sanctum != null and not sanctum.sealed and sanctum.is_inside(next) != sanctum.is_inside(me):
-		var via_door: bool = sanctum.near_door(me) and not sanctum.gate_down
-		if not via_door:
-			if sanctum.gate_down and sanctum.near_door(me) and attack_cd <= 0.0:
-				attack_cd = 1.0
-				_play_attack()
-				sanctum.hit_gate(touch_damage * power)
-			velocity = Vector3(-velocity.x * 0.5, velocity.y, -velocity.z * 0.5)
-			_dive = 0.0
-			_retreat = 0.6
-			next = me + Vector3(0, velocity.y * delta, 0)
 	if tn != null and me.y < 0.3 and tn.underground(me) and not tn.cells.has(tn.cell_of(next)):
 		next = Vector3(me.x, next.y, me.z)   # in the tunnels it stays in them (no flying through the rock)
 		velocity = Vector3(0, velocity.y, 0)
@@ -1973,7 +1941,7 @@ func _erupt_fx() -> void:
 	var at := global_position
 	var par := get_parent()
 	Fx.shockwave(par, at + Vector3(0, 0.05, 0), ERUPT_RADIUS, DungeonTheme.c("boss_trim"))
-	var t := get_tree().create_timer(ERUPT_TELL)
+	var t := get_tree().create_timer(ERUPT_TELL, false)
 	t.timeout.connect(func():
 		if is_instance_valid(par):
 			Fx.burst(par, at + Vector3(0, 0.4, 0), DungeonTheme.c("floor_a").lightened(0.1), 26, 7.0, 0.16)
@@ -2033,7 +2001,7 @@ func _pulse_fx() -> void:
 	var par := get_parent()
 	Fx.burst(par, at + Vector3(0, 2.0, 0), Color(0.45, 1.0, 0.5), 14, 2.5, 0.1)
 	Sfx.play("boss_shoot", -12.0, 1.6)
-	var t := get_tree().create_timer(SHAMAN_CHANNEL)
+	var t := get_tree().create_timer(SHAMAN_CHANNEL, false)
 	t.timeout.connect(func():
 		if is_instance_valid(par):
 			Fx.shockwave(par, at + Vector3(0, 0.1, 0), SHAMAN_RADIUS, Color(0.45, 1.0, 0.5)))

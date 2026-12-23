@@ -20,12 +20,16 @@ func on_net(what: String, a: Array) -> void:
 			_show_wave(a[0], a[1], a[2], a[3], a[4])
 		"marks":
 			_swarm_marks(a[0])
+		"warn":
+			main.warn.on_net(a[0], a[1], a[2])
+		_:
+			main.entrance.on_net(what, a)   # intro, intro_votes, intro_end
 
 func _process(delta: float) -> void:
 	if main == null or main.player == null or main.scenery == null:
 		return
 	_tick_dark(delta)
-	_tick_list()
+	_tick_edge()
 	if Net.is_client() or main.game_over:
 		return
 	_tick_zones(delta)
@@ -190,28 +194,35 @@ func round_started() -> void:
 	_rising.clear()
 	_mark = null
 	var r: int = main.round_num
-	if main.has_rule("minis"):
-		main._mini_due = 2
-	elif main.round_kind == "normal" and r >= main.MINI_ROAM_FROM and randf() < main.MINI_ROAM:
+	var quiet: bool = main.round_ev.special()   # (rising rot or rockfall: that's enough)
+	if main.has_rule("minis", true):
+		main._mini_due = maxi(2, main._mini_due)
+	elif main.round_kind == "normal" and not quiet and r >= main.MINI_ROAM_FROM and randf() < main.MINI_ROAM:
 		main._mini_due = main._mini_count()
+		warn_mini()
 	if main.round_kind == "swarm":
 		_must = true
 		for i in 2 + int(r >= 12) + int(main.players.size() >= 3):
-			_plan.append(4.0 + i * 13.0)
-	elif main.has_rule("swarms"):
+			_plan.append(main.warn.SECS + 1.0 + i * 13.0)
+	elif main.has_rule("swarms", true):
 		_must = true
 		for i in 3 + int(r >= 15):
-			_plan.append(6.0 + i * 13.0)
-	elif main.round_kind == "normal" and r >= SWARM_FROM and randf() < minf(SWARM_CHANCE + SWARM_PER_ROUND * r, SWARM_CHANCE_MAX):
-		_plan.append(randf_range(7.0, 15.0))
+			_plan.append(main.warn.SECS + 1.0 + i * 13.0)
+	elif main.round_kind == "normal" and not quiet and r >= SWARM_FROM and randf() < minf(SWARM_CHANCE + SWARM_PER_ROUND * r, SWARM_CHANCE_MAX):
+		_plan.append(randf_range(8.0, 15.0))
+		main.warn.coming("swarm", {"name": "Swarm", "line": "A big pack of small ones is on its way", "col": SWARM_COL, "secs": _plan[0]})
 		if r >= SWARM_TWICE_FROM and randf() < 0.45:
 			_plan.append(_plan[0] + randf_range(14.0, 22.0))
 
 ## main._start_round: a swarm round begins
 func swarm_round() -> void:
 	swarm_kind = _pick_kind()
-	Sfx.play("howl", -2.0, 0.55)
-	main._banner("Round %d: SWARM!\n%s. Small, weak, and far too many." % [main.round_num, SWARM_NAMES[swarm_kind].capitalize()], 3.5)
+	main.warn.coming("swarm", {"name": "Swarm round: " + SWARM_NAMES[swarm_kind], "line": "Weak, but far too many. Keep moving", "col": SWARM_COL})
+
+## A mini boss is due in this round
+func warn_mini() -> void:
+	var one: bool = main._mini_due < 2
+	main.warn.coming("mini", {"name": "Mini boss" if one else "%d mini bosses" % main._mini_due, "line": "Something big is coming. Get ready"})
 
 ## Small ones announced but not here yet (for the "left" count; joined screens get it with to_spawn)
 func coming() -> int:
@@ -233,6 +244,8 @@ func _tick_swarms(delta: float) -> void:
 			_plan.pop_front()
 			start_swarm()
 	if _packs.is_empty():
+		if _plan.is_empty() and main.round_kind == "normal" and main.warn.is_live("swarm"):   # it's been
+			main.warn.done("swarm")
 		return
 	var cap: int = SWARM_ALIVE[clampi(main.players.size(), 1, 4) - 1]
 	_pour = minf(_pour + SWARM_RATE * delta, 3.0)
@@ -422,7 +435,6 @@ func _next_bar() -> void:
 		return
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if e.rank == 2 and not e.dead:
-			main.proto._boss_seen = e   # (no entrance: it has been here a while)
 			main.boss = e
 			main.boss_title = e.title
 			return
@@ -500,15 +512,14 @@ func _tick_dark(delta: float) -> void:
 	sc.env.ambient_light_energy *= lerpf(1.0, DARK_LIGHT, _dark)
 	sc.key_light.light_energy *= lerpf(1.0, DARK_LIGHT, _dark)
 
-var _list: VBoxContainer
-var _edge: TextureRect       # purple rim of the screen while cursed
-var _list_sig := "-"
-func _tick_list() -> void:
-	var sig := str(main.omens)
-	if sig == _list_sig or main.hud == null or main.hud.minimap == null:
+var _edge: TextureRect       # purple rim of the screen while cursed (the list itself: round_warn.gd)
+func _tick_edge() -> void:
+	if main.hud == null:
 		return
-	_list_sig = sig
-	if _list == null:
+	var cursed: bool = main.omens.keys().any(func(n): return main.OMENS[n].has("curse") and not n in main.omens_wait)
+	if _edge == null:
+		if not cursed:
+			return
 		_edge = TextureRect.new()
 		var g := Gradient.new()
 		g.offsets = [0.0, 0.72, 1.0]
@@ -525,33 +536,4 @@ func _tick_list() -> void:
 		main.hud.root.add_child(_edge)
 		main.hud.root.move_child(_edge, 0)
 		_edge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_list = VBoxContainer.new()
-		_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_list.add_theme_constant_override("separation", 0)
-		main.hud.root.add_child(_list)
-		_list.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-		_list.offset_left = -300.0
-		_list.offset_right = -20.0
-		_list.offset_top = main.hud.minimap.offset_bottom + 34.0
-	for c in _list.get_children():
-		c.queue_free()
-	var cursed := false
-	for n in main.omens:
-		var o: Dictionary = main.OMENS[n]
-		cursed = cursed or o.has("curse")
-		var col: Color = Color(0.82, 0.5, 1.0) if o.has("curse") else (Color(1.0, 0.5, 0.35) if o.get("bad", false) else Color(0.6, 1.0, 0.6))
-		_line("%s%s" % [str(n).to_upper(), "" if main.omens[n] == 1 else "  (%d rounds)" % main.omens[n]], 17, col)
-		_line(o["desc"], 13, Color(0.88, 0.88, 0.82))
 	_edge.visible = cursed
-
-func _line(text: String, size: int, col: Color) -> void:
-	var l := Label.new()
-	l.text = text
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	l.add_theme_constant_override("outline_size", 5)
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_list.add_child(l)

@@ -25,16 +25,19 @@ var keepout: Array = []    # Vector3(x, z, radius): pillars and props never over
 var env: Environment
 var fx_on: bool = FANCY_FX
 var T: Dictionary
-var sanctum: Sanctum   # coin-locked room (replaces the old solid building)
-var ledge: Ledge       # the raised upper level with its ramp (ledge.gd)
+var ledge: Ledge       # what's above the floor: ledges, caps, springs, vines (ledge.gd)
+var healing: Node3D    # the healing pool (healing_pool.gd)
+var finds: Node3D      # puff caps, ore and blooms (map_finds.gd)
 var weather: Weather   # clouds, aurora, rain, mist and spores (weather.gd)
 const CavernKit := preload("res://cavern_kit.gd")   # Blender-made models for the caverns (2026-12-22)
 const Regions := preload("res://cavern_regions.gd")   # four areas with their own colours (2026-12-22)
+const RockSkin := preload("res://rock_skin.gd")   # one soft face over all the cliff pieces (2026-12-23)
 const Tunnels := preload("res://tunnels.gd")
-const Kit := preload("res://map_kit.gd")   # Blender models for the ring's gate, the sealed room and the tunnels (2026-12-22)
+const Kit := preload("res://map_kit.gd")   # Blender models for the altar tower and the tunnels (2026-12-22)
 var tunnels: Node3D    # underground tunnels: an entrance hole, branches, exit holes (tunnels.gd)
 var key_light: DirectionalLight3D
 var fill_light: DirectionalLight3D   # weak, no shadows: keeps the faces turned away from the key light readable (2026-12-23)
+var _wall_parts: Array = []   # cliff pieces the skin replaces (_skin)
 var ground_body: Node3D
 const MAX_FLORA_LIGHTS := 18   # colored lights under caps and in crystals (caverns)
 var _flora_lights := 0   # kept out of Gfx.bake so its decal layer survives
@@ -56,25 +59,28 @@ func build() -> void:
 	_build_ground()
 	_build_landmarks()
 	_build_pillars()
-	_build_wall_dressing()
 	_build_cliffs()
 	_build_terraces()
 	_build_overgrowth()
 	_build_glow_floor()
-	_build_ring_dressing()
 	_build_cover()
+	finds = load("res://map_finds.gd").new()
+	add_child(finds)
+	finds.build(self)
 	var under := _build_undergrowth()
 	_build_grass_moss()
+	var skin := _skin()
 	_texture_rock(self)
-	Regions.paint(self, T.get("palette", []), [sanctum, ground_body, ledge, weather, tunnels])
+	Regions.paint(self, T.get("palette", []), [ground_body, ledge, weather, tunnels, healing, finds])
 	weather.build_vents(_spore_spots())   # (before the merge below: it looks for the mushrooms)
 	# ~600-900 separate static parts -> a few merged meshes per 50 m square of the map
 	# (one per material; plain colors share one vertex-color material, see Gfx.bake).
-	# The sanctum is left as is because its walls and roof move.
-	var keep: Array = [sanctum, ground_body, ledge, weather, under]
+	var keep: Array = [ground_body, ledge, weather, under, healing, finds]
+	ledge.finish()
 	Gfx.bake(self, 50.0, keep)
+	if skin != null:
+		skin.build(self, _rock_mat)
 	Regions.landmarks(self, ARENA)
-	sanctum.merge_parts()
 	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
 		print("map: undergrowth parts ", under.get_child_count(), ", built before merge in ", Time.get_ticks_msec() - t_build, " ms")
 	# small stuff: its own merged chunks that fade out with distance
@@ -127,6 +133,7 @@ func _build_environment() -> void:
 	key.light_energy = T["key_energy"]
 	key.shadow_enabled = true
 	key.directional_shadow_max_distance = 70.0
+	key.shadow_blur = 2.2   # (2026-12-23: no knife-sharp shadows across the walls)
 	add_child(key)
 	key_light = key
 	var fill := DirectionalLight3D.new()
@@ -139,16 +146,29 @@ func _build_environment() -> void:
 	fill_light = fill
 	apply_shadows(Settings.get_value("shadows"))
 
-# Flat dark-colored walls, ribs, boulders and the sealed room read as untextured black slabs
+# Flat dark-colored walls, ribs, boulders read as untextured black slabs
 # in the dark. In the caverns they get layered sediment rock (shaders/sediment.gdshader,
 # 2026-12-18: bands of ochre and umber instead of the old grey-blue rock texture), projected in
 # world space so merged pieces line up and nothing needs UVs. The boulder models get it too,
 # so mountains and wall boulders match the cliffs. Parts in RUIN_STONE (the altar's broken
-# pillars, the buried temple) get carved stone instead.
+# pillars) get carved stone instead.
 const RUIN_STONE := Color(0.5, 0.47, 0.42)   # marker color for worked stone (see _texture_rock)
 const RUIN_MOSS := Color(0.22, 0.34, 0.11)
 var _rock_mat: Material
 var _ruin_mat: ShaderMaterial
+## Hands every wall piece of a broken ring (ring_base.gd) to the skin. The old ring keeps its separate rocks.
+func _skin() -> RockSkin:
+	if ledge == null:
+		return null
+	var s := RockSkin.new()
+	var list := _wall_parts.duplicate()
+	if ledge.get("fixed") != null:
+		list += ledge.fixed.get_children()
+	for n in list:
+		if n is MeshInstance3D and n.material_override is StandardMaterial3D and (n.material_override.albedo_color as Color).is_equal_approx(T["wall"]):
+			s.take(n)
+	return s
+
 func _texture_rock(root: Node) -> void:
 	var path := "res://models/nature/Rocks_Diffuse.png"
 	if not ResourceLoader.exists(path):
@@ -159,7 +179,9 @@ func _texture_rock(root: Node) -> void:
 		sm.set_shader_parameter("detail", load(path))
 		if ResourceLoader.exists("res://textures/caverns/rock_n.webp"):
 			sm.set_shader_parameter("chisel", load("res://textures/caverns/rock_n.webp"))
-			sm.set_shader_parameter("chisel_amount", 0.8)
+			sm.set_shader_parameter("chisel_amount", 0.42)
+		if ResourceLoader.exists("res://textures/caverns/noises.png"):
+			sm.set_shader_parameter("noises", load("res://textures/caverns/noises.png"))
 		_rock_mat = sm
 		_ruin_mat = ShaderMaterial.new()
 		_ruin_mat.shader = load("res://shaders/ruin.gdshader")
@@ -190,7 +212,7 @@ func _capture_base() -> void:
 		"floor_glow": T["floor_glow"], "floor_glow_b": T.get("floor_glow_b", T["floor_glow"])}
 	_lights.clear()
 	for l in find_children("*", "OmniLight3D", true, false):
-		if not l.has_meta("own"):   # (switched by its owner: the sealed room)
+		if not l.has_meta("own"):   # (switched by its owner)
 			_lights.append([l, l.light_energy])
 	daylight = -1.0
 	set_daylight(1.0)
@@ -263,8 +285,8 @@ func _build_ground() -> void:
 		var hc := WALL_COLL_H
 		_add_block(Vector3(s * (ARENA + 0.5), hc * 0.5 - 1.0, 0), Vector3(1, hc, ARENA * 2.0 + 2.0), wall).visible = false
 		_add_block(Vector3(0, hc * 0.5 - 1.0, s * (ARENA + 0.5)), Vector3(ARENA * 2.0 + 2.0, hc, 1), wall).visible = false
-		_visual(Gfx.box(Vector3(1, CEILING_Y, ARENA * 2.0 + 2.0)), wall, Vector3(s * (ARENA + 0.5), CEILING_Y * 0.5, 0))
-		_visual(Gfx.box(Vector3(ARENA * 2.0 + 2.0, CEILING_Y, 1)), wall, Vector3(0, CEILING_Y * 0.5, s * (ARENA + 0.5)))
+		_wall_parts.append(_visual(Gfx.box(Vector3(1, CEILING_Y, ARENA * 2.0 + 2.0)), wall, Vector3(s * (ARENA + 0.5), CEILING_Y * 0.5, 0)))
+		_wall_parts.append(_visual(Gfx.box(Vector3(ARENA * 2.0 + 2.0, CEILING_Y, 1)), wall, Vector3(0, CEILING_Y * 0.5, s * (ARENA + 0.5))))
 	var ceil := _visual(Gfx.box(Vector3(ARENA * 2.0 + 2.0, 1.0, ARENA * 2.0 + 2.0)), T["ceiling"], Vector3(0, CEILING_Y, 0))
 	ceil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -482,17 +504,16 @@ func _omni(parent: Node3D, pos: Vector3, color: Color, energy: float, rng: float
 	return l
 
 # ---------------- Landmarks ----------------
-# Same slots as the original map: a big centerpiece north of spawn, a building to the
-# west, a pool to the south-east and 8 light posts in a ring.
+# A big centerpiece north of spawn, a pool to the south-east and 8 light posts in a ring.
 func _build_landmarks() -> void:
 	_reserve(Vector3.ZERO, 6.0, false)   # keep the player's start area open
 	_watchtower(Vector3(0, 0, -20))   # (2026-12-21; the ruined dais was _ruin_altar)
-	_add_sanctum()
 	_pool(Vector3(20, 0, 14), 8.0)
-	_add_ring()
+	ledge = Ledge.new()
+	add_child(ledge)
+	ledge.build(T, floor_mat)
 	_build_hills()
 	_build_formations()
-	_build_bridge_trees()
 	# underground tunnels (tunnels.gd), before the pillars and props. (2026-12-22: before the ruins
 	# and logs too: those filled the floor first and left 3 cavern maps in 10 with no tunnels.)
 	tunnels = Tunnels.new()
@@ -500,8 +521,6 @@ func _build_landmarks() -> void:
 	tunnels.build(self)
 	_build_points_of_interest()
 	_build_logs()
-	_build_fungal_shelves()   # (before the rim, which leaves a gap where each one meets the ring)
-	ledge.build_rim()   # after the bridges: the inner wall leaves gaps where they meet the ring
 	for i in 8:
 		var a := i * TAU / 8.0 + 0.2
 		var lp := Vector3(cos(a) * 34.0, 0, sin(a) * 34.0)
@@ -1101,27 +1120,9 @@ func _watchtower(pos: Vector3) -> void:
 					add_child(sm)
 
 
-# ---------------- Terraced cliffs and fungal shelves (the ring, 2026-12-21) ----------------
-# The ring read as one straight wall in a square. Now its cliff faces are broken by rounded
-# rock terraces (two rows, overhanging: each step is taller than a double jump, so nobody climbs
-# past the lock), and giant shelf fungus ledges grow out from the ring's inner edge at its
-# height: once the ring is open you can walk out onto them (they count as ring, ledge.bridges).
+# ---------------- Terraced cliffs (2026-12-21) ----------------
+# The cliff faces are broken by rounded rock terraces: two rows, overhanging.
 const TERRACE_ROWS := [4.6, 9.2]
-## y < 0: keep off the whole ramp (shelves: so you can't step onto one from the ramp before the
-## ring opens). A terrace at height y may sit over the ramp with headroom, or under its surface.
-func _terrace_skip(side: int, along: float, margin: float, y: float = -1.0) -> bool:
-	if not _in_grotto(side, along, margin).is_empty():
-		return true   # the temple's mouth
-	var a0 := Ledge.RAMP_A0 - 3.0 - margin
-	var a1 := Ledge.RAMP_A1 + 4.0 + margin
-	if along < a0 or along > a1:
-		return false
-	if y < 0.0:
-		return true
-	var span := Ledge.RAMP_A1 - Ledge.RAMP_A0
-	var h0 := Ledge.H * clampf((along - margin - Ledge.RAMP_A0) / span, 0.0, 1.0)
-	var h1 := Ledge.H * clampf((along + margin + 2.0 - Ledge.RAMP_A0) / span, 0.0, 1.0)
-	return not (y - 1.0 > h1 + 3.0 or y + 1.0 < h0 - 0.6)
 
 # ---------------- Fallen logs, moss and grass (2026-12-21) ----------------
 const BARK := Color(0.3, 0.2, 0.13)
@@ -1351,7 +1352,7 @@ func _build_overgrowth() -> void:
 	for side in 4:
 		var out := -Ledge.normal(side)
 		var along_dir := Ledge.tangent(side)
-		# vines over the ring's edge, all the way along
+		# vines down the cliff, all the way along
 		var a := -FLOOR
 		while a < FLOOR:
 			a += randf_range(1.0, 2.2)
@@ -1398,7 +1399,7 @@ func _build_terraces() -> void:
 				var w := randf_range(3.5, 6.5)
 				var a := along + w * 0.5
 				along += w + randf_range(0.5, 3.0)
-				if _terrace_skip(side, a, w * 0.5, y) or randf() < 0.15:
+				if absf(a) > FLOOR - w * 0.5 or randf() < 0.15:
 					continue
 				var depth := randf_range(1.4, 2.6) * (0.8 if row == 1 else 1.0)
 				var r := Vector3(w * 0.5, randf_range(0.6, 0.9), depth)
@@ -1422,72 +1423,8 @@ func _build_terraces() -> void:
 						CavernFlora.glow_model(f, CavernFlora.palette(T), 0.5)
 						body.add_child(f)
 
-func _build_fungal_shelves() -> void:
-	var shelf_col := Color(0.78, 0.5, 0.26)
-	var ends: Array = []
-	for b in ledge.bridges:
-		ends.append(b[1])
-	for side in 4:
-		var count := randi_range(5, 6)   # (2026-12-21: was 2-3)
-		for k in count:
-			for tries in 30:
-				var along := randf_range(-FLOOR + 10.0, FLOOR - 10.0)
-				var r := randf_range(3.0, 4.4)
-				if _terrace_skip(side, along, r + 3.0):
-					continue
-				var c := Ledge.side_point(side, along, -r * 0.75, Ledge.H)
-				var clear := true
-				for e: Vector3 in ends:
-					if Vector2(e.x - c.x, e.z - c.z).length() < r + 3.5:
-						clear = false
-				if not clear:
-					continue
-				ends.append(c)
-				_fungal_shelf(side, along, c, r, shelf_col)
-				break
-
-func _fungal_shelf(side: int, along: float, c: Vector3, r: float, col: Color) -> void:
-	var body := StaticBody3D.new()
-	body.position = c
-	add_child(body)
-	var lean := Vector3(r, 0.55, r * 0.85) if side % 2 == 0 else Vector3(r * 0.85, 0.55, r)
-	var glow := CavernFlora.palette(T)
-	var cap := Gfx.part(Gfx.sphere(1.0), col, Vector3(0, -0.35, 0), false, 0.25, 0.75)
-	cap.scale = lean
-	var kit := _kit(body, cap, "Ledge", CavernKit.fungus(glow, true), Vector3.ZERO, Vector3(lean.x, 1.0, lean.z)) != null
-	var gills := Gfx.part(Gfx.sphere(1.0), glow.darkened(0.3), Vector3(0, -0.6, 0), true)   # the glowing underside
-	gills.scale = lean * Vector3(0.92, 0.6, 0.92)
-	var top := Gfx.part(Gfx.cyl(1.0, 0.08), col.lightened(0.15), Vector3(0, -0.02, 0))
-	top.scale = Vector3(lean.x * 0.92, 1.0, lean.z * 0.92)
-	for old: MeshInstance3D in [gills, top]:
-		if kit:
-			old.free()
-		else:
-			body.add_child(old)
-	var cs := CollisionShape3D.new()
-	var cy := CylinderShape3D.new()
-	cy.radius = r * 0.82
-	cy.height = 0.6
-	cs.shape = cy
-	cs.position.y = -0.3
-	body.add_child(cs)
-	for k in 3:   # smaller shelves stacked round the rim and under it
-		var a := randf() * TAU
-		var f := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.7, 1.3), Vector3(cos(a) * r * 0.8, randf_range(-1.6, -0.6), sin(a) * r * 0.7), -a + PI * 0.5)
-		if f != null:
-			CavernFlora.glow_model(f, glow, 0.6)
-			body.add_child(f)
-	_omni(body, Vector3(0, -1.2, 0), glow, 1.2, 7.0).shadow_enabled = false
-	# it counts as ring (high ground, enemy routing) and the rim leaves a gap where it meets it
-	ledge.bridges.append([c, Ledge.side_point(side, along, 1.0, Ledge.H), r * 0.5])
-	ledge.bridges.append([c, c, r * 0.8])
-
 # ---------------- Points of interest (2026-12-21) ----------------
-# The ground floor felt empty, and the box hallways near the corners (a tunnel through a
-# mountain, three grottos cut into the cliffs) felt out of place now there are real tunnels
-# underground. Those are off (GROTTOS_ON, _mountain's tunnel) and these fill the floor
-# instead: a few of each, wherever there's room, each one solid where it should be.
-const GROTTOS_ON := false
+# These fill the ground floor: a few of each, wherever there's room, each one solid where it should be.
 const POI_KINDS := ["fallen", "arch", "garden", "ring", "arch", "colonnade", "rotunda", "ruinwall", "obelisk",
 	"colonnade", "ruinwall", "obelisk"]   # (2026-12-21: more ruins)
 var poi_spots: Array = []   # [kind, position] of each one built
@@ -1729,24 +1666,6 @@ func _ruin_pillar(t: Node3D, pp: Vector3, h: float, a: float, broken: bool) -> v
 			CavernFlora.glow_model(f, CavernFlora.palette(T), 0.6)
 			t.add_child(f)
 
-# Same slot as the old building, but hollow: a room you can unseal with coins.
-# 2026-12-21: the room is built into the west cliff (it stood alone on the floor and looked
-# lacklustre): the ring's rock is cut out round it like a grotto (_pick_grottos adds the cut),
-# its front wall is flush with the cliff face and rough rock frames the doorway.
-const TEMPLE_SIDE := 3        # the west cliff (Ledge.normal(3) is -X)
-const TEMPLE_ALONG := -38.0   # clear of that side's ramp (along -16 .. 30)
-var temple_cut := {}
-func _add_sanctum() -> void:
-	sanctum = Sanctum.new()
-	sanctum.position = Ledge.side_point(TEMPLE_SIDE, TEMPLE_ALONG, Sanctum.HD + 0.1)
-	var out := -Ledge.normal(TEMPLE_SIDE)
-	sanctum.rotation.y = atan2(out.x, out.z)   # its door (+Z) faces out of the cliff
-	add_child(sanctum)
-	sanctum.build(T)
-	temple_cut = {"side": TEMPLE_SIDE, "along": TEMPLE_ALONG, "width": Sanctum.HW * 2.0 + 0.6,
-		"depth": Sanctum.HD * 2.0 + 0.6, "height": 5.6, "kind": "temple"}
-	_reserve(Ledge.side_point(TEMPLE_SIDE, TEMPLE_ALONG, -4.0), 6.5, true)   # a clear way to the door
-
 func _pool(pos: Vector3, radius: float) -> void:
 	# The water sits clearly above its stone rim. (They used to share the same top height, so
 	# the two surfaces fought over every pixel and the pool flashed cyan as the camera moved.)
@@ -1806,354 +1725,6 @@ func _spore_spots() -> Array:
 		out.append(c[0] / float(c[1]))
 	return out
 
-# ---------------- Bridge trees: giant trees that join the upper ring (2026-12-18) ----------------
-# Two huge trees near opposite corners of the ground floor. Each rises to ring height, where a
-# ring of shelf fungus round its trunk makes a platform, with a glowing crown above. Two thick
-# branches run from the platform to the ring on both sides of the corner: walkable bridges, so
-# the ring has diagonal short cuts instead of being one big square. While the ring is locked
-# its edge barrier (ledge.gd) keeps you off them.
-const BRIDGE_TREE_SPOTS := [[17.0, 17.0], [15.0, 20.0], [20.0, 15.0], [22.0, 22.0], [13.0, 24.0], [24.0, 13.0],
-	[26.0, 19.0], [19.0, 26.0], [12.0, 12.0], [28.0, 28.0]]   # trunk distance in from a corner (x, z)
-const PLATFORM_R := 4.2
-const BRIDGE_HW := 1.6   # half the width of a branch bridge's walkway
-var _bark_mat: StandardMaterial3D
-func _build_bridge_trees() -> void:
-	# opposite corners first, so the two trees sit across the map from each other
-	var corners := [[1.0, 1.0], [-1.0, -1.0]] if randf() < 0.5 else [[1.0, -1.0], [-1.0, 1.0]]
-	corners += [[-corners[0][0], corners[0][1]], [corners[0][0], -corners[0][1]]]
-	var made := 0
-	for sg in corners:
-		if made >= 2:
-			break
-		for c in BRIDGE_TREE_SPOTS:
-			var pos := Vector3(sg[0] * (FLOOR - c[0]), 0.0, sg[1] * (FLOOR - c[1]))
-			if _is_free(pos, 4.5):
-				_bridge_tree(pos, sg[0], sg[1])
-				made += 1
-				break
-
-func _bark() -> StandardMaterial3D:
-	if _bark_mat == null:
-		_bark_mat = StandardMaterial3D.new()
-		var tex := "res://models/nature/Bark_TwistedTree.png"
-		if ResourceLoader.exists(tex):
-			_bark_mat.albedo_texture = load(tex)
-		var nrm := "res://models/nature/Bark_TwistedTree_Normal.png"
-		if ResourceLoader.exists(nrm):
-			_bark_mat.normal_enabled = true
-			_bark_mat.normal_texture = load(nrm)
-		_bark_mat.albedo_color = Color(1.25, 1.05, 0.9)   # the bark texture is dark; in the cave light it went black
-		_bark_mat.vertex_color_use_as_albedo = CavernKit.has("BridgeTrunk")   # (grooves shaded in the model)
-		_bark_mat.rim_enabled = true
-		_bark_mat.rim = 0.25
-		_bark_mat.uv1_triplanar = true
-		_bark_mat.uv1_world_triplanar = true
-		_bark_mat.uv1_scale = Vector3(0.35, 0.18, 0.35)
-		_bark_mat.roughness = 0.9
-		_bark_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	return _bark_mat
-
-func _bark_part(mesh: Mesh, pos: Vector3) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = _bark()
-	mi.position = pos
-	return mi
-
-func _bridge_tree(pos: Vector3, sx: float, sz: float) -> void:
-	var body := StaticBody3D.new()
-	body.position = pos
-	add_child(body)
-	_reserve(pos, 5.0, true)
-	var col := CavernFlora.palette(T)
-	# Trunk: tapering, slightly twisting segments from the floor up past the platform
-	var segs := 6
-	var top_y := RING_H + 5.0
-	var off := Vector3.ZERO
-	for k in segs:
-		var y0 := top_y * k / segs
-		var y1 := top_y * (k + 1) / segs
-		var r0 := lerpf(2.3, 1.2, float(k) / segs)
-		var r1 := lerpf(2.3, 1.2, float(k + 1) / segs)
-		var m := CylinderMesh.new()
-		m.bottom_radius = r0
-		m.top_radius = r1
-		m.height = (y1 - y0) + 0.6
-		m.radial_segments = 14
-		var nxt := Vector3(randf_range(-0.35, 0.35), 0, randf_range(-0.35, 0.35))
-		var seg := _bark_part(m, off.lerp(nxt, 0.5) + Vector3(0, (y0 + y1) * 0.5, 0))
-		seg.rotation = Vector3(nxt.z - off.z, randf() * TAU, off.x - nxt.x) * 0.15
-		if CavernKit.has("BridgeTrunk"):   # one sculpted trunk with its roots instead (the dice are still rolled)
-			seg.free()
-		else:
-			body.add_child(seg)
-		off = nxt
-	var tcs := CollisionShape3D.new()
-	var tcyl := CylinderShape3D.new()
-	tcyl.radius = 1.9
-	tcyl.height = top_y + 8.0
-	tcs.shape = tcyl
-	tcs.position.y = tcyl.height * 0.5
-	body.add_child(tcs)
-	for k in 6:   # roots flaring out across the floor
-		var a := k * TAU / 6.0 + randf_range(-0.25, 0.25)
-		var rm := CylinderMesh.new()
-		rm.top_radius = 0.25
-		rm.bottom_radius = 0.75
-		rm.height = randf_range(3.0, 4.2)
-		rm.radial_segments = 8
-		var root := _bark_part(rm, Vector3(cos(a), 0, sin(a)) * 2.4 + Vector3(0, 0.45, 0))
-		root.rotation = Vector3(0, -a, 0)
-		root.rotate_object_local(Vector3(0, 0, 1), -(PI * 0.5 + 0.35))   # thin end out from the trunk, sloping down
-		if CavernKit.has("BridgeTrunk"):
-			root.free()
-		else:
-			body.add_child(root)
-	_kit(body, null, "BridgeTrunk", _bark(), Vector3.ZERO, Vector3.ONE, pos.x)
-	# Crown: a huge twisted tree model with glowing fronds, standing on the platform
-	var crown := CavernFlora.placed("TwistedTree_%d" % randi_range(1, 5), 17.0, Vector3(0, RING_H - 3.0, 0), randf() * TAU)
-	if crown != null:
-		var ab := CavernFlora._aabb(crown)
-		var w := maxf(ab.size.x, ab.size.z)
-		if w > 18.0:   # keep it under the ceiling and inside the map
-			crown.scale *= 18.0 / w
-		CavernFlora.glow_leaves(crown, col)
-		body.add_child(crown)
-	_omni(body, Vector3(0, RING_H + 7.0, 0), col, 2.4, 22.0)
-	# Platform: a broad ring of shelf fungus round the trunk at ring height
-	var plat := CylinderMesh.new()
-	plat.top_radius = PLATFORM_R
-	plat.bottom_radius = PLATFORM_R * 0.55
-	plat.height = 0.9
-	plat.radial_segments = 20
-	var pm := Gfx.part(plat, Color(0.55, 0.4, 0.3), Vector3(0, RING_H - 0.45, 0), false, 0.3, 0.8)
-	if _kit(body, pm, "Ledge", CavernKit.fungus(col, true), Vector3(0, RING_H, 0), Vector3(PLATFORM_R, 1.3, PLATFORM_R)) == null:
-		body.add_child(Gfx.part(Gfx.cyl(PLATFORM_R + 0.1, 0.12), col.darkened(0.5), Vector3(0, RING_H - 0.82, 0), true))   # glowing gills under the rim
-	var pcs := CollisionShape3D.new()
-	var pcyl := CylinderShape3D.new()
-	pcyl.radius = PLATFORM_R
-	pcyl.height = 0.9
-	pcs.shape = pcyl
-	pcs.position.y = RING_H - 0.45
-	body.add_child(pcs)
-	for k in 9:
-		var a := k * TAU / 9.0
-		var shelf := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.9, 1.4), Vector3(cos(a), 0, sin(a)) * (PLATFORM_R - 0.2) + Vector3(0, RING_H - 1.2, 0), -a + PI * 0.5)
-		if shelf != null:
-			CavernFlora.glow_model(shelf, col, 0.6)
-			body.add_child(shelf)
-	# Branch bridges: from the platform to the ring on both sides of the corner
-	for dir: Vector3 in [Vector3(sx, 0, 0), Vector3(0, 0, sz)]:
-		var start := pos + dir * (PLATFORM_R - 0.6)
-		var end := pos + dir * ((FLOOR + 1.2) - absf(pos.dot(dir)))   # 1.2 m onto the ring top
-		_branch_bridge(body, start - pos, end - pos, col)
-		ledge.bridges.append([Vector3(start.x, RING_H, start.z), Vector3(end.x, RING_H, end.z), BRIDGE_HW])
-	ledge.bridges.append([Vector3(pos.x, RING_H, pos.z), Vector3(pos.x, RING_H, pos.z), PLATFORM_R - 0.4])
-	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
-		print("map: bridge tree at ", pos)
-
-## One thick branch lying from a (local to the tree) out to b, its top flush with the ring.
-## The walkway is a flat box of collision; the branch sags a little in the middle.
-func _branch_bridge(body: StaticBody3D, a: Vector3, b: Vector3, col: Color) -> void:
-	var len := a.distance_to(b)
-	var dir := (b - a).normalized()
-	var yaw := atan2(dir.x, dir.z)
-	var cs := CollisionShape3D.new()
-	var bs := BoxShape3D.new()
-	bs.size = Vector3(BRIDGE_HW * 2.0, 0.6, len)
-	cs.shape = bs
-	cs.position = (a + b) * 0.5 + Vector3(0, RING_H - 0.3, 0)
-	cs.rotation.y = yaw
-	body.add_child(cs)
-	var n := 4
-	var kit := _kit(body, null, "BridgeBranch", _bark(), a + Vector3(0, RING_H + 0.04, 0) - dir * 0.3, Vector3(1.0, 1.0, len + 0.6), yaw) != null
-	for k in (0 if kit else n):   # the log, in a few slightly sagging, tapering pieces
-		var f0 := float(k) / n
-		var f1 := float(k + 1) / n
-		var sag := sin(PI * (f0 + f1) * 0.5) * 0.25
-		var m := CylinderMesh.new()
-		m.bottom_radius = lerpf(1.55, 1.25, f0)
-		m.top_radius = lerpf(1.55, 1.25, f1)
-		m.height = len / n + 0.5
-		m.radial_segments = 12
-		var r: float = m.bottom_radius
-		var piece := _bark_part(m, a.lerp(b, (f0 + f1) * 0.5) + Vector3(0, RING_H - r + 0.08 - sag, 0))
-		piece.rotation = Vector3(PI * 0.5, yaw, 0)   # lying along the bridge
-		body.add_child(piece)
-	# a strip of moss along the top, small mushrooms, and glowing vines hanging below
-	var moss := Gfx.part(Gfx.box(Vector3(1.3, 0.05, len - 0.6)), Color(0.13, 0.2, 0.07), (a + b) * 0.5 + Vector3(0, RING_H + 0.05, 0))
-	moss.rotation.y = yaw
-	var side := Vector3(dir.z, 0, -dir.x)
-	if kit:   # cushions of moss along the edges, the middle worn bare
-		moss.free()
-		var pads := int(len / 1.3)
-		for k in pads:
-			var mp := a.lerp(b, (k + 0.5) / pads) + side * (1.0 if k % 2 == 0 else -1.0) * (0.75 + 0.3 * sin(k * 2.3)) + Vector3(0, RING_H - 0.02, 0)
-			_kit(body, null, "MossPad", Gfx.material(Color(0.24, 0.34, 0.12)), mp, Vector3(0.38 + 0.12 * sin(k * 1.7), 0.09, 0.8), yaw)
-	else:
-		body.add_child(moss)
-	for k in 6:
-		var p := a.lerp(b, randf_range(0.1, 0.9)) + side * randf_range(-1.1, 1.1) * (1.0 if k % 2 == 0 else -1.0)
-		var sm := CavernFlora.placed(SMALL_SHROOMS[k % 3], randf_range(0.3, 0.6), p + Vector3(0, RING_H - 0.1, 0), randf() * TAU)
-		if sm != null:
-			if k % 2 == 0:
-				CavernFlora.glow_model(sm, col, 0.6)
-			body.add_child(sm)
-	for k in 7:
-		var hang := randf_range(1.5, 4.5)
-		var p := a.lerp(b, randf_range(0.05, 0.95)) + side * randf_range(-1.0, 1.0)
-		var str_mesh := Gfx.cyl(0.025, hang)
-		str_mesh.radial_segments = 5
-		body.add_child(Gfx.part(str_mesh, Color(0.2, 0.26, 0.12), p + Vector3(0, RING_H - 1.4 - hang * 0.5, 0)))
-		if k % 3 == 0:   # some end in a glowing spore sac
-			_kit(body, null, "Sac", CavernKit.fungus(col, true), p + Vector3(0, RING_H - 1.2 - hang, 0), Vector3.ONE * 1.4)
-
-# ---------------- Grottos: caves cut into the cliff under the ring (2026-12-18) ----------------
-# Three per map, each a different size and kind, at spots along the cliffs clear of the ramps.
-# The ring's rock is solid there except for the cave (ledge.gd _side_pieces), so they read as
-# part of the cliff rather than props standing on the floor. Inside: dim light and dressing.
-const GROTTO_ALONG := [-41.0, -32.0, 37.0, 44.0]   # cave centres along a side (ramps run -16..30)
-const GROTTO_KINDS := ["crystal", "spring", "fungus"]
-var grottos: Array = []
-func _pick_grottos() -> void:
-	grottos.clear()
-	if not temple_cut.is_empty():
-		grottos.append(temple_cut)   # the sealed room's hollow in the cliff
-	if not GROTTOS_ON:
-		return
-	var sides := [0, 1, 2, 3]
-	sides.shuffle()
-	var kinds := GROTTO_KINDS.duplicate()
-	kinds.shuffle()
-	for k in 3:
-		var g := {"side": sides[k], "along": GROTTO_ALONG[randi() % GROTTO_ALONG.size()] + randf_range(-1.5, 1.5),
-			"width": randf_range(6.0, 8.5), "depth": randf_range(7.0, 10.5), "height": randf_range(4.6, 6.2), "kind": kinds[k]}
-		grottos.append(g)
-		# keep the mouth clear (no pillars or cover in front of it, no spawns inside)
-		_reserve(Ledge.side_point(g["side"], g["along"], -2.5), g["width"] * 0.6 + 1.0, true)
-		_reserve(Ledge.side_point(g["side"], g["along"], g["depth"] * 0.5), g["width"] * 0.5, true)
-
-## Is `along` on this side inside a grotto mouth (plus a margin)?
-func _in_grotto(side: int, along: float, margin: float) -> Dictionary:
-	for g in grottos:
-		if g["side"] == side and absf(along - g["along"]) < g["width"] * 0.5 + margin:
-			return g
-	return {}
-
-func _grotto_box(parent: Node3D, g: Dictionary, along: float, y: float, depth: float, size_adz: Vector3) -> MeshInstance3D:
-	var side: int = g["side"]
-	var sz := size_adz if side % 2 == 0 else Vector3(size_adz.z, size_adz.y, size_adz.x)
-	var part := Gfx.part(Gfx.box(sz), T["wall"], Ledge.side_point(side, along, depth, y))
-	parent.add_child(part)
-	return part
-
-func _build_grotto(g: Dictionary) -> void:
-	var side: int = g["side"]
-	var a: float = g["along"]
-	var w: float = g["width"]
-	var d: float = g["depth"]
-	var hc: float = g["height"]
-	var out := -Ledge.normal(side)   # from the cave toward the middle of the map
-	var yaw_out := atan2(out.x, out.z)
-	var root := Node3D.new()
-	add_child(root)
-	# the inside faces of the rock: two sides, the back and a rough ceiling (all sediment rock)
-	for sgn in [-1.0, 1.0]:
-		_grotto_box(root, g, a + sgn * (w * 0.5 + 0.4), hc * 0.5, d * 0.5, Vector3(0.8, hc + 0.2, d + 0.2))
-	_grotto_box(root, g, a, hc * 0.5, d + 0.4, Vector3(w + 1.6, hc + 0.2, 0.8))
-	_grotto_box(root, g, a, hc + 0.4, d * 0.5, Vector3(w + 1.6, 0.8, d + 0.2))
-	for k in 5:   # hanging lumps so the ceiling isn't flat
-		var lump := _grotto_box(root, g, a + randf_range(-w * 0.35, w * 0.35), hc - randf_range(0.1, 0.5), randf_range(1.0, d - 0.8),
-			Vector3(randf_range(1.0, 2.2), randf_range(0.6, 1.4), randf_range(1.0, 2.2)))
-		lump.rotation = Vector3(randf_range(-0.3, 0.3), randf() * TAU, randf_range(-0.3, 0.3))
-	for k in (0 if g["kind"] == "temple" else 6):   # boulders along the inside walls (not in the temple)
-		var sgn := -1.0 if k % 2 == 0 else 1.0
-		var sz := randf_range(0.8, 1.6)
-		var rk := CavernFlora.placed("Rock_Medium_%d" % randi_range(1, 4), sz, Ledge.side_point(side, a + sgn * (w * 0.5 - 0.5), randf_range(1.0, d - 1.0)), randf() * TAU)
-		if rk != null:
-			root.add_child(rk)
-	# the mouth: rough rocks either side and a sagging lintel, moss hanging from it
-	for sgn in [-1.0, 1.0]:
-		var jag := Gfx.part(Gfx.box(Vector3(1.6, hc + 1.5, 1.8)), T["wall"], Ledge.side_point(side, a + sgn * (w * 0.5 + 0.5), -0.5, (hc + 1.5) * 0.5))
-		jag.rotation = Vector3(randf_range(-0.08, 0.08), yaw_out + randf_range(-0.3, 0.3), sgn * randf_range(0.03, 0.12))
-		root.add_child(jag)
-	var lintel := Gfx.part(Gfx.box(Vector3(w + 2.4, 1.4, 1.6)) if side % 2 == 0 else Gfx.box(Vector3(1.6, 1.4, w + 2.4)),
-		T["wall"], Ledge.side_point(side, a, -0.4, hc + 0.3))
-	lintel.rotation.y = randf_range(-0.05, 0.05)
-	root.add_child(lintel)
-	var moss: Color = T.get("moss_colors", [Color(0.1, 0.3, 0.25, 1.0)])[0]
-	for k in randi_range(5, 8):
-		var len := randf_range(0.6, 2.4)
-		root.add_child(Gfx.part(Gfx.box(Vector3(0.12, len, 0.08)), Color(moss.r, moss.g, moss.b).darkened(randf_range(0.0, 0.3)),
-			Ledge.side_point(side, a + randf_range(-w * 0.45, w * 0.45), -1.25, hc - 0.4 - len * 0.5)))
-	# inside, by kind
-	var col := CavernFlora.palette(T)
-	if g["kind"] == "temple":   # the sealed room fills it (sanctum.gd): just the rock round its mouth
-		return
-	match g["kind"]:
-		"crystal":   # lined with crystals, brightest at the back
-			for k in 7:
-				var sgn := -1.0 if k % 2 == 0 else 1.0
-				var dd := d - 0.8 if k == 6 else randf_range(1.5, d - 1.0)
-				var aa := a if k == 6 else a + sgn * (w * 0.5 - 0.6)
-				CavernFlora.crystal_cluster(root, Ledge.side_point(side, aa, dd), col, randi_range(3, 5), randf_range(1.2, 2.6) if k < 6 else 3.2, 0.5)
-			for k in 3:
-				var cc := CavernFlora.crystal_mesh(k)
-				var hang := MeshInstance3D.new()   # crystals growing down from the ceiling
-				hang.mesh = cc
-				hang.material_override = CavernFlora.crystal_material(col)
-				var hh := randf_range(0.8, 1.5)
-				hang.scale = Vector3(hh * 0.4 / 0.36, hh, hh * 0.4 / 0.36)
-				hang.position = Ledge.side_point(side, a + randf_range(-w * 0.3, w * 0.3), randf_range(2.0, d - 1.5), hc + 0.1)
-				hang.rotation = Vector3(PI + randf_range(-0.3, 0.3), randf() * TAU, randf_range(-0.3, 0.3))
-				root.add_child(hang)
-			_omni(root, Ledge.side_point(side, a, d * 0.6, hc * 0.6), col, 2.2, d + 4.0)
-		"spring":   # a glowing pool at the back, ferns round it
-			var pool := CylinderMesh.new()
-			pool.top_radius = minf(w, d) * 0.32
-			pool.bottom_radius = pool.top_radius
-			pool.height = 0.04
-			pool.radial_segments = 32
-			var wm := ShaderMaterial.new()
-			wm.shader = load("res://shaders/water.gdshader")
-			wm.set_shader_parameter("water_color", T["pool"])
-			wm.set_shader_parameter("glow", 1.0)
-			wm.set_shader_parameter("edge_radius", pool.top_radius)
-			var pm := MeshInstance3D.new()
-			pm.mesh = pool
-			pm.material_override = wm
-			pm.position = Ledge.side_point(side, a, d * 0.62, 0.06)
-			root.add_child(pm)
-			root.add_child(Gfx.part(Gfx.cyl(pool.top_radius + 0.35, 0.08), T["floor_b"], Ledge.side_point(side, a, d * 0.62, 0.02)))
-			for k in 8:
-				var ang := k * TAU / 8.0
-				var fp := pm.position + Vector3(cos(ang), 0, sin(ang)) * (pool.top_radius + 0.6)
-				fp.y = 0.0
-				var fern := CavernFlora.placed(["Fern_1", "Fern_2", "Plant_2"][k % 3], randf_range(0.4, 0.8), fp, randf() * TAU)
-				if fern != null:
-					root.add_child(fern)
-			_omni(root, pm.position + Vector3(0, 1.2, 0), T["pool"], 2.4, d + 3.0)
-		_:   # "fungus": a den of glowing mushrooms, one big cap in the middle
-			var big := CavernFlora.placed_fit("Mushroom_Common", hc - 0.6, 3.0, Ledge.side_point(side, a, d * 0.6), randf() * TAU)
-			if big != null:
-				CavernFlora.glow_model(big, col, 0.6)
-				root.add_child(big)
-			for k in 12:
-				var sm := CavernFlora.placed(SMALL_SHROOMS[k % 3], randf_range(0.4, 1.1),
-					Ledge.side_point(side, a + randf_range(-w * 0.42, w * 0.42), randf_range(0.8, d - 0.6)), randf() * TAU)
-				if sm != null:
-					CavernFlora.glow_model(sm, CavernFlora.palette(T), 0.6)
-					root.add_child(sm)
-			for k in 4:
-				var shelf := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.5, 0.8),
-					Ledge.side_point(side, a + (w * 0.5 - 0.2) * (-1.0 if k % 2 == 0 else 1.0), randf_range(1.0, d - 1.0), randf_range(1.0, hc - 1.0)), 0.0)
-				if shelf != null:
-					CavernFlora.glow_model(shelf, col, 0.6)
-					root.add_child(shelf)
-			_omni(root, Ledge.side_point(side, a, d * 0.5, hc - 1.0), col, 2.0, d + 4.0)
-	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
-		print("map: grotto ", g["kind"], " side ", side, " along ", snappedf(a, 0.1), " at ", Ledge.side_point(side, a, 0.0))
-
 ## Give a box of cliff (`part`, already in place and turned) the shape of a Blender rock face:
 ## w along the cliff, h high, d deep, its broken side toward the middle of the map
 func _rock_face(part: MeshInstance3D, name: String, side: int, w: float, h: float, d: float) -> void:
@@ -2166,9 +1737,8 @@ func _rock_face(part: MeshInstance3D, name: String, side: int, w: float, h: floa
 	part.basis = Basis(Vector3.UP, turn + atan2(out.x, out.z)) * Basis.from_scale(Vector3(w * 1.06, h, d))
 	part.position.y -= h * 0.5
 
-# ---------------- Cliffs: the face of the upper ring, seen from the ground ----------------
-# Rough rock columns of different widths and depths, all full height and flush with the
-# ring's top (so there's no ledge to stand on). Each has collision. Moss hangs from the rim,
+# ---------------- Cliffs, seen from the ground ----------------
+# Rough rock columns of different widths and depths, as high as the ledges. Each has collision. Moss hangs from the rim,
 # with shelf fungus and crystals at the foot.
 func _build_cliffs() -> void:
 	var moss: Color = T.get("moss_colors", [Color(0.1, 0.3, 0.25, 1.0)])[0]
@@ -2176,40 +1746,10 @@ func _build_cliffs() -> void:
 	for side in 4:
 		var body := StaticBody3D.new()
 		add_child(body)
-		# Solid rock face behind the columns, the full length of the side. The ring itself is
-		# only collision plus a thin top, so where the columns stop (over each ramp) you used
-		# to see through it to the outer wall, with the ring's floor floating in mid air.
-		# (split around the grotto mouths, with the face above each mouth kept)
-		var spans: Array = [[-FLOOR, FLOOR]]
-		for g in grottos:
-			if g["side"] != side:
-				continue
-			var g0: float = g["along"] - g["width"] * 0.5
-			var g1: float = g["along"] + g["width"] * 0.5
-			var nxt: Array = []
-			for sp in spans:
-				if g1 <= sp[0] or g0 >= sp[1]:
-					nxt.append(sp)
-					continue
-				if g0 > sp[0]:
-					nxt.append([sp[0], g0])
-				if g1 < sp[1]:
-					nxt.append([g1, sp[1]])
-			spans = nxt
-			var above: float = RING_H - 0.1 - g["height"]
-			var abox := Vector3(g1 - g0, above, 1.0) if side % 2 == 0 else Vector3(1.0, above, g1 - g0)
-			add_child(Gfx.part(Gfx.box(abox), T["wall"], Ledge.side_point(side, g["along"], 0.5, g["height"] + above * 0.5)))
-		for sp in spans:
-			var ln: float = sp[1] - sp[0]
-			var back := Vector3(ln, RING_H - 0.1, 1.0) if side % 2 == 0 else Vector3(1.0, RING_H - 0.1, ln)
-			add_child(Gfx.part(Gfx.box(back), T["wall"], Ledge.side_point(side, (sp[0] + sp[1]) * 0.5, 0.5, (RING_H - 0.1) * 0.5)))
-		if CavernKit.has("Cliff"):   # the bare rock over the ramp (looks only, 25 cm proud of the flat face)
-			var ra := Ledge.RAMP_A0 - 1.0
-			while ra < Ledge.RAMP_A1 + 1.0:
-				var face := Gfx.part(null, T["wall"], Ledge.side_point(side, ra + 1.5, 0.1, RING_H * 0.5))
-				_rock_face(face, "Cliff", side, 3.3, RING_H, 0.7)
-				add_child(face)
-				ra += 2.9
+		# Solid rock face behind the columns, the full length of the side
+		var back := Vector3(FLOOR * 2.0, RING_H - 0.1, 1.0) if side % 2 == 0 else Vector3(1.0, RING_H - 0.1, FLOOR * 2.0)
+		_wall_parts.append(Gfx.part(Gfx.box(back), T["wall"], Ledge.side_point(side, 0.0, 0.5, (RING_H - 0.1) * 0.5)))
+		add_child(_wall_parts[-1])
 		var along := -FLOOR
 		var k := 0
 		while along < FLOOR:
@@ -2217,21 +1757,14 @@ func _build_cliffs() -> void:
 			var a := along + w * 0.5
 			along += w * randf_range(0.75, 0.95)
 			k += 1
-			if a > Ledge.RAMP_A0 - 1.5 and a < Ledge.RAMP_A1 + 1.5:
-				continue   # the ramp runs here
 			var depth := randf_range(0.3, 1.5)
 			var hgt := RING_H
-			var bottom := 0.0
-			var gr := _in_grotto(side, a, w * 0.5)
-			if not gr.is_empty():   # over a cave mouth: the column hangs from the rim down to the lintel
-				bottom = gr["height"] + 0.9
-				hgt = RING_H - bottom
-				k = 2   # (so no fungus or crystals get placed at its missing foot)
-			var c := Ledge.side_point(side, a, -depth * 0.5, bottom + hgt * 0.5)
+			var c := Ledge.side_point(side, a, -depth * 0.5, hgt * 0.5)
 			var size := Vector3(w, hgt, depth + 0.2) if side % 2 == 0 else Vector3(depth + 0.2, hgt, w)
 			var part := Gfx.part(Gfx.box(size), T["wall"], c)
 			part.rotation.y = randf_range(-0.06, 0.06)
 			_rock_face(part, "Cliff", side, w, hgt, depth + 0.2)
+			_wall_parts.append(part)
 			add_child(part)
 			var cs := CollisionShape3D.new()
 			var bs := BoxShape3D.new()
@@ -2256,7 +1789,7 @@ func _build_cliffs() -> void:
 						shelf.rotation.y = atan2(out.x, out.z)
 						CavernFlora.glow_model(shelf, vc, 0.35)
 						add_child(shelf)
-			if k % 7 == 3 and not (a > Ledge.RAMP_A0 - 7.0 and a < Ledge.RAMP_A0):   # crystals at the foot (solid, but too low to climb out from; none in the mouth of a ramp)
+			if k % 7 == 3:   # crystals at the foot (solid, but too low to climb out from)
 				var cp := Ledge.side_point(side, a, -depth - 0.7)
 				CavernFlora.crystal_cluster(self, cp, CavernFlora.palette(T), randi_range(3, 5), randf_range(1.2, 2.2), 0.5)
 				var cc := CylinderShape3D.new()
@@ -2268,98 +1801,12 @@ func _build_cliffs() -> void:
 				body.add_child(ccs)
 				_reserve(cp, 1.2, true)
 
-# ---------------- The upper ring's outer wall and walkway ----------------
-# The ring is a 14 m band between the cliff edge and the outer wall. It used to be a bare
-# floor in front of a flat 30 m slab, which read as a big empty area. Now the outer wall is
-# broken rock: buttresses of different widths, depths and heights (some up to the ceiling),
-# with rubble at their feet, and a few of the map's "trees" (the theme's pillars) growing up
-# there. Everything stays in the outer third of the band: the inner 9 m is a clear walkway
-# (enemies spawn and walk there, main.gd / ledge.gd).
-const RING_CLEAR := 9.5   # nothing solid closer to the cliff edge than this (m)
-
-func _build_ring_dressing() -> void:
-	var deep := ARENA - FLOOR   # depth of the outer wall, from the cliff edge
-	var moss: Color = T.get("moss_colors", [Color(0.1, 0.3, 0.25, 1.0)])[0]
-	moss = Color(moss.r, moss.g, moss.b)
-	for side in 4:
-		var body := StaticBody3D.new()
-		add_child(body)
-		if CavernKit.has("Cliff"):   # the high outer wall behind the buttresses (looks only: 45 cm proud of the flat wall)
-			var wa := -ARENA + 2.5
-			while wa < ARENA:
-				var face := Gfx.part(null, T["wall"], Ledge.side_point(side, wa, deep + 0.05, (RING_H + CEILING_Y) * 0.5))
-				_rock_face(face, "Cliff", side, 5.6, CEILING_Y - RING_H + 0.2, 1.0)
-				add_child(face)
-				wa += 5.0
-		var along := -ARENA
-		var k := 0
-		while along < ARENA:
-			var w := randf_range(2.0, 4.6)
-			var a := along + w * 0.5
-			along += w * randf_range(0.7, 0.9)
-			k += 1
-			var jut := randf_range(0.6, 2.4) if randf() < 0.8 else randf_range(2.4, 3.2)
-			var h := randf_range(3.5, 11.0) if randf() < 0.8 else CEILING_Y - RING_H
-			var c := Ledge.side_point(side, a, deep - jut * 0.5 + 0.1, RING_H + h * 0.5)
-			var size := Vector3(w, h, jut + 0.2) if side % 2 == 0 else Vector3(jut + 0.2, h, w)
-			var part := Gfx.part(Gfx.box(size), T["wall"], c)
-			part.rotation.y = randf_range(-0.07, 0.07)
-			_rock_face(part, "Crag" if h < 11.5 else "Cliff", side, w, h, jut + 0.2)
-			add_child(part)
-			var cs := CollisionShape3D.new()
-			var bs := BoxShape3D.new()
-			bs.size = size
-			cs.shape = bs
-			cs.position = c
-			cs.rotation.y = part.rotation.y
-			body.add_child(cs)
-			var out := -Ledge.normal(side)   # from the wall toward the middle of the map
-			var foot := deep - jut - 0.1      # depth of the column's front face
-			# rubble at the foot (visual only, low enough to walk over)
-			if k % 3 == 0:
-				for r in randi_range(1, 2):
-					var rp := Ledge.side_point(side, a + randf_range(-w * 0.4, w * 0.4), foot - randf_range(0.2, 0.9), RING_H)
-					var rk := CavernFlora.placed("Rock_Medium_%d" % randi_range(1, 4), randf_range(0.3, 0.7), rp, randf() * TAU)
-					if rk != null:
-						add_child(rk)
-			if k % 3 == 0:   # moss hanging off the top of the column
-				for m in randi_range(2, 3):
-					var len := randf_range(0.8, minf(3.0, h * 0.5))
-					add_child(Gfx.part(Gfx.box(Vector3(0.12, len, 0.08)), moss.darkened(randf_range(0.0, 0.3)),
-						Ledge.side_point(side, a + randf_range(-w * 0.4, w * 0.4), foot - 0.05, RING_H + minf(h, 9.0) - len * 0.5)))
-			if k % 4 == 1:   # shelf fungus up the face (cheap now: merged at a simpler LOD)
-				var vc := CavernFlora.palette(T)
-				for m in 3:
-					var shelf := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.5, 0.8),
-						Ledge.side_point(side, a + randf_range(-0.6, 0.6), foot - 0.2, RING_H + 1.0 + m * 1.5), 0.0)
-					if shelf != null:
-						shelf.rotation.y = atan2(out.x, out.z)
-						CavernFlora.glow_model(shelf, vc, 0.35)
-						add_child(shelf)
-			elif k % 4 == 3:   # mushrooms or crystals at the foot
-				var fp := Ledge.side_point(side, a, foot - 0.8, RING_H)
-				if randf() < 0.5:
-					CavernFlora.crystal_cluster(self, fp, CavernFlora.palette(T), randi_range(3, 5), randf_range(1.2, 2.4), 0.5)
-				else:
-					for m in randi_range(2, 4):
-						var sm := CavernFlora.placed(["Mushroom_RedCap", "Mushroom_Common"][m % 2], randf_range(0.5, 1.4),
-							fp + Vector3(randf_range(-0.8, 0.8), 0, randf_range(-0.8, 0.8)) * (out.abs() * -1.0 + Vector3.ONE), randf() * TAU)
-						if sm != null:
-							CavernFlora.glow_model(sm, CavernFlora.palette(T), 0.5)
-							add_child(sm)
-		# a few of the theme's pillars up there too, against the wall, away from the ramp tops
-		var slots := [-50.0, -20.0, 8.0, 44.0]
-		slots.shuffle()
-		for i in 1:
-			var a: float = slots[i] + randf_range(-4.0, 4.0)
-			_add_pillar(Ledge.side_point(side, a, randf_range(RING_CLEAR + PILLAR_RADIUS + 0.3, deep - PILLAR_RADIUS - 1.0), RING_H))
-
 # ---------------- Mountains and caves on the ground floor ----------------
 # 2026-12-18: the floor felt too open. Two craggy rock mountains you go round (and can hide
 # behind), and two caves: rock mounds with a tunnel straight through, dim inside, with a
 # light and crystals. All solid; enemies path round or through them like any other rock.
 # Each one lists a few spots, best first; it takes the first that's clear (the ramps,
-# hills, the sealed room and the pool all keep space around them).
+# hills and the pool all keep space around them).
 const MOUNTAINS := [   # [x, z, footprint radius] choices
 	[[42.0, -42.0, 9.0], [44.0, -36.0, 8.0], [-40.0, -40.0, 8.0]],
 	[[-44.0, 42.0, 8.0], [-42.0, 46.0, 7.0], [40.0, 44.0, 8.0]],
@@ -2381,7 +1828,7 @@ func _build_formations() -> void:
 				first = false
 				break
 	# (2026-12-18: the two free-standing caves are gone. Caves are now part of the map: the
-	# grottos in the cliffs, and the first mountain has a tunnel through its foot.)
+	# tunnels underground.)
 
 ## A rock crag: a tall peak with lower spurs around it, each piece solid
 var tunnel_at := Vector4.ZERO   # x, y, z, yaw of the mountain tunnel (w = 0 and xyz = 0: none)
@@ -2742,21 +2189,6 @@ func _hill_rest(pos: Vector3, radius: float, height: float, flat: bool, mesh: Ar
 			body.add_child(rk)
 	_solidify(body, [mi])   # the mushroom or crystals on top and the rocks (the hill itself already fits)
 
-# Upper level: a raised ring around the whole map (ledge.gd), with a ramp on each side
-func _add_ring() -> void:
-	ledge = Ledge.new()
-	add_child(ledge)
-	_pick_grottos()
-	ledge.grottos = grottos
-	ledge.build(T, floor_mat)
-	for g in grottos:
-		_build_grotto(g)
-	for i in 4:   # keep pillars, cover and spawns off the ramps
-		var a := Ledge.RAMP_A0 - 2.0
-		while a <= Ledge.RAMP_A1:
-			_reserve(Ledge.side_point(i, a, -Ledge.RAMP_W * 0.5), 4.5, true)
-			a += 6.0
-
 func _lamp(pos: Vector3) -> void:
 	var cyl := CylinderShape3D.new()
 	cyl.radius = 0.2
@@ -2810,67 +2242,6 @@ func _add_pillar(pos: Vector3) -> void:
 		_flora_lights += 1
 	CavernFlora.build(kind, t, h, T, light_ok)
 	CavernFlora.base_dressing(t, T)
-# ---------------- Wall decoration (replaces the distant forest) ----------------
-func _build_wall_dressing() -> void:
-	var count := 10
-	for side in 4:
-		for i in count:
-			var f := (i + 0.5) / count * 2.0 - 1.0
-			var along := f * (ARENA - 2.0)
-			# (all of this sits up on the ring, against the outer wall)
-			var pos: Vector3
-			var rot := 0.0
-			# n sits on the inner face of the wall, local +Z points into the arena
-			match side:
-				0:
-					pos = Vector3(along, 0, -ARENA)
-				1:
-					pos = Vector3(along, 0, ARENA)
-					rot = PI
-				2:
-					pos = Vector3(-ARENA, 0, along)
-					rot = PI * 0.5
-				_:
-					pos = Vector3(ARENA, 0, along)
-					rot = -PI * 0.5
-			var n := Node3D.new()
-			n.position = pos + Vector3(0, RING_H, 0)
-			n.rotation.y = rot
-			add_child(n)
-			# rock bulges, boulders and crystal veins in many colors
-			var b := Gfx.part(Gfx.sphere(2.2), T["wall"], Vector3(0, randf_range(1.0, 6.0), 0.0))
-			b.scale = Vector3(1.4, randf_range(1.0, 2.5), 0.5)
-			var bs := b.scale
-			var by := b.position
-			_kit(n, b, "Lump", Gfx.material(T["wall"]), by, bs * 2.3)
-			_wall_solid(n, _ellipsoid_shape(Vector3(2.2 * 1.4, 2.2 * bs.y, 2.2 * 0.5)), by)
-			if i % 2 == 0:
-				var rk := CavernFlora.placed("Rock_Big_%d" % randi_range(1, 2), [randf_range(1.2, 2.0), randf_range(2.5, 4.0), randf_range(6.0, 9.0)][randi() % 3], Vector3(randf_range(-2.0, 2.0), 0, 0.6), randf() * TAU)
-				if rk != null:
-					n.add_child(rk)
-					var ab := CavernFlora._aabb(rk)
-					var cyl := CylinderShape3D.new()
-					cyl.radius = maxf(ab.size.x, ab.size.z) * rk.scale.x * 0.42
-					cyl.height = ab.size.y * rk.scale.y
-					_wall_solid(n, cyl, Vector3(rk.position.x, cyl.height * 0.5, 0.6))
-			if i % 3 == 0:   # crystals breaking out of the wall
-				CavernFlora.crystal_cluster(n, Vector3(1.8, 0.4, 0.6), CavernFlora.palette(T), randi_range(4, 6), 2.8, 0.6)
-				var cc := CylinderShape3D.new()
-				cc.radius = 0.9
-				cc.height = 2.6
-				_wall_solid(n, cc, Vector3(1.8, 1.3, 0.6))
-			if i % 4 == 1:   # shelf fungus climbing the wall
-				var vc := CavernFlora.palette(T)
-				for k in 4:
-					var shelf := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.6, 0.9), Vector3(-1.5 + sin(k * 1.3) * 0.5, 1.0 + k * 1.6, 0.6), 0.0)
-					if shelf != null:
-						shelf.set_meta("no_hull", true)   # (solid shelves would make a ladder up the wall)
-						CavernFlora.glow_model(shelf, vc, 0.6)
-						n.add_child(shelf)
-			_solidify(n)   # boulders and crystals against the wall
-			if i % 3 == 1:
-				_omni(n, Vector3(0, 4.0, 2.0), T["light"], T["light_energy"] * 0.8, 10.0)
-
 # Floor patches of moss. These used to be squashed
 # spheres that stuck up through the floor, poked through pillars and swallowed the
 # player's feet, and their bent normals caught the blue light as shiny circles.

@@ -1,6 +1,6 @@
-# Tunnel timbers and rubble, and the things inside the sealed room (2026-12-22).
+# Tunnel timbers, rubble, stalactites and roots (2026-12-22).
 #   blender -b -P tools/blender/b_tunnel.py  ->  models/tunnel/Tunnel.glb
-# Placed by tunnels.gd and sanctum.gd through map_kit.gd. Looks only: none of it has collision,
+# Placed by tunnels.gd through map_kit.gd. Looks only: none of it has collision,
 # so everything hugs the walls or the ceiling. Blender is Z up; -Y here is +Z (the front) in Godot.
 import sys, os, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -63,50 +63,4 @@ def roots(name, n, seed):
     m.done(ao=.2, ao_dist=.4, floor=False)
 roots("roots_a", 9, 3); roots("roots_b", 13, 8)
 
-# ---- the sealed room ----
-def candle(m, x, y, z, h, r=.05):
-    m.lathe([(r * 1.5, 0), (r * 1.2, .02), (r, .05), (r * .95, h), (r * .4, h + .01)], (x, y, z), WX, n=8)
-    m.lathe([(0, 0), (r * .55, .05), (r * .4, .1), (0, .2)], (x, y, z + h), FL, n=6, mat=FLAME, tone=0)
-
-m = M(K, "shrine")   # against the back wall: 2.6 wide, .9 deep, back at y = +.4
-m.box((2.6, .95, .2), (0, 0, .1), SD, bevel=.05, chip=.02)
-m.box((2.1, .66, .62), (0, .03, .5), ST, bevel=.05, chip=.02)
-m.box((2.4, .84, .16), (0, 0, .88), SL, bevel=.05, chip=.02)
-for x in (-.92, -.31, .31, .92): m.box((.14, .1, .6), (x, -.33, .5), SL, bevel=.03)
-for x in (-.62, 0, .62): m.box((.26, .04, .05), (x, -.31, .56), (1, 1, 1), GLOW, bevel=0, rot=(0, .78, 0)); m.box((.26, .04, .05), (x, -.31, .56), (1, 1, 1), GLOW, bevel=0, rot=(0, -.78, 0))
-m.poly([(-.95, 0), (.95, 0), (.95, .75), (.62, 1.2), (.0, 1.42), (-.62, 1.2), (-.95, .75)], .2, (0, .34, .94), ST, bevel=.05, chip=.02)
-m.poly([(-.66, .1), (.66, .1), (.66, .68), (.42, .98), (0, 1.13), (-.42, .98), (-.66, .68)], .06, (0, .22, .94), DK)
-m.lathe([(.07, 0), (.1, .3), (.08, .5)], (0, .1, .96), (.8, .76, .64), n=8)                      # a stone mushroom idol
-m.lathe([(.05, .42), (.36, .44), (.34, .56), (.2, .72), (0, .78)], (0, .1, .96), (1, 1, 1), n=12, mat=GLOW, tone=0)
-m.lathe([(.08, 0), (.2, .05), (.24, .13), (.2, .12), (0, .07)], (-.46, -.18, .96), GO, n=10, mat=METAL)
-for i in range(9): m.cyl(.045, .045, .014, (.42 + m.r.uniform(-.14, .14), -.2 + m.r.uniform(-.1, .1), .968 + i * .008), GO, n=8, mat=METAL, bevel=0, rot=(m.r.uniform(-.2, .2), 0, 0))
-for x, h in ((-1.02, .34), (-.86, .2), (-.98, .13), (.8, .15), (.95, .3), (1.08, .18)): candle(m, x, -.12 + (h * 7 % 1) * .3 - .1, .96, h)
-m.done(ao=.6, ao_dist=.7)
-
-def pillar(name, h, broken):
-    m = M(K, name)   # fluted column, r .36
-    m.box((.95, .95, .2), (0, 0, .1), SD, bevel=.05, chip=.02); m.lathe([(.46, .2), (.47, .27), (.38, .36)], (0, 0, 0), SL, n=16)
-    for i in range(12): a = i * math.tau / 12; m.box((.1, .1, h - .36), (math.cos(a) * .31, math.sin(a) * .31, .36 + (h - .36) / 2), ST, bevel=.03, rot=(0, 0, a), chip=.01)
-    m.cyl(.3, .3, h - .34, (0, 0, .36 + (h - .36) / 2), SD, n=12, bevel=0)
-    if broken:
-        for i in range(5): m.rock((.3, .3, .24), (math.cos(i * 1.3) * .18, math.sin(i * 1.3) * .18, h - .02), (ST, SL)[i % 2], cuts=7, rot=(.3, .2, i))
-        for i in range(4): m.rock((.34, .28, .22), (math.cos(i * 1.1 + .6) * .62, -abs(math.sin(i * 1.1 + .6)) * .55, .1), (SL, ST)[i % 2], cuts=7, rot=(0, 0, i))
-    else:
-        m.lathe([(.36, h - .1), (.48, h + .06), (.48, h + .1)], (0, 0, 0), SL, n=16); m.box((1.0, 1.0, .18), (0, 0, h + .18), SL, bevel=.04, chip=.02)
-    m.done(ao=.6, ao_dist=.6)
-pillar("column", 1.15, True); pillar("column_full", 2.5, False)
-
-m = M(K, "niche")   # an arched alcove on a wall with two candles in it: 1.1 wide, z 0 = 1 m up the wall, wall at y = 0
-m.poly([(-.42, 0), (.42, 0), (.42, .62), (.25, .88), (0, .98), (-.25, .88), (-.42, .62)], .04, (0, -.02, 0), DK)
-for s in (-1, 1): m.box((.16, .2, .68), (s * .49, -.08, .33), SL, bevel=.03, chip=.015)
-for i in range(5): a = math.pi * (i + .5) / 5; m.box((.31, .22, .17), (math.cos(a) * .47, -.08, .64 + math.sin(a) * .42), (SL, ST)[i % 2], bevel=.03, rot=(0, math.pi / 2 - a, 0))
-m.box((1.25, .34, .12), (0, -.13, -.05), SL, bevel=.03, chip=.01); m.box((.9, .2, .1), (0, -.09, -.15), ST, bevel=.03)
-candle(m, -.14, -.15, .01, .26); candle(m, .06, -.17, .01, .15); candle(m, .2, -.13, .01, .2, .04)
-m.done(ao=.5, ao_dist=.5, floor=False)
-
-m = M(K, "urns")   # three clay jars in a corner
-for x, y, s, c in ((0, 0, 1, (.45, .27, .17)), (.44, -.12, .72, (.38, .3, .24)), (.1, -.42, .55, (.5, .33, .2))):
-    m.lathe([(.12 * s, 0), (.24 * s, .16 * s), (.27 * s, .36 * s), (.18 * s, .56 * s), (.12 * s, .64 * s), (.17 * s, .7 * s), (.13 * s, .7 * s), (.1 * s, .5 * s)], (x, y, 0), c, n=12)
-    m.lathe([(.272 * s, .32 * s), (.28 * s, .35 * s), (.268 * s, .39 * s)], (x, y, 0), SL, n=12)
-m.done(ao=.6, ao_dist=.4)
 K.export(os.path.join(OUT, "Tunnel.glb"))
