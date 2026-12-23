@@ -9,8 +9,8 @@ extends Node3D
 ## Everything fades in and out over a few seconds. Scenery.set_daylight drives the day/night mix.
 ## 2026-12-20: spores toned down (fewer, smaller, dimmer), tinted in the map's own colors
 ## (DungeonTheme "spores"), and they rise from the ground: the weather ones from the floor around
-## you, and always-on little plumes (build_vents) round the mushrooms (caverns), along the lava
-## river (forge: embers) and by the pool, altar and braziers (crypt). The forge's aurora is red.
+## you, and always-on little plumes (build_vents) round the
+## mushrooms.
 
 const DAY_WEATHER := [["Clear", 35], ["Mist", 25], ["Dripping rain", 20], ["Spore drift", 20]]
 const NIGHT_WEATHER := [["Clear", 30], ["Mist", 25], ["Glowfall", 30], ["Dripping rain", 15]]
@@ -60,16 +60,12 @@ func build(theme: Dictionary) -> void:
 		_mist.append([mi, mi.material_override, Vector3(randf_range(-0.5, 0.5), 0, randf_range(-0.5, 0.5))])
 	# Aurora: three long wavy ribbons crossing the map under the ceiling
 	var pal: Array = T.get("palette", [Color(0.3, 1.0, 0.6), Color(0.6, 0.3, 1.0)])
-	var aur: Array = T.get("aurora", [])   # a map's own aurora colors (the forge's is red)
 	for i in 3:
 		var mat := ShaderMaterial.new()
 		mat.shader = load("res://shaders/aurora.gdshader")
 		mat.set_shader_parameter("seed", randf() * 100.0)
 		var low: Color = [Color(0.25, 1.0, 0.6), Color(0.3, 0.95, 0.9), Color(0.45, 1.0, 0.4)][i]
 		var high: Color = [Color(0.6, 0.3, 1.0), Color(1.0, 0.35, 0.7), pal[randi() % pal.size()]][i]
-		if i < aur.size():
-			low = aur[i][0]
-			high = aur[i][1]
 		mat.set_shader_parameter("low_color", low)
 		mat.set_shader_parameter("high_color", high)
 		var mi := MeshInstance3D.new()
@@ -331,13 +327,13 @@ func set_current(w: String) -> String:
 
 # ---------------- Spore vents (2026-12-20) ----------------
 # Little plumes of spores always rising from the ground at the spots Scenery picks (round the
-# mushrooms, along the lava river, ...). Each is a small particle ring that only draws near you.
+# mushrooms). Each is a small particle ring that only draws near you.
 const VENT_MAX := 22          # plumes per map
 const VENT_AMOUNT := 36       # spores in each (2026-12-21: tripled, was 12)
 const VENT_RADIUS := 2.2      # spread round the spot (m)
 const VENT_RANGE := 45.0      # drawn only this close to the camera
 var _vents: Array = []
-func build_vents(spots: Array, embers: bool = false) -> void:
+func build_vents(spots: Array) -> void:
 	if spots.is_empty():
 		return
 	var pm := ParticleProcessMaterial.new()
@@ -348,9 +344,9 @@ func build_vents(spots: Array, embers: bool = false) -> void:
 	pm.emission_ring_height = 0.3
 	pm.direction = Vector3(0, 1, 0)
 	pm.spread = 12.0
-	pm.initial_velocity_min = 0.6 if embers else 0.25
-	pm.initial_velocity_max = 1.4 if embers else 0.55
-	pm.gravity = Vector3(0, 0.08 if embers else 0.03, 0)
+	pm.initial_velocity_min = 0.25
+	pm.initial_velocity_max = 0.55
+	pm.gravity = Vector3(0, 0.03, 0)
 	pm.turbulence_enabled = true
 	pm.turbulence_noise_strength = 0.3
 	pm.turbulence_noise_scale = 3.0
@@ -358,9 +354,9 @@ func build_vents(spots: Array, embers: bool = false) -> void:
 	pm.scale_max = 1.2
 	pm.scale_curve = _fade_curve()
 	pm.color_initial_ramp = spore_ramp(T)
-	pm.color = Color(1, 1, 1) * (1.6 if embers else 1.25)
+	pm.color = Color(1, 1, 1) * 1.25
 	var q := QuadMesh.new()
-	q.size = Vector2(0.06, 0.06) if embers else Vector2(0.05, 0.05)
+	q.size = Vector2(0.05, 0.05)
 	_spore_quads.append([q, q.size])
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -371,7 +367,7 @@ func build_vents(spots: Array, embers: bool = false) -> void:
 	m.vertex_color_use_as_albedo = true
 	m.albedo_texture = _dot_texture()
 	q.material = m
-	var life := 4.0 if embers else 7.0
+	var life := 7.0
 	for k in mini(spots.size(), VENT_MAX):
 		var p := GPUParticles3D.new()
 		p.amount = VENT_AMOUNT

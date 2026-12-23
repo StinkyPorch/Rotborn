@@ -166,7 +166,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.physical_keycode in [KEY_F11, KEY_M] and settings_panel.visible:   # (M: sfx.gd switches the music)
 			_sync_settings.call_deferred()
 	# In a run only "pause" (Esc / Start) opens the pause menu: the controller's B button is
-	# ui_cancel too, and it's also slide. In menus, B / Esc / Start all go back.
+	# ui_cancel too, and it's also a move in the game. In menus, B / Esc / Start all go back.
 	var pause: bool = event.is_action_pressed("pause")
 	if stack.is_empty():
 		if pause:
@@ -217,10 +217,6 @@ func _reload(to_title: bool) -> void:
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	get_tree().reload_current_scene()
-
-func _on_cycle_look() -> void:
-	DungeonTheme.cycle()
-	_reload(true)
 
 # ---------------- Screens ----------------
 ## A centered panel with a heading. Returns [screen, column] so buttons can be added.
@@ -436,8 +432,7 @@ func _build_title() -> void:
 	upgrades_title_btn = _button(buttons, "Upgrades (%d spores)" % Meta.spores(), func():
 		_refresh_upgrades()
 		_push(upgrades_panel))
-	# (2026-12-21: no Dungeon picker any more: every run starts in the Fungal Caverns and the map
-	# changes as you go, every 20 rounds)
+	# (2026-12-21: no Dungeon picker any more: every run starts in the Fungal Caverns and stays there)
 	_button(buttons, "Settings", func(): _push(settings_panel))
 	_button(buttons, "Controls", func(): _push(controls_panel))
 	if main.DEV_TOOLS.enabled():   # (not in release exports)
@@ -1020,11 +1015,13 @@ const CONTROL_GROUPS := [
 		["Move", ["W", "A", "S", "D"], ["L stick"]],
 		["Look", ["Mouse", "Arrows"], ["R stick"]],
 		["Jump (twice)", ["Space"], ["A"]],
-		["Slide / air dash", ["Shift", "Ctrl", "C"], ["B", "RB"]]]],
+		["Hero move 1 (cooldown)", ["Shift"], ["B"]],
+		["Hero move 2 (cooldown)", ["Ctrl", "C"], ["RB"]]]],
 	["Fighting", [
 		["Fire", ["Auto"], ["Auto"]],
 		["Hero ability", ["Q"], ["Y", "RT"]],
 		["Use, trade, revive", ["E"], ["X"]],
+		["Team, upgrades, give coins", ["Tab"], ["Back"]],
 		["Pick upgrade", ["1", "2", "3"], ["D-pad", "A"]],
 		["Altar and co-op picks", ["1", "2", "3"], ["LB", "LT"]],
 		["Start next round now", ["Enter"], []]]],
@@ -1451,6 +1448,8 @@ func _refresh_heroes() -> void:
 	t += "[b]Health[/b] %d     [b]Speed[/b] %.1f\n\n" % [d["hp"], d["speed"]]
 	t += "[b]Passive[/b]  %s\n\n" % d["passive"]
 	t += "[b]Q: %s[/b]  (%ds cooldown)\n%s\n" % [d["ability"], d["cooldown"], d["ability_desc"]]
+	for k in [["Shift", d["shift"]], ["Ctrl", d["ctrl"]]]:   # the two movement moves (hero_moves.gd)
+		t += "\n[b]%s: %s[/b]  (%ds cooldown)\n%s\n" % [k[0], k[1]["name"], k[1]["cd"], k[1]["desc"]]
 	if not Heroes.is_unlocked(hero_sel):
 		t += "\n[color=#f9a]Locked. %s[/color]" % Heroes.requirement(hero_sel)
 	hero_info.text = t
@@ -1573,7 +1572,7 @@ func _build_coop() -> void:
 	name_row.add_child(coop_name)
 	var host_btn := _button(col, "Host a game", func():
 		if Net.host():   # into the lobby: friends join, then you press Start
-			Net.open_lobby(DungeonTheme.s("title"))
+			Net.open_lobby()
 			_push(lobby_panel))
 	first_focus[coop_panel] = host_btn
 	var row := HBoxContainer.new()
@@ -1740,7 +1739,7 @@ func _refresh_lobby() -> void:
 	if not lobby_name.has_focus():
 		lobby_name.text = "" if Net.my_name() == "Player" else Net.my_name()
 	var host := Net.is_host()
-	lobby_info.text = "%s   -   %d of %d players" % [Net.lobby_theme, Net.lobby.size(), Net.MAX_PLAYERS]
+	lobby_info.text = "%d of %d players" % [Net.lobby.size(), Net.MAX_PLAYERS]
 	var ids := Net.lobby.keys()
 	ids.erase(1)   # the host first, then the others in the order they joined
 	if Net.lobby.has(1):

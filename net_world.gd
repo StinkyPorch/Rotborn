@@ -19,11 +19,12 @@ const FULL := ["speed", "jump_speed", "max_jumps", "damage", "fire_delay", "proj
 	"attack_range", "crit_chance", "crit_mult", "shield_every", "ability_cd_mult", "blades", "coin_mult",
 	"coin_luck", "slide_cd_mult", "nova_every", "blossom", "pierce_bonus", "execute_bonus", "boss_dmg",
 	"lifesteal_chance", "chill_chance", "frenzy", "flat_armor", "second_wind", "drop_luck", "xp_mult",
-	"aura_dmg", "chain_every", "thorns", "dmg_taken", "regen", "heal_per_kill"]
+	"aura_dmg", "chain_every", "thorns", "dmg_taken", "regen", "heal_per_kill",
+	"dmg_up", "rate_up", "blossom_dmg", "blade_mult"]
 const REVIVE_STATS := ["revive_tier", "revive_progress"]   # sent with FAST: the revive ring over a downed hero
 const FULL_EVERY := 15     # snapshots
 const STATE_EVERY := 1.0 / 20.0   # joined: how often your hero's position goes to the host
-const PICKS := ["level", "milestone", "chest", "relic", "pouch", "blessing"]
+const PICKS := ["level", "milestone", "chest", "relic", "pouch", "blessing", "echo", "banish", "ware"]   # (the last three: wares.gd)
 
 var _heroes := {}    # peer id -> Player (host: joined players' heroes; joined: everyone else's)
 var _enemies := {}   # joined: host's enemy id -> copy
@@ -68,14 +69,14 @@ func add_remote_hero(id: int, hero_id: String, levels: Dictionary, pname: String
 	_catch_up(id)
 
 ## Host: things told once, as they happen, that this player missed: before they joined, or
-## while their game was still building the map. (A new map they missed is in the snapshots.)
+## while their game was still building the map.
 func _catch_up(id: int) -> void:
 	Net.event_to(id, "weather", [main.scenery.weather.current])
-	Net.event_to(id, "omen", [main.omen, main.omen_rounds])
+	Net.event_to(id, "omens", [main.omens])
 	Net.event_to(id, "mood", [Sfx.mood])
 	main.proto.catch_up(id)
 	if main.merchant != null and is_instance_valid(main.merchant):
-		Net.event_to(id, "merchant", [main.merchant.global_position])
+		Net.event_to(id, "merchant", [main.merchant.global_position, main.wares.stock])
 	if main.game_over:
 		Net.event_to(id, "banner", ["This run is over.\nYou're in the next one, as soon as the host starts it.", 600.0])
 
@@ -170,6 +171,8 @@ func on_request(id: int, kind: String, args: Array) -> void:
 		"pick":
 			if args.size() == 2 and args[0] in PICKS:
 				var k: String = "level" if args[0] == "blessing" or args[0] == "pouch" else args[0]
+				if k in main.WARES.PICKS and not main.wares.take_owed(p, k):   # (never bought it)
+					return
 				if not main._apply_pick(p, k, str(args[1])):
 					main._auto_pick(p, k)   # their list was a little out of date: one at random
 		"reroll":
@@ -177,10 +180,66 @@ func on_request(id: int, kind: String, args: Array) -> void:
 		"buy":
 			if args.size() == 1 and not p.is_dead:
 				main.buy_for(p, str(args[0]))
+		"give":   # coins to a teammate (the Tab board): [their peer id, how many or -1 for all]
+			if args.size() == 2 and args[0] is int and args[1] is int:
+				for h in main.players:
+					if is_instance_valid(h) and h.net_peer == args[0]:
+						main.give_for(p, h, args[1])
+						return
+		"move":   # Shift or Ctrl: their screen moves the hero, the damage and safety are ours (hero_moves.gd)
+			p.moves.from_peer(args)
 		"fall":
 			if args.size() == 1 and args[0] is float and is_finite(args[0]) and not p.is_dead:
 				var dmg := clampf(args[0], 0.0, 500.0)
 				p._fall_hurt(dmg)
+
+## Enemies, packed small (2026-12-22: a swarm of 150 made one 10 kB message): 17 bytes each, in
+## parts that each fit one network packet. The first part goes with the rest of the run's state,
+## the others on their own (net.gd). A part: [snapshot number, which part, how many parts, kinds, bytes]
+const E_SIZE := 17
+const E_PER_PART := 60
+const E_FIRST := 20      # ...in the first part (it shares its packet with the heroes, drops and round)
+const POS_STEP := 200.0   # positions in half centimetres
+var _parts: Array = []
+func _pack_enemies() -> void:
+	_parts.clear()
+	var list := get_tree().get_nodes_in_group("enemies").filter(func(e): return not e.dead and not e.net_puppet)
+	var n := 1 + maxi(0, ceili(float(list.size() - E_FIRST) / E_PER_PART))
+	for k in n:
+		var kinds := PackedStringArray()   # "grunt", "grunt:1:fast", "bloater:2::bile" = kind:rank:affix:variant
+		var some := list.slice(0, E_FIRST) if k == 0 else list.slice(E_FIRST + (k - 1) * E_PER_PART, E_FIRST + k * E_PER_PART)
+		var b := PackedByteArray()
+		b.resize(some.size() * E_SIZE)
+		var o := 0
+		for e in some:
+			var full: String = e.kind if e.rank == 0 and e.variant == "" and e.affix == "" else "%s:%d:%s:%s" % [e.kind, e.rank, e.affix, e.variant]
+			var ki := kinds.find(full)
+			if ki < 0:
+				ki = kinds.size()
+				kinds.append(full)
+			b.encode_u16(o, e.net_id)
+			b.encode_u8(o + 2, ki)
+			_put_pos(b, o + 3, e.global_position)
+			b.encode_u8(o + 9, int(fposmod(e.rotation.y, TAU) / TAU * 256.0) & 255)
+			b.encode_half(o + 10, clampf(e.hp, 0.0, 60000.0))
+			b.encode_half(o + 12, clampf(e.max_hp, 0.0, 60000.0))
+			b.encode_u8(o + 14, clampi(int(e.speed * 8.0), 0, 255))
+			b.encode_u8(o + 15, e.net_attacks & 255)
+			b.encode_u8(o + 16, int(e.burrowed) | (e.climb_state() << 1))   # (climb state: 1 climbing, 2 sliding down)
+			o += E_SIZE
+		_parts.append([_snap_n, k, n, kinds, b])
+
+static func _put_pos(b: PackedByteArray, o: int, p: Vector3) -> void:
+	b.encode_s16(o, clampi(roundi(p.x * POS_STEP), -32768, 32767))
+	b.encode_s16(o + 2, clampi(roundi(p.y * POS_STEP), -32768, 32767))
+	b.encode_s16(o + 4, clampi(roundi(p.z * POS_STEP), -32768, 32767))
+
+static func _get_pos(b: PackedByteArray, o: int) -> Vector3:
+	return Vector3(b.decode_s16(o), b.decode_s16(o + 2), b.decode_s16(o + 4)) / POS_STEP
+
+## The enemy parts after the first (net.gd sends each on its own)
+func enemy_parts() -> Array:
+	return _parts.slice(1)
 
 ## The run as it is now (the same for every joined player)
 func build_snapshot() -> Array:
@@ -190,7 +249,7 @@ func build_snapshot() -> Array:
 	var s: Sanctum = m.scenery.sanctum
 	var lg = m.scenery.ledge
 	var boss_id: int = m.boss.net_id if m.boss != null and is_instance_valid(m.boss) and not m.boss.dead else 0
-	var state := [m.round_num, m.round_kind, m.round_active, m.intermission, m.to_spawn, m.clock, m.day_num,
+	var state := [m.round_num, m.round_kind, m.round_active, m.intermission, m.to_spawn + m.rounds.coming(), m.clock, m.day_num,
 		m.is_night, m.elapsed, m.map_tier, m.boss_title, boss_id, m.blessings_bought,
 		s.sealed, s.boss_lock, s.gate_down, s.gate_hp, s.gate_max, lg != null and lg.unlocked]
 	var heroes := []
@@ -199,19 +258,7 @@ func build_snapshot() -> Array:
 			continue
 		heroes.append([p.net_peer, p.hero_id, p.global_position, p.body.rotation.y,
 			p.net_anim if p.net_puppet else p.anim_now(), p.net_attacks, _stats(p, FAST + REVIVE_STATS), _stats(p, FULL) if full else null])
-	var e_ids := PackedInt32Array()
-	var e_kinds := PackedStringArray()
-	var e_pos := PackedVector3Array()
-	var e_num := PackedFloat32Array()   # yaw, hp, max hp, speed per enemy
-	var e_atk := PackedInt32Array()
-	for e in get_tree().get_nodes_in_group("enemies"):
-		if e.dead or e.net_puppet:
-			continue
-		e_ids.append(e.net_id)
-		e_kinds.append(e.kind if e.rank == 0 else ("%s:%d" % [e.kind, e.rank] + (":" + e.affix if e.affix != "" else "")))   # "grunt:2", "grunt:1:fast"
-		e_pos.append(e.global_position)
-		e_num.append_array([e.rotation.y, e.hp, e.max_hp, -e.speed if e.burrowed else e.speed])   # (negative speed: a burrower under the ground)
-		e_atk.append(e.net_attacks)
+	_pack_enemies()
 	var d_ids := PackedInt32Array()
 	var d_kinds := PackedStringArray()
 	var d_pos := PackedVector3Array()
@@ -228,7 +275,7 @@ func build_snapshot() -> Array:
 			continue
 		b_ids.append(b.net_id)
 		b_pos.append(b.global_position)
-	return [state, heroes, [e_ids, e_kinds, e_pos, e_num, e_atk], [d_ids, d_kinds, d_pos], [b_ids, b_pos]]
+	return [state, heroes, _parts[0], [d_ids, d_kinds, d_pos], [b_ids, b_pos]]
 
 func _stats(p: Player, names: Array) -> Array:
 	var out := []
@@ -249,13 +296,15 @@ func _process(delta: float) -> void:
 		Net.send_hero_state([p.global_position, p.velocity, p.body.rotation.y, p.anim_now(), p.yaw])
 
 func apply_snapshot(data: Array) -> void:
+	if data.size() == 5 and data[0] is int:   # more enemies (a part of its own)
+		if main.scenery != null:
+			_apply_enemies(data)
+		return
 	if data.size() < 5 or main.scenery == null:
 		return
 	var m = main
 	var st: Array = data[0]
-	if int(st[9]) > m.map_tier:   # the run moved on while we were still building the last map
-		on_event("teleport", [st[9]])
-		return
+	# (st[9], the map tier, never changes a map: a run stays on its starting map)
 	m.round_num = st[0]
 	m.round_kind = st[1]
 	m.round_active = st[2]
@@ -305,7 +354,7 @@ func _apply_heroes(list: Array) -> void:
 			p.net_anim = h[4]
 		if int(h[5]) != p.net_attacks:   # it attacked: play the swing or shot pose
 			p.net_attacks = int(h[5])
-			if p.model != null:
+			if p.model != null and p.model.arm == null:   # (Emily's wand follows her bolts)
 				p.model.attack(p._period())
 		var hp_before: float = p.hp
 		_set_stats(p, FAST + REVIVE_STATS, h[6])
@@ -327,52 +376,69 @@ func _set_stats(p: Player, names: Array, values) -> void:
 	for i in names.size():
 		p.set(names[i], values[i])
 
+var _seen_ids := {}      # enemies seen in snapshot _seen_n so far
+var _seen_n := -1
+var _seen_parts := 0
 func _apply_enemies(a: Array) -> void:
-	var ids: PackedInt32Array = a[0]
-	var kinds: PackedStringArray = a[1]
-	var pos: PackedVector3Array = a[2]
-	var num: PackedFloat32Array = a[3]
-	var atk: PackedInt32Array = a[4]
-	var seen := {}
-	for i in ids.size():
-		var id := ids[i]
-		seen[id] = true
+	if a.size() < 5 or not a[4] is PackedByteArray:
+		return
+	var kinds: PackedStringArray = a[3]
+	var b: PackedByteArray = a[4]
+	if int(a[0]) != _seen_n:
+		_seen_n = a[0]
+		_seen_ids = {}
+		_seen_parts = 0
+	_seen_parts += 1
+	for i in b.size() / E_SIZE:
+		var o := i * E_SIZE
+		var id := b.decode_u16(o)
+		_seen_ids[id] = true
 		var e = _enemies.get(id)
-		var hp := num[i * 4 + 1]
+		var hp := b.decode_half(o + 10)
+		var at := _get_pos(b, o + 3)
+		var yaw := b.decode_u8(o + 9) / 256.0 * TAU
+		var atk := b.decode_u8(o + 15)
+		var under := b.decode_u8(o + 16) & 1 != 0
 		if e == null or not is_instance_valid(e):
+			var k: String = kinds[b.decode_u8(o + 2)]
 			e = Enemy.new()
-			e.kind = kinds[i].get_slice(":", 0)
-			e.rank = kinds[i].get_slice(":", 1).to_int() if kinds[i].contains(":") else 0
-			e.affix = kinds[i].get_slice(":", 2) if kinds[i].count(":") >= 2 else ""
+			e.kind = k.get_slice(":", 0)
+			if k.contains(":"):
+				e.rank = k.get_slice(":", 1).to_int()
+				e.affix = k.get_slice(":", 2)
+				e.variant = k.get_slice(":", 3)
 			e.net_puppet = true
 			e.net_id = id
 			e.hp = hp
-			e.speed = absf(num[i * 4 + 3])
+			e.speed = b.decode_u8(o + 14) / 8.0
 			main.add_child(e)
-			e.global_position = pos[i]
-			e.rotation.y = num[i * 4]
-			e.net_attacks = atk[i]
+			e.global_position = at
+			e.rotation.y = yaw
+			e.net_attacks = atk
 			_enemies[id] = e
 		elif e.dead:
 			continue
 		elif hp < e.hp - 0.0001:
 			e.net_hit_flash()
 		e.hp = hp
-		e.max_hp = num[i * 4 + 2]
-		e.speed = absf(num[i * 4 + 3])
-		if e.kind == "burrower" and (num[i * 4 + 3] < 0.0) != e.burrowed:
-			e.set_burrowed(num[i * 4 + 3] < 0.0)
-		e.net_pos = pos[i]
-		e.net_yaw = num[i * 4]
+		e.max_hp = b.decode_half(o + 12)
+		e.speed = b.decode_u8(o + 14) / 8.0
+		if e.kind == "burrower" and under != e.burrowed:
+			e.set_burrowed(under)
+		e.net_pos = at
+		e.net_yaw = yaw
+		e.net_climb = b.decode_u8(o + 16) >> 1
 		e.net_missing = 0
-		if atk[i] != e.net_attacks:
+		if atk != e.net_attacks & 255:
 			if e.kind == "spitter":
 				e._spit()   # (the throat puffs up before the shot)
 			else:
 				e._play_attack()
-			e.net_attacks = atk[i]
+			e.net_attacks = atk
+	if _seen_parts < int(a[2]):   # (a part still to come, or lost: nobody is counted missing)
+		return
 	for id in _enemies.keys():
-		if seen.has(id):
+		if _seen_ids.has(id):
 			continue
 		var e = _enemies[id]
 		if not is_instance_valid(e) or e.dead:
@@ -441,8 +507,10 @@ func on_event(kind: String, a: Array) -> void:
 			m.proto.on_net(a[0], a[1])
 		"names":
 			_names = a[0]
-		"omen":   # main.gd OMENS: a rare event for 1 or 2 rounds (hero speed applies here)
-			m.set_omen(str(a[0]), int(a[1]))
+		"omens":   # main.gd OMENS (hero speed, stamina and the dark apply here)
+			m.set_omens(a[0])
+		"rounds":
+			m.rounds.on_net(a[0], a[1])
 		"fx":
 			var f: Array = a[1]
 			match a[0]:
@@ -458,6 +526,24 @@ func on_event(kind: String, a: Array) -> void:
 					Fx.shockwave(m, f[0], f[1], f[2])
 				"warn":
 					Fx.warn(m, f[0], f[1], f[2], f[3])
+				"aim":
+					Fx.aim(m, f[0], f[1], f[2], f[3], f[4])
+				"charge":
+					Fx.charge(m, f[0], f[1], f[2], f[3])
+				"lob":
+					Fx.lob(m, f[0], f[1], f[2], f[3])
+		"cast":   # another hero used their ability (or a joined Emily's ward went off)
+			var who = m.player if a[0] == Net.my_id() else _heroes.get(a[0])
+			if who != null and is_instance_valid(who) and who.model != null:
+				who.model.ability()
+		"wand":   # an Emily is about to shoot at this enemy
+			var caster = m.player if a[0] == Net.my_id() else _heroes.get(a[0])
+			if caster != null and is_instance_valid(caster):
+				caster._wand_to(_enemies.get(a[1]))
+		"move":   # another hero used Shift or Ctrl
+			var mover = m.player if a[0] == Net.my_id() else _heroes.get(a[0])
+			if mover != null and is_instance_valid(mover):
+				mover.moves.show(a[1], a[2], a[3], a[4])
 		"sound":
 			Sfx.play(a[0], a[1], a[2])
 		"mood":
@@ -476,8 +562,18 @@ func on_event(kind: String, a: Array) -> void:
 			if a[7] != 0 and is_instance_valid(_enemies.get(a[7])):   # (a star curves after the same enemy)
 				pr.homing = _enemies[a[7]]
 				pr.turn = a[8]
+			var from: Vector3 = a[1]
+			if not a[5] and a.size() > 9 and a[9] != 0:   # a hero's own shot: from their weapon as it is on this screen
+				var by = m.player if a[9] == Net.my_id() else _heroes.get(a[9])
+				if by != null and is_instance_valid(by):
+					from = by.show_shot(from, pr.dir, pr.homing)
+			if a[5] and a.size() > 9 and a[9] != 0:   # (a curse after a hero)
+				var h = m.player if a[9] == Net.my_id() else _heroes.get(a[9])
+				if h != null and is_instance_valid(h):
+					pr.homing_hero = h
+					pr.turn = a[8]
 			m.add_child(pr)
-			pr.global_position = a[1]
+			pr.global_position = from
 			_shots[a[0]] = pr
 			if _shots.size() > 400:   # (ends that never arrived)
 				for k in _shots.keys():
@@ -494,6 +590,7 @@ func on_event(kind: String, a: Array) -> void:
 			if e != null and is_instance_valid(e):
 				e.net_die()
 		"merchant":
+			m.wares.stock = a[1]
 			m._merchant_at(a[0])
 		"merchant_gone":
 			m._merchant_leave(false)
@@ -504,20 +601,13 @@ func on_event(kind: String, a: Array) -> void:
 			m.player.place_at(a[0])
 		"shake":
 			m.player.add_trauma(a[0])
+		"frost":
+			m.player.frost(a[0])
 		"weather":
 			m.scenery.weather.set_current(a[0])
 		"ledge":
 			if m.scenery.ledge != null and not m.scenery.ledge.unlocked:
 				m.scenery.ledge.unlock()
-		"teleport":
-			if int(a[0]) <= m.map_tier:   # (already there: a snapshot said so first)
-				return
-			_enemies.clear()
-			_pickups.clear()
-			_pouches.clear()
-			_shots.clear()
-			m.map_tier = int(a[0]) - 1
-			m._teleport()
 		"over":
 			if not m.game_over:
 				m._on_died()

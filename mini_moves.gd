@@ -1,0 +1,257 @@
+extends RefCounted
+## Mini bosses' own attacks, and what bosses and mini bosses do on top when there are more
+## heroes (2026-12-22). One of these hangs on every boss and mini boss (Enemy.moves), on the
+## host and playing alone. Loaded by path from enemy.gd. Health per team size: main.gd
+## BOSS_TEAM_HP / MINI_TEAM_HP. Every attack here warns first: circles that land after a
+## moment, or a wave along the floor that you jump over (rounds_extra.gd zone / wave).
+
+# id -> the kind it's built on, its name, colour, hp (times the usual: the ones that keep away have less). "hound", "grunt" and "spitter" are the three
+# from before (their moves are in enemy.gd).
+const MINIS := {
+	"alpha": {"kind": "hound", "name": "The Pack Alpha", "color": Color(1.0, 0.45, 0.3)},
+	"brute": {"kind": "grunt", "name": "The Rot Brute", "color": Color(1.0, 0.35, 0.25)},
+	"matron": {"kind": "spitter", "hp": 0.8, "name": "The Spore Matron", "color": Color(0.8, 1.0, 0.35)},
+	"thorn": {"kind": "grunt", "name": "The Bramble King", "color": Color(0.35, 0.95, 0.35)},     # rings of thorns: stay close or far
+	"bile": {"kind": "bloater", "name": "The Bilemother", "color": Color(0.75, 0.9, 0.15)},       # lobs bile at everyone, pools stay
+	"maw": {"kind": "burrower", "name": "The Deep Maw", "color": Color(1.0, 0.6, 0.2)},           # cracks race over the floor at you
+	"prophet": {"kind": "shaman", "hp": 0.75, "name": "The Pale Prophet", "color": Color(0.7, 0.45, 1.0)},    # turning cross of rot, raises small ones
+	"moth": {"kind": "bug", "hp": 0.55, "name": "The Dusk Moth", "color": Color(0.45, 0.75, 1.0)},            # bombing runs from above
+}
+
+# By heroes in the run (index = heroes - 1)
+const TARGETS := [1, 2, 3, 4]              # heroes attacked at once by each volley
+const ADDS := [0, 2, 3, 4]                 # small ones called in with each call...
+const ADDS_EVERY := [99.0, 20.0, 18.0, 16.0]   # ...this often (s)
+const COOLDOWN := [1.0, 0.92, 0.82, 0.74]  # times each cooldown
+const EXTRA_EVERY := [0.0, 13.0, 9.5, 7.5] # a boss's extra pattern (0 = none)...
+const EXTRA_SOLO_FROM := 20                # ...alone only from this round, every 14 s
+const EXTRA_SOLO := 14.0
+
+# Dragging the fight out: past these seconds it gets angrier in steps
+const ENRAGE_BOSS := 110.0
+const ENRAGE_MINI := 75.0
+const ENRAGE_STEP := 15.0      # seconds between steps
+const ENRAGE_MAX := 6
+const ENRAGE_POWER := 1.15     # damage per step
+const ENRAGE_SPEED := 1.07     # walk speed per step
+
+const EVERY := {"thorn": 4.6, "bile": 4.2, "maw": 4.4, "prophet": 5.0, "moth": 5.5}
+const DMG := {"thorn": 17.0, "bile": 14.0, "maw": 16.0, "prophet": 16.0, "moth": 13.0}
+
+var e                 # the enemy (enemy.gd)
+var id := ""
+var cd := 2.5
+var adds_cd := 9.0
+var extra_cd := 6.0
+var age := 0.0
+var anger := 0
+var _turn := 0.0
+var _run := 0.0       # Dusk Moth: seconds left of a bombing run
+var _drop := 0.0
+
+func _init(enemy) -> void:
+	e = enemy
+	id = e.variant
+
+func _main():
+	return e.get_parent()
+
+func _team() -> int:
+	return clampi(_main().players.size(), 1, 4)
+
+## The heroes this volley goes for: its own target first, then the others nearest to it
+func targets() -> Array:
+	var list: Array = _main().players.filter(func(p): return is_instance_valid(p) and not p.is_dead)
+	var here: Vector3 = e.global_position
+	list.sort_custom(func(a, b):
+		if a == e.target or b == e.target:
+			return a == e.target and b != e.target
+		return a.global_position.distance_squared_to(here) < b.global_position.distance_squared_to(here))
+	return list.slice(0, TARGETS[_team() - 1])
+
+func _hurt(base: float) -> float:
+	return base * e._hit_power()
+
+func tick(delta: float) -> void:
+	var R = _main().get("rounds")
+	if R == null or e.target == null:
+		return
+	age += delta
+	_enrage()
+	var n := _team()
+	var quick: float = COOLDOWN[n - 1] * pow(0.93, anger)
+	adds_cd -= delta
+	if n > 1 and adds_cd <= 0.0:
+		adds_cd = ADDS_EVERY[n - 1]
+		R.call_small(e.global_position, ADDS[n - 1] if e.is_boss() else ceili(ADDS[n - 1] * 0.5))
+	if e.is_boss():
+		var every: float = EXTRA_EVERY[n - 1]
+		if n == 1 and _main().round_num >= EXTRA_SOLO_FROM:
+			every = EXTRA_SOLO
+		extra_cd -= delta
+		if every > 0.0 and extra_cd <= 0.0 and not e.climbing and e._tell_t <= 0.0 and e._lunge_t <= 0.0:
+			extra_cd = every * pow(0.93, anger)
+			_boss_extra(R, n)
+		return
+	if _run > 0.0:
+		_moth_run(R, delta)
+	cd -= delta
+	if cd > 0.0 or e._tell_t > 0.0 or e.climbing:
+		return
+	var far: float = e.global_position.distance_to(e.target.global_position)
+	if far > 26.0:
+		return
+	if not EVERY.has(id):   # the first three: with company, stones fall on the heroes it isn't chasing
+		cd = 6.5 * quick
+		for p in targets().slice(1):
+			R.zone(R.ahead(p, 0.4), 2.4, 1.0, _hurt(13.0), {"col": _col(), "by": e})
+		return
+	cd = EVERY[id] * quick
+	match id:
+		"thorn":
+			_wind(0.5)
+			for k in (1 if n < 3 else 2):   # far enough out or right up against it is safe
+				var r := 6.2 + k * 4.6
+				var m := 11 + k * 6
+				for i in m:
+					var a := i * TAU / m + _turn
+					R.zone(e.global_position + Vector3(cos(a) * r, 0, sin(a) * r), 2.1, 1.05 + k * 0.6, _hurt(DMG[id]), {"col": _col(), "by": e})
+			_turn += 0.3
+		"bile":
+			_wind(0.5)
+			for p in targets():
+				R.zone(R.ahead(p, 0.7), 2.5, 1.15, _hurt(DMG[id]), {"col": _col(), "by": e, "pool": 4.0, "dps": _hurt(7.0)})
+				for k in (1 if n == 1 else 2):
+					var a := randf() * TAU
+					R.zone(p.global_position + Vector3(cos(a), 0, sin(a)) * randf_range(3.5, 5.5), 2.2, 1.35, _hurt(DMG[id]), {"col": _col(), "by": e, "pool": 3.0, "dps": _hurt(7.0)})
+		"maw":
+			for p in targets():
+				var to: Vector3 = R.ahead(p, 0.5) - e.global_position
+				to.y = 0.0
+				var dir := to.normalized()
+				for i in 8:
+					R.zone(e.global_position + dir * (2.4 + i * 2.5), 1.7, 0.75 + i * 0.13, _hurt(DMG[id]), {"col": _col(), "by": e})
+		"prophet":
+			_wind(0.7)
+			var arms := 4 if n < 3 else 6
+			for k in arms:
+				var a := _turn + k * TAU / arms
+				for i in 5:
+					R.zone(e.global_position + Vector3(cos(a), 0, sin(a)) * (2.6 + i * 2.7), 1.6, 1.1 + i * 0.06, _hurt(DMG[id]), {"col": _col(), "by": e})
+			_turn += PI / arms
+			if randf() < 0.5:
+				R.call_small(e.global_position, 2 + n)
+		"moth":
+			_run = 2.6
+			_drop = 0.0
+			for p in targets():   # and a fan of dust at each of them
+				var keep = e.target
+				e.target = p
+				var from: Vector3 = e.global_position
+				var aim: Vector3 = e._aim_at(from, 15.0, 0.5)
+				for i in 3:
+					e._hostile_shot(from, aim.rotated(Vector3.UP, (i - 1) * 0.2), 9.0, 15.0, 2.5, "spore")
+				e.target = keep
+
+## Dusk Moth: bombs fall under its path while the run lasts
+func _moth_run(R, delta: float) -> void:
+	_run -= delta
+	_drop -= delta
+	if _drop <= 0.0:
+		_drop = 0.34
+		var at: Vector3 = e.global_position + Vector3(e.velocity.x, 0, e.velocity.z) * 0.4
+		R.zone(Vector3(at.x, e.target.global_position.y, at.z), 2.0, 0.95, _hurt(DMG["moth"]), {"col": _col(), "by": e})
+
+## A boss's extra pattern. The Matriarch sends waves along the floor (jump them), the second
+## boss cracks the ground at everyone; from 3 heroes on both bring both in turn.
+func _boss_extra(R, n: int) -> void:
+	var waves: bool = e.kind == "boss"
+	_turn += 1.0
+	if n >= 3 and int(_turn) % 2 == 0:
+		waves = not waves
+	_wind(0.7)
+	if waves:
+		for i in clampi(n, 1, 3):
+			R.wave(e.global_position, 9.0, 22.0, _hurt(15.0), 0.7 + i * 0.85, _col(), e)
+	else:
+		for p in targets():
+			var to: Vector3 = R.ahead(p, 0.5) - e.global_position
+			to.y = 0.0
+			for i in 10:
+				R.zone(e.global_position + to.normalized() * (4.0 + i * 2.6), 1.9, 0.9 + i * 0.1, _hurt(14.0), {"col": _col(), "by": e})
+
+func _wind(secs: float) -> void:
+	e._tell("moves", secs)
+
+func _col() -> Color:
+	return MINIS[id]["color"] if MINIS.has(id) else DungeonTheme.c("boss_trim")
+
+func _enrage() -> void:
+	var from := ENRAGE_BOSS if e.is_boss() else ENRAGE_MINI
+	if anger >= ENRAGE_MAX or age < from + anger * ENRAGE_STEP:
+		return
+	anger += 1
+	e.power *= ENRAGE_POWER
+	e.speed *= ENRAGE_SPEED
+	Fx.shockwave(_main(), e.global_position + Vector3(0, 0.1, 0), 7.0, Color(1.0, 0.15, 0.1))
+	Sfx.play("boss_roar", -5.0, 1.0 + anger * 0.06)
+	if anger == 1:
+		var who: String = e.title if e.title != "" else str(_main().boss_title)
+		_main()._banner("%s HAS HAD ENOUGH\nIt grows stronger until it dies. Finish it!" % who.to_upper(), 3.0)
+
+# ---------------- Looks (every screen) ----------------
+static func dress(enemy) -> void:
+	if not MINIS.has(enemy.variant):
+		return
+	var M: Dictionary = MINIS[enemy.variant]
+	var col: Color = M["color"]
+	for mi in enemy.visual.find_children("*", "MeshInstance3D", true, false):   # its colour washes over the model
+		if mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var src: Material = mi.get_active_material(i)
+			if src is BaseMaterial3D:
+				var m: BaseMaterial3D = src.duplicate()
+				m.albedo_color = src.albedo_color.lerp(src.albedo_color * col * 1.7, 0.6)
+				mi.set_surface_override_material(i, m)
+	var top: float = enemy.center_y * 1.9
+	var s: float = enemy.hit_r
+	match enemy.variant:
+		"thorn":   # a crown and a mantle of thorns
+			for i in 14:
+				var a := i * TAU / 14.0
+				var c := Gfx.part(Gfx.cone(0.09 * s, 0.75 * s), Color(0.2, 0.3, 0.1) if i % 2 else col, Vector3(cos(a) * 0.45 * s, top * (0.72 if i % 2 else 0.98), sin(a) * 0.45 * s), i % 2 == 0)
+				c.rotation = Vector3(sin(a) * 0.7, 0, -cos(a) * 0.7)
+				enemy.visual.add_child(_unscaled(enemy, c))
+		"bile":   # glowing sacs all over
+			for i in 12:
+				var v := Vector3(randf_range(-1, 1), randf_range(-0.4, 1), randf_range(-1, 1)).normalized()
+				enemy.visual.add_child(_unscaled(enemy, Gfx.part(Gfx.sphere(randf_range(0.1, 0.22) * s), col, Vector3(0, enemy.center_y, 0) + v * 0.75 * s, true)))
+		"maw":   # spines down its back
+			for i in 7:
+				var c := Gfx.part(Gfx.cone(0.1 * s, 0.6 * s), col, Vector3(0, top * 0.85 - i * 0.05, 0.4 * s - i * 0.22 * s), true)
+				c.rotation.x = -0.5
+				enemy.visual.add_child(_unscaled(enemy, c))
+		"prophet":   # a halo of floating shards
+			for i in 9:
+				var a := i * TAU / 9.0
+				enemy.visual.add_child(_unscaled(enemy, Gfx.part(Gfx.box(Vector3(0.09, 0.32, 0.09) * s), col, Vector3(cos(a) * 0.75 * s, top + 0.25, sin(a) * 0.75 * s), true)))
+		"moth":   # dust lights along its body
+			for i in 6:
+				enemy.visual.add_child(_unscaled(enemy, Gfx.part(Gfx.sphere(0.09 * s), col, Vector3(randf_range(-0.6, 0.6) * s, randf_range(-0.2, 0.3) * s, randf_range(-0.6, 0.6) * s), true)))
+	var tag := Label3D.new()
+	tag.text = str(M["name"]).to_upper()
+	tag.font_size = 34
+	tag.pixel_size = 0.012
+	tag.modulate = col.lightened(0.35)
+	tag.outline_size = 10
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.position.y = top + 1.0
+	enemy.add_child(tag)
+
+## Parts are placed in the enemy's own space; the visual is scaled up, so undo that
+static func _unscaled(enemy, part: Node3D) -> Node3D:
+	var k: float = maxf(enemy.base_scale.x, 0.01)
+	part.position /= k
+	part.scale /= k
+	return part

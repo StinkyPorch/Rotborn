@@ -10,14 +10,14 @@ extends CanvasLayer
 ## Test run setup: the same main settings saved for every run start (restarts with R too),
 ## until you press "Clear setup". Launch arguments fill it in (after Godot's own arguments
 ## and a "--"), for example:
-##   Godot --path . -- --round=20 --level=10 --map=caverns --god --night
-## --round=N --level=N --map=crypt|caverns|forge --night --day --god --coins=N --spores=N
+##   Godot --path . -- --round=20 --level=10 --god --night
+## --round=N --level=N --night --day --god --coins=N --spores=N
 ## --next=normal|hounds|swarm|boss|boss2 (first round's kind) --dev (open the panel at start)
 ## --title (show the title screen anyway). --bots=N is still read by main.gd.
 ##
-## Online co-op: only the host can use it. Joined players get a "host only" note. Switching
-## map, adding bots and restarting into a test run are offline only (they would put the
-## joined players' maps or heroes out of step).
+## Online co-op: only the host can use it. Joined players get a "host only" note. Adding
+## bots and restarting into a test run are offline only (they would put the joined players'
+## heroes out of step).
 ##
 ## main.gd creates this (by path, no class_name) and calls before_build() before the map is
 ## built and after_build() once the run is set up. The only other hook is main.dev_force_kind.
@@ -25,8 +25,7 @@ extends CanvasLayer
 var main: Node   # main.gd
 
 const KINDS := ["normal", "hounds", "swarm", "boss", "boss2"]
-const SPAWNS := ["grunt", "spitter", "bloater", "bug", "hound", "boss", "boss2"]
-const IDS := ["crypt", "caverns", "forge"]   # DungeonTheme.IDS
+const SPAWNS := ["grunt", "spitter", "bloater", "bug", "hound", "burrower", "shaman", "sniper", "mortar", "spinner", "spitfly", "boss", "boss2"]
 
 var god := false
 var _open := false
@@ -48,15 +47,6 @@ static func set_opts(o: Dictionary) -> void:
 			Engine.remove_meta("dev_opts")
 	else:
 		Engine.set_meta("dev_opts", o)
-
-static func _map_id(v: String) -> String:
-	v = v.to_lower()
-	if v.is_valid_int() and v.to_int() >= 0 and v.to_int() < IDS.size():
-		return IDS[v.to_int()]
-	for id in IDS:
-		if v != "" and id.begins_with(v):
-			return id
-	return ""
 
 ## Testing tools only exist in debug builds (running from the editor or `godot --path .`).
 ## Release exports (what players get from itch.io) have no panel, no F1 / ` key and ignore the
@@ -83,10 +73,8 @@ static func _read_args() -> void:
 			"--level":
 				o["level"] = clampi(v.to_int(), 1, 200)
 			"--map":
-				if _map_id(v) != "":
-					o["map"] = _map_id(v)
-				else:
-					push_warning("dev_tools: unknown --map=%s (crypt, caverns or forge)" % v)
+				if v != "caverns":   # (2026-12-22: one map only; old test commands may still name another)
+					push_warning("dev_tools: --map=%s is gone, there is only the caverns" % v)
 			"--night":
 				o["time"] = "night"
 			"--day":
@@ -111,7 +99,7 @@ static func _read_args() -> void:
 	if any and not title:
 		Engine.set_meta("skip_title", true)   # straight into the test run
 
-## Before the map is built (not when joining someone's game): round and map
+## Before the map is built (not when joining someone's game): the round
 func before_build() -> void:
 	_read_args()
 	var o := opts()
@@ -119,10 +107,6 @@ func before_build() -> void:
 	if r > 1:   # the next round started is r, scaled as if you got there (map tier included)
 		main.round_num = r - 1
 		main.map_tier = _tier_for(r)
-		Engine.set_meta("map_offset", main.map_tier)
-	var mp := str(o.get("map", ""))
-	if mp in IDS:   # the look you asked for, whatever map tier the round puts you on
-		Engine.set_meta("dungeon_theme", posmod(IDS.find(mp) - main.map_tier, IDS.size()))
 
 func _tier_for(r: int) -> int:
 	return maxi(0, r - 1) / int(main.MAP_EVERY)
@@ -232,14 +216,10 @@ func jump_to_round(n: int) -> void:
 	main.round_active = false
 	main.scenery.sanctum.lock_for_boss(false)
 	Sfx.set_mood("run")
-	var tier := _tier_for(n)
-	if tier != main.map_tier:
-		main.map_tier = tier - 1   # _teleport adds one and builds that map
-		main._teleport()
 	main.round_num = n - 1
 	main.intermission = 2.0
 	main._banner_local("Test: next round is %d" % n, 2.0)
-	_say("Next round: %d (map %d)" % [n, main.map_tier + 1])
+	_say("Next round: %d" % n)
 
 ## Drop the current round's enemies (no loot) and count it as cleared
 func skip_round() -> void:
@@ -325,15 +305,6 @@ func add_bot() -> void:
 	bot.global_position = main.player.global_position + Vector3(2.5 * (i + 1), 0.5, 1.5)
 	_say("Bot added (%d heroes)" % main.players.size())
 
-## Offline only: rebuild the map in another look, keeping the run (rounds, hero, coins)
-func switch_map(id: String) -> void:
-	if Net.online() or main.game_over or not id in IDS:
-		return
-	Engine.set_meta("dungeon_theme", posmod(IDS.find(id) - main.map_tier, IDS.size()))
-	main.map_tier -= 1   # _teleport adds it back and builds the map in the new look
-	main._teleport()
-	_say("Map: %s" % DungeonTheme.s("title"))
-
 # ---------------- Setup ----------------
 func _setup_from_widgets() -> Dictionary:
 	var o := {}
@@ -341,8 +312,6 @@ func _setup_from_widgets() -> Dictionary:
 		o["round"] = int(_w["s_round"].value)
 	if int(_w["s_level"].value) > 1:
 		o["level"] = int(_w["s_level"].value)
-	if _w["s_map"].selected > 0:
-		o["map"] = IDS[_w["s_map"].selected - 1]
 	if _w["s_time"].selected > 0:
 		o["time"] = ["", "day", "night"][_w["s_time"].selected]
 	if _w["s_god"].button_pressed:
@@ -361,7 +330,6 @@ func _sync_setup() -> void:
 	var o := opts()
 	_w["s_round"].value = int(o.get("round", 1))
 	_w["s_level"].value = int(o.get("level", 1))
-	_w["s_map"].selected = IDS.find(str(o.get("map", ""))) + 1
 	_w["s_time"].selected = ["", "day", "night"].find(str(o.get("time", "")))
 	_w["s_god"].set_pressed_no_signal(bool(o.get("god", false)))
 	_w["s_coins"].value = int(o.get("coins", 0))
@@ -466,10 +434,6 @@ func _build() -> void:
 	_btn(r, "Day", func(): set_night(false))
 	_btn(r, "Night", func(): set_night(true))
 	_offline_only.append(_btn(r, "Add test bot", add_bot))
-	r = _row(_live)
-	_w["map"] = _opt(r, IDS)
-	_w["map"].selected = maxi(0, IDS.find(DungeonTheme.id()))
-	_offline_only.append(_btn(r, "Switch map", func(): switch_map(IDS[_w["map"].selected])))
 
 	# --- prototypes (prototypes.gd) ---
 	_heading(col, "Extra features")
@@ -494,7 +458,6 @@ func _build() -> void:
 	col.add_child(grid)
 	_w["s_round"] = _spin(_label(grid, "Start round"), 1, 999, 1)
 	_w["s_level"] = _spin(_label(grid, "Hero level"), 1, 200, 1)
-	_w["s_map"] = _opt(_label(grid, "Map"), ["(as picked)"] + IDS)
 	_w["s_time"] = _opt(_label(grid, "Time"), ["(normal)", "day", "night"])
 	_w["s_next"] = _opt(_label(grid, "First round kind"), ["(normal order)"] + KINDS)
 	_w["s_coins"] = _spin(_label(grid, "Coins"), 0, 99999, 0)
@@ -511,7 +474,7 @@ func _build() -> void:
 		_sync_setup()
 		_say("Setup cleared (normal runs from now on)"))
 	var hint := Label.new()
-	hint.text = "Launch: -- --round=20 --level=10 --map=caverns --god --night\n--coins=N --spores=N --next=boss --bots=N --dev --title"
+	hint.text = "Launch: -- --round=20 --level=10 --god --night\n--coins=N --spores=N --next=boss --bots=N --dev --title"
 	hint.add_theme_color_override("font_color", Color(0.65, 0.65, 0.65))
 	hint.add_theme_font_size_override("font_size", 12)
 	col.add_child(hint)

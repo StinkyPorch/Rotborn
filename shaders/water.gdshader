@@ -2,7 +2,7 @@
 shader_type spatial;
 
 uniform vec3 water_color : source_color = vec3(0.05, 0.45, 0.5);
-uniform float glow = 1.0;          // 0 = plain water (crypt), 1 = glowing lake / lava
+uniform float glow = 1.0;          // 0 = plain water, 1 = glowing lake
 uniform float edge_radius = 8.0;   // pool radius in metres (for the fade at the shore)
 
 vec3 to_linear(vec3 c) {

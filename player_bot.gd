@@ -3,7 +3,7 @@ extends Node
 ## A stand-in teammate for testing co-op on one computer (COOP_PLAN.md, step 1). It drives its
 ## hero through the same input fields a real player fills (Player.move_input, want_jump...):
 ## stays near your hero, backs off from enemies that get close (the hero shoots on its own),
-## jumps when stuck and uses its ability when a crowd is near.
+## jumps when stuck, dodges with its moves and uses its ability when a crowd is near.
 ##
 ## Turned on from the command line: Godot ... -- --bots=1  (1 to 3; see main.gd _bot_count)
 
@@ -84,6 +84,34 @@ func _physics_process(delta: float) -> void:
 		_stuck_t = 0.0
 	if crowd >= 3 and hero.ability_cd <= 0.0:
 		hero.want_ability = true
+	_use_moves(delta, want, close, close_d, crowd)
+
+## The two movement moves (hero_moves.gd): Shift to get away, or into the fight for the heroes
+## who hit up close; Ctrl to hop out of a crowd, land on one, or catch up.
+var _move_t := 1.0
+func _use_moves(delta: float, want: Vector3, close: Node3D, close_d: float, crowd: int) -> void:
+	_move_t -= delta
+	if _move_t > 0.0 or want.length() < 0.5:
+		return
+	var healthy := hero.hp > hero.max_hp * 0.5
+	var far: bool = leader != null and is_instance_valid(leader) and leader.global_position.distance_to(hero.global_position) > 16.0
+	var fighter: bool = hero.hero_id in ["sellsword", "bulwark", "reaper"]
+	if hero.hero_id == "reaper" and not healthy and close_d < 12.0:   # (Shadow step goes to them)
+		hero.want_move2 = crowd >= 1
+	elif fighter and healthy and close != null and close_d < 9.0 and close_d > 3.0 and randf() < 0.5:
+		var to := (close.global_position - hero.global_position) * Vector3(1, 0, 1)
+		hero.move_input = Vector2(to.x, to.z).normalized()
+		if randf() < 0.5:
+			hero.want_slide = true
+		else:
+			hero.want_move2 = true
+	elif crowd >= 4 and close_d < 4.0:
+		hero.want_move2 = true
+	elif close_d < 3.0 or far:
+		hero.want_slide = true
+	else:
+		return
+	_move_t = randf_range(0.4, 1.2)   # (the cooldowns do the rest)
 
 const REVIVE_KITE_DIST := 2.5   # reviving, it only backs off from enemies this close
 

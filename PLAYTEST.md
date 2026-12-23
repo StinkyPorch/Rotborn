@@ -51,8 +51,8 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 
 ## Difficulty pass (2026-12-16)
 - Base range and damage lowered for every hero (heroes.gd). Whetstone is now +20% damage, not +1.
-- Enemies: +4% health, +3% damage, +1.5% speed per round (speed capped at +35%). Each new map: x1.6 health, x1.35 damage, x1.1 speed. Constants at the top of main.gd.
-- After the round 20 / 40 / ... boss you fall to the next map (next look, new layout). Too soon, too late?
+- Enemies: +4% health, +3% damage, +1.5% speed per round (speed capped at +35%). Constants at the top of main.gd.
+- The map stays the same for the whole run (2026-12-22).
 - Levels 5, 10, 15...: milestone picks. Any that feel broken (Glass cannon + Death blossom)?
 
 ## Polish pass (2026-12-16) - nobody has played these yet
@@ -207,7 +207,7 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 
 ## Title and menus (2026-12-21, later)
 - Feet: every hero model is lifted 5 cm (hero_model.gd FOOT_LIFT): the idle pose put the feet ~3 cm under the floor and the soles lower (it showed on the title close-up; in play too).
-- The Dungeon picker is gone from the title: runs start in the Fungal Caverns and the map changes every 20 rounds.
+- The Dungeon picker is gone from the title: runs start in the Fungal Caverns and stay there.
 - Controls: keys drawn as keycaps, in three groups (Moving, Fighting, Menus and other), keyboard and controller side by side. The same list is on the Controls screen and under the mouse slider in Settings > Controls (scrolls if short on room).
 - Fungal title (fungal_ui.gd): the logo is drawn in code: moss-green word with a breathing glow, vines growing across it as it fades in, glowing mushrooms sprouting from the R, B and N, spores dripping. A vine runs down beside the buttons; the hovered/focused one gets a lit bulb and a little mushroom. Vines hang from the top bar and sway. Buttons are mossy bark panels with a moss edge.
 - (later) Logo: the vines are off. Logo styles in fungal_ui.gd (logo_style): sprout, mycelium, plaque, amanita, and "toadstool" (in use): chunky red fly-agaric letters with cream spots, each tilted and bobbing; toad_variant "a" (in use) = the T is a whole mushroom, "b" = and both O's are caps seen from below (spotted rim, cream gills), "c" = the T mushroom with cream goo dripping off the letters.
@@ -243,3 +243,10 @@ All seven heroes and six enemies (hound, spitter, bloater, moth, grub, shaman) w
 - The merchant opens the full card screen. Alone it pauses the break; in co-op the clock keeps running. Is 30 s enough there?
 - One of each ware per visit, and your price goes up each time (MERCHANT_STEP in main.gd). Still worth saving for a relic?
 - The merchant opens by itself when you walk up. Handy, or does it ever open when you were only passing?
+
+## Team board and the new merchant (2026-12-22)
+The merchant notes further up are out of date: he now comes every 5th round with a random 4 of 10 new wares.
+- Hold Tab with friends: can you read everyone's upgrades? Is giving coins easy to find?
+- Do 4 wares every 5 rounds feel worth saving for? Which ones do you never buy?
+- Go through the tunnels under the altar, the merchant and the sealed room: nothing should open.
+- Is it bright enough at night without the old night vision spores?

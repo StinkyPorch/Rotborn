@@ -2,12 +2,17 @@ extends Node3D
 ## Builds the arena, HUD and menus, and runs the round system.
 
 # ---- Round tuning (edit freely) ----
-const ROUND_BASE := 4.0         # enemies in round 0 (2026-12-20: was 3)
-const ROUND_GROWTH := 2.0       # extra enemies per round (2026-12-20: was 1.5; round 1 = 6, round 5 = 14, round 10 = 24)
+const ROUND_BASE := 5.0         # enemies in round 0 (2026-12-22: was 4)
+const ROUND_GROWTH := 3.0       # extra enemies per round (2026-12-22: was 2; round 1 = 8, round 5 = 20, round 10 = 35)
+# Loot and experience are paid as if a round had this many enemies per hero, however many there
+# really are: more enemies and more heroes don't mean faster upgrades (_start_round, Enemy.loot).
+const LOOT_BASE := 4.0
+const LOOT_GROWTH := 2.0
 const HOUND_EVERY := 5          # every 5th round is a hound round
 const BOSS_EVERY := 10          # every 10th round is a boss round (wins over hounds)
-const BOSS_HP_BASE := 80.0
-const BOSS_HP_PER_ROUND := 12.0
+const BOSS_HP_BASE := 50.0      # (2026-12-22: was 80 + 12 a round: bosses died in 3-10 seconds)
+const BOSS_HP_PER_ROUND := 10.0
+const BOSS_POWER := 0.48         # bosses hit this much softer now that they last ten times longer (2026-12-22)
 const BOSS2_EVERY := 20         # every 20th round brings the second boss instead
 const BOSS2_HP_MULT := 1.25     # second boss has this much more health
 const BOSS1_HP_MULT := 1.5      # the Spore Matriarch (2026-12-21: was 1.0, far too weak)
@@ -24,24 +29,41 @@ const BLOATER_FROM := 6
 const BLOATER_CHANCE := 0.12
 const BUG_FROM := 2             # flying bugs join normal rounds from this round...
 const BUG_CHANCE := 0.15        # ...as this share of spawns
-const SWARM_EVERY := 7          # every 7th round (unless it's a hound or boss round) is mostly bugs
+const SWARM_EVERY := 4          # every 4th round (unless it's a hound or boss round) is a swarm round: rounds_extra.gd SWARM_*
 
 # Mini bosses (2026-12-20): every MINI_EVERY rounds, a big, named, glowing copy of a normal
 # kind with its own moves (enemy.gd MINI_*) and a rich drop. Those rounds are all hound or
 # boss rounds already: on hound rounds (5, 15, 25...) it leads the pack from the start; on
 # boss rounds (10, 20, 30...) it joins once the boss is down to MINI_AT_BOSS_HP of its health.
 const MINI_EVERY := 5
-const MINI_KINDS := ["hound", "grunt", "spitter"]   # in turn: round 5 hound, 10 grunt, 15 spitter, 20 hound...
-const MINI_HP_BASE := 30.0      # health (times the map's health scaling, like bosses)
-const MINI_HP_PER_ROUND := 6.0
-const MINI_DMG := 1.5           # hits this much harder than its kind
-const MINI_SPEED := {"hound": 0.8, "grunt": 1.15, "spitter": 1.1}   # times its kind's speed
+const MINI_FIRST := "alpha"      # round 5; after that they come in random order, each once before any comes again (mini_moves.gd MINIS)
+const MINI_ROAM_FROM := 7       # from here a mini boss can also turn up in an ordinary round...
+const MINI_ROAM := 0.16          # ...this often
+const MINI_TOGETHER := [1, 1, 2, 2]   # how many come together, by heroes in the run...
+const MINI_MORE_AT := [20, 35]  # ...one more from each of these rounds...
+const MINI_MAX := 4             # ...at most this many
+const MINI_SHARE_HP := 0.75     # each one's health when there are several
+const MINI_HP_BASE := 30.0      # health (times the round's health scaling, like bosses; 2026-12-22: was 30 + 6 a round)
+const MINI_HP_PER_ROUND := 10.0
+const MINI_DMG := 1.25           # hits this much harder than its kind
+const MINI_SPEED := {"hound": 0.8, "grunt": 1.15, "spitter": 1.1, "bloater": 1.5, "burrower": 1.1, "shaman": 1.1, "bug": 0.85}   # times its kind's speed
 const MINI_AT_BOSS_HP := 0.5
 var _mini_pending := false
 
-# Elites (2026-12-20): from ELITE_FROM, some spawns come bigger with a gold outline
-const ELITE_FROM := 12
-const ELITE_CHANCE := 0.02      # share of spawns per round from ELITE_FROM (round 12: 2%, 20: 18%)...
+# Ranged enemies (2026-12-22; how they fight: enemy_ranged.gd): [first round, share of spawns,
+# most alive at once with one hero; each hero more allows one more]
+const RANGED := {"mortar": [5, 0.06, 2], "spitfly": [6, 0.07, 3], "sniper": [8, 0.05, 2], "spinner": [10, 0.05, 1]}
+
+# Modifiers (2026-12-22; enemy.gd AFFIXES): ordinary enemies can carry one too
+const MOD_FROM := 4
+const MOD_CHANCE := 0.1         # share of spawns in round MOD_FROM...
+const MOD_CHANCE_STEP := 0.015  # ...this much more each round...
+const MOD_CHANCE_MAX := 0.4     # ...up to this
+const MOD_HP := 1.2
+
+# Elites (2026-12-20): from ELITE_FROM, some spawns come bigger, always with a modifier
+const ELITE_FROM := 9
+const ELITE_CHANCE := 0.02      # share of spawns per round from ELITE_FROM (round 9: 2%, 17: 18%)...
 const ELITE_CHANCE_MAX := 0.35  # ...up to this
 const ELITE_HP := 2.0
 const ELITE_SPEED := 1.12
@@ -58,28 +80,27 @@ var clock := 20.0                  # seconds into the current day (runs start in
 var is_night := false
 var day_num := 1
 
-# Difficulty: enemies grow every round from round 1, and each new map (every 20 rounds)
-# multiplies everything again. First guesses, meant to roughly keep pace with level-ups.
+# Difficulty: enemies grow every round from round 1.
+# First guesses, meant to roughly keep pace with level-ups.
 const HP_PER_ROUND := 0.04         # +4% health per round, on top of each type's own growth
-const DMG_PER_ROUND := 0.03        # +3% damage per round
+const DMG_START := 0.62             # there are more of them now, so the first rounds hit softer (2026-12-22)
+const DMG_PER_ROUND := 0.032       # +4.5% damage per round
 const SPEED_PER_ROUND := 0.015     # +1.5% speed per round...
 const SPEED_ROUND_CAP := 1.35      # ...up to +35%
-const MAP_EVERY := 20              # rounds per map; after the boss of round 20, 40... you move on
-const MAP_HP := 1.6                # per map reached: health x1.6
-const MAP_DMG := 1.35              # damage x1.35
-const MAP_SPEED := 1.1             # speed x1.1
-var map_tier := 0                  # maps passed this run
+const MAP_EVERY := 20              # only for tests that start late (dev_tools.gd): another layout of the map. The map never changes during a run
+var map_tier := 0                  # set before the map is built, never after
 
 # Late game (2026-12-20): past LATE_FROM the old caps stopped mattering and you could circle
 # and wait. Now it keeps climbing. Rounds up to LATE_FROM play as before. First guesses.
 const LATE_FROM := 15
-const LATE_HP := 0.03              # +3% health per round past LATE_FROM (on top of HP_PER_ROUND)
-const LATE_DMG := 0.025            # +2.5% damage per round past LATE_FROM
+const LATE_HP := 0.12              # +12% health per round past LATE_FROM (on top of HP_PER_ROUND)
+const LATE_DMG := 0.05             # +5% damage per round past LATE_FROM
+const LATE_BOSS_HP := 0.12         # bosses and mini bosses: +12% health per round past LATE_FROM
 const LATE_SPEED := 0.005          # the SPEED_ROUND_CAP rises 0.5% a round past LATE_FROM...
 const LATE_SPEED_MAX := 1.5        # ...up to +50%
 const LATE_KIND_SPEED := 0.03      # each kind's own top speed (m/s) rises this much a round...
 const LATE_KIND_SPEED_MAX := 1.0   # ...up to this much more
-const SPAWN_GAP_FLOOR := 0.6       # shortest gap between spawns (normal rounds)...
+const SPAWN_GAP_FLOOR := 0.55      # shortest gap between spawns (normal rounds)...
 const LATE_GAP := 0.012            # ...which shrinks this much a round past LATE_FROM...
 const SPAWN_GAP_LATE_MIN := 0.35   # ...down to this
 const LATE_MIX := 0.004            # spitter and bloater shares grow this much a round past LATE_FROM...
@@ -99,7 +120,7 @@ func _speed_cap(cap: float) -> float:
 var _markers: Array = []
 
 const ARENA := Scenery.ARENA
-const CROWD_CAP := 80   # Crowd: most enemies alive at once (was 30). Guess.
+const CROWD_CAP := 100  # Crowd: most enemies alive at once (2026-12-22: was 80)
 const REROLL_COST := 3    # coins for the first reroll of a run...
 const REROLL_STEP := 3    # ...and each one after costs this much more (2026-12-21: no endless rerolling)
 func reroll_cost(p: Player) -> int:
@@ -149,6 +170,10 @@ const DEV_TOOLS := preload("res://dev_tools.gd")   # testing panel (F1 or `) and
 var dev: Node
 const PROTOTYPES := preload("res://prototypes.gd")   # hearts, shrine, evolutions, boss entrance, lighting (F1 > Extra features)
 var proto: Node
+const ROUNDS := preload("res://rounds_extra.gd")   # swarms, omen rules, warning circles, going for a reviver
+var rounds: Node
+const BOARD := preload("res://tab_board.gd")   # hold Tab: everyone's upgrades, kills and coins; giving coins
+var board: Control
 var dev_force_kind := ""   # set by dev_tools.gd: the next round's kind (normal, hounds, swarm, boss, boss2)
 
 func _ready() -> void:
@@ -156,11 +181,9 @@ func _ready() -> void:
 	# enemies, shots (they turn it on themselves). The map, pickups and effects move every
 	# frame or not at all, so they stay as they are.
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	Engine.set_meta("map_offset", 0)   # every run starts on the look picked on the title screen
 	var joined := Net.is_client() and not Net.welcome.is_empty()
 	if joined:   # joining someone's run: their map, as far along as they are
 		map_tier = int(Net.welcome["map_tier"])
-		Engine.set_meta("map_offset", map_tier)
 	dev = DEV_TOOLS.new()
 	dev.main = self
 	if not joined:
@@ -185,11 +208,10 @@ func _ready() -> void:
 	scenery.sanctum.player = player
 	scenery.weather.player = player
 	scenery.weather.roll(false)
-	set_omen("", 0)   # (the multipliers are static: a restart starts clean)
+	set_omens({})   # (the multipliers are static: a restart starts clean)
 	if joined:
 		scenery.weather.set_current(str(Net.welcome.get("weather", "Clear")))
-		var om: Array = Net.welcome.get("omen", ["", 0])
-		set_omen(str(om[0]), int(om[1]))
+		set_omens(Net.welcome.get("omens", {}))
 	_add_coin_markers()
 	_build_hud()
 	_banner_local(DungeonTheme.s("title"), 2.5)   # just the map's name (the controls list is in Pause > Controls)
@@ -199,6 +221,15 @@ func _ready() -> void:
 	proto = PROTOTYPES.new()
 	proto.main = self
 	add_child(proto)
+	rounds = ROUNDS.new()
+	rounds.main = self
+	add_child(rounds)
+	wares = WARES.new()
+	wares.main = self
+	add_child(wares)
+	board = BOARD.new()
+	board.main = self
+	hud.root.add_child(board)
 	add_child(dev)
 	dev.after_build()   # test setup: level, coins, time, god mode, bots
 	Sfx.mood = "run" if Engine.get_meta("skip_title", false) else "title"
@@ -218,7 +249,7 @@ const NavGrid := preload("res://nav_grid.gd")   # enemy pathing across the floor
 var net_world: Node        # net_world.gd while hosting or joined, else null
 var map_seed := 0          # the map's layout comes from this, so a joined player builds the same one
 
-## Build the map from the seed (each new map adds its number), then go back to real dice
+## Build the map from the seed, then go back to real dice
 func _build_map() -> void:
 	seed(map_seed + map_tier * 7919)
 	scenery.build()
@@ -271,9 +302,9 @@ func lobby_hero_id() -> String:
 
 ## Host: what a joining player needs to build the same map
 func net_welcome_data(_id: int) -> Dictionary:
-	return {"seed": map_seed, "theme": DungeonTheme.base_index(), "map_offset": map_tier, "map_tier": map_tier,
+	return {"seed": map_seed, "map_tier": map_tier,
 		"ledge": scenery.ledge != null and scenery.ledge.unlocked, "weather": scenery.weather.current,
-		"omen": [omen, omen_rounds]}
+		"omens": omens}
 
 ## Hosting or joined: start the part of the game that talks to the other players (also from
 ## the title screen's Host button, after this run was already built)
@@ -310,10 +341,11 @@ func _setup_input() -> void:
 	# action name: list of keys that trigger it
 	var keys := {
 		"fwd": [KEY_W], "back": [KEY_S], "left": [KEY_A], "right": [KEY_D],
-		"jump": [KEY_SPACE], "slide": [KEY_SHIFT, KEY_CTRL, KEY_C], "restart": [KEY_R], "interact": [KEY_E], "ability": [KEY_Q],
+		"jump": [KEY_SPACE], "slide": [KEY_SHIFT], "move2": [KEY_CTRL, KEY_C], "restart": [KEY_R], "interact": [KEY_E], "ability": [KEY_Q],
 		"look_left": [KEY_LEFT], "look_right": [KEY_RIGHT], "look_up": [KEY_UP], "look_down": [KEY_DOWN],
 	}
 	keys["pause"] = [KEY_ESCAPE]
+	keys["board"] = [KEY_TAB]
 	_pad_ui()
 	for action in keys:
 		if InputMap.has_action(action):
@@ -363,16 +395,17 @@ func _pad_ui() -> void:
 		jev.device = -1
 		InputMap.action_add_event(pair[0], jev)
 
-## Controller layout: left stick moves, right stick turns the camera, A jump, B or RB slide,
+## Controller layout: left stick moves, right stick turns the camera, A jump, B and RB the hero's two moves,
 ## X interact, Y or RT ability, Start pause, Back (or Start on the game over screen) restart.
 const PADS := {
 	"fwd": [Vector2i(JOY_AXIS_LEFT_Y, -1), JOY_BUTTON_DPAD_UP], "back": [Vector2i(JOY_AXIS_LEFT_Y, 1), JOY_BUTTON_DPAD_DOWN],
 	"left": [Vector2i(JOY_AXIS_LEFT_X, -1), JOY_BUTTON_DPAD_LEFT], "right": [Vector2i(JOY_AXIS_LEFT_X, 1), JOY_BUTTON_DPAD_RIGHT],
 	"look_left": [Vector2i(JOY_AXIS_RIGHT_X, -1)], "look_right": [Vector2i(JOY_AXIS_RIGHT_X, 1)],
 	"look_up": [Vector2i(JOY_AXIS_RIGHT_Y, -1)], "look_down": [Vector2i(JOY_AXIS_RIGHT_Y, 1)],
-	"jump": [JOY_BUTTON_A], "slide": [JOY_BUTTON_B, JOY_BUTTON_RIGHT_SHOULDER], "interact": [JOY_BUTTON_X],
+	"jump": [JOY_BUTTON_A], "slide": [JOY_BUTTON_B], "move2": [JOY_BUTTON_RIGHT_SHOULDER], "interact": [JOY_BUTTON_X],
 	"ability": [JOY_BUTTON_Y, Vector2i(JOY_AXIS_TRIGGER_RIGHT, 1)], "restart": [JOY_BUTTON_BACK],
 	"pause": [JOY_BUTTON_START],
+	"board": [JOY_BUTTON_BACK],   # (hold; Back only restarts once the run is over)
 }
 
 # ---------------- Rounds ----------------
@@ -519,6 +552,7 @@ func _update_revives(delta: float) -> void:
 		for p in players:
 			if p != d and is_instance_valid(p) and not p.is_dead and _on_body(p, d):
 				helped = true
+				rounds.reviving(p, delta)   # (everything near runs them down)
 				break
 		if helped:
 			d.revive_progress += delta
@@ -563,6 +597,7 @@ func _process(delta: float) -> void:
 	if not game_over:
 		elapsed += delta
 		Enemy.team_dmg = _team(TEAM_DMG)   # (heroes in the run right now: a joiner counts at once)
+		_fit_team_hp()
 		_update_day(delta)
 		_check_ledge()
 		_check_pouches()
@@ -616,72 +651,7 @@ func _apply_daylight() -> void:
 func day_text() -> String:
 	var left := (DAY_LEN - clock) if not is_night else (DAY_LEN + NIGHT_LEN - clock)
 	var w := scenery.weather.current if scenery != null and scenery.weather != null else "Clear"
-	var om := "" if omen == "" else "   OMEN: %s (%d)" % [omen.to_upper(), omen_rounds]
-	return "%s %d:%02d%s%s" % ["NIGHT" if is_night else "DAY", floori(left / 60.0), int(left) % 60, "" if w == "Clear" else "   " + w.to_upper(), om]
-
-## Move the run to the next map: new look and layout, tougher enemies, everything else kept
-func _teleport() -> void:
-	if game_over:
-		return
-	if not Net.is_client():
-		_merchant_leave()
-	map_tier += 1
-	Engine.set_meta("map_offset", map_tier)
-	if Net.is_host():   # joined players build the same new map
-		Net.event_all("teleport", [map_tier])
-	# Loot on the ground comes with you (it used to vanish: a relic still flying to you, or the
-	# pouch you hadn't walked to yet). Joined screens drop their copies; the host's come again.
-	var loot: Array = [] if Net.is_client() else get_tree().get_nodes_in_group("pickups") + get_tree().get_nodes_in_group("pouches")
-	for g in (["enemies", "pickups", "pouches"] if Net.is_client() else ["enemies"]):
-		for n in get_tree().get_nodes_in_group(g):
-			n.queue_free()
-	for c in get_children():
-		if c is Projectile:
-			c.queue_free()
-	for mk in _markers:
-		if is_instance_valid(mk):
-			mk.queue_free()
-	_markers.clear()
-	var old := scenery
-	remove_child(old)
-	old.queue_free()
-	scenery = Scenery.new()
-	scenery.fx_on = Settings.get_value("fancy_fx")
-	add_child(scenery)
-	move_child(scenery, 0)
-	_build_map()
-	scenery.sanctum.player = player
-	scenery.weather.player = player
-	var w := scenery.weather.roll(is_night)
-	if Net.is_host():
-		Net.event_all("weather", [w])
-	scenery.daylight = -1.0
-	_add_coin_markers()
-	for i in players.size():   # everyone lands together in the middle of the new map
-		var p := players[i]
-		if not (Net.is_client() and p.net_puppet):   # (others' heroes are placed by their own players)
-			p.place_at(Vector3(2.5 * i, 0.5, 0))
-		p.invuln = 2.0
-	for n: Node3D in loot:
-		var a := randf() * TAU
-		if n is Pickup:
-			n.attracted = true
-			n.player = players.pick_random()   # (it finds someone standing if they're down)
-			n.global_position = n.player.global_position + Vector3(cos(a) * 3.0, 1.0, sin(a) * 3.0)
-		else:   # a pouch: a few steps off, inside the open start area
-			n.global_position = Vector3(cos(a) * 4.5, 0.0, sin(a) * 4.5)
-	if not Net.is_client():   # (a joined screen gets these from the host)
-		Fx.shockwave(self, Vector3(0, 0.1, 0), 8.0, DungeonTheme.c("light"))
-		Sfx.play("mega")
-	player.add_trauma(0.5)
-	_banner("You fall deeper: %s\nMap %d. Enemies hit %d%% harder and have %d%% more health." % [
-		DungeonTheme.s("title"), map_tier + 1, roundi((pow(MAP_DMG, map_tier) - 1.0) * 100.0), roundi((pow(MAP_HP, map_tier) - 1.0) * 100.0)], 5.0)
-	if not Net.is_client() and not round_active and round_num >= MERCHANT_FROM:   # the merchant sets up on the new map
-		var sc := scenery
-		for i in 3:   # (its bodies are in the physics space by then)
-			await get_tree().physics_frame
-		if sc == scenery and not round_active and not game_over:
-			_spawn_merchant(5.0)
+	return "%s %d:%02d%s" % ["NIGHT" if is_night else "DAY", floori(left / 60.0), int(left) % 60, "" if w == "Clear" else "   " + w.to_upper()]   # (omens: the list under the minimap)
 
 func _round_count() -> int:
 	var base := int(ROUND_BASE + round_num * ROUND_GROWTH)
@@ -690,7 +660,19 @@ func _round_count() -> int:
 		n = int(base * 1.3)
 	elif round_kind == "boss":
 		n = maxi(3, int(base * 0.3))   # only a few grunts so the boss is the main event
-	return int(n * _team(TEAM_COUNT))
+	elif round_kind == "swarm":
+		n = int(base * 1.6)   # (small ones; the big packs come on top: rounds_extra.gd)
+	if round_kind != "boss" and has_rule("elites"):
+		n = int(n * 0.7)
+	return int(n * (minf(_team(TEAM_COUNT), BOSS_ADDS_TEAM) if round_kind == "boss" else _team(TEAM_COUNT)))
+
+## How much each enemy of this round pays out (coins, potions, pouches and experience)
+func _set_loot() -> void:
+	var n := float(players.size())
+	var each := (LOOT_BASE + LOOT_GROWTH * round_num) * (1.3 if round_kind == "hounds" else (0.3 if round_kind == "boss" else 1.0))
+	Enemy.loot = clampf(each * n / maxf(to_spawn, 1.0), 0.1, 1.0)
+	# (a team misses some orbs: they count for heroes within Pickup.SHARE_XP_RANGE only, and kills pay a share)
+	Player.xp_scale = clampf(each / (maxf(to_spawn, 1.0) * (1.0 if n < 2.0 else 0.85)), 0.05, 1.0)
 
 func _start_round() -> void:
 	_merchant_leave()
@@ -701,7 +683,7 @@ func _start_round() -> void:
 		round_kind = "boss"
 	elif round_num % HOUND_EVERY == 0:
 		round_kind = "hounds"
-	elif round_num % SWARM_EVERY == 0:
+	elif round_num % SWARM_EVERY == 0 and round_num > 0:
 		round_kind = "swarm"
 	else:
 		round_kind = "normal"
@@ -710,10 +692,12 @@ func _start_round() -> void:
 	if forced != "":
 		round_kind = "boss" if forced == "boss2" else forced
 	to_spawn = _round_count()
+	_set_loot()
 	_round_team = _team(TEAM_COUNT)
 	spawn_cd = 1.0
 	round_active = true
 	_mini_pending = round_num % MINI_EVERY == 0
+	_mini_due = 0
 	match round_kind:
 		"hounds":
 			Sfx.play("howl")
@@ -734,20 +718,30 @@ func _start_round() -> void:
 				scenery.sanctum.lock_for_boss(true)
 				_banner("Round %d: %s!\nThe %s shuts while it lives. Nowhere to hide." % [round_num, bname.to_upper(), Sanctum.room_name()], 4.0)
 		"swarm":
-			Sfx.play("howl", -4.0, 1.6)
-			_banner("Round %d: %s!\nThey dive at you from above." % [round_num, DungeonTheme.get_data().get("bugs", "SWARM")], 3.5)
+			rounds.swarm_round()
 		_:
 			Sfx.play("round_start")
 			_banner("Round %d" % round_num, 2.5)
-	_roll_omen()
+	_roll_omens()
+	rounds.round_started()
 
-# ---- Omens (2026-12-20) ----
-# Rare weather-like events that change the fight for 1 or 2 rounds: some help the enemies,
-# some help the heroes, some weaken the heroes. Rolled by the host when a round starts (not on
-# boss rounds), shown in a banner and on the HUD next to the clock, and sent to joined players
-# (hero speed is applied on each player's own screen). Numbers are first guesses.
-const OMEN_CHANCE := 0.15   # chance a round starts one (when none is running)
-const OMEN_FROM := 3        # not before this round
+# ---- Omens (2026-12-20; many more and stacked 2026-12-22) ----
+# Things that change the fight for 1 or 2 rounds. Rolled by the host when a round starts, shown
+# in a banner and in the list under the minimap (rounds_extra.gd), and sent to joined players
+# (what touches your own hero or your screen is applied there). From STACK_FROM rounds bring
+# two or three at once. Numbers are first guesses.
+#   e_speed e_dmg h_speed h_dmg: times enemies' / heroes' speed and damage
+#   stamina: times stamina coming back, frail: times damage heroes take, bond: share of a hit teammates feel
+#   run: a rule rounds_extra.gd carries out       team: needs this many heroes
+#   boss: also on boss rounds late in a run        curse: only from the Cursed shrine
+const OMEN_FROM := 3          # not before this round
+const OMEN_CHANCE := 0.4      # chance a round gets one, from OMEN_FROM...
+const OMEN_PER_ROUND := 0.025 # ...growing this much a round...
+const OMEN_CHANCE_MAX := 0.9  # ...up to this
+const STACK_FROM := [0, 10, 18]          # a second one from round 10, a third from 18...
+const STACK_CHANCE := [1.0, 0.5, 0.4]    # ...with these chances
+const OMEN_BOSS_FROM := 20    # boss rounds can have one (marked "boss") from here
+const GOOD_SHARE := 0.15      # share that help the heroes instead
 const OMENS := {
 	"Blood moon": {"desc": "Enemies are faster and hit harder", "e_speed": 1.2, "e_dmg": 1.3, "bad": true},
 	"Frenzied rot": {"desc": "Enemies are much faster", "e_speed": 1.35, "bad": true},
@@ -756,46 +750,100 @@ const OMENS := {
 	"Hunter's wind": {"desc": "Heroes move much faster", "h_speed": 1.25},
 	"Leaden air": {"desc": "Heroes are slowed", "h_speed": 0.82, "bad": true},
 	"Withering": {"desc": "Heroes deal less damage", "h_dmg": 0.75, "bad": true},
+	"Black fog": {"desc": "You can barely see", "run": "dark", "bad": true, "boss": true},
+	"Bursting dead": {"desc": "The dead explode. Step off the circles", "run": "burst", "bad": true},
+	"Blood bond": {"desc": "Heroes feel part of each other's wounds", "bond": 0.35, "team": 2, "bad": true, "boss": true},
+	"Numb legs": {"desc": "Stamina comes back very slowly", "stamina": 0.3, "bad": true},
+	"Quaking ground": {"desc": "The ground breaks open under you. Keep moving", "run": "quake", "bad": true, "boss": true},
+	"Splitting rot": {"desc": "The dead split into small ones", "run": "split", "bad": true},
+	"Restless dead": {"desc": "Some of the dead get up again", "run": "rise", "bad": true},
+	"Twin terrors": {"desc": "Two mini bosses are coming", "run": "minis", "bad": true, "from": 6},
+	"Champions": {"desc": "Every enemy is an elite", "run": "elites", "bad": true, "from": 6},
+	"Swarming season": {"desc": "Swarm after swarm", "run": "swarms", "bad": true, "from": 4},
+	"Firing line": {"desc": "Far more of them shoot", "run": "ranged", "bad": true, "from": 4},
+	"Stampede": {"desc": "They all come at once", "run": "rush", "bad": true, "from": 4},
+	# from the Cursed shrine (prototypes.gd)
+	"Marked": {"desc": "They all hunt one of you. The mark moves on", "run": "mark", "curse": true, "bad": true},
+	"Brittle bones": {"desc": "Heroes take 35% more damage", "frail": 1.35, "curse": true, "bad": true},
+	"Gravebound": {"desc": "The dead get up again", "run": "rise", "curse": true, "bad": true},
+	"Eye of the rot": {"desc": "It goes dark, and the ground hunts you", "run": "dark quake", "curse": true, "bad": true},
+	"Hollow lungs": {"desc": "Stamina, abilities and moves come back slowly", "stamina": 0.4, "moves": 0.55, "run": "silence", "curse": true, "bad": true},
+	"Rotten harvest": {"desc": "The dead explode and split", "run": "burst split", "curse": true, "bad": true},
 }
-var omen := ""          # the omen running now, "" for none
-var omen_rounds := 0    # rounds it still lasts, counting this one
+var omens := {}         # the omens running now: name -> rounds it still lasts, counting this one
 
-func _roll_omen() -> void:
-	if Net.is_client() or omen != "" or round_num < OMEN_FROM or round_kind == "boss" or randf() > OMEN_CHANCE:
+## Is an omen running with this rule (OMENS "run")?
+func has_rule(rule: String) -> bool:
+	for n in omens:
+		if rule in str(OMENS[n].get("run", "")).split(" "):
+			return true
+	return false
+
+func _roll_omens() -> void:
+	if Net.is_client() or round_num < OMEN_FROM or (round_kind == "boss" and round_num < OMEN_BOSS_FROM):
 		return
-	set_omen(OMENS.keys().pick_random(), randi_range(1, 2))
-	var o: Dictionary = OMENS[omen]
-	var rounds := "this round" if omen_rounds == 1 else "%d rounds" % omen_rounds
+	var fresh: Array = []
+	for k in STACK_FROM.size():
+		if omens.size() > k:   # (one still running counts)
+			continue
+		var chance: float = minf(OMEN_CHANCE + OMEN_PER_ROUND * (round_num - OMEN_FROM), OMEN_CHANCE_MAX) if k == 0 else STACK_CHANCE[k]
+		if round_num < STACK_FROM[k] or randf() > chance:
+			break
+		var good := randf() < GOOD_SHARE
+		var pool := OMENS.keys().filter(func(n):
+			var o: Dictionary = OMENS[n]
+			return not omens.has(n) and not o.has("curse") and o.get("bad", false) != good and round_num >= int(o.get("from", 0)) \
+				and players.size() >= int(o.get("team", 1)) and (round_kind != "boss" or o.get("boss", false)))
+		if pool.is_empty():
+			break
+		var pick: String = pool.pick_random()
+		omens[pick] = randi_range(1, 2)
+		fresh.append(pick)
+	if fresh.is_empty():
+		return
+	set_omens(omens)
 	get_tree().create_timer(2.8, false).timeout.connect(func():
-		if omen != "":
-			Sfx.play("howl" if o.get("bad", false) else "powerup", -6.0, 0.7)
-			_banner("OMEN: %s\n%s (%s)." % [omen.to_upper(), o["desc"], rounds], 3.5))
+		if not omens.is_empty() and round_active:
+			Sfx.play("howl" if fresh.any(func(n): return OMENS[n].get("bad", false)) else "powerup", -6.0, 0.7)
+			_banner("OMEN: %s\n%s." % [" + ".join(fresh).to_upper(), ". ".join(fresh.map(func(n): return OMENS[n]["desc"]))], 3.5))
 
-## Start (or with "" end) an omen: sets the speed and damage numbers everyone uses
-func set_omen(o_name: String, rounds: int) -> void:
-	omen = o_name if OMENS.has(o_name) else ""
-	omen_rounds = rounds if omen != "" else 0
-	var o: Dictionary = OMENS.get(omen, {})
-	Enemy.omen_speed = o.get("e_speed", 1.0)
-	Enemy.omen_dmg = o.get("e_dmg", 1.0)
-	Player.omen_speed = o.get("h_speed", 1.0)
-	Player.omen_dmg = o.get("h_dmg", 1.0)
+## The omens running from now on (name -> rounds): sets the numbers everyone uses
+func set_omens(list: Dictionary) -> void:
+	omens = {}
+	for n in list:
+		if OMENS.has(n) and int(list[n]) > 0:
+			omens[n] = int(list[n])
+	var all := func(key: String) -> float:
+		var v := 1.0
+		for n in omens:
+			v *= float(OMENS[n].get(key, 1.0))
+		return v
+	Enemy.omen_speed = all.call("e_speed")
+	Enemy.omen_dmg = all.call("e_dmg")
+	Player.omen_speed = all.call("h_speed")
+	Player.omen_dmg = all.call("h_dmg")
+	Player.omen_stamina = all.call("stamina")
+	Player.omen_frail = all.call("frail")
+	Player.omen_moves = all.call("moves")
+	Player.omen_bond = 0.0
+	for n in omens:
+		Player.omen_bond = maxf(Player.omen_bond, float(OMENS[n].get("bond", 0.0)))
 	if Net.is_host():
-		Net.event_all("omen", [omen, omen_rounds])
+		Net.event_all("omens", [omens])
 
-## A round was cleared: the omen has one round less to go. Returns a line for the round's
-## banner when it ends (its own banner was replaced by that one before anyone could see it).
+## A round was cleared: every omen has one round less to go. Returns a line for the round's
+## banner when some end (their own banner was replaced by that one before anyone could see it).
 func _omen_round_done() -> String:
-	if omen == "" or Net.is_client():
+	if omens.is_empty() or Net.is_client():
 		return ""
-	omen_rounds -= 1
-	if omen_rounds <= 0:
-		var line := "\nThe %s passes." % omen.to_lower()
-		set_omen("", 0)
-		return line
-	if Net.is_host():
-		Net.event_all("omen", [omen, omen_rounds])
-	return ""
+	var gone: Array = []
+	for n in omens.keys():
+		omens[n] -= 1
+		if omens[n] <= 0:
+			gone.append(str(n).to_lower())
+			omens.erase(n)
+	set_omens(omens)
+	return "" if gone.is_empty() else "\nPassed: %s." % ", ".join(gone)
 
 ## Safety net: one enemy caught somewhere (a crack in the cliffs, a hole) must never keep a round
 ## from ending. If it hasn't got 2 m from the same spot in 12 s with every hero far off, or at the
@@ -817,7 +865,7 @@ func _rescue_stuck(delta: float) -> void:
 		var far := at.distance_to(h.global_position)
 		var still: float = info[1] + 1.0 if far > 10.0 and at.distance_to(info[0]) < 2.0 else 0.0
 		var away: float = info[2] + 1.0 if far > 14.0 and to_spawn <= 0 else 0.0
-		if still >= 12.0 and e.kind in ["spitter", "shaman"] and h._can_see(e):
+		if still >= 12.0 and e.kind in ["spitter", "shaman", "sniper", "mortar", "spinner", "spitfly"] and h._can_see(e):
 			still = 0.0   # (they stand off and shoot)
 		if still >= 12.0 or away >= 40.0 or at.y < -30.0:
 			var big: bool = e.kind == "boss" or e.kind == "boss2" or e.rank == 2
@@ -828,7 +876,7 @@ func _rescue_stuck(delta: float) -> void:
 					clampf(h.global_position.z + sin(ang) * r, -Scenery.FLOOR + 5.0, Scenery.FLOOR - 5.0))
 				if _spot_is_clear(p, 2.6 if big else 1.2) and _room_to_stand(p, big) and _clear_of_heroes(p, 9.0):
 					Fx.burst(self, p, DungeonTheme.c("floor_a"), 14, 4.0, 0.12)
-					e.global_position = p + Vector3(0, 2.0 if e.kind == "bug" else 0.0, 0)
+					e.global_position = p + Vector3(0, 2.0 if e.flyer() else 0.0, 0)
 					e.velocity = Vector3.ZERO
 					e.reset_physics_interpolation()
 					at = e.global_position
@@ -845,8 +893,10 @@ func _update_round(delta: float) -> void:
 		to_spawn = maxi(0, roundi(to_spawn * t / _round_team))
 		_round_team = t
 	spawn_cd -= delta
+	if _mini_due > 0 and round_kind != "boss" and rounds.t > 5.0:
+		_spawn_mini(_mini_due)
 	if to_spawn > 0 and spawn_cd <= 0.0 and alive < _alive_cap():
-		if _spawn_enemy("hound" if round_kind == "hounds" else _pick_normal_kind()) != null:
+		if _spawn_enemy(rounds.swarm_kind if round_kind == "swarm" else ("hound" if round_kind == "hounds" else _pick_normal_kind()), 0, Vector3.INF, "swarm" if round_kind == "swarm" else "") != null:
 			to_spawn -= 1
 			spawn_cd = _spawn_interval()
 		else:   # no room anywhere just now: try again shortly (it used to be lost)
@@ -856,36 +906,72 @@ func _update_round(delta: float) -> void:
 			_round_clear()
 		elif _mini_pending and boss.hp < boss.max_hp * MINI_AT_BOSS_HP:
 			_spawn_mini()
-	elif to_spawn == 0 and alive == 0:
+	elif to_spawn == 0 and alive == 0 and _mini_due == 0 and not rounds.busy():
 		_round_clear()
 
 var _round_team := 1.0   # TEAM_COUNT when this round's count was set
 
-## The round's mini boss (MINI_EVERY). Off a boss round, it gets the boss health bar.
-func _spawn_mini() -> void:
+var _mini_due := 0       # mini bosses still to come this round (off boss and hound rounds)
+var _mini_bag: Array = []
+func _next_mini() -> String:
+	if round_num <= MINI_EVERY and _mini_bag.is_empty():
+		return MINI_FIRST
+	if _mini_bag.is_empty():
+		_mini_bag = Enemy.Moves.MINIS.keys()
+		_mini_bag.shuffle()
+	return _mini_bag.pop_back()
+
+## How many mini bosses come together now
+func _mini_count() -> int:
+	var n: int = _team(MINI_TOGETHER) if round_kind != "boss" else 1   # (its boss is trouble enough)
+	for r in MINI_MORE_AT:
+		if round_num >= r:
+			n += 1
+	return mini(n, MINI_MAX)
+
+## The round's mini bosses (MINI_EVERY). Off a boss round, the first gets the boss health bar.
+func _spawn_mini(count: int = 0) -> void:
+	var planned := _mini_pending   # the one every 5th round pays (the balance counts on it); extra ones only a few coins
 	_mini_pending = false
-	var mk: String = MINI_KINDS[(floori(float(round_num) / MINI_EVERY) - 1) % MINI_KINDS.size()]
-	var e := _spawn_enemy(mk, 2)
-	if e == null:
+	_mini_due = 0
+	if count <= 0:
+		count = _mini_count()
+	var names: Array = []
+	var first: Enemy = null
+	for i in count:
+		var id := _next_mini()
+		var e := _spawn_enemy(Enemy.Moves.MINIS[id]["kind"], 2, Vector3.INF, id)
+		if e == null:
+			continue
+		if count > 1:
+			e.hp *= MINI_SHARE_HP
+			e.max_hp = e.hp
+		e.pays = planned and first == null
+		e.title = Enemy.Moves.MINIS[id]["name"]
+		names.append(e.title)
+		if first == null:
+			first = e
+	if first == null:
 		return
-	e.title = Enemy.MINI_NAMES.get(mk, "The Champion")
+	var who: String = " and ".join(names)
 	Sfx.play("boss_roar", -4.0, 1.3)
 	for p in players:
 		p.add_trauma(0.3)
 	if round_kind == "boss":
-		_banner("%s answers the call!\nA mini boss joins the fight." % e.title.to_upper(), 3.0)
+		_banner("%s %s the call!" % [who.to_upper(), "answers" if names.size() == 1 else "answer"], 3.0)
 	else:
-		boss = e
-		boss_title = e.title
+		boss = first
+		boss_title = first.title
 		if round_kind == "hounds":
-			_banner("Round %d: %s, led by %s!\nKill it for a rich drop. Clear them all for a treasure chest." % [round_num, DungeonTheme.s("hounds"), e.title.to_upper()], 4.0)
+			_banner("Round %d: %s, led by %s!\nKill it for a rich drop. Clear them all for a treasure chest." % [round_num, DungeonTheme.s("hounds"), who.to_upper()], 4.0)
 		else:
-			_banner("Round %d: %s!\nA mini boss. Kill it for a rich drop." % [round_num, e.title.to_upper()], 4.0)
+			_banner(who.to_upper() + "!" + ("\nKill it for a rich drop." if planned and names.size() == 1 else ""), 4.0)
 
 # Mix of enemies in normal rounds (and the grunts that come with a boss)
 func _pick_normal_kind() -> String:
-	if round_kind == "swarm" and randf() < 0.75:
-		return "bug"
+	if has_rule("ranged") and randf() < 0.45:
+		var able := ["spitter"] + RANGED.keys().filter(func(k): return round_num >= RANGED[k][0])
+		return able.pick_random()
 	var r := randf()
 	if round_num >= BUG_FROM and randf() < BUG_CHANCE * (NIGHT_BUG_MULT if is_night else 1.0):
 		return "bug"
@@ -894,6 +980,11 @@ func _pick_normal_kind() -> String:
 	if round_num >= SHAMAN_FROM and randf() < SHAMAN_CHANCE \
 			and get_tree().get_nodes_in_group("enemies").filter(func(e): return e.kind == "shaman").size() < SHAMAN_MAX:
 		return "shaman"
+	for k: String in RANGED:
+		var rg: Array = RANGED[k]
+		if round_num >= rg[0] and randf() < rg[1] \
+				and get_tree().get_nodes_in_group("enemies").filter(func(e): return e.kind == k).size() < rg[2] + players.size() - 1:
+			return k
 	if round_num >= BURROWER_FROM and randf() < BURROWER_CHANCE:
 		return "burrower"
 	var late_mix := minf(LATE_MIX * _late_rounds(), LATE_MIX_MAX)
@@ -905,28 +996,36 @@ func _pick_normal_kind() -> String:
 
 func _alive_cap() -> int:
 	var t: float = _team(TEAM_COUNT)
+	if has_rule("rush"):
+		return CROWD_CAP
+	if round_kind == "swarm":
+		return mini(int((16 + round_num * 2.5) * t), CROWD_CAP)
 	if round_kind == "hounds":
-		return int(16 * t)
+		return int((16 + round_num) * t)
 	if round_kind == "boss":
-		return int(4 * t) + 1   # boss counts as one
-	return mini(int((8 + round_num * 2.5) * t), CROWD_CAP)   # (2026-12-20: was 6 + 2 a round; first: 6 + round_num, up to 30)
+		return int((4 + round_num * 0.2) * minf(t, BOSS_ADDS_TEAM)) + 1   # boss counts as one
+	return mini(int((8 + round_num * 2.0) * minf(t, 2.2)), CROWD_CAP)   # (2026-12-20: was 6 + 2 a round; first: 6 + round_num, up to 30)
 
 func _spawn_interval() -> float:
 	var g: float = _team(TEAM_GAP)
+	if has_rule("rush"):
+		g *= 0.35
+	if round_kind == "swarm":
+		return 0.4 * g
 	if round_kind == "hounds":
 		return 0.7 * g
 	if round_kind == "boss":
-		return 5.0 * g
+		return 5.0 * maxf(g, 0.55)
 	var gap_floor := maxf(SPAWN_GAP_FLOOR - LATE_GAP * _late_rounds(), SPAWN_GAP_LATE_MIN)
-	return maxf(gap_floor, 1.8 - round_num * 0.06) * (NIGHT_SPAWN_MULT if is_night else 1.0) * g
+	return maxf(gap_floor, 1.5 - round_num * 0.06) * (NIGHT_SPAWN_MULT if is_night else 1.0) * g
 
+const REST_HEAL := 0.2   # share of full health back when a round is cleared
 func _round_clear() -> void:
 	round_active = false
 	Sfx.set_mood("run")
 	scenery.sanctum.lock_for_boss(false)   # the room opens again after a boss
 	intermission = BREAK_TIME
-	var moving_on := round_kind == "boss" and round_num % MAP_EVERY == 0   # (then it comes to the next map: _teleport)
-	if round_num >= MERCHANT_FROM and not Net.is_client() and not moving_on:
+	if _merchant_due() and not Net.is_client():
 		_spawn_merchant(3.0)
 	Sfx.play("round_clear")
 	var omen_line := _omen_round_done()
@@ -935,6 +1034,8 @@ func _round_clear() -> void:
 	for p in players:   # heroes who went down get back up
 		if p.is_dead:
 			p.revive(0.5)
+		else:   # a breather, so one bad round doesn't doom the next (2026-12-23)
+			p.hp = minf(p.max_hp, p.hp + p.max_hp * REST_HEAL)
 		p.revive_tier = maxi(0, p.revive_tier - 1)   # and the next stand-on revive is one step quicker (never under 5 s)
 		p.revive_progress = 0.0
 	if round_kind == "boss":
@@ -942,9 +1043,6 @@ func _round_clear() -> void:
 			e.remove_from_group("enemies")
 			e.queue_free()   # leftover grunts vanish with their boss
 		_banner("%s defeated!" % boss_title + omen_line, 3.0)
-		if moving_on:
-			intermission = BREAK_TIME
-			get_tree().create_timer(3.0, false).timeout.connect(_teleport)
 	elif round_kind == "hounds":
 		var lead := _lead_hero()
 		_spawn_pickup("chest", lead.global_position + Basis(Vector3.UP, lead.yaw) * Vector3(0, 1.2, -3.0))
@@ -974,20 +1072,42 @@ func _room_to_stand(pos: Vector3, big: bool) -> bool:
 func _difficulty(boss_kind: bool) -> Vector3:
 	var r := float(round_num)
 	var late := float(_late_rounds())
-	var hp := (1.0 + HP_PER_ROUND * r + LATE_HP * late) * pow(MAP_HP, map_tier)
+	# (2026-12-22: one smooth climb. The run stays on one map, so the jumps every 20 rounds are gone)
+	var hp := 1.0 + HP_PER_ROUND * r + LATE_HP * late
 	if boss_kind:
-		hp = pow(MAP_HP, map_tier)   # boss health already grows per round (BOSS_HP_PER_ROUND)
+		hp = 1.0 + LATE_BOSS_HP * late   # boss health already grows per round (BOSS_HP_PER_ROUND)
 	var spd_cap := minf(SPEED_ROUND_CAP + LATE_SPEED * late, LATE_SPEED_MAX)
-	var spd := minf(1.0 + SPEED_PER_ROUND * r, spd_cap) * pow(MAP_SPEED, map_tier)
-	var dmg := (1.0 + DMG_PER_ROUND * r + LATE_DMG * late) * pow(MAP_DMG, map_tier)
+	var spd := minf(1.0 + SPEED_PER_ROUND * r, spd_cap)
+	var dmg := DMG_START + DMG_PER_ROUND * r + LATE_DMG * late
 	return Vector3(hp, spd, dmg)
 
 # Co-op: more heroes, more enemies that hit harder (2026-12-20: health no longer scales with
 # the team). Index = heroes in the run - 1, read when used, so a player who joins mid-run
 # counts from then on. Solo is 1.0 everywhere. First guesses.
-const TEAM_COUNT := [1.0, 1.9, 2.7, 3.4]   # enemies per round and alive at once (2026-12-20: was 1.7, 2.3, 2.9)
-const TEAM_GAP := [1.0, 0.8, 0.68, 0.6]    # gap between spawns, smaller = faster (was 0.85, 0.75, 0.68)
-const TEAM_DMG := [1.0, 1.25, 1.45, 1.65]   # enemy damage (bosses too), as they hit (enemy.gd team_dmg; was 1.2, 1.35, 1.5)
+# 2026-12-22 (balance): friends were a lot stronger than the enemies they brought along. The gap
+# now shrinks as fast as the count grows (a round takes as long as alone), and health is back.
+const TEAM_COUNT := [1.0, 1.7, 2.3, 2.8]   # enemies per round and alive at once
+const TEAM_GAP := [1.0, 0.6, 0.45, 0.37]   # gap between spawns, smaller = faster
+const TEAM_DMG := [1.0, 1.05, 1.1, 1.15]    # enemy damage (bosses too), as they hit (enemy.gd team_dmg)
+const TEAM_HP := [1.0, 1.1, 1.2, 1.3]      # health of ordinary enemies and elites
+# Bosses and mini bosses follow the team during the fight too, when someone joins or leaves
+# (_fit_team_hp). What they do differently with more heroes: mini_moves.gd.
+const BOSS_ADDS_TEAM := 1.8                # ordinary enemies with a boss: never more than this for a team (they soak up the shots)
+const BOSS_TEAM_HP := [1.0, 1.5, 1.95, 2.3] # health of bosses...
+const MINI_TEAM_HP := [1.0, 1.4, 1.7, 2.0] # ...and mini bosses
+var _hp_team := 1
+func _fit_team_hp() -> void:
+	var n := players.size()
+	if n == _hp_team:
+		return
+	var was := _hp_team
+	_hp_team = n
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.is_boss() or e.rank == 2:
+			var table: Array = BOSS_TEAM_HP if e.is_boss() else MINI_TEAM_HP
+			var k: float = _team(table) / table[clampi(was, 1, table.size()) - 1]
+			e.max_hp *= k
+			e.hp *= k
 func _team(table: Array) -> float:
 	return table[clampi(players.size(), 1, table.size()) - 1]
 
@@ -1000,9 +1120,10 @@ func _clear_of_heroes(pos: Vector3, dist: float) -> bool:
 
 const SPAWN_AHEAD := 0.6   # share of spawns that come in ahead of a hero who is running
 ## rank: 0 a normal spawn (may come as an elite late on), 2 a mini boss (_spawn_mini)
-func _spawn_enemy(kind: String, rank: int = 0) -> Enemy:
-	var pos := Vector3.ZERO
-	var ok := false
+## at: exactly here (else it finds a place); variant: Enemy.variant
+func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, variant: String = "") -> Enemy:
+	var pos := at if at != Vector3.INF else Vector3.ZERO
+	var ok := at != Vector3.INF
 	var big := kind == "boss" or kind == "boss2" or rank == 2
 	var dist_min := 18.0 if big else 22.0
 	# Once the upper ring is open, about a third of the small fry come in up there
@@ -1014,7 +1135,7 @@ func _spawn_enemy(kind: String, rank: int = 0) -> Enemy:
 	# a hero on the run meets most of them head-on: wide laps used to leave every spawn behind
 	var run: Vector3 = Enemy.run_ahead(who)
 	var ahead: bool = not big and run != Vector3.ZERO and randf() < SPAWN_AHEAD
-	for attempt in 20:   # keep trying until the spot isn't inside a pillar
+	for attempt in (0 if ok else 20):   # keep trying until the spot isn't inside a pillar
 		if on_ring:
 			var side := randi() % 4
 			pos = Ledge.side_point(side, randf_range(-Scenery.ARENA + 3.0, Scenery.ARENA - 3.0),
@@ -1045,6 +1166,7 @@ func _spawn_enemy(kind: String, rank: int = 0) -> Enemy:
 				break
 	var e := Enemy.new()
 	e.kind = kind
+	e.variant = variant
 	e.target = Player.nearest_living(get_tree(), pos)
 	match kind:   # (top speeds rise slowly late in a run: _speed_cap)
 		"hound":
@@ -1066,6 +1188,18 @@ func _spawn_enemy(kind: String, rank: int = 0) -> Enemy:
 		"shaman":
 			e.hp = 2.2 + round_num * 0.3
 			e.speed = minf(3.0 + round_num * 0.05, _speed_cap(4.2))
+		"sniper":
+			e.hp = 2.0 + round_num * 0.3
+			e.speed = minf(3.2 + round_num * 0.05, _speed_cap(4.4))
+		"mortar":
+			e.hp = 4.5 + round_num * 0.5
+			e.speed = minf(2.2 + round_num * 0.04, _speed_cap(3.2))
+		"spinner":
+			e.hp = 3.5 + round_num * 0.45
+			e.speed = minf(3.2 + round_num * 0.06, _speed_cap(4.6))
+		"spitfly":
+			e.hp = 2.2 + round_num * 0.3
+			e.speed = minf(4.2 + round_num * 0.06, _speed_cap(6.0))
 		"bloater":
 			e.hp = 5.0 + round_num * 0.6
 			e.speed = minf(2.4 + round_num * 0.05, _speed_cap(3.5))
@@ -1076,22 +1210,29 @@ func _spawn_enemy(kind: String, rank: int = 0) -> Enemy:
 			e.hp = 3.0 + round_num * 0.5
 			e.speed = minf(3.0 + round_num * 0.12, _speed_cap(6.0))
 	var dif := _difficulty(big)
-	e.hp *= dif.x
+	e.hp *= dif.x * (1.0 if rank == 2 else _team(BOSS_TEAM_HP if big else TEAM_HP))
 	e.speed *= dif.y
-	e.power = dif.z
+	e.power = dif.z * (BOSS_POWER if big and rank != 2 else 1.0)
 	if rank == 2:   # mini boss: its own health, a little faster or slower, harder hits
 		e.rank = 2
-		e.hp = (MINI_HP_BASE + MINI_HP_PER_ROUND * round_num) * dif.x
+		e.hp = (MINI_HP_BASE + MINI_HP_PER_ROUND * round_num) * dif.x * _team(MINI_TEAM_HP) * float(Enemy.Moves.MINIS.get(variant, {}).get("hp", 1.0))
 		e.speed *= float(MINI_SPEED.get(kind, 1.0))
 		e.power *= MINI_DMG
-	elif not big and round_num >= ELITE_FROM and randf() < minf(ELITE_CHANCE * (round_num - ELITE_FROM + 1), ELITE_CHANCE_MAX):
+	elif variant == "swarm":
+		e.hp *= rounds.SWARM_HP
+		e.speed *= rounds.SWARM_SPEED.get(kind, 1.0)
+		e.power *= rounds.SWARM_POWER
+	elif not big and variant == "" and (rank == 1 or has_rule("elites") or round_num >= ELITE_FROM and randf() < minf(ELITE_CHANCE * (round_num - ELITE_FROM + 1), ELITE_CHANCE_MAX)):
 		e.rank = 1
 		e.affix = Enemy.AFFIXES.keys().pick_random()
 		e.hp *= ELITE_HP
 		e.speed *= ELITE_SPEED
 		e.power *= ELITE_DMG
+	elif not big and round_num >= MOD_FROM and randf() < minf(MOD_CHANCE + MOD_CHANCE_STEP * (round_num - MOD_FROM), MOD_CHANCE_MAX):
+		e.affix = Enemy.AFFIXES.keys().pick_random()
+		e.hp *= MOD_HP
 	add_child(e)
-	if kind == "bug":
+	if e.flyer():
 		pos.y = Enemy.BUG_ALT + randf_range(0.0, 1.5)
 	e.global_position = pos
 	Fx.burst(self, pos + Vector3(0, 0.5, 0), DungeonTheme.c("hit"), 16 if big else 10, 4.0)
@@ -1244,8 +1385,40 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif game_over and (event.is_action_pressed("restart") or event.is_action_pressed("pause")):
 		if not Net.is_client():   # (joined: the host starts the next run)
 			get_tree().reload_current_scene()
-	elif event is InputEventMouseButton and event.pressed and not game_over and not menu.visible and not menus.is_open():
+	elif event is InputEventMouseButton and event.pressed and not game_over and not menu.visible and not menus.is_open() and not board.is_open():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+# ---------------- Giving coins (the Tab board, 2026-12-22) ----------------
+## Your click or key on the board. amount -1 = everything you have.
+func give_coins(to: Player, amount: int) -> void:
+	if Net.is_client():
+		Net.request("give", [to.net_peer, amount])
+	else:
+		give_for(player, to, amount)
+
+## Host: hero `from` hands coins to a teammate (checked here for everyone)
+func give_for(from: Player, to: Player, amount: int) -> bool:
+	if game_over or from == null or to == null or from == to or not from in players or not to in players:
+		return false
+	var n := from.coins if amount == -1 else amount
+	if n <= 0 or n > from.coins:
+		_sound_for(from, "hurt", -8.0, 1.5)
+		return false
+	from.coins -= n
+	to.coins += n
+	proto.gift(to, n)
+	note_for(from, "You gave %s %d coins" % [to.display_name(), n], 1.8)
+	note_for(to, "%s gave you %d coins" % [from.display_name(), n], 2.5)
+	_sound_for(from, "coin")
+	_sound_for(to, "coin")
+	return true
+
+## A banner only hero p's player sees
+func note_for(p: Player, text: String, secs: float = 3.0) -> void:
+	if p.is_local:
+		_banner_local(text, secs)
+	elif is_remote(p):
+		Net.event_to(p.net_peer, "banner", [text, secs])
 
 # ---------------- Upgrade menus ----------------
 # ---------------- Coin uses: altar shop and the sanctum ----------------
@@ -1254,7 +1427,7 @@ func _add_coin_markers() -> void:
 	var altar := CoinMarker.new()
 	altar.player = player
 	altar.ring_radius = ALTAR_RANGE - 0.5   # the ring shows how close you must stand
-	altar.tag_height = 17.5 if DungeonTheme.id() == "caverns" else 8.0   # (over the watchtower's beacon)   # drawn on top of models, see coin_marker.gd
+	altar.tag_height = 17.5   # (over the watchtower's beacon)   # drawn on top of models, see coin_marker.gd
 	altar.info = func(): return ["Altar shop (E)", mini(SHOP_RUSH_COST, mini(SHOP_HEAL_COST, _bless_cost())), true]
 	add_child(altar)
 	_markers.append(altar)
@@ -1292,9 +1465,9 @@ func _add_coin_markers() -> void:
 # Interaction for any hero p (yours by default). A joined player's E press reaches the host
 # as a request (net_world.gd) and runs here for their hero; their altar shop opens on their
 # own screen, and only the purchases go to the host.
-func _near_altar(p: Player = null) -> bool:
+func _near_altar(p: Player = null, extra: float = 0.0) -> bool:
 	var at := (p if p != null else player).global_position
-	return Vector2(at.x - ALTAR_POS.x, at.z - ALTAR_POS.z).length() < ALTAR_RANGE
+	return Vector2(at.x - ALTAR_POS.x, at.z - ALTAR_POS.z).length() < ALTAR_RANGE + extra and same_level(at, ALTAR_POS.y, extra)
 
 func _current_prompt() -> String:
 	if player.is_dead or _shop_strip_open():   # (spectating: hud.gd show_spectate has the keys, lower down)
@@ -1494,8 +1667,7 @@ func _shop_signature() -> String:
 func _update_shop_strip() -> void:
 	if not _shop_strip_open():
 		return
-	var at := player.global_position
-	if player.is_dead or Vector2(at.x - ALTAR_POS.x, at.z - ALTAR_POS.z).length() > ALTAR_RANGE + ALTAR_LEAVE:
+	if player.is_dead or not _near_altar(null, ALTAR_LEAVE):
 		_close_current_menu()
 		return
 	if _shop_signature() != _shop_sig:
@@ -1549,22 +1721,24 @@ func _buy_blessing() -> void:
 ## Your purchase at the altar. Joined, it's sent to the host (your coins there pay for it)
 ## and the coins come off here until the host's next report.
 func _buy(what: String) -> bool:
-	var cost: int = {"heal": SHOP_HEAL_COST, "rush": SHOP_RUSH_COST, "blessing": _bless_cost()}.get(what, merchant_price(player, what) if MERCHANT_PRICES.has(what) else 9999)
-	if player.coins < cost or _is_sold(player, what) or (what == "heal" and player.hp >= player.max_hp):
+	var cost: int = {"heal": SHOP_HEAL_COST, "rush": SHOP_RUSH_COST, "blessing": _bless_cost()}.get(what, wares.price(what) if WARES.WARES.has(what) else 9999)
+	if player.coins < cost or (WARES.WARES.has(what) and wares.refusal(player, what) != "") or (what == "heal" and player.hp >= player.max_hp):
 		return false
 	if Net.is_client():
 		Net.request("buy", [what])
 		player.coins -= cost
 		if what == "blessing":
 			player.blessings += 1
-		elif MERCHANT_PRICES.has(what):
+		elif WARES.WARES.has(what):
 			_mark_sold(player, what)
-		Sfx.play("mega" if what in ["blessing", "m_relic"] else "powerup")
+		Sfx.play("powerup" if what in ["heal", "rush"] else "mega")
 		return true
 	return buy_for(player, what)
 
 ## Hero p buys from the altar (the host runs this for everyone)
 func buy_for(p: Player, what: String) -> bool:
+	if what in ["heal", "rush", "blessing"] and not _near_altar(p, ALTAR_LEAVE + 2.0):   # (a little slack: they may have walked on while it was sent)
+		return false
 	match what:
 		"heal":
 			if p.coins < SHOP_HEAL_COST or p.hp >= p.max_hp:   # (full health: keep your coins)
@@ -1586,43 +1760,24 @@ func buy_for(p: Player, what: String) -> bool:
 			blessings_bought += 1   # (the team's total)
 			p.blessings += 1
 			_sound_for(p, "mega")
-		"m_relic", "m_heart", "m_luck", "m_pouch":   # the travelling merchant
-			var price := merchant_price(p, what)
-			if merchant == null or p.coins < price or _is_sold(p, what):
-				return false
-			p.coins -= price
-			_mark_sold(p, what)
-			match what:
-				"m_relic":
-					_offer(p, "relic")
-				"m_heart":
-					p.max_hp += 15.0
-					p.hp = minf(p.max_hp, p.hp + 15.0)
-				"m_luck":
-					p.drop_luck *= 1.25
-				"m_pouch":
-					var sp := SporePouch.new()
-					sp.player = p
-					add_child(sp)
-					sp.global_position = p.global_position   # (at your feet: bursts as soon as you're back)
-			_sound_for(p, "mega" if what == "m_relic" else "powerup")
-		_:
-			return false
+		_:   # the travelling merchant (wares.gd)
+			return merchant != null and _near_merchant(p, 3.0) and wares.sell(p, what)
 	return true
 
 # ---------------- The break and the travelling merchant (2026-12-21) ----------------
-# Breaks between rounds are 30 s (Enter starts the next round early). From round MERCHANT_FROM
-# a merchant's cart rolls in near the middle for the break: a gold light beam and a sign make
-# it easy to spot, and walking up opens its wares on the full card screen. It leaves
-# when the next round starts.
+# Breaks between rounds are 30 s (Enter starts the next round early). After every boss and mini
+# boss round (every 5th; 2026-12-22, was every round) a merchant's cart rolls in near the middle
+# for the break: a gold light beam and a sign make it easy to spot, and walking up opens his
+# wares (wares.gd) on the full card screen. He leaves when the next round starts.
 const BREAK_TIME := 30.0
-const MERCHANT_FROM := 2
 const MERCHANT_RANGE := 3.4
-const MERCHANT_PRICES := {"m_relic": 90, "m_heart": 40, "m_luck": 30, "m_pouch": 20}
-const MERCHANT_STEP := {"m_relic": 30, "m_heart": 10, "m_luck": 15, "m_pouch": 0}   # dearer for you each time you buy one
-const QUIPS := {"hello": ["Mind the caps, friend. Everything's fresh from the rot!", "Ah, a live one! Come, look, touch nothing sticky.", "No enemies, no hurry. Have a proper look."],
-	"m_relic": ["That one hums at night. Good luck with it."], "m_heart": ["Tastes of bark. Works like a charm."],
-	"m_luck": ["Tuck it behind your ear. Don't ask."], "m_pouch": ["Stand back when it goes. Or don't."]}
+const WARES := preload("res://wares.gd")
+var wares: Node                # his stock, prices and what each ware does
+
+## Does he come in the break after the round just played?
+func _merchant_due() -> bool:
+	return round_num > 0 and (round_kind == "boss" or round_num % MINI_EVERY == 0)
+
 var _sold := {}                # hero (instance id) -> wares they bought this visit
 var _trade_head: TradeHead     # the top of the merchant's screen
 var _trade_quip := ""
@@ -1633,38 +1788,22 @@ func _near_merchant(p: Player = null, extra: float = 0.0) -> bool:
 		return false
 	var a := (p if p != null else player).global_position
 	var m := merchant.global_position
-	return Vector2(a.x - m.x, a.z - m.z).length() < MERCHANT_RANGE + extra
+	return Vector2(a.x - m.x, a.z - m.z).length() < MERCHANT_RANGE + extra and same_level(a, m.y, extra)
 
-## What a ware costs hero p now: each one they've bought this run raises that ware's price
-func merchant_price(p: Player, what: String) -> int:
-	return MERCHANT_PRICES[what] + MERCHANT_STEP[what] * int(p.trades.get(what, 0))
+## Is a hero at `at` on the floor at height y (or jumping there)? Every "stand here" check asks
+## this too: the tunnels run 6 m under the shops, doors and circles, and the ring hangs 13 m over them.
+func same_level(at: Vector3, y: float, extra: float = 0.0) -> bool:
+	var d := at.y - y
+	return d > -1.8 and d < 5.0 + extra * 2.0
 
 func _is_sold(p: Player, what: String) -> bool:
 	return what in _sold.get(p.get_instance_id(), [])
 
-## Hero p bought it: gone until the merchant's next visit, and dearer after that
+## Hero p bought it: gone until the merchant's next visit
 func _mark_sold(p: Player, what: String) -> void:
 	var id := p.get_instance_id()
 	_sold[id] = _sold.get(id, []) + [what]
 	p.trades[what] = int(p.trades.get(what, 0)) + 1
-
-func _merchant_items() -> Array:
-	var rows := [["m_relic", "Relic of the deep", "Pick 1 of 3 relics:\nmega upgrades for the rest of the run", "crit", DungeonTheme.c("boss_trim").lerp(DungeonTheme.c("coin"), 0.5)],
-		["m_heart", "Heartwood draught", "+15 max health for the rest of the run\n(now %d)" % roundi(player.max_hp), "health", Color(1.0, 0.4, 0.45)],
-		["m_luck", "Lucky spore", "Potions, vials and pouches drop 25% more often", "potion", Color(0.55, 1.0, 0.5)],
-		["m_pouch", "Spore pouch", "Bursts open when you leave: coins, healing, a buff or a free upgrade", "star", SporePouch.RARITY["upgrade"]]]
-	var out: Array = []
-	for row in rows:
-		var what: String = row[0]
-		var price := merchant_price(player, what)
-		var note := ""
-		if _is_sold(player, what):
-			note = "SOLD"
-		elif player.coins < price:
-			note = "Need %d more" % (price - player.coins)
-		out.append({"name": row[1], "desc": row[2], "tag": "one per visit", "icon": row[3], "color": row[4], "price": price,
-			"note": note, "disabled": note != "", "action": _buy_ware.bind(what)})
-	return out
 
 ## The merchant's screen (2026-12-22): the full card screen, since nothing attacks during the
 ## break. Alone it pauses the game (and the break's clock); in co-op the clock keeps running.
@@ -1672,8 +1811,8 @@ func _build_trade() -> void:
 	if _trade_head == null:
 		_trade_head = TradeHead.new()
 	_trade_head.refresh(player.coins, _trade_quip)
-	hud.show_cards("", _keys(4) + " to buy.  Every ware is one per visit, and most cost a little more next time." if can_pause()
-		else _keys(4) + " to buy.  The break's clock is still running!", _merchant_items(), [["Leave  (%s)" % ("B" if using_pad else "E"), _leave_trade, false]],
+	hud.show_cards("", _keys(4) + " to buy.  One of each per visit. No two visits are alike." if can_pause()
+		else _keys(4) + " to buy.  The break's clock is still running!", wares.cards(), [["Leave  (%s)" % ("B" if using_pad else "E"), _leave_trade, false]],
 		{"header": _trade_head, "cancel": _leave_trade})
 
 func _leave_trade() -> void:
@@ -1685,8 +1824,8 @@ func _leave_trade() -> void:
 func _buy_ware(what: String) -> void:
 	if not _buy(what):
 		return
-	_trade_quip = QUIPS[what].pick_random()
-	if not pending.is_empty() and pending[0] == "merchant":   # (a relic's pick is already on screen)
+	_trade_quip = WARES.WARES[what]["quip"]
+	if not pending.is_empty() and pending[0] == "merchant":   # (a pick he sold is already on screen)
 		_rebuild_menu()
 
 ## Nothing solid (fallen logs, rubble) where the stand would go or just in front of it
@@ -1715,9 +1854,10 @@ func _spawn_merchant(say_in: float) -> void:
 			pos = p
 			break
 	pos.y = scenery.ground_y(pos.x, pos.z)
+	wares.stock = wares.roll_stock()
 	_merchant_at(pos)
 	if Net.is_host():
-		Net.event_all("merchant", [pos])
+		Net.event_all("merchant", [pos, wares.stock])
 	get_tree().create_timer(say_in, false).timeout.connect(func():
 		if merchant != null and not round_active and not game_over:
 			var news := "A travelling merchant has set up shop!\nFollow the gold beam. It leaves when the next round starts"
@@ -1729,7 +1869,7 @@ func _spawn_merchant(say_in: float) -> void:
 func _merchant_at(pos: Vector3) -> void:
 	_merchant_leave(false)
 	_sold.clear()   # fresh stock every visit
-	_trade_quip = QUIPS["hello"].pick_random()
+	_trade_quip = WARES.HELLO.pick_random()
 	var m := Node3D.new()
 	add_child(m)
 	m.global_position = pos
@@ -1831,7 +1971,9 @@ func _auto_pick(p: Player, kind: String) -> void:
 ## The list a pick comes from: relics, milestones, or the normal list (level-ups, chests,
 ## spore pouches and altar blessings), built for hero p.
 func _pool(kind: String, p: Player) -> Array:
-	return _epic_pool(p) if kind == "relic" else (_milestone_pool(p) if kind == "milestone" else _upgrade_pool(p))
+	if kind in WARES.PICKS:
+		return wares.pool(kind, p)
+	return _epic_pool(p) if kind == "relic" else (_milestone_pool(p) if kind == "milestone" else _without(wares.banished(p), _upgrade_pool(p)))
 
 ## Three choices for hero p, by name (names are unique within a list)
 func _roll_names(kind: String, p: Player) -> Array:
@@ -1845,7 +1987,8 @@ func _apply_pick(p: Player, kind: String, upgrade_name: String) -> bool:
 	for ch in _pool(kind, p):
 		if ch["name"] == upgrade_name:
 			ch["apply"].call()
-			proto.on_pick(p, upgrade_name)   # (prototypes.gd: evolutions)
+			if kind != "banish":
+				proto.on_pick(p, upgrade_name, kind)   # (prototypes.gd: evolutions, and the Tab board's list)
 			return true
 	return false
 
@@ -1872,9 +2015,12 @@ func _queue_menu(kind: String) -> void:
 		return
 	if kind == "merchant" and pending.has("merchant"):
 		return
-	if kind == "relic" and not pending.is_empty() and pending[0] == "merchant":   # just bought: pick it now, then back to the wares
-		pending.push_front(kind)
-		_show_menu()
+	if (kind == "relic" or kind in WARES.PICKS) and pending.has("merchant"):   # just bought: pick it now, then back to the wares
+		if pending[0] == "merchant":
+			pending.push_front(kind)
+			_show_menu()
+		else:   # (the free pick after a banish: next)
+			pending.insert(1, kind)
 		return
 	pending.append(kind)
 	if quick_pick:   # one more waiting: the strip's title counts it
@@ -1884,7 +2030,7 @@ func _queue_menu(kind: String) -> void:
 		_show_menu()
 
 func _show_menu() -> void:
-	var big: bool = pending[0] == "merchant" or (pending.size() > 1 and pending[1] == "merchant")   # the merchant's screen, or a relic bought there
+	var big: bool = pending.has("merchant")   # the merchant's screen, or a pick bought there
 	if (not can_pause() and not big) or pending[0] == "shop":   # co-op: a strip you pick from on the move; the altar shop is one solo too (2026-12-21)
 		if menu.visible:   # (coming back from the altar shop: put its cards away)
 			menu.hide()
@@ -1937,6 +2083,10 @@ func _show_quick() -> void:
 		"milestone": "LEVEL %d MILESTONE" % _pick_level(), "blessing": "ALTAR BLESSING"}.get(kind, "LEVEL %d" % _pick_level())
 	if pending.size() > 1:
 		title += "   (+%d more)" % (pending.size() - 1)
+	if kind in WARES.PICKS:
+		var hd: Array = wares.heading(kind)
+		title = "%s: %s" % [hd[0], hd[1]]
+		col = hd[2]
 	var items: Array = []
 	for ch in choices:
 		items.append({"name": ch["name"], "desc": ch["desc"], "color": ch.get("color", col)})
@@ -1998,7 +2148,7 @@ func _pick_level() -> int:
 func _roll_choices() -> void:
 	var pool := _pool(pending[0], player)
 	pool.shuffle()
-	choices = proto.mark_cards(pool.slice(0, 3))   # (prototypes.gd: evolution hints)
+	choices = pool.slice(0, 3) if pending[0] == "banish" else proto.mark_cards(pool.slice(0, 3))   # (prototypes.gd: evolution hints)
 
 func _rebuild_menu() -> void:
 	if pending[0] == "shop":
@@ -2036,6 +2186,12 @@ func _rebuild_menu() -> void:
 			title = "ALTAR BLESSING"
 			col = DungeonTheme.c("accent")
 			tag = "blessing"
+		"echo", "banish", "ware":   # (wares.gd)
+			var hd: Array = wares.heading(pending[0])
+			title = hd[0]
+			sub = "%s  %s" % [hd[1], sub]
+			col = hd[2]
+			tag = "banish" if pending[0] == "banish" else "upgrade"
 		_:
 			title = "LEVEL %d" % _pick_level()
 	if not can_pause():
@@ -2095,6 +2251,7 @@ func _on_reroll() -> void:
 	else:
 		_rebuild_menu()
 
+const SHOTS_MAX := 9   # shots (or orbs, or swing width) stop growing here
 # Add your own upgrades: a name, a description, and a function that changes the hero (p).
 # Cards that would do nothing for this hero are left out (2026-12-22, see _without).
 func _upgrade_pool(p: Player) -> Array:
@@ -2102,41 +2259,49 @@ func _upgrade_pool(p: Player) -> Array:
 	var skip := []
 	if not _shoots(p):
 		skip.append("Barbed tips")
-	if p.crit_chance > 0.999:
+	if p.rate_up >= Player.RATE_MAX - 0.001:
+		skip.append("Quick hands")
+	if p.projectiles >= SHOTS_MAX:
+		skip.append("Twin " + shots)
+	if p.dmg_taken <= Player.TAKEN_MIN + 0.001:
+		skip.append("Thick hide")
+	if p.crit_chance > Player.CRIT_MAX - 0.001:
 		skip.append("Lucky charm")
 	if p.ability_cd_mult <= Player.ABILITY_CD_MIN + 0.001:
 		skip.append("Focus")
+	if p.slide_cd_mult <= Player.MOVE_CD_MIN + 0.001:
+		skip.append("Fleet foot")
 	return _without(skip, [
-		{"name": "Whetstone", "desc": "+20% damage", "apply": _up_damage.bind(p), "icon": "damage"},
-		{"name": "Quick hands", "desc": "Attack 12% faster", "apply": _up_rate.bind(p), "icon": "rate"},
+		{"name": "Whetstone", "desc": "+20% of your base damage", "apply": _up_damage.bind(p), "icon": "damage"},
+		{"name": "Quick hands", "desc": "+15% attack speed", "apply": _up_rate.bind(p), "icon": "rate"},
 		{"name": "Twin " + shots, "desc": _shots_desc(p, 1), "apply": _up_multi.bind(p), "icon": "multi"},
-		{"name": "Swift boots", "desc": "+15% move speed", "apply": _up_speed.bind(p), "icon": "speed"},
+		{"name": "Swift boots", "desc": "+10% move speed", "apply": _up_speed.bind(p), "icon": "speed"},
 		{"name": "Stout heart", "desc": "+25 max health and heal 25", "apply": _up_health.bind(p), "icon": "health"},
 		{"name": "Lodestone", "desc": "+50% pickup range", "apply": _up_magnet.bind(p), "icon": "magnet"},
 		{"name": "Feather cloak", "desc": "+1 extra jump", "apply": _up_jump.bind(p), "icon": "jump"},
 		{"name": "Lucky charm", "desc": "+10% critical hit chance", "apply": _up_crit.bind(p), "icon": "crit"},
-		{"name": "Long reach", "desc": "+12% attack range", "apply": func(): p.attack_range *= 1.12, "icon": "area"},
-		{"name": "Leech moss", "desc": "Heal 1 health per kill", "apply": func(): p.heal_per_kill += 1.0, "icon": "health"},
-		{"name": "Spore lungs", "desc": "Regenerate 0.6 health per second", "apply": func(): p.regen += 0.6, "icon": "potion"},
+		{"name": "Long reach", "desc": "+12% attack range and +8% damage", "apply": func(): p.attack_range *= 1.12; p.add_damage(0.08), "icon": "area"},
+		{"name": "Leech moss", "desc": "Heal 1 health per kill (kills and hits heal up to 4 a second)", "apply": func(): p.heal_per_kill += 1.0, "icon": "health"},
+		{"name": "Spore lungs", "desc": "Regenerate 0.8 health per second", "apply": func(): p.regen += 0.8, "icon": "potion"},
 		{"name": "Thick hide", "desc": "Take 10% less damage", "apply": func(): p.dmg_taken *= 0.9, "icon": "jump"},
 		{"name": "Focus", "desc": "Q ability recharges 15% faster", "apply": func(): p.ability_cd_mult *= 0.85, "icon": "rate"},
 		{"name": "Prospector", "desc": "25% chance of a bonus coin per kill", "apply": func(): p.coin_luck += 0.25, "icon": "coin"},
 		# 2026-12-18 batch
-		{"name": "Barbed tips", "desc": "Shots pass through 1 more enemy", "apply": func(): p.pierce_bonus += 1, "icon": "multi"},
-		{"name": "Executioner", "desc": "+40% damage to enemies under 30% health", "apply": func(): p.execute_bonus += 0.4, "icon": "damage"},
-		{"name": "Giant slayer", "desc": "+30% damage to bosses", "apply": func(): p.boss_dmg *= 1.3, "icon": "damage"},
-		{"name": "Blood moss", "desc": "8% chance per hit to heal 2", "apply": func(): p.lifesteal_chance += 0.08, "icon": "health"},
-		{"name": "Frost rime", "desc": "12% chance per hit to slow the enemy", "apply": func(): p.chill_chance += 0.12, "icon": "area"},
+		{"name": "Barbed tips", "desc": "Shots pass through 1 more enemy, +8% damage", "apply": func(): p.pierce_bonus += 1; p.add_damage(0.08), "icon": "multi"},
+		{"name": "Executioner", "desc": "Double damage to enemies under 30% health" if p.execute_bonus <= 0.0 else "+100% more damage to enemies under 30% health", "apply": func(): p.execute_bonus += 1.0, "icon": "damage"},
+		{"name": "Giant slayer", "desc": "+30% damage to bosses and mini bosses", "apply": func(): p.boss_dmg += 0.3, "icon": "damage"},
+		{"name": "Blood moss", "desc": "8% chance per hit to heal 1 (kills and hits heal up to 4 a second)", "apply": func(): p.lifesteal_chance += 0.08, "icon": "health"},
+		{"name": "Frost rime", "desc": "15% chance per hit to slow the enemy, +5% damage", "apply": func(): p.chill_chance += 0.15; p.add_damage(0.05), "icon": "area"},
 		{"name": "Bloodrush", "desc": "Attack 25% faster for 3 s after each kill" if p.frenzy <= 0.0 else "Bloodrush lasts 1.5 s longer",
 			"apply": func(): p.frenzy = 3.0 if p.frenzy <= 0.0 else p.frenzy + 1.5, "icon": "rate"},
-		{"name": "Iron skin", "desc": "Every hit you take is 3 lower", "apply": func(): p.flat_armor += 3.0, "icon": "jump"},
-		{"name": "Second wind", "desc": "Regenerate 3 health per second while under 30%" if not p.second_wind else "+15 max health",
+		{"name": "Iron skin", "desc": "Every hit you take is 3 lower (at most halved)", "apply": func(): p.flat_armor += 3.0, "icon": "jump"},
+		{"name": "Second wind", "desc": "Regenerate 3 health per second while under 30%" if not p.second_wind else "+20 max health",
 			"apply": _up_second_wind.bind(p), "icon": "potion"},
 		{"name": "Scavenger", "desc": "Potions, rush vials and spore pouches drop 50% more often", "apply": func(): p.drop_luck *= 1.5, "icon": "potion"},
-		{"name": "Fleet foot", "desc": "Slide cooldown 25% shorter", "apply": func(): p.slide_cd_mult *= 0.75, "icon": "speed"},
-		{"name": "Scholar", "desc": "+20% experience", "apply": func(): p.xp_mult *= 1.2, "icon": "star"},
-		{"name": "Static field", "desc": "Zap enemies within 3.5 m for 30% damage every 0.6 s" if p.aura_dmg <= 0.0 else "Static field hits 30% harder",
-			"apply": func(): p.aura_dmg = 0.3 if p.aura_dmg <= 0.0 else p.aura_dmg * 1.3, "icon": "area"},
+		{"name": "Fleet foot", "desc": "Shift and Ctrl moves recharge 25% faster" if p.slide_cd_mult > 0.99 else "Shift and Ctrl moves recharge 35% faster in all (the most)", "apply": func(): p.slide_cd_mult *= 0.75, "icon": "speed"},
+		{"name": "Scholar", "desc": "+20% experience", "apply": func(): p.xp_mult += 0.2, "icon": "star"},
+		{"name": "Static field", "desc": "Zap enemies within 3.5 m for 30% damage every 0.6 s" if p.aura_dmg <= 0.0 else "Static field: +12% of your damage per zap",
+			"apply": func(): p.aura_dmg += 0.3 if p.aura_dmg <= 0.0 else 0.12, "icon": "area"},
 	])
 
 func _without(names: Array, list: Array) -> Array:
@@ -2150,32 +2315,32 @@ func _shoots(p: Player) -> bool:
 func _shots_desc(p: Player, n: int) -> String:
 	match p.weapon:
 		"orbs":
-			return "+%d %s circling you" % [n, "orb" if n == 1 else "orbs"]
+			return "+%d %s circling you" % [n, "orb" if n == 1 else "orbs"] + (" and +12% damage" if n == 1 else "")
 		"knives":
-			return "+%d %s of 3 knives per throw" % [n, "fan" if n == 1 else "fans"]
+			return "+%d %s of 3 knives per throw (45%% damage)" % [n, "fan" if n == 1 else "fans"]
 		"cleave", "slam", "spin":
-			return "Your swings reach %d%% wider" % (12 * n)
-	return "+%d %s per volley" % [n, DungeonTheme.s("shot_name" if n == 1 else "shots")]
+			return "Your swings reach %d%% wider" % (12 * n) + (" and +12% damage" if n == 1 else "")
+	return "+%d %s per volley (extra ones deal 45%% damage)" % [n, DungeonTheme.s("shot_name" if n == 1 else "shots")]
 
 # Milestones (every 5th level): build-changing picks that the normal level-ups never offer
 func _milestone_pool(p: Player) -> Array:
 	var orb_word := "orbs" if p.weapon == "orbs" else "blades"
-	return _without((["Chain spark"] if p.chain_every == 2 else []) + (["Overcharge"] if p.ability_cd_mult <= Player.ABILITY_CD_MIN + 0.001 else []), [   # (every 2nd attack is as far as it goes)
+	return _without((["Chain spark"] if p.chain_every == 2 else []) + (["Overcharge"] if p.ability_cd_mult <= Player.ABILITY_CD_MIN + 0.001 else []) + (["Spore nova"] if p.nova_every > 0.0 and p.nova_every <= 2.0 else []), [   # (every 2nd attack is as far as it goes)
 		{"name": "Spore nova", "desc": "Every 5 s a pulse hits everything within 6 m for 2x damage" if p.nova_every <= 0.0 else "Your pulse comes 30% sooner",
 			"apply": func(): p.nova_every = 5.0 if p.nova_every <= 0.0 else p.nova_every * 0.7, "icon": "area"},
-		{"name": "Death blossom", "desc": "Kills burst for 1.5x damage around the body" if not p.blossom else "+25% damage (you already burst)",
+		{"name": "Death blossom", "desc": "Kills burst for 0.8x damage around the body" if not p.blossom else "Kills burst for +0.4x damage",
 			"apply": _ms_blossom.bind(p), "icon": "multi"},
-		{"name": "Orbiting " + orb_word, "desc": "+2 %s circle you and cut what they touch" % orb_word,
-			"apply": func(): p.blades += 2, "icon": "crit"},
-		{"name": "Glass cannon", "desc": "+60% damage, but 30% less max health",
+		{"name": "Orbiting " + orb_word, "desc": ("+2 orbs circle you" if p.weapon == "orbs" else ("Two blades circle you and cut for 0.45x damage" if p.blades == 0 else "+2 blades, and they all cut harder")),
+			"apply": _ms_blades.bind(p), "icon": "crit"},
+		{"name": "Glass cannon", "desc": "+50% of your base damage, but 30% less max health",
 			"apply": _ms_glass.bind(p), "icon": "damage"},
 		{"name": "Second heart", "desc": "Once, survive a killing blow with 40% health",
 			"apply": func(): p.revives += 1, "icon": "health"},
 		{"name": "Overcharge", "desc": "Q ability recharges twice as fast",
 			"apply": func(): p.ability_cd_mult *= 0.5, "icon": "rate"},
-		{"name": "Gilded touch", "desc": "Every coin you pick up counts double",
-			"apply": func(): p.coin_mult *= 2, "icon": "coin"},
-		{"name": "Chain spark", "desc": "Every 3rd attack arcs lightning to 3 more enemies" if p.chain_every <= 0 else "Chain spark every 2nd attack",
+		{"name": "Gilded touch", "desc": "Every coin you pick up counts double" if p.coin_mult == 1 else "Every coin you pick up counts one more",
+			"apply": func(): p.coin_mult += 1, "icon": "coin"},
+		{"name": "Chain spark", "desc": "Every 3rd attack arcs lightning (1.5x damage) to 4 more enemies" if p.chain_every <= 0 else "Chain spark every 2nd attack",
 			"apply": func(): p.chain_every = 3 if p.chain_every <= 0 else 2, "icon": "multi"},
 		{"name": "Thornhide", "desc": "Enemies that hit you take 3x your damage" if p.thorns <= 0.0 else "Thorns hit twice as hard",
 			"apply": func(): p.thorns = 3.0 if p.thorns <= 0.0 else p.thorns * 2.0, "icon": "jump"},
@@ -2186,37 +2351,43 @@ func _epic_pool(p: Player) -> Array:
 	var skip := []
 	if not _shoots(p):
 		skip.append("Hydra fangs")
-	if p.crit_chance > 0.999 and p.crit_mult >= 3.0:
+	if p.crit_chance > Player.CRIT_MAX - 0.001 and p.crit_mult >= 2.5:
 		skip.append("Assassin's eye")
 	return _without(skip, [
-		{"name": "Runeforged " + DungeonTheme.s("shots"), "desc": "+60% damage", "apply": _epic_damage.bind(p), "icon": "damage"},
-		{"name": DungeonTheme.s("barrage"), "desc": _shots_desc(p, 3), "apply": _epic_multi.bind(p), "icon": "multi"},
-		{"name": "Berserker's rhythm", "desc": "Fire almost twice as fast", "apply": _epic_rate.bind(p), "icon": "rate"},
+		{"name": "Runeforged " + DungeonTheme.s("shots"), "desc": "+60% of your base damage", "apply": _epic_damage.bind(p), "icon": "damage"},
+		{"name": DungeonTheme.s("barrage"), "desc": _shots_desc(p, 2) + " and +20% damage", "apply": _epic_multi.bind(p), "icon": "multi"},
+		{"name": "Berserker's rhythm", "desc": "+50% attack speed", "apply": _epic_rate.bind(p), "icon": "rate"},
 		{"name": "Troll blood", "desc": "+60 max health and full heal", "apply": _epic_health.bind(p), "icon": "health"},
-		{"name": "Boots of the gale", "desc": "+30% speed and an extra jump", "apply": _epic_speed.bind(p), "icon": "speed"},
-		{"name": "Dragon's hoard", "desc": "+25 coins and double pickup range", "apply": _epic_sack.bind(p), "icon": "coin"},
-		{"name": "Assassin's eye", "desc": "+25% crit chance, crits deal 3x", "apply": _epic_crit.bind(p), "icon": "crit"},
-		{"name": "Hydra fangs", "desc": "Shots pass through 2 more enemies and +25% damage", "apply": _epic_hydra.bind(p), "icon": "multi"},
+		{"name": "Boots of the gale", "desc": "+20% move speed, an extra jump and quicker Shift and Ctrl moves", "apply": _epic_speed.bind(p), "icon": "speed"},
+		{"name": "Dragon's hoard", "desc": "+60 coins, double pickup range and +20% experience", "apply": _epic_sack.bind(p), "icon": "coin"},
+		{"name": "Assassin's eye", "desc": "+20% crit chance, crits deal 2.5x", "apply": _epic_crit.bind(p), "icon": "crit"},
+		{"name": "Hydra fangs", "desc": "Shots pass through 2 more enemies and +35% damage", "apply": _epic_hydra.bind(p), "icon": "multi"},
 		{"name": "Heart of the mountain", "desc": "Take 25% less damage and +40 max health", "apply": _epic_mountain.bind(p), "icon": "health"},
 	])
 
+func _ms_blades(p: Player) -> void:
+	if p.blades > 0:
+		p.blade_mult += 0.5
+	p.blades += 2
 func _ms_blossom(p: Player) -> void:
 	if p.blossom:
-		p.damage *= 1.25
+		p.blossom_dmg += 0.4
 	p.blossom = true
 func _ms_glass(p: Player) -> void:
-	p.damage *= 1.6
+	p.add_damage(0.5)
 	p.max_hp *= 0.7
 	p.hp = minf(p.hp, p.max_hp)
 
 func _up_damage(p: Player) -> void:
-	p.damage *= 1.2
+	p.add_damage(0.2)
 func _up_rate(p: Player) -> void:
-	p.fire_delay *= 0.88
+	p.add_rate(0.15)
 func _up_multi(p: Player) -> void:
-	p.projectiles += 1
+	p.projectiles = mini(p.projectiles + 1, SHOTS_MAX)
+	if p.weapon in ["cleave", "slam", "spin", "orbs"]:   # (a wider swing alone is a weak pick)
+		p.add_damage(0.12)
 func _up_speed(p: Player) -> void:
-	p.speed *= 1.15
+	p.add_speed(0.1)
 func _up_health(p: Player) -> void:
 	p.max_hp += 25.0
 	p.hp = minf(p.max_hp, p.hp + 25.0)
@@ -2227,34 +2398,37 @@ func _up_jump(p: Player) -> void:
 
 func _up_second_wind(p: Player) -> void:
 	if p.second_wind:
-		p.max_hp += 15.0
-		p.hp += 15.0
+		p.max_hp += 20.0
+		p.hp += 20.0
 	p.second_wind = true
 func _epic_hydra(p: Player) -> void:
 	p.pierce_bonus += 2
-	p.damage *= 1.25
+	p.add_damage(0.35)
 func _epic_mountain(p: Player) -> void:
 	p.dmg_taken *= 0.75
 	p.max_hp += 40.0
 	p.hp += 40.0
 
 func _epic_damage(p: Player) -> void:
-	p.damage *= 1.6
+	p.add_damage(0.6)
 func _epic_multi(p: Player) -> void:
-	p.projectiles += 3
+	p.projectiles = mini(p.projectiles + 2, SHOTS_MAX)
+	p.add_damage(0.2)
 func _epic_rate(p: Player) -> void:
-	p.fire_delay *= 0.55
+	p.add_rate(0.5)
 func _epic_health(p: Player) -> void:
 	p.max_hp += 60.0
 	p.hp = p.max_hp
 func _epic_speed(p: Player) -> void:
-	p.speed *= 1.3
+	p.add_speed(0.2)
+	p.slide_cd_mult *= 0.7
 	p.max_jumps += 1
 func _epic_sack(p: Player) -> void:
-	p.coins += 25
+	p.coins += 60
+	p.xp_mult += 0.2
 	p.pickup_range *= 2.0
 func _up_crit(p: Player) -> void:
-	p.crit_chance = minf(1.0, p.crit_chance + 0.1)
+	p.crit_chance = minf(Player.CRIT_MAX, p.crit_chance + 0.1)
 func _epic_crit(p: Player) -> void:
-	p.crit_chance = minf(1.0, p.crit_chance + 0.25)
-	p.crit_mult = maxf(p.crit_mult, 3.0)
+	p.crit_chance = minf(Player.CRIT_MAX, p.crit_chance + 0.2)
+	p.crit_mult = maxf(p.crit_mult, 2.5)

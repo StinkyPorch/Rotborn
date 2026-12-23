@@ -5,6 +5,11 @@ extends RefCounted
 
 static var _mats: Dictionary = {}
 static var _mat_info: Dictionary = {}   # material -> [color, glow, rim, rough, metal] (for bake)
+## Tinted materials that can share one when merged: material -> [the shared one, its own numbers for UV2] (2026-12-22)
+static var pack_info: Dictionary = {}
+static func pack(tint: Color, y: float) -> Vector2:
+	tint = tint.clamp()   # (some crystals are brighter than 1)
+	return Vector2(tint.r8 * 65536 + tint.g8 * 256 + tint.b8, y)
 static var _vc_mats: Dictionary = {}    # shared vertex-color materials, one per look settings
 
 static func material(color: Color, glow: bool = false, rim: float = 0.0, rough: float = 0.85, metal: float = 0.0) -> StandardMaterial3D:
@@ -152,16 +157,21 @@ static func bake(root: Node3D, chunk: float = 0.0, skip: Array = []) -> Array:
 			var mat: Material = mi.material_override if mi.material_override != null else mi.get_active_material(si)
 			var col := Color.WHITE
 			var key: String
+			var own = null
 			if _mat_info.has(mat):   # a plain Gfx color: share one vertex-color material
 				var info: Array = _mat_info[mat]
 				col = info[0]
 				mat = vc_material(info[1], info[2], info[3], info[4])
 				key = "vc|%d|%d|%s" % [mat.get_instance_id(), mi.cast_shadow, cell]
+			elif pack_info.has(mat):   # a tinted fungus or crystal: the tint goes into the vertices
+				own = pack_info[mat][1]
+				mat = pack_info[mat][0]
+				key = "pk|%d|%d|%s" % [mat.get_instance_id(), mi.cast_shadow, cell]
 			else:
 				key = "%d|%d|%s" % [mat.get_instance_id() if mat else 0, mi.cast_shadow, cell]
 			if not groups.has(key):
 				groups[key] = {"mat": mat, "shadow": mi.cast_shadow, "cell": cell, "parts": []}
-			groups[key]["parts"].append([mi.mesh, si, xf, col])
+			groups[key]["parts"].append([mi.mesh, si, xf, col] if own == null else [mi.mesh, si, xf, col, own])
 		to_free.append(mi)
 	# one ArrayMesh per (cell, shadow mode), one surface per material
 	var meshes := {}
@@ -261,6 +271,7 @@ static func _merge_arrays(parts: Array, tangents: bool = true) -> Array:
 	var tans := PackedFloat32Array()
 	var cols := PackedColorArray()
 	var idx := PackedInt32Array()
+	var uv2 := PackedVector2Array()
 	for p in parts:
 		var arr: Array = _mesh_arrays(p[0], p[1])
 		var xf: Transform3D = p[2]
@@ -270,9 +281,19 @@ static func _merge_arrays(parts: Array, tangents: bool = true) -> Array:
 		verts.append_array(xf * v)
 		# inverse-transpose keeps squashed shapes lit right; the renderer normalizes per pixel
 		norms.append_array(Transform3D(xf.basis.inverse().transposed(), Vector3.ZERO) * n)
+		if p.size() > 4:
+			var u2 := PackedVector2Array()
+			u2.resize(v.size())
+			u2.fill(p[4])
+			uv2.append_array(u2)
 		var vc = arr[Mesh.ARRAY_COLOR]
 		if vc != null and vc.size() == v.size():
-			cols.append_array(vc)
+			var own: Color = p[3] if p.size() > 3 else Color.WHITE
+			if own == Color.WHITE:
+				cols.append_array(vc)
+			else:   # a shaded model in a plain Gfx color (cavern_kit.gd): both
+				for c: Color in vc:
+					cols.append(Color(c.r * own.r, c.g * own.g, c.b * own.b, own.a))
 		else:
 			var tint: Color = p[3] if p.size() > 3 else Color.WHITE
 			var cc := PackedColorArray()
@@ -324,6 +345,8 @@ static func _merge_arrays(parts: Array, tangents: bool = true) -> Array:
 	out[Mesh.ARRAY_VERTEX] = verts
 	out[Mesh.ARRAY_NORMAL] = norms
 	out[Mesh.ARRAY_TEX_UV] = uvs
+	if not uv2.is_empty():
+		out[Mesh.ARRAY_TEX_UV2] = uv2
 	out[Mesh.ARRAY_TANGENT] = tans if tangents else null
 	out[Mesh.ARRAY_COLOR] = cols
 	out[Mesh.ARRAY_INDEX] = idx

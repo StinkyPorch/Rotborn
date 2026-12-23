@@ -26,16 +26,13 @@ const WALL_H := 2.8  # visible height (low, so the camera can see in)
 const COLL_H := 7.0  # collision height: you can't jump in or out over the walls
 const DOOR_HW := 1.4 # half the doorway width
 
-const NAMES := {
-	"crypt": {"room": "Sealed Sanctum", "gate": "portcullis"},
-	"caverns": {"room": "Buried Temple", "gate": "crystal lattice"},   # was "Crystal Grotto" (2026-12-18)
-	"forge": {"room": "Smelter Vault", "gate": "iron gate"},
-}
+const ROOM_NAME := "Buried Temple"    # was "Crystal Grotto" (2026-12-18)
+const GATE_NAME := "crystal lattice"
 
+const Kit := preload("res://map_kit.gd")   # Blender models (2026-12-22)
 static var current: Sanctum   # the one in the running scene (enemies use it to path)
 
 var T: Dictionary
-var theme_id: String
 var sealed: bool = true
 var boss_lock: bool = false   # closed during boss rounds: no hiding from the boss
 var gate_down: bool = false
@@ -52,6 +49,7 @@ var gate: Node3D
 var gate_shape: CollisionShape3D
 var gate_body: StaticBody3D   # shots ignore it (they fly between the bars)
 var inner_light: OmniLight3D
+var shrine_light: OmniLight3D   # the candles on the shrine, lit and put out with inner_light
 
 func _enter_tree() -> void:
 	current = self
@@ -61,17 +59,14 @@ func _exit_tree() -> void:
 		current = null
 
 static func room_name() -> String:
-	return NAMES[DungeonTheme.id()]["room"]
+	return ROOM_NAME
 
 static func gate_name() -> String:
-	return NAMES[DungeonTheme.id()]["gate"]
+	return GATE_NAME
 
-func build(theme: Dictionary, id: String) -> void:
+func build(theme: Dictionary) -> void:
 	T = theme
-	theme_id = id
-	var temple := theme_id == "caverns"   # half-buried temple (2026-12-18, look 3 "overgrown ruin")
-	var wall_col: Color = Scenery.RUIN_STONE if temple else T["wall"]
-	var trim: Color = Scenery.RUIN_STONE if temple else T["floor_b"]
+	var wall_col: Color = Scenery.RUIN_STONE   # a half-buried temple (2026-12-18, look 3 "overgrown ruin")
 	var body := StaticBody3D.new()
 	add_child(body)
 	walls_vis = Node3D.new()
@@ -84,14 +79,7 @@ func build(theme: Dictionary, id: String) -> void:
 	var seg := HW - DOOR_HW
 	for s in [-1.0, 1.0]:
 		_wall(body, Vector3(s * (DOOR_HW + seg * 0.5), 0, HD - WALL_T * 0.5), Vector3(seg, 0, WALL_T), wall_col)
-		if temple:
-			continue
-		# door posts
-		walls_vis.add_child(Gfx.part(Gfx.box(Vector3(0.5, WALL_H + 0.6, 0.9)), trim, Vector3(s * (DOOR_HW + 0.25), (WALL_H + 0.6) * 0.5, HD - 0.3)))
-	if temple:
-		_build_temple(body)
-	else:
-		walls_vis.add_child(Gfx.part(Gfx.box(Vector3(DOOR_HW * 2.0 + 1.0, 0.5, 0.9)), trim, Vector3(0, WALL_H + 0.35, HD - 0.3)))
+	_build_temple(body)
 	# Invisible ceiling so nobody jumps in over the top
 	var lid := CollisionShape3D.new()
 	var lid_box := BoxShape3D.new()
@@ -99,12 +87,9 @@ func build(theme: Dictionary, id: String) -> void:
 	lid.shape = lid_box
 	lid.position = Vector3(0, COLL_H, 0)
 	body.add_child(lid)
-	# Corner caps
+	# Corner caps (front only: the back is buried under the earth)
 	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			if temple and sz < 0.0:
-				continue   # buried under the earth at the back
-			walls_vis.add_child(Gfx.part(Gfx.box(Vector3(1.0, WALL_H + 0.4, 1.0)), trim, Vector3(sx * (HW - 0.4), (WALL_H + 0.4) * 0.5, sz * (HD - 0.4))))
+		walls_vis.add_child(Gfx.part(Gfx.box(Vector3(1.0, WALL_H + 0.4, 1.0)), wall_col, Vector3(sx * (HW - 0.4), (WALL_H + 0.4) * 0.5, HD - 0.4)))
 	_build_roof()
 	_build_seal()
 	_build_gate()
@@ -114,10 +99,22 @@ func build(theme: Dictionary, id: String) -> void:
 	inner_light.light_energy = 0.0
 	inner_light.omni_range = 9.0
 	inner_light.position = Vector3(0, 2.2, 0)
+	inner_light.set_meta("own", true)   # (scenery.gd leaves it alone: it used to set it back to 0, so the open room stayed black)
 	add_child(inner_light)
+	shrine_light = OmniLight3D.new()
+	shrine_light.light_color = Color(1.0, 0.68, 0.36)
+	shrine_light.light_energy = 0.0
+	shrine_light.omni_range = 8.5
+	shrine_light.position = Vector3(0, 2.0, -HD + 2.0)
+	shrine_light.set_meta("own", true)
+	add_child(shrine_light)
 	# Ward circle on the floor
 	add_child(Gfx.part(Gfx.cyl(2.2, 0.04), T["accent"], Vector3(0, 0.03, -0.5), true))
 	add_child(Gfx.part(Gfx.cyl(1.9, 0.05), T["floor_b"], Vector3(0, 0.065, -0.5)))   # clear of the glow ring under it
+	if Kit.has("altar/ward"):   # a rune circle drawn on the floor
+		for k in 2:
+			get_child(get_child_count() - 1).free()
+		Kit.split(self, "altar/ward", {"glow": T["accent"]}, Vector3(0, 0.03, -0.5))
 	# Lamp at the door so you can find it
 	var door_light := OmniLight3D.new()
 	door_light.light_color = T["light"]
@@ -144,31 +141,28 @@ func _wall(body: StaticBody3D, center: Vector3, size: Vector3, col: Color) -> vo
 func _build_roof() -> void:
 	roof = Node3D.new()
 	add_child(roof)
-	match theme_id:
-		"crypt":   # stone gable roof
-			var prism := PrismMesh.new()
-			prism.size = Vector3(HW * 2.0 + 0.8, 2.2, HD * 2.0 + 0.8)
-			roof.add_child(Gfx.part(prism, T["floor_b"], Vector3(0, WALL_H + 1.7, 0)))
-		"caverns":   # stone roof slab, mostly buried under a mound of earth that grows fungus
-			roof.add_child(Gfx.part(Gfx.box(Vector3(HW * 2.0 + 0.5, 0.45, HD * 2.0 + 0.4)), Scenery.RUIN_STONE, Vector3(0, WALL_H + 0.22, 0)))
-			var mound := Gfx.part(Gfx.sphere(1.0), T["wall"], Vector3(0, WALL_H + 0.3, -0.9))
-			mound.scale = Vector3(HW + 0.9, 1.9, HD + 0.3)
-			roof.add_child(mound)
-			var moss := Gfx.part(Gfx.sphere(1.0), Scenery.RUIN_MOSS, Vector3(0.4, WALL_H + 0.45, -1.1))
-			moss.scale = Vector3(HW * 0.8, 1.8, HD * 0.75)
-			roof.add_child(moss)
-			for k in 6:
-				var a := randf() * TAU
-				var mp := Vector3(cos(a) * randf_range(0.5, 3.8), WALL_H + 1.6, -0.9 + sin(a) * randf_range(0.5, 2.8))
-				var sm := CavernFlora.placed(["Mushroom_RedCap", "Mushroom_Common", "Mushroom_Oyster"][k % 3], randf_range(0.7, 1.6), mp, randf() * TAU)
-				if sm != null:
-					CavernFlora.glow_model(sm, CavernFlora.palette(T), 0.6)
-					roof.add_child(sm)
-			CavernFlora.crystal_cluster(roof, Vector3(-2.6, WALL_H + 1.4, -2.0), T["accent"], 4, 1.6, 0.4)
-		_:   # flat iron roof with chimneys
-			roof.add_child(Gfx.part(Gfx.box(Vector3(HW * 2.0 + 0.6, 0.5, HD * 2.0 + 0.6)), Color(0.3, 0.27, 0.25), Vector3(0, WALL_H + 0.8, 0), false, 0.0, 0.4, 0.8))
-			for sx in [-3.0, 3.0]:
-				roof.add_child(Gfx.part(Gfx.cyl(0.7, 4.0), T["wall"], Vector3(sx, WALL_H + 3.0, -2.5)))
+	# stone roof slab, mostly buried under a mound of earth that grows fungus
+	roof.add_child(Gfx.part(Gfx.box(Vector3(HW * 2.0 + 0.5, 0.45, HD * 2.0 + 0.4)), Scenery.RUIN_STONE, Vector3(0, WALL_H + 0.22, 0)))
+	var dome := SphereMesh.new()   # (2026-12-22: whole spheres hung down into the room, in view through the open door)
+	dome.height = 1.0
+	dome.radius = 1.0
+	dome.is_hemisphere = true
+	dome.radial_segments = 24
+	dome.rings = 8
+	var mound := Gfx.part(dome, T["wall"], Vector3(0, WALL_H + 0.3, -0.9))
+	mound.scale = Vector3(HW + 0.9, 1.9, HD + 0.3)
+	roof.add_child(mound)
+	var moss := Gfx.part(dome, Scenery.RUIN_MOSS, Vector3(0.4, WALL_H + 0.45, -1.1))
+	moss.scale = Vector3(HW * 0.8, 1.8, HD * 0.75)
+	roof.add_child(moss)
+	for k in 6:
+		var a := randf() * TAU
+		var mp := Vector3(cos(a) * randf_range(0.5, 3.8), WALL_H + 1.6, -0.9 + sin(a) * randf_range(0.5, 2.8))
+		var sm := CavernFlora.placed(["Mushroom_RedCap", "Mushroom_Common", "Mushroom_Oyster"][k % 3], randf_range(0.7, 1.6), mp, randf() * TAU)
+		if sm != null:
+			CavernFlora.glow_model(sm, CavernFlora.palette(T), 0.6)
+			roof.add_child(sm)
+	CavernFlora.crystal_cluster(roof, Vector3(-2.6, WALL_H + 1.4, -2.0), T["accent"], 4, 1.6, 0.4)
 
 # Fungal Caverns: a half-buried temple. Plinth and cornice courses on the walls, pilasters,
 # a stone arch over the door with a glowing carved tympanum, and earth banked up against the
@@ -257,9 +251,19 @@ func _build_temple(body: StaticBody3D) -> void:
 			walls_vis.add_child(sm)
 	# Inside: two broken column stubs and a small shrine against the back wall
 	for sx in [-1.0, 1.0]:
-		add_child(Gfx.part(Gfx.cyl(0.35, randf_range(0.9, 1.6)), st, Vector3(sx * (HW - 1.3), 0.6, -HD + 1.4)))
-	add_child(Gfx.part(Gfx.box(Vector3(2.0, 0.9, 0.7)), st, Vector3(0, 0.45, -HD + 1.0)))
-	add_child(Gfx.part(Gfx.box(Vector3(1.5, 0.08, 0.5)), moss, Vector3(0, 0.94, -HD + 1.0)))
+		var h := randf_range(0.9, 1.6)
+		if not Kit.add(self, "tunnel/column", Vector3(sx * (HW - 1.3), 0, -HD + 1.4), sx * 0.6, Vector3(1.0, h / 1.25, 1.0)):
+			add_child(Gfx.part(Gfx.cyl(0.35, h), st, Vector3(sx * (HW - 1.3), 0.6, -HD + 1.4)))
+	if not Kit.add(self, "tunnel/shrine", Vector3(0, 0, -HD + 1.05)):
+		add_child(Gfx.part(Gfx.box(Vector3(2.0, 0.9, 0.7)), st, Vector3(0, 0.45, -HD + 1.0)))
+		add_child(Gfx.part(Gfx.box(Vector3(1.5, 0.08, 0.5)), moss, Vector3(0, 0.94, -HD + 1.0)))
+	# (2026-12-22) candle niches down the side walls, whole columns in the front corners, jars.
+	# No collision, all against the walls; the ones on the walls squash with them while you're inside
+	for sx in [-1.0, 1.0]:
+		for z in [-1.6, 1.4]:
+			Kit.add(walls_vis, "tunnel/niche", Vector3(sx * (HW - WALL_T), 1.1, z), -sx * PI * 0.5)
+		Kit.add(walls_vis, "tunnel/column_full", Vector3(sx * (HW - WALL_T - 0.35), 0, HD - WALL_T - 0.35))
+		Kit.add(self, "tunnel/urns", Vector3(sx * (HW - 1.0), 0, 0.0), 1.2 + sx)
 
 # Rune-carved slab that fills the doorway until you pay to open it
 func _build_seal() -> void:
@@ -274,11 +278,14 @@ func _build_seal() -> void:
 	b.add_child(seal_shape)
 	seal = Node3D.new()
 	b.add_child(seal)
-	seal.add_child(Gfx.part(Gfx.box(Vector3(DOOR_HW * 2.0, WALL_H, WALL_T * 0.8)), Scenery.RUIN_STONE if theme_id == "caverns" else T["wall"], Vector3(0, WALL_H * 0.5, 0)))
+	seal.add_child(Gfx.part(Gfx.box(Vector3(DOOR_HW * 2.0, WALL_H, WALL_T * 0.8)), Scenery.RUIN_STONE, Vector3(0, WALL_H * 0.5, 0)))
 	for i in 3:   # glowing runes
 		var rune := Gfx.part(Gfx.box(Vector3(0.35, 0.35, 0.05)), T["accent"], Vector3((i - 1) * 0.8, 1.5, WALL_T * 0.45), true)
 		rune.rotation.z = PI / 4.0
 		seal.add_child(rune)
+	if Kit.has("altar/ruin_seal"):   # a carved slab
+		Kit.clear(seal)
+		Kit.split(seal, "altar/ruin_seal", {"stone": Scenery.RUIN_STONE, "glow": T["accent"]})
 
 # Bars that drop into the doorway. Shots pass between them.
 func _build_gate() -> void:
@@ -296,21 +303,24 @@ func _build_gate() -> void:
 	gate = Node3D.new()
 	gate.visible = false
 	b.add_child(gate)
-	var col: Color = Color(0.25, 0.23, 0.22)
-	var glow := false
-	if theme_id == "caverns":
-		col = T["accent"]
-		glow = true
+	var col: Color = T["accent"]
 	var n := 6
 	for i in n:
 		var x := -DOOR_HW + (i + 0.5) * DOOR_HW * 2.0 / n
-		gate.add_child(Gfx.part(Gfx.cyl(0.07, WALL_H), col, Vector3(x, WALL_H * 0.5, 0), glow, 0.0, 0.4, 0.8))
+		gate.add_child(Gfx.part(Gfx.cyl(0.07, WALL_H), col, Vector3(x, WALL_H * 0.5, 0), true, 0.0, 0.4, 0.8))
 	for y in [0.6, 1.6, 2.5]:
-		gate.add_child(Gfx.part(Gfx.box(Vector3(DOOR_HW * 2.0, 0.1, 0.12)), col, Vector3(0, y, 0), glow, 0.0, 0.4, 0.8))
+		gate.add_child(Gfx.part(Gfx.box(Vector3(DOOR_HW * 2.0, 0.1, 0.12)), col, Vector3(0, y, 0), true, 0.0, 0.4, 0.8))
+	if Kit.has("altar/gate_caverns"):
+		Kit.clear(gate)
+		Kit.split(gate, "altar/gate_caverns", {"glow": col})
 
 # ---------------- Queries ----------------
 func is_inside_local(l: Vector3) -> bool:
-	return absf(l.x) < HW - WALL_T and absf(l.z) < HD - WALL_T
+	return absf(l.x) < HW - WALL_T and absf(l.z) < HD - WALL_T and _level(l)
+
+## On its floor, not in the tunnels underneath (they are 6 m down) or on top of it
+func _level(l: Vector3) -> bool:
+	return l.y > -1.8 and l.y < COLL_H
 
 func is_inside(pos: Vector3) -> bool:
 	return is_inside_local(to_local(pos))
@@ -327,7 +337,8 @@ func door_pos() -> Vector3:
 	return to_global(Vector3(0, 0, HD))
 
 func near_door(pos: Vector3) -> bool:
-	return to_local(pos).distance_to(Vector3(0, to_local(pos).y, HD)) < 3.2
+	var l := to_local(pos)
+	return l.distance_to(Vector3(0, l.y, HD)) < 3.2 and _level(l)
 
 # Where an enemy at `from` should walk to reach `goal` (the player). Sends it round the
 # walls and through the door when one of them is inside and the other is not.
@@ -361,7 +372,7 @@ func gate_blocks(pos: Vector3) -> bool:
 	if not gate_down:
 		return false
 	var l := to_local(pos)
-	return l.z > HD - 0.5 and l.z < HD + 2.4 and absf(l.x) < DOOR_HW + 1.2
+	return l.z > HD - 0.5 and l.z < HD + 2.4 and absf(l.x) < DOOR_HW + 1.2 and _level(l)
 
 func hit_gate(amount: float) -> void:
 	if not gate_down:
@@ -443,6 +454,7 @@ func lock_for_boss(on: bool) -> void:
 		seal.show()
 		create_tween().tween_property(seal, "position:y", 0.0, 0.6).set_trans(Tween.TRANS_QUAD)
 		create_tween().tween_property(inner_light, "light_energy", 0.3, 0.6)
+		create_tween().tween_property(shrine_light, "light_energy", 0.0, 0.6)
 		Sfx.play("slide", 0.0, 0.5)
 		Fx.burst(get_parent(), door_pos() + Vector3(0, 1.4, 0), T["accent"], 20, 5.0, 0.1)
 	else:
@@ -457,6 +469,7 @@ func _unseal() -> void:
 	tw.tween_property(seal, "position:y", -WALL_H - 0.2, 1.2).set_trans(Tween.TRANS_QUAD)
 	tw.tween_callback(seal.hide)
 	create_tween().tween_property(inner_light, "light_energy", 2.5, 1.2)
+	create_tween().tween_property(shrine_light, "light_energy", 2.0, 1.2)
 
 var _gate_tw: Tween
 func _set_gate(down: bool) -> void:

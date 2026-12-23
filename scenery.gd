@@ -2,7 +2,7 @@ class_name Scenery
 extends Node3D
 ## Builds the whole map for the current DungeonTheme: lighting, post-processing, floor,
 ## walls, landmarks, pillars and props. Collision sizes and counts match the original
-## arena, so the game plays the same in every theme.
+## arena, so the game plays the same.
 
 # 2026-12-18: map grown from 62/48 to 72/58 (the ground floor is about 45% bigger) and the
 # ring raised from 6.5 m to 13 m so it reads as a level of its own
@@ -25,15 +25,16 @@ var keepout: Array = []    # Vector3(x, z, radius): pillars and props never over
 var env: Environment
 var fx_on: bool = FANCY_FX
 var T: Dictionary
-var theme_id: String
 var sanctum: Sanctum   # coin-locked room (replaces the old solid building)
 var ledge: Ledge       # the raised upper level with its ramp (ledge.gd)
 var weather: Weather   # clouds, aurora, rain, mist and spores (weather.gd)
-const LavaRiver := preload("res://lava_river.gd")
-var lava: Node3D       # the forge's river of lava (lava_river.gd), null on the other maps
+const CavernKit := preload("res://cavern_kit.gd")   # Blender-made models for the caverns (2026-12-22)
+const Regions := preload("res://cavern_regions.gd")   # four areas with their own colours (2026-12-22)
 const Tunnels := preload("res://tunnels.gd")
+const Kit := preload("res://map_kit.gd")   # Blender models for the ring's gate, the sealed room and the tunnels (2026-12-22)
 var tunnels: Node3D    # underground tunnels: an entrance hole, branches, exit holes (tunnels.gd)
 var key_light: DirectionalLight3D
+var fill_light: DirectionalLight3D   # weak, no shadows: keeps the faces turned away from the key light readable (2026-12-23)
 var ground_body: Node3D
 const MAX_FLORA_LIGHTS := 18   # colored lights under caps and in crystals (caverns)
 var _flora_lights := 0   # kept out of Gfx.bake so its decal layer survives
@@ -47,7 +48,6 @@ func build() -> void:
 	var t_build := Time.get_ticks_msec()
 	ice = []
 	T = DungeonTheme.get_data()
-	theme_id = DungeonTheme.id()
 	_build_environment()
 	weather = Weather.new()
 	add_child(weather)
@@ -58,36 +58,33 @@ func build() -> void:
 	_build_pillars()
 	_build_wall_dressing()
 	_build_cliffs()
-	if theme_id == "caverns":
-		_build_terraces()
-		_build_overgrowth()
-		_build_glow_floor()
+	_build_terraces()
+	_build_overgrowth()
+	_build_glow_floor()
 	_build_ring_dressing()
 	_build_cover()
-	var under: Node3D = null
-	if theme_id == "caverns":
-		under = _build_undergrowth()
-		_build_grass_moss()
-		_texture_rock(self)
-	weather.build_vents(_spore_spots(), theme_id == "forge")   # (before the merge below: it looks for the mushrooms)
+	var under := _build_undergrowth()
+	_build_grass_moss()
+	_texture_rock(self)
+	Regions.paint(self, T.get("palette", []), [sanctum, ground_body, ledge, weather, tunnels])
+	weather.build_vents(_spore_spots())   # (before the merge below: it looks for the mushrooms)
 	# ~600-900 separate static parts -> a few merged meshes per 50 m square of the map
 	# (one per material; plain colors share one vertex-color material, see Gfx.bake).
 	# The sanctum is left as is because its walls and roof move.
-	var keep: Array = [sanctum, ground_body, ledge, weather, under] if under != null else [sanctum, ground_body, ledge, weather]
-	if lava != null:
-		keep.append(lava)
+	var keep: Array = [sanctum, ground_body, ledge, weather, under]
 	Gfx.bake(self, 50.0, keep)
+	Regions.landmarks(self, ARENA)
 	sanctum.merge_parts()
 	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
-		print("map: undergrowth parts ", under.get_child_count() if under != null else 0, ", built before merge in ", Time.get_ticks_msec() - t_build, " ms")
-	if under != null:   # small stuff: its own merged chunks that fade out with distance
-		Gfx.lod_bias = 3.0
-		var chunks := Gfx.bake(under, 30.0)
-		Gfx.lod_bias = 1.0
-		for mi in chunks:
-			mi.visibility_range_end = 48.0   # (from a chunk's centre; chunks are 30 m)
-			mi.visibility_range_end_margin = 6.0
-			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED   # (fading pushed them into the slower transparent pass)
+		print("map: undergrowth parts ", under.get_child_count(), ", built before merge in ", Time.get_ticks_msec() - t_build, " ms")
+	# small stuff: its own merged chunks that fade out with distance
+	Gfx.lod_bias = 3.0
+	var chunks := Gfx.bake(under, 30.0)
+	Gfx.lod_bias = 1.0
+	for mi in chunks:
+		mi.visibility_range_end = 48.0   # (from a chunk's centre; chunks are 30 m)
+		mi.visibility_range_end_margin = 6.0
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED   # (fading pushed them into the slower transparent pass)
 	Gfx.clear_cache()   # mesh data read for merging isn't needed again
 	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
 		print("map: built in ", Time.get_ticks_msec() - t_build, " ms")
@@ -132,6 +129,14 @@ func _build_environment() -> void:
 	key.directional_shadow_max_distance = 70.0
 	add_child(key)
 	key_light = key
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-22, 140, 0)   # from the other side, low, so it finds the walls
+	fill.light_color = Color(0.62, 0.78, 0.85)
+	fill.light_energy = 0.0   # (set_daylight)
+	fill.light_specular = 0.0
+	fill.shadow_enabled = false
+	add_child(fill)
+	fill_light = fill
 	apply_shadows(Settings.get_value("shadows"))
 
 # Flat dark-colored walls, ribs, boulders and the sealed room read as untextured black slabs
@@ -152,6 +157,9 @@ func _texture_rock(root: Node) -> void:
 		var sm := ShaderMaterial.new()
 		sm.shader = load("res://shaders/sediment.gdshader")
 		sm.set_shader_parameter("detail", load(path))
+		if ResourceLoader.exists("res://textures/caverns/rock_n.webp"):
+			sm.set_shader_parameter("chisel", load("res://textures/caverns/rock_n.webp"))
+			sm.set_shader_parameter("chisel_amount", 0.8)
 		_rock_mat = sm
 		_ruin_mat = ShaderMaterial.new()
 		_ruin_mat.shader = load("res://shaders/ruin.gdshader")
@@ -182,12 +190,14 @@ func _capture_base() -> void:
 		"floor_glow": T["floor_glow"], "floor_glow_b": T.get("floor_glow_b", T["floor_glow"])}
 	_lights.clear()
 	for l in find_children("*", "OmniLight3D", true, false):
-		_lights.append([l, l.light_energy])
+		if not l.has_meta("own"):   # (switched by its owner: the sealed room)
+			_lights.append([l, l.light_energy])
 	daylight = -1.0
 	set_daylight(1.0)
 
 const NIGHT_TINT := Color(0.32, 0.38, 0.75)   # moonlit blue the ambient light shifts to
 const SUN_TINT := Color(1.0, 0.93, 0.8)       # warm daylight added to the shafts
+const FILL_DAY := 0.34
 
 func set_daylight(d: float) -> void:
 	d = clampf(d, 0.0, 1.0)
@@ -201,6 +211,7 @@ func set_daylight(d: float) -> void:
 	env.fog_light_color = (_base["fog_c"] as Color).lerp(NIGHT_TINT * 0.25, (1.0 - d) * 0.5)
 	env.volumetric_fog_density = _base["vol"] * lerpf(1.8, 0.9, d)
 	key_light.light_energy = _base["key"] * lerpf(0.2, 1.5, d)
+	fill_light.light_energy = lerpf(0.10, FILL_DAY, d)
 	key_light.light_color = (_base["key_c"] as Color).lerp(SUN_TINT, d * 0.35).lerp(NIGHT_TINT, (1.0 - d) * 0.5)
 	env.glow_intensity = _base["glow"] * lerpf(1.45, 0.9, d)
 	for e in _lights:
@@ -235,12 +246,14 @@ func _build_ground() -> void:
 		mat.shader = load("res://shaders/floor.gdshader")
 		mat.set_shader_parameter("color_a", T["floor_a"])
 		mat.set_shader_parameter("color_b", T["floor_b"])
-		mat.set_shader_parameter("grout_color", T["grout"])
 		mat.set_shader_parameter("glow_color", T["floor_glow"])
 		mat.set_shader_parameter("glow_color_b", T.get("floor_glow_b", T["floor_glow"]))
-		mat.set_shader_parameter("rock_tint", T.get("rock_tint", Color(0, 0, 0)))
-		mat.set_shader_parameter("style", T["floor_style"])
 		mat.set_shader_parameter("tile_size", T["tile"])
+		if ResourceLoader.exists("res://textures/caverns/cobble_c.webp"):   # 2026-12-22: ground modelled in Blender
+			mat.shader = load("res://shaders/cavern_floor.gdshader")
+			for k in ["cobble_c", "cobble_n", "soil_c", "soil_n", "flags_c", "flags_n"]:
+				mat.set_shader_parameter(k, load("res://textures/caverns/%s.webp" % k))
+			mat.set_shader_parameter("noises", load("res://textures/caverns/noises.png"))
 		floor_mat = mat
 		ground.material_override = mat
 	var wall: Color = T["wall"]
@@ -349,6 +362,19 @@ func _visual(mesh: Mesh, color: Color, pos: Vector3, glow: bool = false) -> Mesh
 	add_child(mi)
 	return mi
 
+## Swap a code-built part for a kit model filling the same place: `size` is the kit model's stretch,
+## `off` moves it. Returns true (and frees the old part) when the model is there.
+func _kit(parent: Node3D, old: MeshInstance3D, name: String, mat: Material, pos: Vector3, size: Vector3, yaw := 0.0) -> MeshInstance3D:
+	var mi := CavernKit.node(name, mat, pos, size, yaw, pos + parent.position)
+	if mi == null:
+		if old != null:
+			parent.add_child(old)
+		return null
+	if old != null:
+		old.free()
+	parent.add_child(mi)
+	return mi
+
 func _solid(pos: Vector3, shape: Shape3D, shape_y: float) -> StaticBody3D:
 	var b := StaticBody3D.new()
 	b.position = pos
@@ -401,7 +427,7 @@ func _solidify(root: Node3D, skip: Array = []) -> void:
 			shape.set_faces(moved)
 			cs.shape = shape
 			hull_faces += faces.size() / 3
-		elif mi.mesh is BoxMesh:   # an exact box. (2026-12-22: a wrap a hair off the box under it jammed heroes for good, unable to move or jump, at the crypt and forge mountains)
+		elif mi.mesh is BoxMesh:   # an exact box. (2026-12-22: a wrap a hair off the box under it jammed heroes for good, unable to move or jump)
 			var bx := BoxShape3D.new()
 			bx.size = (mi.mesh as BoxMesh).size * xf.basis.get_scale().abs()
 			cs.shape = bx
@@ -460,89 +486,27 @@ func _omni(parent: Node3D, pos: Vector3, color: Color, energy: float, rng: float
 # west, a pool to the south-east and 8 light posts in a ring.
 func _build_landmarks() -> void:
 	_reserve(Vector3.ZERO, 6.0, false)   # keep the player's start area open
-	_centerpiece(Vector3(0, 0, -20))
+	_watchtower(Vector3(0, 0, -20))   # (2026-12-21; the ruined dais was _ruin_altar)
 	_add_sanctum()
-	if theme_id == "forge":   # 2026-12-20: a river of lava across the map instead of the round lava pool
-		lava = LavaRiver.new()
-		add_child(lava)
-		lava.build(self)
-	else:
-		_pool(Vector3(20, 0, 14), 8.0)
+	_pool(Vector3(20, 0, 14), 8.0)
 	_add_ring()
 	_build_hills()
 	_build_formations()
-	if theme_id == "caverns":
-		_build_bridge_trees()
+	_build_bridge_trees()
 	# underground tunnels (tunnels.gd), before the pillars and props. (2026-12-22: before the ruins
 	# and logs too: those filled the floor first and left 3 cavern maps in 10 with no tunnels.)
 	tunnels = Tunnels.new()
 	add_child(tunnels)
 	tunnels.build(self)
-	if theme_id == "caverns":
-		_build_points_of_interest()
-		_build_logs()
-	if theme_id == "caverns":
-		_build_fungal_shelves()   # (before the rim, which leaves a gap where each one meets the ring)
+	_build_points_of_interest()
+	_build_logs()
+	_build_fungal_shelves()   # (before the rim, which leaves a gap where each one meets the ring)
 	ledge.build_rim()   # after the bridges: the inner wall leaves gaps where they meet the ring
 	for i in 8:
 		var a := i * TAU / 8.0 + 0.2
 		var lp := Vector3(cos(a) * 34.0, 0, sin(a) * 34.0)
 		if _is_free(lp, 1.2):
 			_lamp(lp)
-
-func _centerpiece(pos: Vector3) -> void:
-	if theme_id == "caverns":
-		_watchtower(pos)   # (2026-12-21; the ruined dais was _ruin_altar)
-		return
-	var cyl := CylinderShape3D.new()
-	cyl.radius = 2.2
-	cyl.height = 16.0
-	var t := _solid(pos, cyl, 8.0)
-	_reserve(pos, 7.0, true)
-	var light: Color = T["light"]
-	var accent: Color = T["accent"]
-	match theme_id:
-		"crypt":   # ruined altar with a hovering, glowing soul stone
-			t.add_child(Gfx.part(Gfx.cyl(5.5, 0.6), T["floor_b"], Vector3(0, 0.3, 0)))
-			t.add_child(Gfx.part(Gfx.cyl(4.2, 0.6), T["wall"], Vector3(0, 0.9, 0)))
-			t.add_child(Gfx.part(Gfx.box(Vector3(3.2, 1.6, 2.0)), T["wall"], Vector3(0, 2.0, 0)))
-			for i in 6:
-				var a := i * TAU / 6.0
-				var h := randf_range(6.0, 12.0)
-				t.add_child(Gfx.part(Gfx.box(Vector3(1.0, h, 1.0)), T["wall"], Vector3(cos(a) * 4.6, h * 0.5, sin(a) * 4.6)))
-			t.add_child(Gfx.part(Gfx.sphere(0.8), accent, Vector3(0, 6.0, 0), true))
-			_omni(t, Vector3(0, 6.0, 0), accent, 4.0, 22.0)
-			_omni(t, Vector3(0, 3.0, 3.0), light, 2.0, 12.0)
-		"caverns":   # giant glowing mushroom (real model) with a ring of smaller ones
-			var big := CavernFlora.placed_fit("Mushroom_Common", 14.0, 11.0, Vector3.ZERO, 0.6)
-			if big != null:
-				CavernFlora.glow_model(big, Color(0.75, 0.35, 1.0), 0.5)
-				t.add_child(big)
-				for k in 7:
-					var a := k * TAU / 7.0 + randf() * 0.3
-					var sm := CavernFlora.placed(["Mushroom_RedCap", "Mushroom_Common"][k % 2], randf_range(1.2, 3.0), Vector3(cos(a), 0, sin(a)) * randf_range(3.5, 5.0), randf() * TAU)
-					if sm != null:
-						CavernFlora.glow_model(sm, CavernFlora.palette(T), 0.6)
-						t.add_child(sm)
-			else:
-				t.add_child(Gfx.part(Gfx.cyl(1.6, 10.0), Color(0.82, 0.78, 0.7), Vector3(0, 5.0, 0)))
-			_omni(t, Vector3(0, 8.5, 0), light, 4.0, 24.0)
-		"forge":   # great anvil and forge furnace
-			t.add_child(Gfx.part(Gfx.cyl(4.0, 1.2), T["floor_b"], Vector3(0, 0.6, 0)))
-			t.add_child(Gfx.part(Gfx.box(Vector3(3.0, 3.0, 3.0)), Color(0.2, 0.18, 0.18), Vector3(0, 2.7, 0), false, 0.0, 0.4, 0.8))
-			t.add_child(Gfx.part(Gfx.box(Vector3(5.6, 1.2, 2.2)), Color(0.25, 0.23, 0.24), Vector3(0, 4.8, 0), false, 0.0, 0.35, 0.9))
-			var chimney := Gfx.part(Gfx.cyl(1.6, 10.0), T["wall"], Vector3(0, 11.0, -2.5))
-			t.add_child(chimney)
-			t.add_child(Gfx.part(Gfx.box(Vector3(2.0, 1.4, 0.2)), accent, Vector3(0, 2.4, 1.55), true))
-			for i in 8:
-				var a := i * TAU / 8.0
-				t.add_child(Gfx.part(Gfx.box(Vector3(0.5, 0.15, 1.6)), accent, Vector3(cos(a) * 4.8, 0.05, sin(a) * 4.8), true))
-			_omni(t, Vector3(0, 2.4, 3.0), accent, 5.0, 22.0)
-	# Loose decoration around its base (visual only)
-	for i in 5:
-		var a := i * TAU / 9.0 + randf() * 0.3
-		var r := randf_range(3.6, 5.4)
-		_cover(pos + Vector3(cos(a) * r, 0, sin(a) * r), randf_range(0.7, 1.3), false)
 
 # ---------------- The altar (caverns): an overgrown ruin ----------------
 # 2026-12-18, look 3 "overgrown ruin" (was a giant glowing mushroom). A stepped stone dais
@@ -754,8 +718,14 @@ func _breathing_light(parent: Node3D, pos: Vector3, col: Color, lo: float, hi: f
 
 ## A glowing mushroom on the floor: pale stalk, glowing cap with a halo
 func _glow_shroom(parent: Node3D, pos: Vector3, h: float, r: float, col: Color) -> void:
-	_seg(parent, pos, pos + Vector3(randf_range(-0.15, 0.15), h, randf_range(-0.15, 0.15)), r * 0.22, ALTAR_STALK)
+	var tip := pos + Vector3(randf_range(-0.15, 0.15), h, randf_range(-0.15, 0.15))
 	var c := pos + Vector3(0, h, 0)
+	var km := CavernKit.node("GlowCap", CavernKit.fungus(col, true), pos, Vector3(r, h * 1.12, r), tip.x * 40.0)
+	if km != null:
+		parent.add_child(km)
+		_halo(parent, c, r * 2.6, col, 0.35)
+		return
+	_seg(parent, pos, tip, r * 0.22, ALTAR_STALK)
 	var cap := Gfx.part(Gfx.sphere(1.0), col, c, true)
 	cap.scale = Vector3(r, r * 0.55, r)
 	parent.add_child(cap)
@@ -848,6 +818,11 @@ func _altar_lantern(t: Node3D, ty: float, glow: Color) -> void:
 	t.add_child(cap)
 	var gills := Gfx.part(Gfx.cyl(4.2, 0.1), glow, c + Vector3(0, -0.05, 0), true)
 	t.add_child(gills)
+	if Kit.has("altar/great_cap"):   # (2026-12-22: a real cap shape with gills under it)
+		cap.mesh = Kit.plain("altar/great_cap", "stone")
+		gills.mesh = Kit.plain("altar/gills", "glow")
+		gills.scale = Vector3(4.25, 0.5, 4.25)
+		gills.position.y -= 0.22
 	for k in 14:   # glowing spots
 		var a := k * 2.4
 		var e := 0.35 + 0.5 * fmod(k * 0.37, 1.0)
@@ -953,6 +928,7 @@ func _crown_mushroom(t: Node3D, base: Vector3, h: float, r: float, col: Color) -
 
 func _watchtower(pos: Vector3) -> void:
 	var t := StaticBody3D.new()
+	t.set_meta("own_colors", true)   # (Regions.paint leaves the altar alone)
 	t.position = pos
 	t.rotation.y = atan2(-pos.x, -pos.z)   # its door (+Z) faces the middle
 	add_child(t)
@@ -1002,6 +978,11 @@ func _watchtower(pos: Vector3) -> void:
 	top.radial_segments = 8
 	var ty := 0.8 + TOWER_H
 	t.add_child(Gfx.part(top, RUIN_STONE, Vector3(0, ty, 0)))
+	if Kit.has("altar/ruin_tower"):   # 2026-12-22: the same tower modelled (quoins, corbels, window frames, broken battlements)
+		for mi in t.find_children("*", "MeshInstance3D", false, false):
+			if mi.mesh is CylinderMesh:   # (the glowing slits stay)
+				mi.free()
+		Kit.split(t, "altar/ruin_tower", {"stone": RUIN_STONE})
 	# (2026-12-21) the spiral of shelf-fungus steps up the side is gone (user: "remove the step
 	# ladder"); the roof's three giant mushrooms stay as decoration
 	match altar_look:
@@ -1169,8 +1150,8 @@ func _log(pos: Vector3, yaw: float, length: float, r: float, hollow: bool) -> vo
 	_reserve(pos, length * 0.5 + 0.5, false)
 	var trunk := Gfx.part(Gfx.cyl(r, length), BARK.lerp(Color(0.25, 0.22, 0.18), randf() * 0.5), Vector3(0, r * 0.9, 0))
 	trunk.rotation.z = PI * 0.5
-	body.add_child(trunk)
-	for sx: float in [-1.0, 1.0]:   # the cut ends: heartwood rings, or a dark hollow
+	var kit := _kit(body, trunk, "LogHollow" if hollow else "Log", CavernKit.fungus(), Vector3(0, r * 0.9, 0), Vector3(length, r, r)) != null
+	for sx: float in ([] if kit else [-1.0, 1.0]):   # the cut ends: heartwood rings, or a dark hollow
 		var end := Gfx.part(Gfx.cyl(r * 0.9, 0.04), HEARTWOOD if not hollow else Color(0.06, 0.04, 0.03), Vector3(sx * (length * 0.5 + 0.01), r * 0.9, 0))
 		end.rotation.z = PI * 0.5
 		body.add_child(end)
@@ -1181,11 +1162,17 @@ func _log(pos: Vector3, yaw: float, length: float, r: float, hollow: bool) -> vo
 	for k in int(length / 1.2):   # moss in lumps along the top
 		var m := Gfx.part(Gfx.sphere(1.0), MOSS_COL.lightened(randf() * 0.15), Vector3(-length * 0.45 + (k + randf()) * 1.2, r * 1.75, randf_range(-0.1, 0.1)))
 		m.scale = Vector3(randf_range(0.5, 0.8), 0.15, r * 0.75)
-		body.add_child(m)
+		if kit:   # (the model has its own moss and stubs; the dice are still rolled)
+			m.free()
+		else:
+			body.add_child(m)
 	for k in 2:   # snapped-off branch stubs
 		var st := Gfx.part(Gfx.cyl(r * 0.22, r * 1.1), BARK, Vector3(randf_range(-length * 0.3, length * 0.3), r * 1.6, randf_range(-0.2, 0.2)))
 		st.rotation = Vector3(randf_range(-0.6, 0.6), 0, randf_range(-0.5, 0.5))
-		body.add_child(st)
+		if kit:
+			st.free()
+		else:
+			body.add_child(st)
 	var glow := CavernFlora.palette(T)
 	for k in randi_range(2, 4):   # shelf fungus and mushrooms on the sides
 		var sz := -1.0 if randf() < 0.5 else 1.0
@@ -1236,13 +1223,17 @@ func _build_grass_moss() -> void:
 					var off := Vector3(randf_range(-0.4, 0.4), -0.03, randf_range(-0.4, 0.4))
 					var mb := Basis(Vector3.UP, randf() * TAU).scaled(Vector3(randf_range(0.3, 0.6), randf_range(0.06, 0.12), randf_range(0.25, 0.5)))
 					moss.append([Transform3D(mb, p + off), MOSS_COL.darkened(randf_range(0.1, 0.4)).lerp(Color(0.25, 0.3, 0.12), randf() * 0.4)])
-	_multi(_tuft_mesh(), tufts, false)
+	var tuft: Mesh = _tuft_mesh()   # (always made: it rolls the map's dice)
+	if CavernKit.has("GrassTuft"):
+		tuft = CavernKit.mesh("GrassTuft_a")
+	_multi(tuft, tufts, false)
 	var mound := SphereMesh.new()
 	mound.radius = 1.0
 	mound.height = 2.0
 	mound.radial_segments = 8
 	mound.rings = 4
-	_multi(mound, moss, false)
+	var pad := CavernKit.mesh("MossPad")
+	_multi(pad if pad != null else mound, moss, false)
 
 func _tuft_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -1319,6 +1310,13 @@ func _flush_vines(parent: Node3D) -> void:
 	(meshes["leaf"] as SphereMesh).rings = 3
 	(meshes["bulb"] as SphereMesh).radial_segments = 8
 	(meshes["bulb"] as SphereMesh).rings = 4
+	var leaf := CavernKit.mesh("Leaf")
+	if leaf != null:
+		meshes["leaf"] = leaf
+	var stem := Gfx.cyl(0.035, 1.0)   # (was a square bar)
+	stem.radial_segments = 5
+	stem.rings = 1
+	meshes["stem"] = stem
 	for k in _vine_parts:
 		var parts: Array = _vine_parts[k]
 		if parts.is_empty():
@@ -1334,6 +1332,8 @@ func _flush_vines(parent: Node3D) -> void:
 		var mat := StandardMaterial3D.new()
 		mat.vertex_color_use_as_albedo = true
 		mat.roughness = 0.9
+		if k == "leaf":
+			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		if k == "bulb":
 			mat.emission_enabled = true
 			mat.emission_energy_multiplier = 1.2
@@ -1379,11 +1379,10 @@ func _build_overgrowth() -> void:
 						CavernFlora.glow_model(f, col, 0.5)
 					root.add_child(f)
 	# a few strands down the watchtower
-	if theme_id == "caverns":
-		var tp := Vector3(0, 0, -20)
-		for k in 7:
-			var ang := randf() * TAU
-			_vine(root, tp + Vector3(cos(ang) * 2.35, TOWER_H + 0.5, sin(ang) * 2.35), randf_range(3.0, 8.0), Vector3(cos(ang), 0, sin(ang)) * 0.3, randf() < 0.3)
+	var tp := Vector3(0, 0, -20)
+	for k in 7:
+		var ang := randf() * TAU
+		_vine(root, tp + Vector3(cos(ang) * 2.35, TOWER_H + 0.5, sin(ang) * 2.35), randf_range(3.0, 8.0), Vector3(cos(ang), 0, sin(ang)) * 0.3, randf() < 0.3)
 	_flush_vines(root)
 
 func _build_terraces() -> void:
@@ -1406,14 +1405,15 @@ func _build_terraces() -> void:
 				var c := Ledge.side_point(side, a, -0.2, y)
 				var lump := Gfx.part(Gfx.sphere(1.0), T["wall"], c)
 				lump.scale = r if side % 2 == 0 else Vector3(r.z, r.y, r.x)
-				body.add_child(lump)
+				var lsize := lump.scale
+				_kit(body, lump, "Lump", Gfx.material(T["wall"]), c, lsize * 1.05)
 				var cs := CollisionShape3D.new()
-				cs.shape = _ellipsoid_shape(lump.scale)
+				cs.shape = _ellipsoid_shape(lsize)
 				cs.position = c
 				body.add_child(cs)
 				var cap := Gfx.part(Gfx.sphere(1.0), moss, c + Vector3(0, r.y * 0.35, 0) - Ledge.normal(side) * 0.1)
-				cap.scale = lump.scale * Vector3(0.9, 0.75, 0.9)
-				body.add_child(cap)
+				cap.scale = lsize * Vector3(0.9, 0.75, 0.9)
+				_kit(body, cap, "MossCap", CavernKit.fungus(), c, lsize)
 				if randf() < 0.55:   # glowing shelf fungus under the lip
 					var f := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.8, 1.4), Ledge.side_point(side, a + randf_range(-w * 0.3, w * 0.3), -depth + 0.3, y - r.y - 0.4), 0.0)
 					if f != null:
@@ -1451,16 +1451,19 @@ func _fungal_shelf(side: int, along: float, c: Vector3, r: float, col: Color) ->
 	body.position = c
 	add_child(body)
 	var lean := Vector3(r, 0.55, r * 0.85) if side % 2 == 0 else Vector3(r * 0.85, 0.55, r)
+	var glow := CavernFlora.palette(T)
 	var cap := Gfx.part(Gfx.sphere(1.0), col, Vector3(0, -0.35, 0), false, 0.25, 0.75)
 	cap.scale = lean
-	body.add_child(cap)
-	var glow := CavernFlora.palette(T)
+	var kit := _kit(body, cap, "Ledge", CavernKit.fungus(glow, true), Vector3.ZERO, Vector3(lean.x, 1.0, lean.z)) != null
 	var gills := Gfx.part(Gfx.sphere(1.0), glow.darkened(0.3), Vector3(0, -0.6, 0), true)   # the glowing underside
 	gills.scale = lean * Vector3(0.92, 0.6, 0.92)
-	body.add_child(gills)
 	var top := Gfx.part(Gfx.cyl(1.0, 0.08), col.lightened(0.15), Vector3(0, -0.02, 0))
 	top.scale = Vector3(lean.x * 0.92, 1.0, lean.z * 0.92)
-	body.add_child(top)
+	for old: MeshInstance3D in [gills, top]:
+		if kit:
+			old.free()
+		else:
+			body.add_child(old)
 	var cs := CollisionShape3D.new()
 	var cy := CylinderShape3D.new()
 	cy.radius = r * 0.82
@@ -1532,14 +1535,15 @@ func _poi_arch(pos: Vector3) -> void:
 	_ruin_pillar(body, Vector3(-2.2, 0, 0), h, PI, false)
 	_ruin_pillar(body, Vector3(2.2, 0, 0), h if whole else h * 0.45, 0.0, not whole)
 	if whole:
-		body.add_child(Gfx.part(Gfx.box(Vector3(6.0, 0.7, 1.1)), RUIN_STONE, Vector3(0, h + 0.3, 0)))
+		body.add_child(Gfx.part(CavernKit.block(Vector3(6.0, 0.7, 1.1)), RUIN_STONE, Vector3(0, h + 0.3, 0)))
 	else:   # the lintel lies broken at its foot
-		var piece := Gfx.part(Gfx.box(Vector3(3.2, 0.7, 1.1)), RUIN_STONE, Vector3(3.2, 0.35, 1.2))
+		var piece := Gfx.part(CavernKit.block(Vector3(3.2, 0.7, 1.1)), RUIN_STONE, Vector3(3.2, 0.35, 1.2))
 		piece.rotation.y = 0.5
 		body.add_child(piece)
 	for k in 4:
 		var moss := Gfx.part(Gfx.cyl(randf_range(0.6, 1.2), 0.04), RUIN_MOSS, Vector3(randf_range(-3, 3), 0.02, randf_range(-2, 2)))
-		body.add_child(moss)
+		var mr := (moss.mesh as CylinderMesh).top_radius
+		_kit(body, moss, "MossPad", Gfx.material(RUIN_MOSS), moss.position, Vector3(mr, 0.1, mr * 0.8), moss.position.x)
 	_reserve(pos, 5.0, true)
 
 ## A crystal garden: a ring of clusters round a tall one, softly lit
@@ -1576,8 +1580,12 @@ func _poi_colonnade(pos: Vector3) -> void:
 		if broken:
 			var drum := Gfx.part(Gfx.cyl(0.5, 1.4), RUIN_STONE, Vector3(x + randf_range(-0.5, 0.5), 0.5, randf_range(1.2, 2.2)))
 			drum.rotation = Vector3(0, randf() * TAU, PI * 0.5)
+			var sm := CavernKit.mesh("Shaft", drum.position)
+			if sm != null:   # a fluted drum of the same size
+				drum.mesh = sm
+				drum.transform = drum.transform * Transform3D(Basis.from_scale(Vector3(0.52, 1.4, 0.52)), Vector3(0, -0.7, 0))
 			body.add_child(drum)
-	body.add_child(Gfx.part(Gfx.box(Vector3(n * 2.6 + 0.8, 0.25, 1.8)), RUIN_STONE, Vector3(0, 0.12, 0)))   # the old floor
+	body.add_child(Gfx.part(CavernKit.block(Vector3(n * 2.6 + 0.8, 0.25, 1.8)), RUIN_STONE, Vector3(0, 0.12, 0)))   # the old floor
 	_reserve(pos, n * 1.5 + 1.5, true)
 
 ## A rotunda: a ring of pillars round a small round dais, a glow in the middle
@@ -1604,7 +1612,7 @@ func _poi_ruinwall(pos: Vector3) -> void:
 	var segs := [[-3.2, 4.2], [-1.6, 2.2], [1.6, 2.2], [3.2, randf_range(2.0, 3.8)]]   # x, height (a gap in the middle is the window)
 	for sg in segs:
 		var h: float = sg[1]
-		var part := Gfx.part(Gfx.box(Vector3(1.6, h, 0.8)), RUIN_STONE, Vector3(sg[0], h * 0.5, 0))
+		var part := Gfx.part(CavernKit.block(Vector3(1.6, h, 0.8)), RUIN_STONE, Vector3(sg[0], h * 0.5, 0))
 		body.add_child(part)
 		var cs := CollisionShape3D.new()
 		var bs := BoxShape3D.new()
@@ -1612,14 +1620,17 @@ func _poi_ruinwall(pos: Vector3) -> void:
 		cs.shape = bs
 		cs.position = Vector3(sg[0], h * 0.5, 0)
 		body.add_child(cs)
-	body.add_child(Gfx.part(Gfx.box(Vector3(1.8, 0.9, 0.8)), RUIN_STONE, Vector3(0, 0.45, 0)))   # the sill under the window
-	var lin := Gfx.part(Gfx.box(Vector3(5.0, 0.6, 0.9)), RUIN_STONE, Vector3(0, 3.0, 0))
+	body.add_child(Gfx.part(CavernKit.block(Vector3(1.8, 0.9, 0.8)), RUIN_STONE, Vector3(0, 0.45, 0)))   # the sill under the window
+	var lin := Gfx.part(CavernKit.block(Vector3(5.0, 0.6, 0.9)), RUIN_STONE, Vector3(0, 3.0, 0))
 	body.add_child(lin)
 	for k in 3:
-		var rub := Gfx.part(Gfx.box(Vector3(randf_range(0.4, 0.8), 0.4, randf_range(0.4, 0.7))), RUIN_STONE, Vector3(randf_range(-3, 3), 0.2, randf_range(0.8, 1.6)))
+		var rub := Gfx.part(CavernKit.block(Vector3(randf_range(0.4, 0.8), 0.4, randf_range(0.4, 0.7))), RUIN_STONE, Vector3(randf_range(-3, 3), 0.2, randf_range(0.8, 1.6)))
 		rub.rotation = Vector3(randf_range(-0.3, 0.3), randf() * TAU, randf_range(-0.3, 0.3))
 		body.add_child(rub)
-	body.add_child(Gfx.part(Gfx.box(Vector3(7.0, 0.05, 1.6)), RUIN_MOSS, Vector3(0, 0.03, 0.6)))
+	for k in (4 if CavernKit.has("MossPad") else 0):
+		_kit(body, null, "MossPad", Gfx.material(RUIN_MOSS), Vector3(-2.7 + k * 1.8, 0.0, 0.7 - (k % 2) * 1.3), Vector3(1.1, 0.12, 0.6), k * 0.7)
+	if not CavernKit.has("MossPad"):
+		body.add_child(Gfx.part(Gfx.box(Vector3(7.0, 0.05, 1.6)), RUIN_MOSS, Vector3(0, 0.03, 0.6)))
 	_reserve(pos, 4.8, true)
 
 ## An obelisk: a tall tapering standing stone with glowing runes up one face
@@ -1628,7 +1639,7 @@ func _poi_obelisk(pos: Vector3) -> void:
 	body.position = pos
 	body.rotation.y = randf() * TAU
 	add_child(body)
-	body.add_child(Gfx.part(Gfx.box(Vector3(2.2, 0.5, 2.2)), RUIN_STONE, Vector3(0, 0.25, 0)))
+	body.add_child(Gfx.part(CavernKit.block(Vector3(2.2, 0.5, 2.2)), RUIN_STONE, Vector3(0, 0.25, 0)))
 	var h := randf_range(6.0, 8.0)
 	var shaft := CylinderMesh.new()
 	shaft.top_radius = 0.35
@@ -1637,7 +1648,7 @@ func _poi_obelisk(pos: Vector3) -> void:
 	shaft.radial_segments = 4
 	var sp := Gfx.part(shaft, RUIN_STONE, Vector3(0, 0.5 + h * 0.5, 0))
 	sp.rotation.y = PI * 0.25
-	body.add_child(sp)
+	var kit := _kit(body, sp, "Obelisk", Gfx.material(RUIN_STONE), Vector3(0, 0.5, 0), Vector3(1.0, h, 1.0)) != null
 	var cs := CollisionShape3D.new()
 	var cy := CylinderShape3D.new()
 	cy.radius = 0.9
@@ -1648,7 +1659,7 @@ func _poi_obelisk(pos: Vector3) -> void:
 	var col := CavernFlora.palette(T)
 	for k in 5:
 		var y := 1.2 + k * (h - 2.0) / 5.0
-		var rune := Gfx.part(Gfx.box(Vector3(0.22, 0.22, 0.05)), col, Vector3(0, y, 0.75 - y / h * 0.4), true)
+		var rune := Gfx.part(Gfx.box(Vector3(0.22, 0.22, 0.05)), col, Vector3(0, y, 0.75 - y / h * 0.4 if not kit else lerpf(0.52, 0.29, (y - 0.5) / h / 0.9) + 0.01), true)
 		rune.rotation.z = PI * 0.25
 		body.add_child(rune)
 	_omni(body, Vector3(0, 2.0, 1.4), col, 1.0, 6.0).shadow_enabled = false
@@ -1678,23 +1689,28 @@ func _ruin_pillar(t: Node3D, pp: Vector3, h: float, a: float, broken: bool) -> v
 	cs.shape = cyl
 	cs.position = pp + Vector3(0, h * 0.5, 0)
 	t.add_child(cs)
-	t.add_child(Gfx.part(Gfx.box(Vector3(1.35, 0.45, 1.35)), RUIN_STONE, pp + Vector3(0, 0.22, 0)))
+	var stone := Gfx.material(RUIN_STONE)
+	_kit(t, Gfx.part(Gfx.box(Vector3(1.35, 0.45, 1.35)), RUIN_STONE, pp + Vector3(0, 0.22, 0)), "Base", stone, pp, Vector3(1.35, 0.45, 1.35))
 	var shaft_h := h - (0.45 if broken else 0.9)
 	var shaft := CylinderMesh.new()
 	shaft.top_radius = 0.46
 	shaft.bottom_radius = 0.52
 	shaft.height = shaft_h
 	shaft.radial_segments = 14
-	t.add_child(Gfx.part(shaft, RUIN_STONE, pp + Vector3(0, 0.45 + shaft_h * 0.5, 0)))
+	var kit := _kit(t, Gfx.part(shaft, RUIN_STONE, pp + Vector3(0, 0.45 + shaft_h * 0.5, 0)), "ShaftBroken" if broken else "Shaft", stone,
+		pp + Vector3(0, 0.45, 0), Vector3(0.52, shaft_h + (0.3 if broken else 0.02), 0.52)) != null
 	if broken:   # a tilted stub and a chunk make the snapped-off top
 		var stub := Gfx.part(Gfx.cyl(0.44, 0.5), RUIN_STONE, pp + Vector3(0.08, h - 0.05, 0))
 		stub.rotation = Vector3(randf_range(-0.35, 0.35), randf() * TAU, randf_range(0.25, 0.45))
-		t.add_child(stub)
-		var chunk := Gfx.part(Gfx.box(Vector3(0.55, 0.5, 0.45)), RUIN_STONE, pp + Vector3(cos(a) * 0.9, 0.25 - 0.3, sin(a) * 0.9))
+		if kit:   # (the broken shaft has its own splintered top)
+			stub.free()
+		else:
+			t.add_child(stub)
+		var chunk := Gfx.part(CavernKit.block(Vector3(0.55, 0.5, 0.45)), RUIN_STONE, pp + Vector3(cos(a) * 0.9, 0.25 - 0.3, sin(a) * 0.9))
 		chunk.rotation = Vector3(randf_range(-0.4, 0.4), randf() * TAU, randf_range(-0.4, 0.4))
 		t.add_child(chunk)
 	else:   # whole: a capital
-		t.add_child(Gfx.part(Gfx.box(Vector3(1.25, 0.45, 1.25)), RUIN_STONE, pp + Vector3(0, h - 0.22, 0)))
+		_kit(t, Gfx.part(Gfx.box(Vector3(1.25, 0.45, 1.25)), RUIN_STONE, pp + Vector3(0, h - 0.22, 0)), "Capital", stone, pp + Vector3(0, h - 0.45, 0), Vector3(1.25, 0.45, 1.25))
 	# moss wrapping a band of the shaft, thickest low down
 	var m0 := randf_range(0.4, 1.0)
 	var m1 := minf(h - 0.3, m0 + randf_range(1.2, 3.0))
@@ -1703,7 +1719,7 @@ func _ruin_pillar(t: Node3D, pp: Vector3, h: float, a: float, broken: bool) -> v
 	band.bottom_radius = 0.56
 	band.height = m1 - m0
 	band.radial_segments = 14
-	t.add_child(Gfx.part(band, RUIN_MOSS, pp + Vector3(0, (m0 + m1) * 0.5, 0)))
+	_kit(t, Gfx.part(band, RUIN_MOSS, pp + Vector3(0, (m0 + m1) * 0.5, 0)), "MossSleeve", CavernKit.fungus(), pp + Vector3(0, m0, 0), Vector3(0.51, m1 - m0, 0.51), a)
 	var n := clampi(int(h / 1.6), 1, 4)
 	for k in n:   # shelf fungus spiralling up the outside face
 		var ya := a + randf_range(-1.2, 1.2)
@@ -1726,50 +1742,12 @@ func _add_sanctum() -> void:
 	var out := -Ledge.normal(TEMPLE_SIDE)
 	sanctum.rotation.y = atan2(out.x, out.z)   # its door (+Z) faces out of the cliff
 	add_child(sanctum)
-	sanctum.build(T, theme_id)
+	sanctum.build(T)
 	temple_cut = {"side": TEMPLE_SIDE, "along": TEMPLE_ALONG, "width": Sanctum.HW * 2.0 + 0.6,
 		"depth": Sanctum.HD * 2.0 + 0.6, "height": 5.6, "kind": "temple"}
 	_reserve(Ledge.side_point(TEMPLE_SIDE, TEMPLE_ALONG, -4.0), 6.5, true)   # a clear way to the door
 
-# Old solid building, no longer used (kept for reference)
-func _building(pos: Vector3) -> void:
-	var shape := BoxShape3D.new()
-	shape.size = Vector3(9, 4, 7)
-	var c := _solid(pos, shape, 2.0)
-	c.rotation.y = atan2(-pos.x, -pos.z)   # face the middle of the map
-	_reserve(pos, 6.5, true)
-	var light: Color = T["light"]
-	match theme_id:
-		"crypt":   # mausoleum with columns and a lit doorway
-			c.add_child(Gfx.part(Gfx.box(Vector3(9, 4, 7)), T["wall"], Vector3(0, 2, 0)))
-			var roof := PrismMesh.new()
-			roof.size = Vector3(10, 2.0, 8)
-			c.add_child(Gfx.part(roof, T["floor_b"], Vector3(0, 5.0, 0)))
-			for sx in [-3.5, -1.5, 1.5, 3.5]:
-				c.add_child(Gfx.part(Gfx.cyl(0.35, 4.0), T["floor_a"], Vector3(sx, 2.0, 3.7)))
-			c.add_child(Gfx.part(Gfx.box(Vector3(1.8, 2.8, 0.15)), light, Vector3(0, 1.4, 3.55), true))
-			_omni(c, Vector3(0, 1.8, 4.8), light, 2.5, 10.0)
-		"caverns":   # crystal cluster growing out of a boulder
-			c.add_child(Gfx.part(Gfx.box(Vector3(9, 4, 7)), T["wall"], Vector3(0, 2, 0)))
-			var bould := Gfx.part(Gfx.sphere(4.5), T["wall"], Vector3(0, 3.0, 0))
-			bould.scale = Vector3(1.1, 0.6, 0.85)
-			c.add_child(bould)
-			for k in 9:
-				var cr := Gfx.part(Gfx.cone(0.6, randf_range(2.5, 5.5)), T["accent"], Vector3(randf_range(-3.5, 3.5), 5.0, randf_range(-2.5, 2.5)), true)
-				cr.rotation = Vector3(randf_range(-0.5, 0.5), 0, randf_range(-0.5, 0.5))
-				c.add_child(cr)
-			_omni(c, Vector3(0, 6.0, 3.0), T["accent"], 3.0, 14.0)
-		"forge":   # smelter with glowing grates
-			c.add_child(Gfx.part(Gfx.box(Vector3(9, 4, 7)), Color(0.2, 0.17, 0.16), Vector3(0, 2, 0), false, 0.0, 0.5, 0.6))
-			c.add_child(Gfx.part(Gfx.box(Vector3(9.4, 0.4, 7.4)), Color(0.3, 0.27, 0.25), Vector3(0, 4.2, 0), false, 0.0, 0.4, 0.8))
-			for sx in [-2.5, 2.5]:
-				c.add_child(Gfx.part(Gfx.cyl(0.8, 5.0), T["wall"], Vector3(sx, 6.5, -1.5)))
-			for sx in [-2.8, 0.0, 2.8]:
-				c.add_child(Gfx.part(Gfx.box(Vector3(1.6, 1.2, 0.1)), T["accent"], Vector3(sx, 1.4, 3.55), true))
-			_omni(c, Vector3(0, 1.6, 4.8), T["accent"], 3.0, 11.0)
-
 func _pool(pos: Vector3, radius: float) -> void:
-	var glow := theme_id != "crypt"
 	# The water sits clearly above its stone rim. (They used to share the same top height, so
 	# the two surfaces fought over every pixel and the pool flashed cyan as the camera moved.)
 	# Its own water shader keeps the glow soft and moving instead of one flat emissive disc.
@@ -1780,17 +1758,10 @@ func _pool(pos: Vector3, radius: float) -> void:
 	disc.radial_segments = 48
 	disc.rings = 1
 	var wm := ShaderMaterial.new()
-	var frozen := theme_id != "forge"   # the forge's pool is lava
-	if frozen:   # frozen over: slippery (player.gd reads Scenery.ice)
-		wm.shader = load("res://shaders/ice.gdshader")
-		wm.set_shader_parameter("deep_color", T["pool"])
-		wm.set_shader_parameter("edge_radius", radius)
-		ice.append(Vector3(pos.x, pos.z, radius))
-	else:
-		wm.shader = load("res://shaders/water.gdshader")
-		wm.set_shader_parameter("water_color", T["pool"])
-		wm.set_shader_parameter("glow", 1.0 if glow else 0.0)
-		wm.set_shader_parameter("edge_radius", radius)
+	wm.shader = load("res://shaders/ice.gdshader")   # frozen over: slippery (player.gd reads Scenery.ice)
+	wm.set_shader_parameter("deep_color", T["pool"])
+	wm.set_shader_parameter("edge_radius", radius)
+	ice.append(Vector3(pos.x, pos.z, radius))
 	var p := MeshInstance3D.new()
 	p.mesh = disc
 	p.material_override = wm
@@ -1804,48 +1775,35 @@ func _pool(pos: Vector3, radius: float) -> void:
 	rim_mesh.radial_segments = 48
 	var rim := Gfx.part(rim_mesh, T["floor_b"], pos + Vector3(0, 0.03, 0))   # top at 0.08
 	add_child(rim)
-	if glow:
-		var l := OmniLight3D.new()
-		l.light_color = T["pool"]
-		l.light_energy = 2.0
-		l.omni_range = radius * 1.8
-		l.position = pos + Vector3(0, 1.5, 0)
-		add_child(l)
+	var l := OmniLight3D.new()
+	l.light_color = T["pool"]
+	l.light_energy = 2.0
+	l.omni_range = radius * 1.8
+	l.position = pos + Vector3(0, 1.5, 0)
+	add_child(l)
 	_reserve(pos, radius + 1.0, false)
 
 # ---------------- Spore vents (2026-12-20) ----------------
 # Where little plumes of spores rise from the ground (weather.gd build_vents): round the big
-# mushrooms in the caverns (grouped, busiest spots first), along the lava river in the forge
-# (embers), and by the stagnant pool, the altar and the braziers in the crypt.
+# mushrooms (grouped, busiest spots first).
 const SPORE_CELL := 7.0
 func _spore_spots() -> Array:
 	var out: Array = tunnels.vent_spots() if tunnels != null else []   # (first: weather.gd keeps only VENT_MAX)
-	match theme_id:
-		"caverns":
-			var cells := {}
-			for n in find_children("*", "Node3D", true, false):
-				if not n.has_meta("model_name"):
-					continue
-				var nm := str(n.get_meta("model_name"))
-				if not nm.begins_with("Mushroom") or nm == "Mushroom_Laetiporus":   # (shelf fungus sits high on trunks)
-					continue
-				var p: Vector3 = (n as Node3D).global_position
-				var key := Vector3i(floori(p.x / SPORE_CELL), floori(p.y / 4.0), floori(p.z / SPORE_CELL))
-				var c: Array = cells.get(key, [Vector3.ZERO, 0])
-				cells[key] = [c[0] + p, c[1] + 1]
-			var list: Array = cells.values()
-			list.sort_custom(func(a, b): return a[1] > b[1])
-			for c in list:
-				out.append(c[0] / float(c[1]))
-		"forge":
-			if lava != null:
-				out.append_array(lava.vent_spots(11.0))
-		_:
-			out.append(Vector3(20, 0, 14))   # the stagnant pool
-			out.append(Vector3(0, 0, -20))   # the altar
-			for i in 8:   # the braziers
-				var a := i * TAU / 8.0 + 0.2
-				out.append(Vector3(cos(a) * 34.0, 0, sin(a) * 34.0))
+	var cells := {}
+	for n in find_children("*", "Node3D", true, false):
+		if not n.has_meta("model_name"):
+			continue
+		var nm := str(n.get_meta("model_name"))
+		if not nm.begins_with("Mushroom") or nm == "Mushroom_Laetiporus":   # (shelf fungus sits high on trunks)
+			continue
+		var p: Vector3 = (n as Node3D).global_position
+		var key := Vector3i(floori(p.x / SPORE_CELL), floori(p.y / 4.0), floori(p.z / SPORE_CELL))
+		var c: Array = cells.get(key, [Vector3.ZERO, 0])
+		cells[key] = [c[0] + p, c[1] + 1]
+	var list: Array = cells.values()
+	list.sort_custom(func(a, b): return a[1] > b[1])
+	for c in list:
+		out.append(c[0] / float(c[1]))
 	return out
 
 # ---------------- Bridge trees: giant trees that join the upper ring (2026-12-18) ----------------
@@ -1885,6 +1843,7 @@ func _bark() -> StandardMaterial3D:
 			_bark_mat.normal_enabled = true
 			_bark_mat.normal_texture = load(nrm)
 		_bark_mat.albedo_color = Color(1.25, 1.05, 0.9)   # the bark texture is dark; in the cave light it went black
+		_bark_mat.vertex_color_use_as_albedo = CavernKit.has("BridgeTrunk")   # (grooves shaded in the model)
 		_bark_mat.rim_enabled = true
 		_bark_mat.rim = 0.25
 		_bark_mat.uv1_triplanar = true
@@ -1924,7 +1883,10 @@ func _bridge_tree(pos: Vector3, sx: float, sz: float) -> void:
 		var nxt := Vector3(randf_range(-0.35, 0.35), 0, randf_range(-0.35, 0.35))
 		var seg := _bark_part(m, off.lerp(nxt, 0.5) + Vector3(0, (y0 + y1) * 0.5, 0))
 		seg.rotation = Vector3(nxt.z - off.z, randf() * TAU, off.x - nxt.x) * 0.15
-		body.add_child(seg)
+		if CavernKit.has("BridgeTrunk"):   # one sculpted trunk with its roots instead (the dice are still rolled)
+			seg.free()
+		else:
+			body.add_child(seg)
 		off = nxt
 	var tcs := CollisionShape3D.new()
 	var tcyl := CylinderShape3D.new()
@@ -1943,7 +1905,11 @@ func _bridge_tree(pos: Vector3, sx: float, sz: float) -> void:
 		var root := _bark_part(rm, Vector3(cos(a), 0, sin(a)) * 2.4 + Vector3(0, 0.45, 0))
 		root.rotation = Vector3(0, -a, 0)
 		root.rotate_object_local(Vector3(0, 0, 1), -(PI * 0.5 + 0.35))   # thin end out from the trunk, sloping down
-		body.add_child(root)
+		if CavernKit.has("BridgeTrunk"):
+			root.free()
+		else:
+			body.add_child(root)
+	_kit(body, null, "BridgeTrunk", _bark(), Vector3.ZERO, Vector3.ONE, pos.x)
 	# Crown: a huge twisted tree model with glowing fronds, standing on the platform
 	var crown := CavernFlora.placed("TwistedTree_%d" % randi_range(1, 5), 17.0, Vector3(0, RING_H - 3.0, 0), randf() * TAU)
 	if crown != null:
@@ -1961,8 +1927,8 @@ func _bridge_tree(pos: Vector3, sx: float, sz: float) -> void:
 	plat.height = 0.9
 	plat.radial_segments = 20
 	var pm := Gfx.part(plat, Color(0.55, 0.4, 0.3), Vector3(0, RING_H - 0.45, 0), false, 0.3, 0.8)
-	body.add_child(pm)
-	body.add_child(Gfx.part(Gfx.cyl(PLATFORM_R + 0.1, 0.12), col.darkened(0.5), Vector3(0, RING_H - 0.82, 0), true))   # glowing gills under the rim
+	if _kit(body, pm, "Ledge", CavernKit.fungus(col, true), Vector3(0, RING_H, 0), Vector3(PLATFORM_R, 1.3, PLATFORM_R)) == null:
+		body.add_child(Gfx.part(Gfx.cyl(PLATFORM_R + 0.1, 0.12), col.darkened(0.5), Vector3(0, RING_H - 0.82, 0), true))   # glowing gills under the rim
 	var pcs := CollisionShape3D.new()
 	var pcyl := CylinderShape3D.new()
 	pcyl.radius = PLATFORM_R
@@ -2000,7 +1966,8 @@ func _branch_bridge(body: StaticBody3D, a: Vector3, b: Vector3, col: Color) -> v
 	cs.rotation.y = yaw
 	body.add_child(cs)
 	var n := 4
-	for k in n:   # the log, in a few slightly sagging, tapering pieces
+	var kit := _kit(body, null, "BridgeBranch", _bark(), a + Vector3(0, RING_H + 0.04, 0) - dir * 0.3, Vector3(1.0, 1.0, len + 0.6), yaw) != null
+	for k in (0 if kit else n):   # the log, in a few slightly sagging, tapering pieces
 		var f0 := float(k) / n
 		var f1 := float(k + 1) / n
 		var sag := sin(PI * (f0 + f1) * 0.5) * 0.25
@@ -2016,8 +1983,15 @@ func _branch_bridge(body: StaticBody3D, a: Vector3, b: Vector3, col: Color) -> v
 	# a strip of moss along the top, small mushrooms, and glowing vines hanging below
 	var moss := Gfx.part(Gfx.box(Vector3(1.3, 0.05, len - 0.6)), Color(0.13, 0.2, 0.07), (a + b) * 0.5 + Vector3(0, RING_H + 0.05, 0))
 	moss.rotation.y = yaw
-	body.add_child(moss)
 	var side := Vector3(dir.z, 0, -dir.x)
+	if kit:   # cushions of moss along the edges, the middle worn bare
+		moss.free()
+		var pads := int(len / 1.3)
+		for k in pads:
+			var mp := a.lerp(b, (k + 0.5) / pads) + side * (1.0 if k % 2 == 0 else -1.0) * (0.75 + 0.3 * sin(k * 2.3)) + Vector3(0, RING_H - 0.02, 0)
+			_kit(body, null, "MossPad", Gfx.material(Color(0.24, 0.34, 0.12)), mp, Vector3(0.38 + 0.12 * sin(k * 1.7), 0.09, 0.8), yaw)
+	else:
+		body.add_child(moss)
 	for k in 6:
 		var p := a.lerp(b, randf_range(0.1, 0.9)) + side * randf_range(-1.1, 1.1) * (1.0 if k % 2 == 0 else -1.0)
 		var sm := CavernFlora.placed(SMALL_SHROOMS[k % 3], randf_range(0.3, 0.6), p + Vector3(0, RING_H - 0.1, 0), randf() * TAU)
@@ -2028,7 +2002,11 @@ func _branch_bridge(body: StaticBody3D, a: Vector3, b: Vector3, col: Color) -> v
 	for k in 7:
 		var hang := randf_range(1.5, 4.5)
 		var p := a.lerp(b, randf_range(0.05, 0.95)) + side * randf_range(-1.0, 1.0)
-		body.add_child(Gfx.part(Gfx.box(Vector3(0.08, hang, 0.08)), col.darkened(0.35), p + Vector3(0, RING_H - 1.4 - hang * 0.5, 0), k % 3 == 0))
+		var str_mesh := Gfx.cyl(0.025, hang)
+		str_mesh.radial_segments = 5
+		body.add_child(Gfx.part(str_mesh, Color(0.2, 0.26, 0.12), p + Vector3(0, RING_H - 1.4 - hang * 0.5, 0)))
+		if k % 3 == 0:   # some end in a glowing spore sac
+			_kit(body, null, "Sac", CavernKit.fungus(col, true), p + Vector3(0, RING_H - 1.2 - hang, 0), Vector3.ONE * 1.4)
 
 # ---------------- Grottos: caves cut into the cliff under the ring (2026-12-18) ----------------
 # Three per map, each a different size and kind, at spots along the cliffs clear of the ramps.
@@ -2041,7 +2019,7 @@ func _pick_grottos() -> void:
 	grottos.clear()
 	if not temple_cut.is_empty():
 		grottos.append(temple_cut)   # the sealed room's hollow in the cliff
-	if theme_id != "caverns" or not GROTTOS_ON:
+	if not GROTTOS_ON:
 		return
 	var sides := [0, 1, 2, 3]
 	sides.shuffle()
@@ -2176,12 +2154,23 @@ func _build_grotto(g: Dictionary) -> void:
 	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
 		print("map: grotto ", g["kind"], " side ", side, " along ", snappedf(a, 0.1), " at ", Ledge.side_point(side, a, 0.0))
 
+## Give a box of cliff (`part`, already in place and turned) the shape of a Blender rock face:
+## w along the cliff, h high, d deep, its broken side toward the middle of the map
+func _rock_face(part: MeshInstance3D, name: String, side: int, w: float, h: float, d: float) -> void:
+	var me := CavernKit.mesh(name, part.position)
+	if me == null:
+		return
+	var out := -Ledge.normal(side)
+	var turn := part.rotation.y
+	part.mesh = me
+	part.basis = Basis(Vector3.UP, turn + atan2(out.x, out.z)) * Basis.from_scale(Vector3(w * 1.06, h, d))
+	part.position.y -= h * 0.5
+
 # ---------------- Cliffs: the face of the upper ring, seen from the ground ----------------
 # Rough rock columns of different widths and depths, all full height and flush with the
-# ring's top (so there's no ledge to stand on). Each has collision. In the caverns: moss
-# hanging from the rim, shelf fungus and crystals at the foot.
+# ring's top (so there's no ledge to stand on). Each has collision. Moss hangs from the rim,
+# with shelf fungus and crystals at the foot.
 func _build_cliffs() -> void:
-	var caverns := theme_id == "caverns"
 	var moss: Color = T.get("moss_colors", [Color(0.1, 0.3, 0.25, 1.0)])[0]
 	moss = Color(moss.r, moss.g, moss.b)
 	for side in 4:
@@ -2214,6 +2203,13 @@ func _build_cliffs() -> void:
 			var ln: float = sp[1] - sp[0]
 			var back := Vector3(ln, RING_H - 0.1, 1.0) if side % 2 == 0 else Vector3(1.0, RING_H - 0.1, ln)
 			add_child(Gfx.part(Gfx.box(back), T["wall"], Ledge.side_point(side, (sp[0] + sp[1]) * 0.5, 0.5, (RING_H - 0.1) * 0.5)))
+		if CavernKit.has("Cliff"):   # the bare rock over the ramp (looks only, 25 cm proud of the flat face)
+			var ra := Ledge.RAMP_A0 - 1.0
+			while ra < Ledge.RAMP_A1 + 1.0:
+				var face := Gfx.part(null, T["wall"], Ledge.side_point(side, ra + 1.5, 0.1, RING_H * 0.5))
+				_rock_face(face, "Cliff", side, 3.3, RING_H, 0.7)
+				add_child(face)
+				ra += 2.9
 		var along := -FLOOR
 		var k := 0
 		while along < FLOOR:
@@ -2235,6 +2231,7 @@ func _build_cliffs() -> void:
 			var size := Vector3(w, hgt, depth + 0.2) if side % 2 == 0 else Vector3(depth + 0.2, hgt, w)
 			var part := Gfx.part(Gfx.box(size), T["wall"], c)
 			part.rotation.y = randf_range(-0.06, 0.06)
+			_rock_face(part, "Cliff", side, w, hgt, depth + 0.2)
 			add_child(part)
 			var cs := CollisionShape3D.new()
 			var bs := BoxShape3D.new()
@@ -2243,8 +2240,6 @@ func _build_cliffs() -> void:
 			cs.position = c
 			cs.rotation.y = part.rotation.y
 			body.add_child(cs)
-			if not caverns:
-				continue
 			if k % 3 == 0:   # moss hanging over the rim
 				for m in randi_range(2, 4):
 					var len := randf_range(0.8, 3.2)
@@ -2283,13 +2278,19 @@ func _build_cliffs() -> void:
 const RING_CLEAR := 9.5   # nothing solid closer to the cliff edge than this (m)
 
 func _build_ring_dressing() -> void:
-	var caverns := theme_id == "caverns"
 	var deep := ARENA - FLOOR   # depth of the outer wall, from the cliff edge
 	var moss: Color = T.get("moss_colors", [Color(0.1, 0.3, 0.25, 1.0)])[0]
 	moss = Color(moss.r, moss.g, moss.b)
 	for side in 4:
 		var body := StaticBody3D.new()
 		add_child(body)
+		if CavernKit.has("Cliff"):   # the high outer wall behind the buttresses (looks only: 45 cm proud of the flat wall)
+			var wa := -ARENA + 2.5
+			while wa < ARENA:
+				var face := Gfx.part(null, T["wall"], Ledge.side_point(side, wa, deep + 0.05, (RING_H + CEILING_Y) * 0.5))
+				_rock_face(face, "Cliff", side, 5.6, CEILING_Y - RING_H + 0.2, 1.0)
+				add_child(face)
+				wa += 5.0
 		var along := -ARENA
 		var k := 0
 		while along < ARENA:
@@ -2303,6 +2304,7 @@ func _build_ring_dressing() -> void:
 			var size := Vector3(w, h, jut + 0.2) if side % 2 == 0 else Vector3(jut + 0.2, h, w)
 			var part := Gfx.part(Gfx.box(size), T["wall"], c)
 			part.rotation.y = randf_range(-0.07, 0.07)
+			_rock_face(part, "Crag" if h < 11.5 else "Cliff", side, w, h, jut + 0.2)
 			add_child(part)
 			var cs := CollisionShape3D.new()
 			var bs := BoxShape3D.new()
@@ -2317,21 +2319,9 @@ func _build_ring_dressing() -> void:
 			if k % 3 == 0:
 				for r in randi_range(1, 2):
 					var rp := Ledge.side_point(side, a + randf_range(-w * 0.4, w * 0.4), foot - randf_range(0.2, 0.9), RING_H)
-					if caverns:
-						var rk := CavernFlora.placed("Rock_Medium_%d" % randi_range(1, 4), randf_range(0.3, 0.7), rp, randf() * TAU)
-						if rk != null:
-							add_child(rk)
-					else:
-						var sz := randf_range(0.3, 0.7)
-						var stone := Gfx.part(Gfx.box(Vector3(sz, sz * 0.7, sz)), T["wall"] if randf() < 0.6 else T["floor_b"], rp + Vector3(0, sz * 0.3, 0))
-						stone.rotation = Vector3(randf_range(-0.4, 0.4), randf() * TAU, randf_range(-0.4, 0.4))
-						add_child(stone)
-			if not caverns:
-				if theme_id == "forge" and k % 5 == 2:   # a seam of lava down the rock
-					var seam := Gfx.part(Gfx.box(Vector3(0.25, h * 0.8, 0.12) if side % 2 == 0 else Vector3(0.12, h * 0.8, 0.25)), T["accent"],
-						Ledge.side_point(side, a + randf_range(-w * 0.3, w * 0.3), foot - 0.02, RING_H + h * 0.45), true)
-					add_child(seam)
-				continue
+					var rk := CavernFlora.placed("Rock_Medium_%d" % randi_range(1, 4), randf_range(0.3, 0.7), rp, randf() * TAU)
+					if rk != null:
+						add_child(rk)
 			if k % 3 == 0:   # moss hanging off the top of the column
 				for m in randi_range(2, 3):
 					var len := randf_range(0.8, minf(3.0, h * 0.5))
@@ -2400,7 +2390,6 @@ func _mountain(pos: Vector3, r: float, tunnel: bool = false) -> void:
 	var body := StaticBody3D.new()
 	body.position = pos
 	add_child(body)
-	var caverns := theme_id == "caverns"
 	var pieces := [[Vector3.ZERO, r * 0.55, randf_range(14.0, 18.0)]]   # offset, half width, height
 	if tunnel:
 		var yaw := randf() * PI
@@ -2430,7 +2419,7 @@ func _mountain(pos: Vector3, r: float, tunnel: bool = false) -> void:
 		cs.shape = bs
 		cs.position = off + Vector3(0, h * 0.5, 0)
 		cs.rotation.y = yaw
-		var rk: Node3D = CavernFlora.placed("Rock_Big_%d" % randi_range(1, 2), h, off, yaw) if caverns else null
+		var rk: Node3D = CavernFlora.placed("Rock_Big_%d" % randi_range(1, 2), h, off, yaw)
 		if rk != null:   # stretch the boulder model over the box it stands for
 			var ab := CavernFlora._aabb(rk)
 			var s := rk.scale.y
@@ -2444,10 +2433,9 @@ func _mountain(pos: Vector3, r: float, tunnel: bool = false) -> void:
 			var cap := Gfx.part(Gfx.box(Vector3(size.x * 0.7, size.y * 0.2, size.z * 0.7)), T["wall"], off + Vector3(0, h + size.y * 0.06, 0))
 			cap.rotation = Vector3(randf_range(-0.2, 0.2), yaw + 0.4, randf_range(-0.2, 0.2))
 			body.add_child(cap)
-	if caverns:   # crystals and fungus clinging to the lower slopes
-		for k in 3:
-			var a := randf() * TAU
-			CavernFlora.crystal_cluster(body, Vector3(cos(a), 0, sin(a)) * (r * 0.85), CavernFlora.palette(T), randi_range(3, 5), randf_range(1.5, 3.0), 0.6)
+	for k in 3:   # crystals and fungus clinging to the lower slopes
+		var a := randf() * TAU
+		CavernFlora.crystal_cluster(body, Vector3(cos(a), 0, sin(a)) * (r * 0.85), CavernFlora.palette(T), randi_range(3, 5), randf_range(1.5, 3.0), 0.6)
 	_solidify(body)   # (the boxes alone stopped below the rocks' tops)
 	_reserve(pos, r + 1.5, true)
 	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
@@ -2491,11 +2479,10 @@ func _cave(pos: Vector3, yaw: float) -> void:
 		lintel.rotation.x = randf_range(-0.08, 0.08)
 		body.add_child(lintel)
 	# inside: a dim glow so you can see who's in there with you
-	var glow: Color = CavernFlora.palette(T) if theme_id == "caverns" else T["accent"]
+	var glow: Color = CavernFlora.palette(T)
 	_omni(body, Vector3(0, HC - 0.8, 0), glow, 1.6, 9.0)
-	if theme_id == "caverns":
-		for side in [-1.0, 1.0]:
-			CavernFlora.crystal_cluster(body, Vector3(randf_range(-4.0, 4.0), 0, side * (W * 0.5 - 0.5)), glow, randi_range(3, 4), randf_range(0.8, 1.4), 0.3)
+	for side in [-1.0, 1.0]:
+		CavernFlora.crystal_cluster(body, Vector3(randf_range(-4.0, 4.0), 0, side * (W * 0.5 - 0.5)), glow, randi_range(3, 4), randf_range(0.8, 1.4), 0.3)
 	_solidify(body)   # the mound and the rocks round the mouths
 	_reserve(pos, CAVE_R, true)
 	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
@@ -2616,6 +2603,7 @@ func _build_glow_floor() -> void:
 					p.y = ground_y(p.x, p.z) + rr * 0.6
 					var ball := Gfx.part(Gfx.sphere(rr), col.lerp(Color(1, 1, 1), randf() * 0.25), p, true)
 					ball.scale.y = 0.85
+					_swap_part(ball, "Puffball", Vector3.ONE * rr)
 					add_child(ball)
 				_halo(self, pos + Vector3(0, 0.3, 0), 1.6, col, 0.3)
 			2:   # coral fungus: glowing fingers
@@ -2625,7 +2613,13 @@ func _build_glow_floor() -> void:
 					p.y = ground_y(p.x, p.z) - 0.02
 					var h := randf_range(0.25, 0.85)
 					var tip := p + Vector3(randf_range(-0.18, 0.18), h, randf_range(-0.18, 0.18))
-					_seg(self, p, tip, randf_range(0.035, 0.06), col.darkened(0.35))
+					var fr := randf_range(0.035, 0.06)
+					var finger := CavernKit.node("Coral", CavernKit.fungus(col, true), p, Vector3(h * 0.9, h * 1.08, h * 0.9), tip.x * 30.0)
+					if finger != null:
+						finger.basis = Basis(Quaternion(Vector3.UP, (tip - p).normalized())) * finger.basis
+						add_child(finger)
+						continue
+					_seg(self, p, tip, fr, col.darkened(0.35))
 					add_child(Gfx.part(Gfx.sphere(0.07), col.lightened(0.3), tip, true))
 				_halo(self, pos + Vector3(0, 0.5, 0), 1.4, col, 0.28)
 			3:   # fairy ring of tiny glowing caps
@@ -2636,8 +2630,13 @@ func _build_glow_floor() -> void:
 					var p := pos + Vector3(cos(a), 0, sin(a)) * rad * randf_range(0.92, 1.08)
 					p.y = ground_y(p.x, p.z) - 0.01
 					var h := randf_range(0.06, 0.18)
+					var cr := randf_range(0.05, 0.09)
+					var tiny := CavernKit.node("TinyCap", CavernKit.fungus(col, true), p, Vector3(cr * 2.6, h + 0.07, cr * 2.6), a)
+					if tiny != null:
+						add_child(tiny)
+						continue
 					add_child(Gfx.part(Gfx.cyl(0.02, h), Color(0.9, 0.88, 0.8), p + Vector3(0, h * 0.5, 0)))
-					var cap := Gfx.part(Gfx.sphere(randf_range(0.05, 0.09)), col, p + Vector3(0, h, 0), true)
+					var cap := Gfx.part(Gfx.sphere(cr), col, p + Vector3(0, h, 0), true)
 					cap.scale.y = 0.5
 					add_child(cap)
 			_:   # mycelium threads branching over the floor, a glowing knot in the middle
@@ -2648,11 +2647,21 @@ func _build_glow_floor() -> void:
 						dir += randf_range(-0.5, 0.5)
 						var q := p + Vector3(cos(dir), 0, sin(dir)) * randf_range(0.4, 0.8)
 						q.y = ground_y(q.x, q.z) + 0.03
-						_seg(self, p, q, 0.025, col, true)
+						_seg(self, p, q, 0.02, col.darkened(0.45), true)   # (dimmer: they outshone everything)
 						p = q
 				var knot := Gfx.part(Gfx.sphere(0.16), col.lightened(0.3), pos + Vector3(0, 0.08, 0), true)
 				knot.scale.y = 0.5
+				_swap_part(knot, "Puffball", Vector3(0.2, 0.13, 0.2))
 				add_child(knot)
+
+## Shows a kit model in place of a glowing ball (same place, own size)
+func _swap_part(part: MeshInstance3D, model: String, size: Vector3) -> void:
+	var me := CavernKit.mesh(model, part.position)
+	if me == null:
+		return
+	part.material_override = CavernKit.fungus((part.material_override as StandardMaterial3D).albedo_color, true)
+	part.mesh = me
+	part.scale = size
 
 func _hill_height(r: float, radius: float, height: float, flat: bool) -> float:
 	if r >= radius:
@@ -2708,29 +2717,29 @@ func _hill_rest(pos: Vector3, radius: float, height: float, flat: bool, mesh: Ar
 	mi.material_override = floor_mat if floor_mat != null else Gfx.material(T["floor_a"], false)
 	body.add_child(mi)
 	_reserve(pos, radius + 1.0, true)
-	if theme_id == "caverns":   # something on top: a big mushroom or a crystal spire
-		var top := Vector3(randf_range(-1.0, 1.0), _hill_height(1.0, radius, height, flat), randf_range(-1.0, 1.0))
-		if randf() < 0.5:
-			var m := CavernFlora.placed_fit(["Mushroom_Common", "Mushroom_RedCap"][randi() % 2], randf_range(3.0, 7.0), 1.4, top, randf() * TAU)
-			if m != null:
-				CavernFlora.glow_model(m, CavernFlora.palette(T), 0.35)
-				body.add_child(m)
-				var cyl := CylinderShape3D.new()
-				cyl.radius = 0.6
-				cyl.height = 3.0
-				var ccs := CollisionShape3D.new()
-				ccs.shape = cyl
-				ccs.position = top + Vector3(0, 1.5, 0)
-				body.add_child(ccs)
-		else:
-			CavernFlora.crystal_cluster(body, top, CavernFlora.palette(T), randi_range(3, 6), randf_range(1.5, 3.5), 0.5)
-		for k in randi_range(2, 4):   # a few rocks on the slopes
-			var a := randf() * TAU
-			var r := randf_range(radius * 0.3, radius * 0.75)
-			var rp := Vector3(cos(a) * r, _hill_height(r, radius, height, flat) - 0.15, sin(a) * r)
-			var rk := CavernFlora.placed("Rock_Medium_%d" % randi_range(1, 4), randf_range(0.4, 1.0), rp, randf() * TAU)
-			if rk != null:
-				body.add_child(rk)
+	# something on top: a big mushroom or a crystal spire
+	var top := Vector3(randf_range(-1.0, 1.0), _hill_height(1.0, radius, height, flat), randf_range(-1.0, 1.0))
+	if randf() < 0.5:
+		var m := CavernFlora.placed_fit(["Mushroom_Common", "Mushroom_RedCap"][randi() % 2], randf_range(3.0, 7.0), 1.4, top, randf() * TAU)
+		if m != null:
+			CavernFlora.glow_model(m, CavernFlora.palette(T), 0.35)
+			body.add_child(m)
+			var cyl := CylinderShape3D.new()
+			cyl.radius = 0.6
+			cyl.height = 3.0
+			var ccs := CollisionShape3D.new()
+			ccs.shape = cyl
+			ccs.position = top + Vector3(0, 1.5, 0)
+			body.add_child(ccs)
+	else:
+		CavernFlora.crystal_cluster(body, top, CavernFlora.palette(T), randi_range(3, 6), randf_range(1.5, 3.5), 0.5)
+	for k in randi_range(2, 4):   # a few rocks on the slopes
+		var a := randf() * TAU
+		var r := randf_range(radius * 0.3, radius * 0.75)
+		var rp := Vector3(cos(a) * r, _hill_height(r, radius, height, flat) - 0.15, sin(a) * r)
+		var rk := CavernFlora.placed("Rock_Medium_%d" % randi_range(1, 4), randf_range(0.4, 1.0), rp, randf() * TAU)
+		if rk != null:
+			body.add_child(rk)
 	_solidify(body, [mi])   # the mushroom or crystals on top and the rocks (the hill itself already fits)
 
 # Upper level: a raised ring around the whole map (ledge.gd), with a ramp on each side
@@ -2754,24 +2763,14 @@ func _lamp(pos: Vector3) -> void:
 	cyl.height = 4.5
 	var l := _solid(pos, cyl, 2.25)
 	_reserve(pos, 1.2, true)
-	var light: Color = T["light"]
-	match theme_id:
-		"crypt":   # iron brazier on a stand
-			l.add_child(Gfx.part(Gfx.cyl(0.12, 3.8), Color(0.15, 0.14, 0.14), Vector3(0, 1.9, 0), false, 0.0, 0.5, 0.7))
-			l.add_child(Gfx.part(Gfx.cyl(0.5, 0.4), Color(0.15, 0.14, 0.14), Vector3(0, 3.9, 0), false, 0.0, 0.5, 0.7))
-			l.add_child(Gfx.part(Gfx.cone(0.4, 0.8), light, Vector3(0, 4.4, 0), true))
-		"caverns":   # tall glowing mushroom (real model), each in its own color
-			light = CavernFlora.palette(T)
-			var mm := CavernFlora.placed_fit("Mushroom_RedCap", 4.6, 2.2, Vector3.ZERO, randf() * TAU)
-			if mm != null:
-				CavernFlora.glow_model(mm, light, 0.8)
-				l.add_child(mm)
-			else:
-				l.add_child(Gfx.part(Gfx.cyl(0.18, 4.0), Color(0.8, 0.78, 0.7), Vector3(0, 2.0, 0)))
-		"forge":   # chained cauldron of fire
-			l.add_child(Gfx.part(Gfx.box(Vector3(0.3, 3.6, 0.3)), Color(0.12, 0.1, 0.1), Vector3(0, 1.8, 0), false, 0.0, 0.4, 0.8))
-			l.add_child(Gfx.part(Gfx.cyl(0.55, 0.5), Color(0.12, 0.1, 0.1), Vector3(0, 3.85, 0), false, 0.0, 0.4, 0.8))
-			l.add_child(Gfx.part(Gfx.sphere(0.45), light, Vector3(0, 4.2, 0), true))
+	# a tall glowing mushroom, each in its own color
+	var light: Color = CavernFlora.palette(T)
+	var mm := CavernFlora.placed_fit("Mushroom_RedCap", 4.6, 2.2, Vector3.ZERO, randf() * TAU)
+	if mm != null:
+		CavernFlora.glow_model(mm, light, 0.8)
+		l.add_child(mm)
+	else:
+		l.add_child(Gfx.part(Gfx.cyl(0.18, 4.0), Color(0.8, 0.78, 0.7), Vector3(0, 2.0, 0)))
 	_omni(l, Vector3(0, 4.0, 0), light, T["light_energy"], 12.0)
 
 # ---------------- Pillars (same count and collision as the old trees) ----------------
@@ -2804,34 +2803,13 @@ func _add_pillar(pos: Vector3) -> void:
 	var t := _solid(pos, cyl, h * 0.5)
 	_reserve(pos, PILLAR_RADIUS, true)
 	t.rotation.y = randf() * TAU
-	match theme_id:
-		"crypt":   # broken stone column, some with a torch sconce
-			t.add_child(Gfx.part(Gfx.box(Vector3(2.4, 0.5, 2.4)), T["floor_b"], Vector3(0, 0.25, 0)))
-			t.add_child(Gfx.part(Gfx.cyl(1.05, h - 0.5), T["wall"], Vector3(0, 0.5 + (h - 0.5) * 0.5, 0)))
-			if randf() < 0.5:
-				t.add_child(Gfx.part(Gfx.box(Vector3(2.2, 0.5, 2.2)), T["floor_b"], Vector3(0, h + 0.25, 0)))
-			else:
-				var chunk := Gfx.part(Gfx.box(Vector3(1.2, 0.8, 1.0)), T["wall"], Vector3(1.3, 0.4, 0.6))
-				chunk.rotation = Vector3(0.3, 0.4, 0.5)
-				t.add_child(chunk)
-			if randf() < 0.18:
-				t.add_child(Gfx.part(Gfx.cyl(0.08, 0.6), Color(0.3, 0.2, 0.1), Vector3(0, 2.6, 1.15)))
-				t.add_child(Gfx.part(Gfx.cone(0.15, 0.4), T["light"], Vector3(0, 3.05, 1.15), true))
-				_omni(t, Vector3(0, 3.1, 1.6), T["light"], 1.4, 8.0)
-		"caverns":   # eight kinds of cavern "tree" in many colors (cavern_flora.gd)
-			var kind := CavernFlora.pick_kind()
-			var light_ok := _flora_lights < MAX_FLORA_LIGHTS and randf() < 0.45
-			if light_ok:
-				_flora_lights += 1
-			CavernFlora.build(kind, t, h, T, light_ok)
-			CavernFlora.base_dressing(t, T)
-		"forge":   # basalt column banded with glowing veins
-			t.add_child(Gfx.part(Gfx.box(Vector3(1.9, h, 1.9)), T["wall"], Vector3(0, h * 0.5, 0), false, 0.0, 0.6))
-			for k in 2:
-				var y := randf_range(0.8, h - 0.5)
-				t.add_child(Gfx.part(Gfx.box(Vector3(1.95, 0.08, 1.95)), T["accent"], Vector3(0, y, 0), true))
-			t.add_child(Gfx.part(Gfx.box(Vector3(2.3, 0.3, 2.3)), T["floor_b"], Vector3(0, 0.15, 0)))
-
+	# eight kinds of cavern "tree" in many colors (cavern_flora.gd)
+	var kind := CavernFlora.pick_kind()
+	var light_ok := _flora_lights < MAX_FLORA_LIGHTS and randf() < 0.45
+	if light_ok:
+		_flora_lights += 1
+	CavernFlora.build(kind, t, h, T, light_ok)
+	CavernFlora.base_dressing(t, T)
 # ---------------- Wall decoration (replaces the distant forest) ----------------
 func _build_wall_dressing() -> void:
 	var count := 10
@@ -2859,49 +2837,41 @@ func _build_wall_dressing() -> void:
 			n.position = pos + Vector3(0, RING_H, 0)
 			n.rotation.y = rot
 			add_child(n)
-			match theme_id:
-				"crypt":   # buttress + burial niches
-					n.add_child(Gfx.part(Gfx.box(Vector3(1.4, CEILING_Y, 0.8)), T["floor_b"], Vector3(0, CEILING_Y * 0.5, 0.0)))
-					n.add_child(Gfx.part(Gfx.box(Vector3(2.0, 0.9, 0.3)), T["grout"], Vector3(2.4, 2.0, 0.05)))
-					n.add_child(Gfx.part(Gfx.sphere(0.25), T["enemy_main"], Vector3(2.4, 2.0, 0.2)))
-				"caverns":   # rock bulges, boulders and crystal veins in many colors
-					var b := Gfx.part(Gfx.sphere(2.2), T["wall"], Vector3(0, randf_range(1.0, 6.0), 0.0))
-					b.scale = Vector3(1.4, randf_range(1.0, 2.5), 0.5)
-					n.add_child(b)
-					_wall_solid(n, _ellipsoid_shape(Vector3(2.2 * 1.4, 2.2 * b.scale.y, 2.2 * 0.5)), b.position)
-					if i % 2 == 0:
-						var rk := CavernFlora.placed("Rock_Big_%d" % randi_range(1, 2), [randf_range(1.2, 2.0), randf_range(2.5, 4.0), randf_range(6.0, 9.0)][randi() % 3], Vector3(randf_range(-2.0, 2.0), 0, 0.6), randf() * TAU)
-						if rk != null:
-							n.add_child(rk)
-							var ab := CavernFlora._aabb(rk)
-							var cyl := CylinderShape3D.new()
-							cyl.radius = maxf(ab.size.x, ab.size.z) * rk.scale.x * 0.42
-							cyl.height = ab.size.y * rk.scale.y
-							_wall_solid(n, cyl, Vector3(rk.position.x, cyl.height * 0.5, 0.6))
-					if i % 3 == 0:   # crystals breaking out of the wall
-						CavernFlora.crystal_cluster(n, Vector3(1.8, 0.4, 0.6), CavernFlora.palette(T), randi_range(4, 6), 2.8, 0.6)
-						var cc := CylinderShape3D.new()
-						cc.radius = 0.9
-						cc.height = 2.6
-						_wall_solid(n, cc, Vector3(1.8, 1.3, 0.6))
-					if i % 4 == 1:   # shelf fungus climbing the wall
-						var vc := CavernFlora.palette(T)
-						for k in 4:
-							var shelf := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.6, 0.9), Vector3(-1.5 + sin(k * 1.3) * 0.5, 1.0 + k * 1.6, 0.6), 0.0)
-							if shelf != null:
-								shelf.set_meta("no_hull", true)   # (solid shelves would make a ladder up the wall)
-								CavernFlora.glow_model(shelf, vc, 0.6)
-								n.add_child(shelf)
-				"forge":   # pillar with a lava fall down the wall
-					n.add_child(Gfx.part(Gfx.box(Vector3(1.6, CEILING_Y, 0.8)), T["floor_b"], Vector3(0, CEILING_Y * 0.5, 0.0)))
-					if i % 3 == 1:
-						n.add_child(Gfx.part(Gfx.box(Vector3(1.4, CEILING_Y, 0.1)), T["accent"], Vector3(2.6, CEILING_Y * 0.5, 0.06), true))
-			if theme_id == "caverns":
-				_solidify(n)   # boulders and crystals against the wall
+			# rock bulges, boulders and crystal veins in many colors
+			var b := Gfx.part(Gfx.sphere(2.2), T["wall"], Vector3(0, randf_range(1.0, 6.0), 0.0))
+			b.scale = Vector3(1.4, randf_range(1.0, 2.5), 0.5)
+			var bs := b.scale
+			var by := b.position
+			_kit(n, b, "Lump", Gfx.material(T["wall"]), by, bs * 2.3)
+			_wall_solid(n, _ellipsoid_shape(Vector3(2.2 * 1.4, 2.2 * bs.y, 2.2 * 0.5)), by)
+			if i % 2 == 0:
+				var rk := CavernFlora.placed("Rock_Big_%d" % randi_range(1, 2), [randf_range(1.2, 2.0), randf_range(2.5, 4.0), randf_range(6.0, 9.0)][randi() % 3], Vector3(randf_range(-2.0, 2.0), 0, 0.6), randf() * TAU)
+				if rk != null:
+					n.add_child(rk)
+					var ab := CavernFlora._aabb(rk)
+					var cyl := CylinderShape3D.new()
+					cyl.radius = maxf(ab.size.x, ab.size.z) * rk.scale.x * 0.42
+					cyl.height = ab.size.y * rk.scale.y
+					_wall_solid(n, cyl, Vector3(rk.position.x, cyl.height * 0.5, 0.6))
+			if i % 3 == 0:   # crystals breaking out of the wall
+				CavernFlora.crystal_cluster(n, Vector3(1.8, 0.4, 0.6), CavernFlora.palette(T), randi_range(4, 6), 2.8, 0.6)
+				var cc := CylinderShape3D.new()
+				cc.radius = 0.9
+				cc.height = 2.6
+				_wall_solid(n, cc, Vector3(1.8, 1.3, 0.6))
+			if i % 4 == 1:   # shelf fungus climbing the wall
+				var vc := CavernFlora.palette(T)
+				for k in 4:
+					var shelf := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.6, 0.9), Vector3(-1.5 + sin(k * 1.3) * 0.5, 1.0 + k * 1.6, 0.6), 0.0)
+					if shelf != null:
+						shelf.set_meta("no_hull", true)   # (solid shelves would make a ladder up the wall)
+						CavernFlora.glow_model(shelf, vc, 0.6)
+						n.add_child(shelf)
+			_solidify(n)   # boulders and crystals against the wall
 			if i % 3 == 1:
 				_omni(n, Vector3(0, 4.0, 2.0), T["light"], T["light_energy"] * 0.8, 10.0)
 
-# Floor patches: moss (caverns), grime (crypt), ash (forge). These used to be squashed
+# Floor patches of moss. These used to be squashed
 # spheres that stuck up through the floor, poked through pillars and swallowed the
 # player's feet, and their bent normals caught the blue light as shiny circles.
 # Now they are Decals: painted flat onto the floor only (cull mask), never onto
@@ -2910,14 +2880,7 @@ const FLOOR_DECAL_LAYER := 1 << 10   # render layer only the floor is on
 
 func _build_rubble() -> void:
 	var count := 70
-	var cols: Array
-	match theme_id:
-		"crypt":
-			cols = [Color(0.12, 0.11, 0.09, 0.8), Color(0.18, 0.2, 0.12, 0.6)]
-		"caverns":
-			cols = T.get("moss_colors", [Color(0.12, 0.3, 0.28, 0.85)])
-		_:
-			cols = [Color(0.16, 0.14, 0.13, 0.85), Color(0.3, 0.1, 0.04, 0.6)]
+	var cols: Array = T.get("moss_colors", [Color(0.12, 0.3, 0.28, 0.85)])
 	var tex := _blob_texture()
 	var made := 0
 	var tries := 0
@@ -2930,7 +2893,7 @@ func _build_rubble() -> void:
 		var c: Color = cols[randi() % cols.size()]
 		d.modulate = Color(c.r, c.g, c.b, 1.0)
 		d.albedo_mix = c.a
-		if theme_id == "caverns" and randf() < 0.45:   # some moss glows faintly
+		if randf() < 0.45:   # some moss glows faintly
 			d.texture_emission = tex
 			d.emission_energy = 0.6
 		d.size = Vector3(r * 2.0, 0.6, r * 2.0 * randf_range(0.7, 1.3))
@@ -2977,7 +2940,7 @@ func _build_cover() -> void:
 			_cover(pos, size, true)
 			made += 1
 
-# Crypt: sarcophagus-like stone block. Caverns: crystal-crusted boulder. Forge: iron-bound crate.
+# A crystal outcrop, or a boulder with fungus on top (same box collision)
 func _cover(pos: Vector3, size: float, solid: bool) -> void:
 	var body: Node3D
 	if solid:
@@ -2991,44 +2954,31 @@ func _cover(pos: Vector3, size: float, solid: bool) -> void:
 		add_child(body)
 	body.rotation.y = randf() * TAU
 	var half := size * 0.5
-	match theme_id:
-		"crypt":
-			body.add_child(Gfx.part(Gfx.box(Vector3(size, size, size)), T["floor_a"], Vector3(0, half, 0)))
-			body.add_child(Gfx.part(Gfx.box(Vector3(size * 1.08, size * 0.12, size * 1.08)), T["wall"], Vector3(0, size * 0.98, 0)))
-			body.add_child(Gfx.part(Gfx.box(Vector3(size * 0.12, size * 0.5, size * 1.01)), T["floor_b"], Vector3(0, size * 0.55, 0)))
-		"caverns":   # crystal outcrop, or a real boulder with fungus on top (same box collision)
-			var cc := CavernFlora.palette(T)
-			if randf() < 0.6:   # 2026-12-18: crystals grow from a low rock collar, not perched on a boulder
-				var collar := CavernFlora.placed("Rock_Medium_%d" % randi_range(1, 4), size * 0.42, Vector3.ZERO, randf() * TAU)
-				if collar != null:
-					var cab := CavernFlora._aabb(collar)
-					collar.scale = Vector3(size * 1.15 / maxf(cab.size.x, 0.1), collar.scale.y, size * 1.15 / maxf(cab.size.z, 0.1))
-					body.add_child(collar)
-				CavernFlora.crystal_cluster(body, Vector3(0, size * 0.2, 0), cc, randi_range(4, 6), size * 1.6, size * 0.3)
-				CavernFlora.crystal_shards(body, Vector3(0, 0.05, 0), cc, randi_range(4, 6), size * 0.6, size * 0.45)
-				if solid:
-					_solidify(body)   # (the crystals stood well above the box)
-				return
-			var rk := CavernFlora.placed("Rock_Medium_%d" % randi_range(1, 4), size * 1.05, Vector3.ZERO, randf() * TAU)
-			if rk != null:
-				var ab := CavernFlora._aabb(rk)
-				rk.scale = Vector3(size * 1.05 / maxf(ab.size.x, 0.1), rk.scale.y, size * 1.05 / maxf(ab.size.z, 0.1))
-				body.add_child(rk)
-			else:
-				body.add_child(Gfx.part(Gfx.box(Vector3(size, size, size)), T["wall"], Vector3(0, half, 0)))
-			for k in randi_range(2, 4):   # mushrooms on the boulder
-				var m := CavernFlora.placed("Mushroom_RedCap" if k % 2 == 0 else "Mushroom_Common", randf_range(0.35, 0.6),
-					Vector3(randf_range(-half, half) * 0.5, size * 0.95, randf_range(-half, half) * 0.5), randf() * TAU)
-				if m != null:
-					CavernFlora.glow_model(m, CavernFlora.palette(T), 0.5)
-					body.add_child(m)
-		"forge":
-			var iron := Color(0.28, 0.25, 0.24)
-			body.add_child(Gfx.part(Gfx.box(Vector3(size, size, size)), Color(0.22, 0.13, 0.08), Vector3(0, half, 0)))
-			body.add_child(Gfx.part(Gfx.box(Vector3(size * 1.03, size * 0.12, size * 1.03)), iron, Vector3(0, size * 0.2, 0), false, 0.0, 0.4, 0.8))
-			body.add_child(Gfx.part(Gfx.box(Vector3(size * 1.03, size * 0.12, size * 1.03)), iron, Vector3(0, size * 0.8, 0), false, 0.0, 0.4, 0.8))
-			if randf() < 0.3:
-				body.add_child(Gfx.part(Gfx.box(Vector3(size * 0.7, size * 0.1, size * 0.7)), T["accent"], Vector3(0, size * 1.01, 0), true))
+	var cc := CavernFlora.palette(T)
+	if randf() < 0.6:   # 2026-12-18: crystals grow from a low rock collar, not perched on a boulder
+		var collar := CavernFlora.placed("Rock_Medium_%d" % randi_range(1, 4), size * 0.42, Vector3.ZERO, randf() * TAU)
+		if collar != null:
+			var cab := CavernFlora._aabb(collar)
+			collar.scale = Vector3(size * 1.15 / maxf(cab.size.x, 0.1), collar.scale.y, size * 1.15 / maxf(cab.size.z, 0.1))
+			body.add_child(collar)
+		CavernFlora.crystal_cluster(body, Vector3(0, size * 0.2, 0), cc, randi_range(4, 6), size * 1.6, size * 0.3)
+		CavernFlora.crystal_shards(body, Vector3(0, 0.05, 0), cc, randi_range(4, 6), size * 0.6, size * 0.45)
+		if solid:
+			_solidify(body)   # (the crystals stood well above the box)
+		return
+	var rk := CavernFlora.placed("Rock_Medium_%d" % randi_range(1, 4), size * 1.05, Vector3.ZERO, randf() * TAU)
+	if rk != null:
+		var ab := CavernFlora._aabb(rk)
+		rk.scale = Vector3(size * 1.05 / maxf(ab.size.x, 0.1), rk.scale.y, size * 1.05 / maxf(ab.size.z, 0.1))
+		body.add_child(rk)
+	else:
+		body.add_child(Gfx.part(Gfx.box(Vector3(size, size, size)), T["wall"], Vector3(0, half, 0)))
+	for k in randi_range(2, 4):   # mushrooms on the boulder
+		var m := CavernFlora.placed("Mushroom_RedCap" if k % 2 == 0 else "Mushroom_Common", randf_range(0.35, 0.6),
+			Vector3(randf_range(-half, half) * 0.5, size * 0.95, randf_range(-half, half) * 0.5), randf() * TAU)
+		if m != null:
+			CavernFlora.glow_model(m, CavernFlora.palette(T), 0.5)
+			body.add_child(m)
 	if solid:
 		_solidify(body)   # boulders, crystal outcrops, crates: the model itself is solid
 

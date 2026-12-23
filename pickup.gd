@@ -1,8 +1,7 @@
 class_name Pickup
 extends Node3D
 ## Drops. kind: "xp" (soul / essence), "coin", "potion" (heal), "rush" (fire-rate buff),
-## "chest" (hound-round reward: full heal + free upgrade), "relic" (boss reward: mega upgrade),
-## "glowcap" (night-only drop: Gloweye spores, night vision; see SporePouch.BUFFS).
+## "chest" (hound-round reward: full heal + free upgrade), "relic" (boss reward: mega upgrade).
 ## Drops fall: one dropped in mid air (a moth, an enemy knocked up or on a ledge) hops up a
 ## little, falls under GRAVITY onto the floor or ledge below it, and only then rests and bobs.
 ## (Online the host does the falling; joined players' copies just follow its positions.)
@@ -23,7 +22,7 @@ const GRAVITY := 24.0                 # m/s^2
 const MAX_FALL := 30.0                # m/s, fastest it falls
 const POP_UP := Vector2(1.5, 3.0)     # m/s, the little hop up it makes when dropped (min, max)
 const BOB_H := 0.1                    # m, bob height once landed
-const REST_H := {"xp": 0.45, "coin": 0.4, "potion": 0.35, "rush": 0.3, "glowcap": 0.3, "chest": 0.4, "relic": 1.2}
+const REST_H := {"xp": 0.45, "coin": 0.4, "potion": 0.35, "rush": 0.3, "chest": 0.4, "relic": 1.2}
 var _vel_y := 0.0
 var _floor_y := NAN                   # height it rests at (ground under it + REST_H), found once
 var _landed := false
@@ -34,7 +33,7 @@ func _ready() -> void:
 	if not net_puppet:
 		_next_net_id += 1
 		net_id = _next_net_id
-	match kind:
+	match "" if ItemKit.drop(self, kind) else kind:   # (the Blender models, item_kit.gd; else plain shapes)
 		"xp":
 			var o := Gfx.part(Gfx.shared_sphere(0.18), DungeonTheme.c("xp"), Vector3.ZERO, true)
 			o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -51,23 +50,7 @@ func _ready() -> void:
 		"rush":   # tall vial
 			add_child(Gfx.part(Gfx.cyl(0.14, 0.5), DungeonTheme.c("rush"), Vector3.ZERO, true))
 			add_child(Gfx.part(Gfx.cyl(0.08, 0.12), Color(0.5, 0.35, 0.2), Vector3(0, 0.3, 0)))
-		"glowcap":   # a small glowing mushroom
-			var g := Color(0.6, 1.0, 0.55)
-			var cap := Gfx.part(Gfx.shared_sphere(0.24), g, Vector3(0, 0.12, 0), true)
-			cap.scale = Vector3(1.0, 0.55, 1.0)
-			add_child(cap)
-			add_child(Gfx.part(Gfx.cyl(0.07, 0.26), Color(0.85, 0.9, 0.8), Vector3(0, -0.05, 0)))
-			var gl := OmniLight3D.new()
-			gl.light_color = g
-			gl.omni_range = 3.0
-			gl.light_energy = 1.0
-			add_child(gl)
 		"chest", "relic":
-			var light := OmniLight3D.new()
-			light.light_color = DungeonTheme.c("coin")
-			light.omni_range = 10.0
-			light.light_energy = 2.5
-			add_child(light)
 			if kind == "chest":   # treasure chest with gold bands
 				var gold := DungeonTheme.c("coin")
 				add_child(Gfx.part(Gfx.box(Vector3(0.8, 0.5, 0.55)), DungeonTheme.c("chest"), Vector3(0, -0.1, 0)))
@@ -78,7 +61,6 @@ func _ready() -> void:
 					add_child(Gfx.part(Gfx.box(Vector3(0.07, 0.82, 0.6)), gold, Vector3(sx, 0.02, 0), true))
 				add_child(Gfx.part(Gfx.box(Vector3(0.14, 0.16, 0.06)), gold, Vector3(0, 0.08, 0.29), true))
 			else:   # floating relic: glowing gem inside a gold ring
-				scale = Vector3.ONE * 1.7
 				var gem := Gfx.part(Gfx.box(Vector3(0.4, 0.4, 0.4)), DungeonTheme.c("boss_trim"), Vector3.ZERO, true)
 				gem.rotation = Vector3(PI / 4.0, 0, PI / 4.0)
 				add_child(gem)
@@ -89,6 +71,14 @@ func _ready() -> void:
 				r.rotation.x = PI / 2.0
 				add_child(r)
 
+	if kind == "chest" or kind == "relic":
+		if kind == "relic":
+			scale = Vector3.ONE * 1.7
+		var light := OmniLight3D.new()
+		light.light_color = DungeonTheme.c("coin")
+		light.omni_range = 7.0
+		light.light_energy = 1.4   # (was 2.5 over 10 m: it bleached the floor and the drop itself)
+		add_child(light)
 	if not net_puppet and not attracted:
 		_vel_y = randf_range(POP_UP.x, POP_UP.y)
 	if net_puppet:
@@ -115,6 +105,30 @@ func _physics_process(delta: float) -> void:
 		_bob_t += delta
 		global_position.y = _floor_y + BOB_H * sin(_bob_t * 2.5)
 
+## Can hero p draw it in from where they are? Not through the floor: from the tunnels under it, or
+## down there from up here. Chests and relics also want you on the same level (a coin up on the
+## ring may still come down to a big magnet).
+const LEVEL_GAP := 3.0   # metres up or down that count as the same level
+func _reaches(p: Player) -> bool:
+	var me := global_position.y
+	var them := p.global_position.y
+	if absf(me - them) < LEVEL_GAP:
+		return true
+	return kind != "chest" and kind != "relic" and me > -1.0 and them > -1.0
+
+## The nearest hero still standing who can reach it (or just the nearest)
+func _pick_hero() -> Player:
+	var best := Player.nearest_living(get_tree(), global_position)
+	if best == null or _reaches(best):
+		return best
+	var best_d := INF
+	for p in Player.living(get_tree()):
+		var d := global_position.distance_squared_to(p.global_position)
+		if d < best_d and _reaches(p):
+			best_d = d
+			best = p
+	return best
+
 func _process(delta: float) -> void:
 	rotation.y += delta * 3.0
 	if net_puppet:
@@ -125,7 +139,7 @@ func _process(delta: float) -> void:
 	_pick_t -= delta
 	if player == null or not is_instance_valid(player) or player.is_dead or (not attracted and _pick_t <= 0.0):
 		_pick_t = 0.25
-		player = Player.nearest_living(get_tree(), global_position)
+		player = _pick_hero()
 	if player == null:
 		return
 	var to := (player.global_position + Vector3(0, 1.0, 0)) - global_position
@@ -141,7 +155,7 @@ func _process(delta: float) -> void:
 		magnet = player.pickup_range
 	elif kind == "chest" or kind == "relic":
 		magnet = 10.0
-	if d < magnet:
+	if d < magnet and _reaches(player):
 		attracted = true
 	if attracted:
 		global_position += to.normalized() * 16.0 * delta

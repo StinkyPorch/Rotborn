@@ -201,7 +201,7 @@ func _board(list: Array, place: int) -> Control:
 		row.add_child(h)
 		var t := int(e.get("time", 0))
 		var cells := ["%d" % (i + 1), "Round %d" % int(e.get("round", 0)), "%d kills" % int(e.get("kills", 0)),
-			"Lv %d" % int(e.get("level", 1)), "%d:%02d" % [t / 60, t % 60], str(e.get("look", ""))]
+			"Lv %d" % int(e.get("level", 1)), "%d:%02d" % [t / 60, t % 60], str(e.get("date", ""))]   # (was the map's name: there is one map now)
 		var widths := [36, 110, 110, 70, 70, 0]
 		for c in cells.size():
 			var l := _text(cells[c], 15, (Color(0.97, 0.96, 0.92) if mine else Color(0.8, 0.82, 0.86)) if c > 0 else Color(0.5, 0.54, 0.6), mine)

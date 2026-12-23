@@ -69,14 +69,15 @@ func _shake_all(amount: float) -> void:
 func on_net(what: String, a: Array) -> void:
 	match what:
 		"heart":
-			_clear_heart()
-			_build_heart(a[0])
-			_heart_t = a[1]
+			_build_heart(a[0], a[1], a[3])
+			_hearts[-1]["t"] = a[2]
 		"heart_t":
-			_heart_t = a[0]
-			_heart_held = a[1]
+			for H in _hearts:
+				if H["id"] == a[0]:
+					H["t"] = a[1]
+					H["held"] = a[2]
 		"heart_end":
-			_clear_heart()
+			_clear_heart(a[0])
 		"shrine":
 			_drop_shrine()
 			_build_shrine(a[0])
@@ -86,16 +87,20 @@ func on_net(what: String, a: Array) -> void:
 			_drop_shrine()
 		"evo":   # your upgrades so far, and what they turned into
 			set_state(main.player, a[0])
+		"board":   # a teammate's, for the Tab board
+			_boards[a[0]] = a[1]
 
 ## Host: someone just came in: what is standing on the map now
 func catch_up(id: int) -> void:
-	if _heart != null:
-		Net.event_to(id, "extra", ["heart", [_heart.global_position, _heart_t]])
+	for H in _hearts:
+		Net.event_to(id, "extra", ["heart", [H["id"], H["node"].global_position, H["t"], H["secs"]]])
 	if _shrine != null:
 		Net.event_to(id, "extra", ["shrine", [_shrine.global_position]])
 	for p in main.players:
 		if is_instance_valid(p) and p.net_peer == id:
-			Net.event_to(id, "extra", ["evo", [state(p)]])
+			tell_board(p)   # (rejoining: the others see their upgrades again too)
+		elif is_instance_valid(p):
+			Net.event_to(id, "extra", ["board", [p.net_peer, state(p)]])
 
 var _tell_t := 0.0
 
@@ -107,7 +112,7 @@ func _process(delta: float) -> void:
 	_tick_look()
 	if main.boss != null and is_instance_valid(main.boss) and main.boss != _boss_seen:
 		_boss_seen = main.boss
-		if on("intro") and main.round_active and not main.game_over:
+		if on("intro") and main.boss.hp >= main.boss.max_hp * 0.95 and main.round_active and not main.game_over:
 			_intro(main.boss)
 	if Net.is_client():
 		_show_heart(delta)
@@ -118,8 +123,8 @@ func _process(delta: float) -> void:
 	_tell_t -= delta
 	if _tell_t <= 0.0:   # a few times a second: how full the circles are
 		_tell_t = 0.15
-		if _heart != null:
-			_tell("heart_t", [_heart_t, _heart_held], false)
+		for H in _hearts:
+			_tell("heart_t", [H["id"], H["t"], H["held"]], false)
 		if _shrine != null:
 			_tell("shrine_t", [_shrine_t], false)
 	var active: bool = main.round_active
@@ -136,26 +141,22 @@ func _process(delta: float) -> void:
 		_tick_evolved(delta)
 
 # ---------------- Looks ----------------
-# Numbers multiply what the map asks for, so day, night, weather and all three maps still work.
+# Numbers multiply what the map asks for, so day, night and weather still work.
 #   fog: distance fog, vol: the hazy light shafts, amb / key: soft and direct light,
-#   shade / lift: colours pushed into the dark and light parts of the picture (per map)
+#   shade / lift: colours pushed into the dark and light parts of the picture
 const LOOK := [
 	{},
 	{"fog": 0.55, "vol": 0.3, "amb": 0.62, "key": 1.1, "glow": 1.5, "sat": 1.22, "con": 1.12, "exp": 1.05, "lights": 1.6},
 	{"fog": 0.4, "vol": 0.35, "amb": 1.35, "key": 1.5, "glow": 0.9, "sat": 1.28, "con": 1.04, "exp": 1.08, "lights": 1.1},
 	{"fog": 1.0, "vol": 0.55, "amb": 0.8, "key": 1.7, "glow": 1.2, "sat": 1.1, "con": 1.26, "exp": 1.12, "lights": 1.35},
 ]
-# fog colour for each map and look (null = the map's own)
-const LOOK_FOG := {
-	"caverns": [null, Color(0.03, 0.09, 0.13), Color(0.16, 0.2, 0.2), Color(0.09, 0.04, 0.13)],
-	"crypt": [null, Color(0.03, 0.05, 0.05), Color(0.16, 0.14, 0.1), Color(0.03, 0.04, 0.07)],
-	"forge": [null, Color(0.1, 0.02, 0.01), Color(0.2, 0.07, 0.03), Color(0.07, 0.02, 0.06)],
-}
-const LOOK_HAZE := {   # tint of the light shafts
-	"caverns": [null, Color(0.55, 0.86, 0.95), Color(0.9, 0.97, 0.95), Color(0.8, 0.62, 1.0)],
-	"crypt": [null, Color(0.68, 0.86, 0.8), Color(1.0, 0.92, 0.78), Color(0.66, 0.74, 1.0)],
-	"forge": [null, Color(1.0, 0.4, 0.2), Color(1.0, 0.6, 0.35), Color(0.9, 0.35, 0.55)],
-}
+# fog colour for each look (null = the map's own), and the tint of the light shafts
+const LOOK_FOG := [null, Color(0.03, 0.09, 0.13), Color(0.16, 0.2, 0.2), Color(0.09, 0.04, 0.13)]
+const LOOK_HAZE := [null, Color(0.55, 0.86, 0.95), Color(0.9, 0.97, 0.95), Color(0.8, 0.62, 1.0)]
+# Night light (2026-12-22, raised when the Gloweye spores went): soft light x this, and the
+# direct light x NIGHT_KEY (0.75 and 0.2, then 1.1 and 0.5: still black away from the lights)
+const NIGHT_AMB := 3.4
+const NIGHT_KEY := 1.6
 var _look_was := 0
 func _tick_look() -> void:
 	var sc = main.scenery
@@ -179,15 +180,14 @@ func _tick_look() -> void:
 	if b.is_empty():
 		return
 	var env: Environment = sc.env
-	var id: String = sc.theme_id
-	env.ambient_light_energy = b["amb"] * lerpf(0.75, 1.3 * L["amb"], d)   # (nights stay readable in every look)
+	env.ambient_light_energy = b["amb"] * lerpf(NIGHT_AMB, 1.3 * L["amb"], d)   # (nights stay readable in every look)
 	sc.weather.fog_base = b["fog"] * lerpf(1.6, 0.85, d) * L["fog"]
 	env.fog_density = sc.weather.fog_base * sc.weather.fog_mult()
-	var fc: Color = LOOK_FOG[id][i]
+	var fc: Color = LOOK_FOG[i]
 	env.fog_light_color = fc.lerp(Color(0.05, 0.07, 0.16), (1.0 - d) * 0.5)
-	env.volumetric_fog_albedo = LOOK_HAZE[id][i]
+	env.volumetric_fog_albedo = LOOK_HAZE[i]
 	env.volumetric_fog_density = b["vol"] * lerpf(1.8, 0.9, d) * L["vol"]
-	sc.key_light.light_energy = b["key"] * lerpf(0.2, 1.5, d) * L["key"]
+	sc.key_light.light_energy = b["key"] * lerpf(NIGHT_KEY, 1.5, d) * L["key"]
 	env.glow_intensity = b["glow"] * lerpf(1.45, 0.9, d) * L["glow"]
 	env.adjustment_saturation = float(sc.T.get("saturation", 1.1)) * L["sat"]
 	env.adjustment_contrast = 1.18 * L["con"] / 1.1
@@ -202,25 +202,38 @@ func _round_started() -> void:
 	if _cursed_next:
 		_cursed_next = false
 		_cursed = true
-		main.to_spawn = int(main.to_spawn * CURSE_COUNT)
-		main._banner("Round %d: CURSED\nMore of them, faster and stronger. Survive it for a relic." % main.round_num, 3.5)
-	if on("heart") and main.round_kind == "normal" and main.round_num >= HEART_FROM and main.round_num % 2 == 0:
+		main.to_spawn = int(main.to_spawn * main._team(CURSE_COUNT))
+		main._set_loot()   # (more of them, the same pay in all)
+		var big: bool = main.players.size() >= 3
+		var pool: Array = main.OMENS.keys().filter(func(n): return main.OMENS[n].has("curse"))
+		pool.shuffle()
+		var mine: Array = pool.slice(0, 1 + int(main.round_num >= CURSE_TWO_FROM) + int(big))
+		var all: Dictionary = main.omens.duplicate()
+		for n in mine:
+			all[n] = 1
+		main.set_omens(all)
+		main._mini_due = maxi(main._mini_due, 2 if big or main.round_num >= CURSE_MINIS_FROM else 1)
+		Sfx.play("boss_roar", -3.0, 0.6)
+		main._banner("Round %d: CURSED\n%s. Survive it for a relic." % [main.round_num, " + ".join(mine)], 4.0)
+	if on("heart") and main.round_kind in ["normal", "swarm"] and main.round_num >= HEART_FROM and main.round_num % 2 == 0:
 		_heart_in = 6.0
 
 func _round_cleared() -> void:
 	_heart_in = 0.0
-	if _heart != null:
-		_end_heart(false)
+	for H in _hearts.duplicate():
+		_end_heart(H, false)
 	if _cursed:
 		_cursed = false
+		var lead = main._lead_hero()
+		main._spawn_pickup("chest", lead.global_position + Basis(Vector3.UP, lead.yaw) * Vector3(1.5, 1.2, -3.0))
 		if main.players.size() > 1:   # one each
 			for h in main.players.duplicate():
 				main._offer(h, "relic")
-			main._banner("The curse lifts. A relic for each of you.", 3.0)
+			main._banner("The curse lifts. A relic for each of you, and a chest.", 3.0)
 		else:
 			var p = main.player
 			main._spawn_pickup("relic", p.global_position + Basis(Vector3.UP, p.yaw) * Vector3(0, 1.2, -3.0))
-			main._banner("The curse lifts. A relic is yours.", 3.0)
+			main._banner("The curse lifts. A relic and a chest are yours.", 3.0)
 	if on("lastkill") and main.round_kind != "boss":
 		_slowmo()
 	if on("shrine") and (main.round_num + 1) % 5 != 0 and main.round_num >= SHRINE_FROM and randf() < SHRINE_CHANCE:
@@ -241,20 +254,12 @@ func _spot(near: float, far: float, room: float) -> Vector3:
 func _inside(at: Vector3, r: float) -> bool:
 	return main.players.any(func(p): return is_instance_valid(p) and not p.is_dead \
 		and Vector2(p.global_position.x - at.x, p.global_position.z - at.z).length() < r \
-		and absf(p.global_position.y - at.y) < 4.0)
+		and main.same_level(p.global_position, at.y))   # (not from the tunnels underneath)
 
 ## A flat glowing ring on the floor, and a disc inside it that fills as you hold the spot
 func _ring(parent: Node3D, r: float, col: Color) -> MeshInstance3D:
-	var ring := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = r - 0.12
-	tm.outer_radius = r
-	tm.rings = 48
-	tm.ring_segments = 6
-	ring.mesh = tm
-	ring.material_override = _glow(col, 2.2)
+	var ring := ItemKit.zone(r, col, true)   # (a calm dashed ring: solid hot ones mean danger)
 	ring.position.y = 0.08
-	ring.scale.y = 0.3
 	parent.add_child(ring)
 	var disc := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
@@ -294,84 +299,166 @@ func _tag(parent: Node3D, y: float, col: Color) -> Label3D:
 	return l
 
 # ---------------- Rot Hearts ----------------
-# Every second normal round a heart of rot pushes up through the floor some way off. While it
-# beats, the horde moves faster. Stand in its circle for a while to choke it: running in
-# circles stops being free, and there's a reason to go and hold a place.
+# In even rounds (not boss or hound rounds) a heart of rot pushes up through the floor some way
+# off; later in a run two or three. While one beats, the horde is faster. Stand in its circle to
+# choke it. (2026-12-22: it fights back. An elite guards it, small ones crawl out of its roots,
+# it sends rings along the floor that you jump over, later it spits bile at whoever holds the
+# circle, and it grows back when nobody does.) Index of the tables: heroes in the run - 1.
 const HEART_FROM := 2
 const HEART_R := 5.0
-const HEART_SECS := 9.0       # time to hold the circle (progress is kept if you step out)
-const HEART_RUSH := 1.18      # the horde's speed while it beats
+const HEART_SECS := 12.0      # time to hold the circle...
+const HEART_SECS_ROUND := 0.25   # ...plus this a round...
+const HEART_SECS_MAX := 20.0
+const HEART_TEAM := [1.0, 1.4, 1.8, 2.2]   # ...times this
+const HEART_HELP := 0.6       # each hero more in the circle chokes this much faster
+const HEART_GROW := 1.4       # seconds lost per second while nobody holds it...
+const HEART_GRACE := 1.0      # ...after this long
+const HEART_MORE_AT := [12, 24]   # one more heart from each of these rounds (and one more for 3+ heroes)
+const HEART_MAX := 3
+const HEART_RUSH := 1.25      # the horde's speed while any beats
+const HEART_NEAR := 16.0      # it fights whoever is this close
+const HEART_PULSE := [4.4, 4.0, 3.6, 3.2]     # seconds between rings
+const HEART_PULSE_TWICE := 6  # from this round they come in pairs
+const HEART_PULSE_DMG := 13.0
+const HEART_BROOD := [6.0, 5.0, 4.2, 3.6]     # seconds between broods...
+const HEART_BROOD_N := [2, 3, 4, 5]           # ...of this many (one more every 8 rounds)
+const HEART_BILE_FROM := 9    # from this round: bile on everyone in the circle...
+const HEART_BILE := 5.0       # ...this often
+const HEART_BILE_DMG := 12.0
 const HEART_COL := Color(1.0, 0.18, 0.32)
-var _heart: Node3D
+var _hearts: Array = []       # each: id, node, disc, core, tag, t, secs, held, away, pulse, brood, bile
+var _heart_id := 0
 var _heart_in := 0.0
-var _heart_t := 0.0
 var _heart_beat := 0.0
-var _heart_disc: MeshInstance3D
-var _heart_core: Node3D
-var _heart_tag: Label3D
 var _rushed := {}             # enemies already sped up
 
 func _tick_heart(delta: float) -> void:
 	if _heart_in > 0.0:
 		_heart_in -= delta
 		if _heart_in <= 0.0:
-			_spawn_heart()
-	if _heart == null:
+			_spawn_hearts()
+	if _hearts.is_empty():
 		return
-	_heart_held = _inside(_heart.global_position, HEART_R)
-	if _heart_held:
-		_heart_t += delta
-	_show_heart(delta)
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if not _rushed.has(e.get_instance_id()):
 			_rushed[e.get_instance_id()] = e
 			e.speed *= HEART_RUSH
-	if _heart_t >= HEART_SECS:
-		_end_heart(true)
+	_show_heart(delta)
+	for H in _hearts.duplicate():
+		_tick_one_heart(H, delta)
 
-var _heart_held := false
-func _show_heart(delta: float) -> void:
-	if _heart == null:
-		return
-	_heart_beat += delta
-	var pulse := pow(maxf(0.0, sin(_heart_beat * 5.0)), 6.0)
-	_heart_core.scale = Vector3.ONE * (1.0 + 0.16 * pulse) * lerpf(1.0, 0.45, _heart_t / HEART_SECS)
-	_heart_tag.visible = not main._banner_on   # (the banner says it first)
-	if _heart_held:
-		_heart_tag.text = "Choking the heart  %d%%" % int(_heart_t / HEART_SECS * 100.0)
+func _heroes_by(at: Vector3, r: float) -> Array:
+	return main.players.filter(func(p): return is_instance_valid(p) and not p.is_dead and _by(p, at, r))
+
+func _by(p, at: Vector3, r: float) -> bool:
+	return Vector2(p.global_position.x - at.x, p.global_position.z - at.z).length() < r and absf(p.global_position.y - at.y) < 3.0
+
+func _tick_one_heart(H: Dictionary, delta: float) -> void:
+	var at: Vector3 = H["node"].global_position
+	var team := clampi(main.players.size(), 1, 4) - 1
+	var inside := _heroes_by(at, HEART_R)
+	H["held"] = not inside.is_empty()
+	if H["held"]:
+		H["t"] += delta * (1.0 + HEART_HELP * (inside.size() - 1))
+		H["away"] = 0.0
 	else:
-		_heart_tag.text = "ROT HEART\nstand in the circle"
-	var k := clampf(_heart_t / HEART_SECS, 0.01, 1.0)
-	_heart_disc.scale = Vector3(k, 1, k)
-
-func _spawn_heart() -> void:
-	var at := _spot(14.0, 30.0, 3.0)
-	if at == Vector3.INF:
+		H["away"] += delta
+		if H["away"] > HEART_GRACE:
+			H["t"] = maxf(0.0, H["t"] - delta * HEART_GROW)
+	if H["t"] >= H["secs"]:
+		_end_heart(H, true)
 		return
-	_build_heart(at)
-	_tell("heart", [at, 0.0])
-	_rushed.clear()
-	Fx.shockwave(main, at + Vector3(0, 0.1, 0), HEART_R, HEART_COL)
+	if _heroes_by(at, HEART_NEAR).is_empty():
+		return
+	H["pulse"] -= delta
+	if H["pulse"] <= 0.0:
+		H["pulse"] = HEART_PULSE[team]
+		var dmg: float = main.rounds.hazard(HEART_PULSE_DMG)
+		main.rounds.wave(at, 8.0, 15.0, dmg, 0.9, HEART_COL)
+		if main.round_num >= HEART_PULSE_TWICE:
+			main.rounds.wave(at, 8.0, 15.0, dmg, 1.75, HEART_COL)
+		Sfx.play("boss_shoot", -6.0, 0.45)
+	H["brood"] -= delta
+	if H["brood"] <= 0.0:
+		H["brood"] = HEART_BROOD[team]
+		if get_tree().get_node_count_in_group("enemies") < 90:
+			for i in HEART_BROOD_N[team] + main.round_num / 8:
+				main.rounds.small_one("grunt", at, 2.5)
+			Fx.burst(main, at + Vector3(0, 0.6, 0), HEART_COL, 14, 5.0, 0.12)
+	if main.round_num >= HEART_BILE_FROM:
+		H["bile"] -= delta
+		if H["bile"] <= 0.0 and not inside.is_empty():
+			H["bile"] = HEART_BILE
+			for p in inside:
+				main.rounds.zone(p.global_position, 1.9, 1.1, main.rounds.hazard(HEART_BILE_DMG), {"col": Color(0.75, 0.95, 0.2), "pool": 2.5, "dps": main.rounds.hazard(6.0)})
+
+func _show_heart(delta: float) -> void:
+	_heart_beat += delta
+	var beat := pow(maxf(0.0, sin(_heart_beat * 5.0)), 6.0)
+	for H in _hearts:
+		var k := clampf(H["t"] / H["secs"], 0.0, 1.0)
+		H["core"].scale = Vector3.ONE * (1.0 + 0.16 * beat) * lerpf(1.0, 0.45, k)
+		H["tag"].visible = not main._banner_on   # (the banner says it first)
+		if H["held"]:
+			H["tag"].text = "Choking the heart  %d%%\njump the rings" % int(k * 100.0)
+		elif k > 0.01:
+			H["tag"].text = "ROT HEART  %d%%\ngrowing back!" % int(k * 100.0)
+		else:
+			H["tag"].text = "ROT HEART\nstand in the circle"
+		H["disc"].scale = Vector3(maxf(k, 0.01), 1, maxf(k, 0.01))
+
+func _heart_count() -> int:
+	var n := 1 + int(main.players.size() >= 3 and main.round_num >= 6)
+	for r in HEART_MORE_AT:
+		n += int(main.round_num >= r)
+	return mini(n, HEART_MAX)
+
+func _spawn_hearts() -> void:
+	var n := 0
+	for i in _heart_count():
+		n += int(_spawn_heart())
+	if n == 0:
+		return
 	Sfx.play("boss_roar", -8.0, 1.5)
-	main._banner("A ROT HEART is beating\nThe horde is faster until you choke it. Stand in its circle.", 3.5)
+	main._banner("%s beating\nThe horde is faster until you choke %s. Stand in the circle, jump the rings." % ["A ROT HEART is" if n == 1 else "%d ROT HEARTS are" % n, "it" if n == 1 else "them"], 3.5)
 
-func _clear_heart() -> void:
-	if _heart != null:
-		_heart.queue_free()
-		_heart = null
-	_heart_held = false
+func _spawn_heart() -> bool:
+	var at := Vector3.INF
+	for i in 6:   # (well apart from each other)
+		at = _spot(14.0, 34.0, 3.0)
+		if at == Vector3.INF or _hearts.all(func(H): return H["node"].global_position.distance_to(at) > 18.0):
+			break
+	if at == Vector3.INF:
+		return false
+	_heart_id += 1
+	var secs: float = minf(HEART_SECS + HEART_SECS_ROUND * main.round_num, HEART_SECS_MAX) * main._team(HEART_TEAM)
+	_build_heart(_heart_id, at, secs)
+	_tell("heart", [_heart_id, at, 0.0, secs])
+	Fx.shockwave(main, at + Vector3(0, 0.1, 0), HEART_R, HEART_COL)
+	for i in 1 + int(main.players.size() >= 3):   # its guards
+		var g: Enemy = main._spawn_enemy("grunt", 1, at + Vector3(2.2 - i * 4.4, 0.3, 1.5))
+		if g != null:
+			g.pays = false
+	return true
 
-func _build_heart(at: Vector3) -> void:
-	_heart = Node3D.new()
+func _clear_heart(id: int) -> void:
+	for H in _hearts.duplicate():
+		if H["id"] == id or id < 0:
+			H["node"].queue_free()
+			_hearts.erase(H)
+
+func _build_heart(id: int, at: Vector3, secs: float) -> void:
+	var _heart := Node3D.new()
 	main.add_child(_heart)
 	_heart.global_position = at
 	_heart.set_meta("map_mark", HEART_COL)
 	_heart.add_to_group("proto_marks")   # (minimap.gd)
-	_heart_disc = _ring(_heart, HEART_R, HEART_COL)
-	_heart_core = Node3D.new()
+	var _heart_disc := _ring(_heart, HEART_R, HEART_COL)
+	var _heart_core := Node3D.new()
 	_heart_core.position.y = 1.5
 	_heart.add_child(_heart_core)
-	for part in [[Vector3(-0.32, 0.25, 0), 0.72], [Vector3(0.36, 0.2, 0.05), 0.66], [Vector3(0.0, -0.35, 0), 0.68], [Vector3(0.05, 0.05, 0.3), 0.55]]:
+	var modelled := ItemKit.rot_heart(_heart, _heart_core)   # (the shapes below are for when it's missing)
+	for part in [] if modelled else [[Vector3(-0.32, 0.25, 0), 0.72], [Vector3(0.36, 0.2, 0.05), 0.66], [Vector3(0.0, -0.35, 0), 0.68], [Vector3(0.05, 0.05, 0.3), 0.55]]:
 		var s := MeshInstance3D.new()
 		var sm := SphereMesh.new()
 		sm.radius = part[1]
@@ -382,7 +469,7 @@ func _build_heart(at: Vector3) -> void:
 		s.material_override = m
 		s.position = part[0]
 		_heart_core.add_child(s)
-	for i in 16:   # veins and boils of rot that light up from inside
+	for i in 0 if modelled else 16:   # veins and boils of rot that light up from inside
 		var v := Vector3(randf_range(-1, 1), randf_range(-0.7, 1), randf_range(-1, 1)).normalized()
 		var b := MeshInstance3D.new()
 		var bm := SphereMesh.new()
@@ -392,7 +479,7 @@ func _build_heart(at: Vector3) -> void:
 		b.material_override = _glow(Color(1.0, 0.32, 0.12) if i % 3 else Color(0.7, 1.0, 0.25), 1.6)
 		b.position = v * randf_range(0.78, 0.95)
 		_heart_core.add_child(b)
-	for i in 5:   # shelf fungus growing out of it
+	for i in 0 if modelled else 5:   # shelf fungus growing out of it
 		var cap := MeshInstance3D.new()
 		var capm := CylinderMesh.new()
 		capm.top_radius = 0.05
@@ -403,7 +490,7 @@ func _build_heart(at: Vector3) -> void:
 		var ca := i * TAU / 5.0 + randf()
 		cap.position = Vector3(cos(ca) * 0.75, randf_range(0.2, 0.85), sin(ca) * 0.75)
 		_heart_core.add_child(cap)
-	for i in 7:   # roots gripping the floor
+	for i in 0 if modelled else 7:   # roots gripping the floor
 		var a := i * TAU / 7.0
 		var root := MeshInstance3D.new()
 		var c := CylinderMesh.new()
@@ -421,17 +508,18 @@ func _build_heart(at: Vector3) -> void:
 	l.omni_range = 11.0
 	l.position.y = 2.2
 	_heart.add_child(l)
-	_heart_tag = _tag(_heart, 4.2, Color(1.0, 0.75, 0.78))
-	_heart_t = 0.0
+	_hearts.append({"id": id, "node": _heart, "disc": _heart_disc, "core": _heart_core, "tag": _tag(_heart, 4.2, Color(1.0, 0.75, 0.78)),
+		"t": 0.0, "secs": secs, "held": false, "away": 0.0, "pulse": 1.5, "brood": 2.5, "bile": 3.0})
 
-func _end_heart(won: bool) -> void:
-	var at := _heart.global_position
-	_clear_heart()
-	_tell("heart_end", [])
-	for e in _rushed.values():
-		if is_instance_valid(e):
-			e.speed /= HEART_RUSH
-	_rushed.clear()
+func _end_heart(H: Dictionary, won: bool) -> void:
+	var at: Vector3 = H["node"].global_position
+	_clear_heart(H["id"])
+	_tell("heart_end", [H["id"]])
+	if _hearts.is_empty():
+		for e in _rushed.values():
+			if is_instance_valid(e):
+				e.speed /= HEART_RUSH
+		_rushed.clear()
 	if won:
 		Fx.shockwave(main, at + Vector3(0, 0.1, 0), 9.0, Color(0.6, 1.0, 0.6))
 		Fx.burst(main, at + Vector3(0, 1.4, 0), HEART_COL, 26, 7.0, 0.16)
@@ -441,21 +529,25 @@ func _end_heart(won: bool) -> void:
 			if not e.dead and e.global_position.distance_to(at) < 9.0:
 				main.player._hit(e, main.player.damage * 3.0)
 		main._spawn_pickup("chest", at + Vector3(0, 1.2, 0))
-		main._banner("The heart stops\nThe horde slows, and it leaves a treasure chest.", 2.8)
+		main._banner("The heart stops\n%sIt leaves a treasure chest." % ("The horde slows. " if _hearts.is_empty() else "%d still beating. " % _hearts.size()), 2.8)
 	else:
 		Fx.burst(main, at + Vector3(0, 1.4, 0), HEART_COL, 12, 3.0, 0.12)
 
 # ---------------- Cursed shrine ----------------
 # Some breaks between rounds, a shrine stands nearby. Hold its circle for a moment and the next
-# round is cursed: more enemies, faster and stronger, and a relic if you live. Walk past it and
-# nothing happens.
+# round is cursed: more enemies, tougher, faster and stronger, one or more curses (main.gd OMENS
+# "curse") and a mini boss. A relic each and a chest if you live. Walk past it and nothing happens.
+# Index of the tables: heroes in the run - 1.
 const SHRINE_FROM := 3
-const SHRINE_CHANCE := 0.6
+const SHRINE_CHANCE := 0.35
 const SHRINE_R := 2.2
 const SHRINE_SECS := 2.0
-const CURSE_COUNT := 1.4
-const CURSE_SPEED := 1.12
-const CURSE_POWER := 1.25
+const CURSE_COUNT := [1.4, 1.4, 1.45, 1.5]
+const CURSE_SPEED := 1.15
+const CURSE_POWER := [1.25, 1.3, 1.35, 1.4]
+const CURSE_HP := [1.3, 1.4, 1.5, 1.6]
+const CURSE_TWO_FROM := 8       # two curses at once from this round (and one more with 3+ heroes)
+const CURSE_MINIS_FROM := 15    # two mini bosses from this round, or with 3+ heroes
 const SHRINE_COL := Color(0.72, 0.3, 1.0)
 var _shrine: Node3D
 var _shrine_disc: MeshInstance3D
@@ -471,7 +563,9 @@ func _tick_shrine(delta: float) -> void:
 			if not e.has_meta("cursed"):
 				e.set_meta("cursed", true)
 				e.speed *= CURSE_SPEED
-				e.power *= CURSE_POWER
+				e.power *= main._team(CURSE_POWER)
+				e.hp *= main._team(CURSE_HP)
+				e.max_hp *= main._team(CURSE_HP)
 	if _shrine == null:
 		return
 	if _inside(_shrine.global_position, SHRINE_R):
@@ -484,7 +578,7 @@ func _tick_shrine(delta: float) -> void:
 		Fx.shockwave(main, _shrine.global_position + Vector3(0, 0.1, 0), 7.0, SHRINE_COL)
 		Sfx.play("howl", -4.0, 0.6)
 		_shake_all(0.35)
-		main._banner("CURSE ACCEPTED\nThe next round is nastier. Live through it for a relic.", 3.0)
+		main._banner("CURSE ACCEPTED\nThe next round is far worse: curses and a mini boss. Live through it for a relic.", 3.0)
 		_drop_shrine()
 
 func _show_shrine() -> void:
@@ -514,13 +608,16 @@ func _build_shrine(at: Vector3) -> void:
 	_shrine.add_to_group("proto_marks")
 	_shrine_disc = _ring(_shrine, SHRINE_R, SHRINE_COL)
 	var stone := Gfx.material(Color(0.2, 0.17, 0.24), false, 0.0, 0.85)
-	for b in [[Vector3(1.3, 0.35, 1.3), 0.17], [Vector3(0.9, 0.3, 0.9), 0.5], [Vector3(0.5, 1.2, 0.5), 1.25], [Vector3(0.85, 0.18, 0.85), 1.94]]:
+	_shrine_flame = Node3D.new()
+	_shrine.add_child(_shrine_flame)
+	var modelled := ItemKit.shrine(_shrine, _shrine_flame)
+	for b in [] if modelled else [[Vector3(1.3, 0.35, 1.3), 0.17], [Vector3(0.9, 0.3, 0.9), 0.5], [Vector3(0.5, 1.2, 0.5), 1.25], [Vector3(0.85, 0.18, 0.85), 1.94]]:
 		var mi := MeshInstance3D.new()
 		mi.mesh = Gfx.box(b[0])
 		mi.material_override = stone
 		mi.position.y = b[1]
 		_shrine.add_child(mi)
-	for i in 4:   # four horns round the bowl
+	for i in 0 if modelled else 4:   # four horns round the bowl
 		var a := i * TAU / 4.0 + PI / 4.0
 		var h := MeshInstance3D.new()
 		var c := CylinderMesh.new()
@@ -532,9 +629,7 @@ func _build_shrine(at: Vector3) -> void:
 		h.position = Vector3(cos(a) * 0.45, 2.3, sin(a) * 0.45)
 		h.rotation = Vector3(sin(a) * 0.35, 0, -cos(a) * 0.35)
 		_shrine.add_child(h)
-	_shrine_flame = Node3D.new()
-	_shrine.add_child(_shrine_flame)
-	for i in 3:
+	for i in 0 if modelled else 3:
 		var f := MeshInstance3D.new()
 		var pm := PrismMesh.new()
 		pm.size = Vector3(0.34, 0.75, 0.12)
@@ -549,7 +644,7 @@ func _build_shrine(at: Vector3) -> void:
 	l.position.y = 2.8
 	_shrine.add_child(l)
 	_shrine_tag = _tag(_shrine, 3.9, Color(0.88, 0.75, 1.0))
-	_shrine_tag.text = "CURSED SHRINE\nstand here: harder next round, relic if you live"
+	_shrine_tag.text = "CURSED SHRINE\nstand here: curses and a mini boss next round,\na relic each if you live"
 
 func _drop_shrine() -> void:
 	if _shrine != null:
@@ -563,8 +658,8 @@ func _drop_shrine() -> void:
 const EVOS := {
 	"Permafrost": {"needs": ["Frost rime", "Long reach"], "desc": "Every 5 s a frost ring chills everything within 10 m", "color": Color(0.55, 0.85, 1.0)},
 	"Thunderhead": {"needs": ["Static field", "Lucky charm"], "desc": "Lightning strikes 3 enemies near you every 1.6 s", "color": Color(1.0, 0.95, 0.45)},
-	"Red harvest": {"needs": ["Leech moss", "Blood moss"], "desc": "Every 10th kill heals 15 and bursts around you", "color": Color(1.0, 0.3, 0.35)},
-	"Comet heels": {"needs": ["Swift boots", "Fleet foot"], "desc": "Your slide leaves a blast behind", "color": Color(1.0, 0.6, 0.25)},
+	"Red harvest": {"needs": ["Leech moss", "Blood moss"], "desc": "Every 10th kill heals 10 and bursts around you", "color": Color(1.0, 0.3, 0.35)},
+	"Comet heels": {"needs": ["Swift boots", "Fleet foot"], "desc": "Your Shift and Ctrl moves leave a blast behind", "color": Color(1.0, 0.6, 0.25)},
 	"Golden rain": {"needs": ["Prospector", "Lodestone"], "desc": "Every 15 coins you pick up burst into a golden shock", "color": Color(1.0, 0.82, 0.25)},
 }
 var _states := {}   # hero instance id -> state (the host has everyone's, a joined player their own)
@@ -576,19 +671,46 @@ func state(p) -> Dictionary:
 		_states[id] = {"picked": {}, "evolved": {}, "kills": 0, "coins": 0, "slid": false}
 	return _states[id]
 
+var _boards := {}   # joined: teammate's peer id -> their state, as the host last sent it
+
+## What the Tab board shows for hero p, on any screen
+func board_state(p) -> Dictionary:
+	if Net.is_client() and p != main.player:
+		return _boards.get(p.net_peer, {"picked": {}, "evolved": {}})
+	return state(p)
+
+## Host: hero p's upgrades changed: tell them and everyone else
+func tell_board(p) -> void:
+	if not Net.is_host():
+		return
+	if main.is_remote(p):
+		Net.event_to(p.net_peer, "extra", ["evo", [state(p)]])
+	Net.event_others(p.net_peer, "extra", ["board", [p.net_peer, state(p)]])
+
+## Coins from a teammate don't count as picked up (Golden rain)
+func gift(p, n: int) -> void:
+	state(p)["coins"] += n
+
 func set_state(p, s: Dictionary) -> void:
 	_states[p.get_instance_id()] = s
 
 ## main.gd _apply_pick: hero p took this upgrade
-func on_pick(p, upgrade_name: String) -> void:
+## (kind: the list it came from, "relic" and "milestone" are shown apart on the Tab board)
+func on_pick(p, upgrade_name: String, kind: String = "") -> void:
 	if Net.is_client():   # (the host counts, and says)
 		return
 	var S := state(p)
 	var picked: Dictionary = S["picked"]
-	var evolved: Dictionary = S["evolved"]
 	picked[upgrade_name] = int(picked.get(upgrade_name, 0)) + 1
-	if not on("evolve"):
-		return
+	if kind == "relic" or kind == "milestone":
+		S.get_or_add("kinds", {})[upgrade_name] = kind
+	if on("evolve"):
+		_check_evolved(p, S)
+	tell_board(p)
+
+func _check_evolved(p, S: Dictionary) -> void:
+	var picked: Dictionary = S["picked"]
+	var evolved: Dictionary = S["evolved"]
 	for evo in EVOS:
 		if not evolved.has(evo) and EVOS[evo]["needs"].all(func(n): return picked.has(n)):
 			evolved[evo] = 0.0
@@ -604,8 +726,6 @@ func on_pick(p, upgrade_name: String) -> void:
 				main._banner_local(mine, 4.0)
 			elif main.is_remote(p):
 				Net.event_to(p.net_peer, "banner", [mine, 4.0])
-	if main.is_remote(p):
-		Net.event_to(p.net_peer, "extra", ["evo", [S]])
 
 ## main.gd _roll_choices: marks cards that would complete (or start) an evolution
 func mark_cards(cards: Array) -> Array:
@@ -647,7 +767,7 @@ func _tick_evolved(delta: float) -> void:
 
 func _tick_hero(p, S: Dictionary, delta: float) -> void:
 	var evolved: Dictionary = S["evolved"]
-	var sliding: bool = p.net_anim == "slide" if p.net_puppet else p.sliding
+	var sliding: bool = p.net_anim == "slide" or p.net_anim in p.moves.ANIMS if p.net_puppet else p.sliding or p.moves.busy()
 	for evo in evolved:
 		var c: Color = EVOS[evo]["color"]
 		evolved[evo] += delta
@@ -671,11 +791,11 @@ func _tick_hero(p, S: Dictionary, delta: float) -> void:
 			"Red harvest":
 				if p.kills - S["kills"] >= 10:
 					S["kills"] = p.kills
-					p.hp = minf(p.max_hp, p.hp + 15.0)
+					p.leech(10.0)
 					_blast(p, p.global_position, 6.0, 2.0, c)
 			"Comet heels":
 				if sliding and not S["slid"]:
-					_blast(p, p.global_position, 4.0, 2.0, c)
+					_blast(p, p.global_position, 5.0, 3.0, c)   # (2026-12-22: was 4 m, 2x, when moves came back every second)
 			"Golden rain":
 				if p.coins < S["coins"]:   # (spent some)
 					S["coins"] = p.coins

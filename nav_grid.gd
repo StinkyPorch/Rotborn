@@ -21,6 +21,9 @@ const STEP := 0.35                       # anything lower than this it steps or 
 const PROBE_TALL := Vector3(1.0, 3.9, 1.0)   # ...and the room over that a boss needs (5.5 m tall: cliff overhangs)
 const FLOOR_BAND := 1.2                  # within this of the ground = "on the floor"
 
+const OVER_MULT := 1.5                   # climbs straight over when the way round is this many times longer...
+const OVER_ADD := 5.0                     # ...plus this many metres
+
 static var current = null   # the grid for the map now built (or null)
 
 var astar := AStarGrid2D.new()
@@ -195,6 +198,7 @@ func steer(e: Node3D, goal: Vector3, delta: float) -> Vector3:
 		e._nav_goal = gc
 		e._nav_path = PackedVector2Array()
 		e._nav_direct = clear_line(from, goal, big)
+		e._nav_over = false
 		if not e._nav_direct:
 			var pts := _path(from, gc, big)
 			if big and (pts.is_empty() or pts[-1].distance_to(Vector2(goal.x, goal.z)) > 5.0):
@@ -202,7 +206,16 @@ func steer(e: Node3D, goal: Vector3, delta: float) -> Vector3:
 			if pts.size() >= 2:
 				e._nav_path = pts
 				e._nav_i = 1
-	if e._nav_direct:
+			if e._over_no <= 0.0:   # a long way round: straight at it and over the top instead (climb.gd)
+				var long := 0.0
+				for k in range(1, pts.size()):
+					long += pts[k - 1].distance_to(pts[k])
+				var straight := Vector2(goal.x - from.x, goal.z - from.z).length()
+				e._nav_len = long if pts.size() >= 2 else straight * 3.0 + 20.0
+				e._nav_over = e._nav_len > straight * OVER_MULT + OVER_ADD and not (Sanctum.current != null and Sanctum.current.holds(e.target))
+			else:
+				e._over_no -= e._nav_every
+	if e._nav_direct or e._nav_over:
 		return goal
 	var path: PackedVector2Array = e._nav_path
 	if path.is_empty():

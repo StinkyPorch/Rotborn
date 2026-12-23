@@ -2,6 +2,7 @@ class_name Heroes
 extends RefCounted
 ## The hero roster, how each one is unlocked, and the saved choice.
 ## Each hero has its own weapon (fires automatically), a passive, and an ability on Q.
+## Two movement moves: "shift" and "ctrl" (hero_moves.gd runs them; cd = cooldown in seconds).
 ## Numbers are first guesses for a playtest. Saved in user://heroes.cfg.
 ##
 ## Unlocks are paid from the Coin purse (coins you still carry when a run ends are banked)
@@ -17,9 +18,11 @@ const ROSTER := {
 		"name": "Delver", "role": "Ranged hunter",
 		"look": "delver", "weapon": "bow", "weapon_name": "Longbow",
 		"weapon_desc": "Arrows at the nearest enemy, passing through one. Long range.",
-		"range": 18.0, "damage": 0.9, "delay": 0.62, "hp": 100.0, "speed": 8.0,   # (balance 2026-12-21: was 0.75 / 0.7, the weakest)
+		"range": 18.0, "damage": 1.15, "delay": 0.62, "hp": 100.0, "speed": 8.0,   # (balance 2026-12-21: was 0.75 / 0.7, the weakest)
 		"passive": "Keen eye: +5% critical chance.",
 		"ability": "Volley", "ability_desc": "Loose 16 arrows in a ring around you.", "cooldown": 12.0,
+		"shift": {"name": "Combat roll", "desc": "Tumble 6.5 m, untouchable for 0.4 s.", "cd": 5.0},
+		"ctrl": {"name": "Grapple hook", "desc": "Hook where you look, up to 26 m away, and fly there untouchable. Pulls you up onto rocks and ledges.", "cd": 10.0},
 		"unlock": {"type": "free"},
 		"color": Color(0.3, 0.95, 0.9),
 	},
@@ -27,9 +30,11 @@ const ROSTER := {
 		"name": "Huntress", "role": "Fast skirmisher",
 		"look": "huntress", "weapon": "knives", "weapon_name": "Throwing knives",
 		"weapon_desc": "Fans of 3 knives that pierce two enemies. Medium range.",
-		"range": 12.0, "damage": 0.45, "delay": 0.6, "hp": 85.0, "speed": 9.2,   # (balance: was 0.6 / 0.55, 2-3x everyone up close)
+		"range": 12.0, "damage": 0.62, "delay": 0.6, "hp": 85.0, "speed": 9.2,   # (balance: was 0.6 / 0.55, 2-3x everyone up close)
 		"passive": "Light step: +15% move speed (already included).",
 		"ability": "Shadow dash", "ability_desc": "Dash 6 m and can't be hurt for half a second.", "cooldown": 6.0,
+		"shift": {"name": "Quickstep", "desc": "A 7 m blur nothing can hit.", "cd": 5.0},
+		"ctrl": {"name": "Wall kick", "desc": "A long leap that throws a ring of 10 knives. Next to a wall you kick off it, higher and farther.", "cd": 9.0},
 		"unlock": {"type": "kills", "amount": 300},
 		"color": Color(0.55, 1.0, 0.3),
 	},
@@ -40,6 +45,8 @@ const ROSTER := {
 		"range": 3.6, "damage": 2.2, "delay": 1.0, "hp": 140.0, "speed": 7.6,
 		"passive": "Thick skin: takes 15% less damage.",
 		"ability": "Whirlwind", "ability_desc": "Spin for 2.5 s, hitting everything within 4.5 m.", "cooldown": 10.0,
+		"shift": {"name": "Charge", "desc": "Rush 12 m, ramming enemies aside for a full hit each.", "cd": 7.0},
+		"ctrl": {"name": "Battle leap", "desc": "Leap forward and slam down: a double hit to everything within 4.5 m.", "cd": 11.0},
 		"unlock": {"type": "coins", "amount": 150},
 		"color": Color(1.0, 0.65, 0.2),
 	},
@@ -50,6 +57,8 @@ const ROSTER := {
 		"range": 2.8, "damage": 0.75, "delay": 0.5, "hp": 95.0, "speed": 8.0,   # (balance: was 0.9 dmg, 90 hp)
 		"passive": "Regrowth: heals 1 health per second.",
 		"ability": "Bloom", "ability_desc": "Spore burst: 60 damage within 7 m and heal 20. Grows with half your damage upgrades.", "cooldown": 14.0,
+		"shift": {"name": "Mist step", "desc": "Turn to mist and drift 11 m. Nothing can hurt you for 0.8 s.", "cd": 7.0},
+		"ctrl": {"name": "Spore glide", "desc": "Glide fast under a glowing cap for 3.5 s, raining spores that hurt and slow what is below. Press again to drop.", "cd": 12.0},
 		"unlock": {"type": "round", "amount": 10},
 		"color": Color(0.75, 0.35, 1.0),
 		"gear": {"glow": Color(0.75, 0.35, 1.0)},
@@ -58,9 +67,11 @@ const ROSTER := {
 		"name": "Bulwark", "role": "Tank",
 		"look": "bulwark", "weapon": "slam", "weapon_name": "Quake hammer",
 		"weapon_desc": "Slams the ground, hitting and pushing back everything close.",
-		"range": 3.3, "damage": 1.5, "delay": 1.4, "hp": 170.0, "speed": 7.0,   # (balance: was 1.9, top crowd damage and top survival)
+		"range": 3.3, "damage": 1.65, "delay": 1.4, "hp": 170.0, "speed": 7.0,   # (balance: was 1.9, top crowd damage and top survival)
 		"passive": "Shield: blocks one hit every 8 seconds.",
 		"ability": "Shield wall", "ability_desc": "Can't be hurt for 3 seconds, but you walk slower.", "cooldown": 18.0,
+		"shift": {"name": "Shield rush", "desc": "Push 11 m behind the shield, shoving enemies along. Hits hurt 65% less meanwhile.", "cd": 8.0},
+		"ctrl": {"name": "Braced hop", "desc": "A heavy hop. The landing hits, knocks back and slows everything within 5.5 m.", "cd": 12.0},
 		"unlock": {"type": "coins", "amount": 300},
 		"color": Color(0.35, 0.55, 1.0),
 	},
@@ -68,9 +79,11 @@ const ROSTER := {
 		"name": "Emily", "role": "Starweaver (spells)",
 		"look": "emily", "weapon": "stars", "weapon_name": "Star bolts",
 		"weapon_desc": "Homing star bolts that curve onto the nearest enemy. Every 4th bolt bursts into 3 little stars on impact.",
-		"range": 14.0, "damage": 0.8, "delay": 0.62, "hp": 90.0, "speed": 8.4,   # (balance: was 0.7)
+		"range": 14.0, "damage": 0.68, "delay": 0.62, "hp": 90.0, "speed": 8.4,   # (balance: was 0.7)
 		"passive": "Spells: Moon ward goes off by itself every 9 s (slows and pushes back everything within 6 m).",
-		"ability": "Starfall", "ability_desc": "7 shooting stars crash down on the biggest crowd within 16 m (30 damage each, 2.6 m blast). Grows with half your damage upgrades.", "cooldown": 11.0,
+		"ability": "Starfall", "ability_desc": "7 shooting stars crash down on the biggest crowd within 16 m (24 damage each, 2.6 m blast). Grows with your damage upgrades.", "cooldown": 11.0,
+		"shift": {"name": "Star blink", "desc": "Teleport 10 m, untouchable for 0.4 s. Slows the enemies you leave behind.", "cd": 6.0},
+		"ctrl": {"name": "Star float", "desc": "Hover on starlight for 3.5 s and cast 40% faster. Press again to drop.", "cd": 12.0},
 		"unlock": {"type": "free"},
 		"color": Color(1.0, 0.62, 0.92),
 		"hat": Color(0.32, 0.16, 0.5),   # her star hat, worn with every model option
@@ -82,6 +95,8 @@ const ROSTER := {
 		"range": 3.0, "damage": 1.6, "delay": 1.1, "hp": 80.0, "speed": 8.4,   # (balance: was 1.5 / 1.2: a glass cannon should hit hardest)
 		"passive": "Harvest: heals 1 health per kill.",
 		"ability": "Death mark", "ability_desc": "6 s of double damage and 30% faster swings.", "cooldown": 18.0,
+		"shift": {"name": "Shadow step", "desc": "Appear behind the nearest enemy within 15 m and cut everything there for 1.5 hits. Nobody near: a short dash.", "cd": 7.0},
+		"ctrl": {"name": "Scythe vault", "desc": "Flip up and over, cutting everything within 4 m for 1.5 hits as you go.", "cd": 9.0},
 		"unlock": {"type": "bosses", "amount": 1},
 		"color": Color(1.0, 0.35, 0.7),
 	},

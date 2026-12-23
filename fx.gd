@@ -33,24 +33,37 @@ static func burst(parent: Node, pos: Vector3, color: Color, amount: int = 10, sp
 		p.gravity = Vector3(0, -9.0, 0)
 		p.scale_amount_min = 0.6
 		p.scale_amount_max = 1.3
+		p.scale_amount_curve = _shrink()   # they burn out instead of vanishing
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # tiny glowing sparks
 		parent.add_child(p)
 		p.finished.connect(func(): _idle.append(p))
-	p.amount = amount
+	p.amount = amount if Settings.get_value("fancy_fx") else maxi(3, amount / 2)   # (F: fewer sparks)
 	p.initial_velocity_min = speed * 0.5
 	p.initial_velocity_max = speed
+	# bright colours fly as thin sparks along their path, dull ones (dust, bark) as round puffs
+	var dust := color.v < 0.8 and color.s < 0.55
+	p.particle_flag_align_y = not dust
 	var key := "burst|%s|%s" % [size, color.to_html()]
 	if not Gfx._meshes.has(key):
 		var m := SphereMesh.new()
-		m.radius = size
-		m.height = size * 2.0
-		m.radial_segments = 6
-		m.rings = 3
-		m.material = Gfx.material(color, true)
+		m.radius = size * (1.15 if dust else 0.62)
+		m.height = size * (2.0 if dust else 4.2)
+		m.radial_segments = 6 if dust else 4
+		m.rings = 3 if dust else 1
+		m.material = Gfx.material(color) if dust else ItemKit.spark_mat(color, 1.35)
 		Gfx._meshes[key] = m
 	p.mesh = Gfx._meshes[key]
 	p.global_position = pos
 	p.restart()
+
+static var _shrink_curve: Curve
+static func _shrink() -> Curve:
+	if _shrink_curve == null:
+		_shrink_curve = Curve.new()
+		_shrink_curve.add_point(Vector2(0, 1))
+		_shrink_curve.add_point(Vector2(0.45, 0.8))
+		_shrink_curve.add_point(Vector2(1, 0))
+	return _shrink_curve
 
 ## Damage you deal is stored in small units (a basic shot is about 0.7). Everything the player
 ## reads (hit numbers, hero stats, ability text) shows it times DMG_SHOWN so hits are whole
@@ -90,7 +103,8 @@ static func hitstop(tree: SceneTree, duration: float = 0.07) -> void:
 # ---------------- Melee and area effects (hero weapons) ----------------
 static var _arcs: Dictionary = {}
 
-## Flat glowing sweep (annular sector) that fades out. arc in radians, TAU = full circle.
+## Flat glowing sweep (annular sector) that fades out: a sharp bright edge, clear towards the hero
+## and towards the end it started from, so you can see the enemies through it. arc in radians, TAU = full circle.
 static func slash(parent: Node, pos: Vector3, yaw: float, radius: float, arc: float, color: Color) -> void:
 	if Net.is_host():
 		Net.fx_all("slash", [pos, yaw, radius, arc, color])
@@ -100,27 +114,23 @@ static func slash(parent: Node, pos: Vector3, yaw: float, radius: float, arc: fl
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var steps := maxi(8, int(arc * 10.0))
 		var inner := radius * 0.55
+		var full := arc > TAU - 0.05
 		for i in steps:
 			var a0 := -arc * 0.5 + arc * float(i) / steps
 			var a1 := -arc * 0.5 + arc * float(i + 1) / steps
 			var p0 := Vector3(sin(a0), 0, cos(a0))
 			var p1 := Vector3(sin(a1), 0, cos(a1))
-			for v in [p0 * inner, p0 * radius, p1 * radius, p0 * inner, p1 * radius, p1 * inner]:
-				st.set_normal(Vector3.UP)
-				st.add_vertex(v)
+			var k0 := 1.0 if full else pow(float(i) / steps, 1.3)
+			var k1 := 1.0 if full else pow(float(i + 1) / steps, 1.3)
+			for band: Array in [[inner, 0.0, radius * 0.93, 0.42], [radius * 0.93, 1.0, radius, 0.75]]:   # soft body, bright edge
+				for v: Array in [[p0, 0, k0], [p0, 2, k0], [p1, 2, k1], [p0, 0, k0], [p1, 2, k1], [p1, 0, k1]]:
+					st.set_normal(Vector3.UP)
+					st.set_color(Color(1, 1, 1, float(band[int(v[1]) + 1]) * float(v[2])))
+					st.add_vertex((v[0] as Vector3) * float(band[v[1]]))
 		_arcs[key] = st.commit()
 	var mi := MeshInstance3D.new()
 	mi.mesh = _arcs[key]
-	var mkey := "slash|" + color.to_html()
-	if not Gfx._mats.has(mkey):
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		m.albedo_color = Color(color.r * 1.6, color.g * 1.6, color.b * 1.6, 0.8)
-		Gfx._mats[mkey] = m
-	mi.material_override = Gfx._mats[mkey]
+	mi.material_override = ItemKit.light_mat(color, 1.25)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 	mi.global_position = pos
@@ -139,14 +149,15 @@ static func beam(parent: Node, a: Vector3, b: Vector3, color: Color) -> void:
 	if len < 0.05:
 		return
 	var mi := MeshInstance3D.new()
-	mi.mesh = Gfx.shared_box(Vector3(0.09, 0.09, 1.0))
-	mi.material_override = Gfx.material(color, true)
+	mi.mesh = _bolt_mesh()
+	mi.material_override = ItemKit.spark_mat(color, 1.5)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 	var up := Vector3.UP if absf((b - a).normalized().y) < 0.99 else Vector3.RIGHT
 	mi.global_transform = Transform3D(Basis.looking_at(b - a, up).scaled_local(Vector3(1, 1, len)), (a + b) * 0.5)
 	var tw := mi.create_tween()
-	tw.tween_property(mi, "transparency", 1.0, 0.25)
+	var thin := Transform3D(mi.global_transform.basis.scaled_local(Vector3(0.05, 0.05, 1.0)), mi.global_position)
+	tw.tween_property(mi, "global_transform", thin, 0.22).set_ease(Tween.EASE_IN)   # narrows away
 	tw.tween_callback(mi.queue_free)
 	var q: bool = Net.quiet   # (the beam already shows this on joined screens)
 	Net.quiet = true
@@ -154,8 +165,8 @@ static func beam(parent: Node, a: Vector3, b: Vector3, color: Color) -> void:
 	Net.quiet = q
 
 ## Ring that races outward along the floor (slams, bursts)
-static var _ring_mesh: TorusMesh   # one shared ring (it was rebuilt for every shockwave)
-## A warning circle on the ground: a glowing rim and a faint fill that stays `secs` seconds
+static var _ring_mesh: ArrayMesh   # one shared ring (it was rebuilt for every shockwave)
+## A warning circle on the ground: a glowing rim and a fill, for `secs` seconds
 ## (boss attacks about to land there, and spore pools). Shown on joined screens too.
 static func warn(parent: Node, pos: Vector3, radius: float, color: Color, secs: float) -> void:
 	if Net.is_host():
@@ -163,55 +174,120 @@ static func warn(parent: Node, pos: Vector3, radius: float, color: Color, secs: 
 	var root := Node3D.new()
 	parent.add_child(root)
 	root.global_position = pos + Vector3(0, 0.04, 0)
-	var rim := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = radius - 0.12
-	tm.outer_radius = radius
-	tm.rings = 40
-	tm.ring_segments = 4
-	rim.mesh = tm
-	rim.scale.y = 0.2
-	rim.material_override = Gfx.material(color, true)
-	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(rim)
-	var fill := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = radius
-	cm.bottom_radius = radius
-	cm.height = 0.02
-	cm.radial_segments = 32
-	fill.mesh = cm
-	var fm := StandardMaterial3D.new()
-	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fm.albedo_color = Color(color, 0.22)
-	fill.material_override = fm
-	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(fill)
+	# always a hot rim (shaders/zone.gdshader): nothing the heroes do looks like it. For a blow about
+	# to land the front reaches the rim as it lands; a pool that stays is full at once.
+	var z := ItemKit.zone(radius, color, false)
+	root.add_child(z)
+	var m: ShaderMaterial = z.material_override
 	var tw := root.create_tween()
-	tw.tween_property(fill, "scale", Vector3.ONE, minf(secs, 1.2)).from(Vector3(0.1, 1.0, 0.1))
-	tw.tween_interval(maxf(secs - 1.2, 0.0))
-	tw.tween_property(root, "scale", Vector3(1.0, 0.0, 1.0), 0.15)
+	if secs <= 2.5:
+		tw.tween_method(func(k: float): m.set_shader_parameter("grow", k), 0.05, 0.99, secs)
+	else:
+		tw.tween_method(func(k: float): m.set_shader_parameter("grow", k), 0.6, 1.0, 0.2)
+		tw.tween_interval(secs - 0.2)
+	tw.tween_method(func(k: float): m.set_shader_parameter("fade", k), 1.0, 0.0, 0.15)
 	tw.tween_callback(root.queue_free)
+
+## A thin straight line that stays `secs` seconds: where a sniper aims
+static func aim(parent: Node, a: Vector3, b: Vector3, color: Color, secs: float, width: float) -> void:
+	if Net.is_host():
+		Net.fx_all("aim", [a, b, color, secs, width])
+	var len := a.distance_to(b)
+	if len < 0.1:
+		return
+	var mi := MeshInstance3D.new()
+	mi.mesh = Gfx.shared_box(Vector3(1, 1, 1))
+	mi.material_override = ItemKit.spark_mat(color, 1.3)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	var up := Vector3.UP if absf((b - a).normalized().y) < 0.99 else Vector3.RIGHT
+	mi.global_transform = Transform3D(Basis.looking_at(b - a, up).scaled_local(Vector3(width, width, len)), (a + b) * 0.5)
+	var tw := mi.create_tween()
+	tw.tween_interval(secs)
+	tw.tween_callback(mi.queue_free)
+
+## A ball of light swelling for `secs` seconds: something is about to be fired from here
+static func charge(parent: Node, pos: Vector3, size: float, color: Color, secs: float) -> void:
+	if Net.is_host():
+		Net.fx_all("charge", [pos, size, color, secs])
+	var mi := MeshInstance3D.new()
+	mi.mesh = Gfx.shared_sphere(1.0, 16, 8)
+	mi.material_override = _charge_mat(color)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	mi.global_position = pos
+	var tw := mi.create_tween()
+	tw.tween_property(mi, "scale", Vector3.ONE * size * 1.15, secs).from(Vector3.ONE * 0.05).set_ease(Tween.EASE_IN)
+	tw.tween_property(mi, "scale", Vector3.ONE * 0.01, 0.08)
+	tw.tween_callback(mi.queue_free)
+
+## A shell flying a high arc from a to b in `secs` seconds (looks only: the landing is a Hazard)
+static func lob(parent: Node, a: Vector3, b: Vector3, color: Color, secs: float) -> void:
+	if Net.is_host():
+		Net.fx_all("lob", [a, b, color, secs])
+	var mi := ItemKit.make("shell", Color.WHITE, 1.1, 0.1)   # a lumpy spore shell, tumbling
+	if mi == null:
+		mi = Gfx.part(Gfx.shared_sphere(0.35, 12, 6), color, Vector3.ZERO, true)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.add_child(Projectile._trail(color, 14, 0.45, -1.0))
+	parent.add_child(mi)
+	mi.global_position = a
+	var high := 5.0 + a.distance_to(b) * 0.2
+	var tw := mi.create_tween()
+	tw.tween_method(func(t: float): mi.global_position = a.lerp(b, t) + Vector3(0, 4.0 * t * (1.0 - t) * high, 0); mi.rotation = Vector3(t * 9.0, t * 5.0, 0), 0.0, 1.0, secs)
+	tw.tween_callback(mi.queue_free)
 
 static func shockwave(parent: Node, pos: Vector3, radius: float, color: Color) -> void:
 	if Net.is_host():
 		Net.fx_all("shockwave", [pos, radius, color])
 	if _ring_mesh == null:
-		_ring_mesh = TorusMesh.new()
-		_ring_mesh.inner_radius = 0.85
-		_ring_mesh.outer_radius = 1.0
-		_ring_mesh.rings = 32
-		_ring_mesh.ring_segments = 4
+		_ring_mesh = _shock_mesh()
 	var mi := MeshInstance3D.new()
 	mi.mesh = _ring_mesh
-	mi.material_override = Gfx.material(color, true)
+	mi.material_override = ItemKit.light_mat(color, 1.3)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 	mi.global_position = pos
 	var tw := mi.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(mi, "scale", Vector3(radius, 0.3, radius), 0.25).from(Vector3(0.3, 0.3, 0.3))
+	tw.tween_property(mi, "scale", Vector3(radius, 1.0, radius), 0.25).from(Vector3(0.3, 1.0, 0.3)).set_ease(Tween.EASE_OUT)
 	tw.tween_property(mi, "transparency", 1.0, 0.3).set_delay(0.05)
 	tw.chain().tween_callback(mi.queue_free)
 	burst(parent, pos + Vector3(0, 0.3, 0), color, 14, 6.0, 0.1)
+
+## A thin bright front with a soft wake behind it, and a low upright lip so it shows from the side
+static func _shock_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rows := [[0.62, 0.0, 0.0], [0.93, 0.0, 0.38], [0.965, 0.03, 1.0], [1.0, 0.0, 0.9], [1.0, 0.28, 0.0]]   # radius, height, strength
+	for i in 40:
+		var a := i * TAU / 40.0
+		var b := (i + 1) * TAU / 40.0
+		for r in rows.size() - 1:
+			for c: Array in [[a, r], [a, r + 1], [b, r + 1], [a, r], [b, r + 1], [b, r]]:
+				var row: Array = rows[c[1]]
+				st.set_color(Color(1, 1, 1, row[2]))
+				st.add_vertex(Vector3(cos(c[0]) * row[0], row[1], sin(c[0]) * row[0]))
+	return st.commit()
+
+## A four-sided spindle 1 long, thick in the middle (bolts of light)
+static var _bolt: ArrayMesh
+static func _bolt_mesh() -> ArrayMesh:
+	if _bolt == null:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var mid := [Vector3(0.055, 0, 0.1), Vector3(0, 0.055, 0.1), Vector3(-0.055, 0, 0.1), Vector3(0, -0.055, 0.1)]
+		for k in 4:
+			for v: Vector3 in [Vector3(0, 0, 0.5), mid[k], mid[(k + 1) % 4], Vector3(0, 0, -0.5), mid[(k + 1) % 4], mid[k]]:
+				st.add_vertex(v)
+		_bolt = st.commit()
+	return _bolt
+
+static func _charge_mat(color: Color) -> ShaderMaterial:
+	var key := "charge|" + color.to_html()
+	if not Gfx._mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/charge.gdshader")
+		m.set_shader_parameter("color", color)
+		Gfx._mats[key] = m
+	return Gfx._mats[key]

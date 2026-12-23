@@ -6,21 +6,15 @@ Godot 4 project (made with 4.8). Open it in the Godot editor and press F5.
 This is the dungeon reskin of North Pole Panic 3D. Gameplay is unchanged: same rounds,
 stats, upgrades, map layout rules and collision sizes. Only the look and the names changed.
 
-## Look prototypes
-Three maps are built in. The testing panel (F1) switches between them.
-To pick the one the game starts in, change DEFAULT at the top of dungeon_theme.gd (0, 1 or 2).
+## The map
+One map, the Fungal Caverns: river cobbles and moss, giant mushrooms, crystals. A delver with a
+headlamp vs shroomkin, cave crawlers, boss "The Spore Matriarch". Shots are crystal shards.
+(2026-12-22: the Torchlit Crypt and the Molten Forge were taken out.)
 
-0. Torchlit Crypt: grey flagstones, braziers, ghost-green altar. Knight vs skeletons,
-   bone hounds, boss "The Bone Tyrant". Shots are golden bolts.
-1. Fungal Caverns: cave rock with glowing moss, giant mushrooms, crystals. Delver with a
-   headlamp vs shroomkin, cave crawlers, boss "The Spore Matriarch". Shots are crystal shards.
-2. Molten Forge: obsidian slabs with lava cracks, embers, lava falls. Battlemage vs imps,
-   cinder hounds, boss "The Ashen Warlord". Shots are fireballs.
+Every color, name and enemy word lives in dungeon_theme.gd, so the look can be tuned there.
 
-Every color, name and enemy word lives in dungeon_theme.gd, so a look can be tuned there.
-
-Controls: WASD move, arrow keys or mouse move the camera, Space jump (double jump),
-Shift/Ctrl/C slide, M toggles music, F toggles heavy effects,
+Controls: WASD move, arrow keys or mouse move the camera, Space jump (double jump), hold Tab for the team board,
+Shift and Ctrl (or C) the hero's two moves, M toggles music, F toggles heavy effects,
 E uses the altar or the sealed room's door, Esc frees the mouse, click recaptures it. Shots fire automatically.
 
 ## Spending coins
@@ -47,7 +41,7 @@ Every 10th round is a boss (drops a relic: pick 1 of 3 mega upgrades).
 Round numbers and boss health are tuned by the constants at the top of main.gd.
 
 Files:
-- dungeon_theme.gd  the three looks: colors, names, words used in the UI
+- dungeon_theme.gd  the look: colors, names, words used in the UI
 - main.gd           arena, HUD, round system, upgrade menus and upgrade lists
 - player.gd         movement, camera, auto-fire, stats, player model per look
 - enemy.gd          grunt, hound and boss behavior, drops and models per look
@@ -142,7 +136,7 @@ Ultimate Monsters, Animated Animals and Stylized Nature MegaKit. License notes a
 - No hitting through walls: shots stop on anything solid (projectile.gd raycast, layer 1). Auto-aim and melee ignore enemies you can't see (player._can_see). Shots still pass between the sanctum gate bars. Spitters only stop to shoot when they can see you.
 - Collision added to the cavern wall bulges, the big boulders at the walls and the crystal clusters there.
 - Enemy pathing: when blocked they slide along the obstacle, and if they barely moved for 0.6 s they switch sides and detour, backing off first when really wedged (enemy._check_stuck).
-- Icy pool (caverns and crypt; the forge pool is still lava): shaders/ice.gdshader. On it you get about 1/11 of the normal grip and slides last twice as long (player.ICE_ACCEL, Scenery.ice).
+- Icy pool: shaders/ice.gdshader. On it you get about 1/11 of the normal grip and slides last twice as long (player.ICE_ACCEL, Scenery.ice).
 - Title screen: slow orbiting camera around your hero, menu on the left over a dark gradient, letterbox bars, drifting spores, breathing logo glow, fade-in.
 - Music: 5 CC0 tracks from OpenGameArt in music/ (credits in music/CREDITS.txt). Title track, a 3-track playlist during runs, a boss track. Crossfades between them (sfx.gd set_mood).
 - (Replaced 2026-12-17 by the upper ring, see below.) Upper level (ledge.gd): a raised shelf in the north-east, 3.6 m high (too high to double jump), with a ramp. Pay 40 coins with E at the foot of the ramp, or it opens free at 150 kills. Standing on top gives +20% damage. Enemies go round to the ramp to reach you; flyers just fly up.
@@ -151,7 +145,7 @@ Ultimate Monsters, Animated Animals and Stylized Nature MegaKit. License notes a
 ## Roadmap batch (2026-12-17)
 - Bigger crowds (merged from prototypes/crowd): enemies no longer collide with each other in the physics engine; a shared grid pushes them apart instead (enemy._separation). Alive cap 30 -> 80 (main.CROWD_CAP), growing 2 per round. 300 enemies went from about 46 ms to 13 ms a frame in the prototype test.
 - Screen scaling: stretch mode canvas_items / expand is now set in project.godot too (it was only set at runtime before). The UI is laid out for 1280x720 and scales up with the window (2x at 1440p, 3x at 4K). Settings > Interface size (80% to 150%) on top of that.
-- Controller: left stick or d-pad move, right stick camera, A jump, B or RB slide, X interact, Y or RT ability, Start pause, B back in menus, Back or Start restart after death. Menus and upgrade cards work with d-pad/stick and A. Controls screen lists both layouts.
+- Controller: left stick or d-pad move, right stick camera, A jump, B and RB the hero's two moves, X interact, Y or RT ability, Start pause, B back in menus, Back or Start restart after death. Menus and upgrade cards work with d-pad/stick and A. Controls screen lists both layouts.
 
 ## Polish batch 1 (2026-12-19)
 - Hero silhouette: when scenery (mushrooms, trees, ferns: decor with no collision, so the camera
@@ -256,15 +250,15 @@ button too. It never shows unless you open it. Solo, the game pauses while it's 
   the next round's kind (normal, hounds, swarm, boss, boss2), spawn any enemy or boss (grunt, spitter,
   bloater, bug, hound, boss, boss2) N at a time.
 - Hero: set level (random picks, or every pick opens for you), +100 coins, +100 spores, full heal, god mode.
-- World: day or night, add a test bot, switch map (crypt / caverns / forge; rebuilds the map, keeps the run).
-- Test run setup: start round, level, map, time, first round's kind, coins, bots, god mode. Used at every
+- World: day or night, add a test bot.
+- Test run setup: start round, level, time, first round's kind, coins, bots, god mode. Used at every
   run start (R restarts too) until "Clear setup".
 
 Launch arguments (after Godot's own and a `--`) fill in the setup and skip the title screen:
-`Godot --path . -- --round=20 --level=10 --map=caverns --god --night`
+`Godot --path . -- --round=20 --level=10 --god --night`
 Also `--day`, `--coins=N`, `--spores=N` (once), `--next=boss|boss2|hounds|swarm|normal` (first round),
 `--dev` (open the panel), `--title` (show the title anyway), and the existing `--bots=N`.
-Online co-op: host only (joined players get a "host only" note). Switching map, adding bots and
+Online co-op: host only (joined players get a "host only" note). Adding bots and
 restarting into a test run are offline only, since they'd put joined players out of step.
 
 Update 2026-12-20 (later):
@@ -299,7 +293,51 @@ Update 2026-12-20 (later):
 - Bosses and brutes have their own, roomier copy of the path grid (nav_grid.gd).
 - Extra features (prototypes.gd, all on, co-op too; the slow motion and the boss camera are solo only): Rot Hearts, Cursed shrine, Evolutions, boss entrance, last-kill slow motion, Deep glow lighting. F1 panel > Extra features, or -- --proto=heart,look1 for just those (--proto=none for none).
 - Arrows pierce 1 enemy and knives 2 from the start; Bloom and Starfall grow with half your damage; ability cooldown cuts stop at 60%.
-- Grunts and hounds leap up to a hero standing on a rock (enemy.gd _leap_*); 60% of spawns come in ahead of a running hero (main.SPAWN_AHEAD).
+- 60% of spawns come in ahead of a running hero (main.SPAWN_AHEAD).
 - Quitting a run asks first and pays its spores and coins (main.quit_payout). Co-op: rejoin with the same name and hero to get your level, upgrades and coins back (net_world.gd _kept).
 - New settings: master volume, screen shake, controller look speed, invert look.
 - Co-op 0.2.2: joined players see spitters wind up, get enemy shots reliably and see Emily's stars curve; the second boss keeps at most 8 spitters up.
+
+## Rounds (2026-12-22)
+- rounds_extra.gd (main.rounds): swarms (a horn, a banner that says from where, then 20 to 90 small ones; every 4th round is a swarm round), the rules of the omens, warning circles (`zone`) and floor rings you jump over (`wave`) that any attack can use, enemies running down whoever revives a teammate.
+- The map never changes during a run: you stay on the one you started on.
+- mini_moves.gd: 8 mini bosses (5 new: Bramble King, Bilemother, Deep Maw, Pale Prophet, Dusk Moth), and what bosses do with more heroes: a volley at each hero, more helpers, extra patterns, anger when the fight drags. Health per team size: main.gd BOSS_TEAM_HP / MINI_TEAM_HP.
+- Omens stack (main.gd OMENS, STACK_FROM) and are listed under the minimap; the Cursed shrine puts curses in the same list. Rot Hearts fight back and grow back when nobody holds the circle.
+- Whatever comes on top of the round's count (swarm packs, helpers, heart guards, the risen, extra mini bosses) has `pays = false`: no loot, no experience. The ones a swarm round counts pay like any others (main.gd _set_loot).
+- Enemies in snapshots are 17 bytes each, in parts that fit a packet (net_world.gd _pack_enemies); in crowds of 60+ the far ones think every 2nd or 3rd tick (enemy.gd _glide).
+
+## Team board, merchant and heights (2026-12-22)
+- Hold Tab (controller: Back) for the team board (tab_board.gd): everyone's hero, level, kills, coins, main numbers and every upgrade taken. Give a teammate 10, 50 or all your coins: click, or R picks who and 1 / 2 / 3 gives (controller: RB, then A / X / Y). The host checks every gift (main.give_for).
+- The merchant comes only after boss and mini boss rounds (every 5th) and sells no healing: 4 of the 10 wares in wares.gd per visit, the same four for everyone, each with a limit per run. The hired sporeling is hireling.gd.
+- Shops, doors, gates, circles, chests and relics ask that you stand on their level (main.same_level, pickup.gd _reaches), so the tunnels underneath no longer set them off.
+- The Gloweye spores are gone; nights are a little brighter instead (prototypes.gd NIGHT_AMB, NIGHT_KEY).
+
+## Heroes: Shift and Ctrl moves, Emily's wand (2026-12-22)
+- Shift (B) and Ctrl or C (RB) are two different moves per hero (they replaced the slide and the air dash): names, texts and cooldowns in heroes.gd ROSTER, the rest in hero_moves.gd, list in HEROES.md. Real cooldowns (5-8 s and 9-12 s, Fleet foot at most -35%), no stamina; Q, Shift and Ctrl have the same kind of HUD slot (ability_slot.gd: icon, countdown, flash when ready, shake when pressed too early). The hero's own screen moves it; damage, shoves and "can't be hurt" run on the host.
+- Emily's arm points her wand at the target (arm_aim.gd) and her bolts, Starfall and Moon ward leave from its tip, on every screen. The first bolt waits about a tenth of a second for the arm.
+
+## Map models: altar tower and sealed room (2026-12-22)
+`map_kit.gd` puts Blender models (`models/altar`) over the shapes the map code makes. The old boxes and cylinders are still built first: they set the collision and use the shared random numbers, so co-op maps stay the same. A missing model leaves the old shape. To change a model edit `tools/blender/b_altar.py` and run `blender -b -P tools/blender/b_altar.py`, then import. Keep LODs off in the `.import` file (merging would shave the bevels off).
+- `tools/blender/b_tunnel.py` makes `models/tunnel/Tunnel.glb` (2026-12-22): pit props, rubble, stalactites and roots in the tunnels, and the shrine, columns, candle niches and jars in the sealed room. No collision, placed by a hash of the cell, never the map dice.
+
+## Enemies (2026-12-22)
+- Every ground enemy, bosses too, climbs to a hero standing on something (climb.gd): up the wall, over the lip, or a leap when there is nothing to climb, and slides down after you. They also go over things when the way round is much longer. Never into the sanctum room.
+- Ranged kinds (enemy_ranged.gd; first round, share and most at once: main.gd RANGED): thorn marksman, spore mortar, spore dervish, spit moth. Shamans throw a slow homing curse and put a rot circle under you.
+- Modifiers show as a glow on the body (enemy.gd AFFIXES, shaders/mod_glow.gdshader) and any enemy can carry one from round 4 (main.gd MOD_*): fast, shielded, volatile, regenerating, vampiric, splitting, frost. Elites start at round 9 and always have one.
+
+## Fungal Caverns models (2026-12-22)
+- Models: tools/blender/cavern_kit.py -> models/caverns/*.glb, picked by name in cavern_kit.gd ("_a", "_b" variants
+  by where they stand, never by the map's dice). Vertex colours, no textures; UV = glow and tint (shaders/fungus.gdshader).
+- Ground and rock: tools/blender/cavern_ground.py, then to_webp.gd -> textures/caverns. shaders/cavern_floor.gdshader lays
+  cobbles, soil and old paving; sediment.gdshader uses the broken rock on the walls.
+- Four areas (cavern_regions.gd and cavern_regions.gdshaderinc, keep both alike): Old Ruins, Ember Grove, Crystal Garden,
+  Glow Marsh, each with its colours and a landmark high on its wall. Looks only.
+- Tinted fungi and crystals share one material once merged (Gfx.pack_info: the tint sits in UV2).
+- Missing files fall back to the old shapes.
+
+## Look of the small things (2026-12-22)
+Drops, shots, orbiting blades and orbs, the Rot Heart, the cursed shrine, the ranged enemies' gear and the spore dervish are Blender models: `tools/blender/c_items.py` makes `models/items/Items.glb`, `item_kit.gd` puts them in (one material, `shaders/item.gdshader`; a missing model falls back to the old shapes). Whatever can hurt you has a hot red-orange rim: enemy shots and every warning circle (`shaders/zone.gdshader`). A dashed ring in its own colour is a place to stand in. F also halves sparks and drops the drips behind enemy shots.
+
+## Balance (2026-12-22)
+
+Damage and attack speed upgrades add up instead of multiplying (`player.gd` `add_damage`, `add_rate`), with limits on attack speed, crit, damage reduction, speed and healing from fighting (`RATE_MAX`, `CRIT_MAX`, `TAKEN_MIN`, `SPEED_MAX`, `LEECH_RATE`). Enemy numbers for 1 to 4 heroes are the `TEAM_*`, `BOSS_TEAM_HP` and `MINI_TEAM_HP` tables in `main.gd`; difficulty is one smooth climb per round (`_difficulty`). Loot and experience are paid per round and hero, not per enemy (`_set_loot`). Numbers pass of 2026-12-23: bosses and enemies hit softer, bosses take about 1 to 1.5 minutes, every hero gets 20% health back when a round is cleared (`REST_HEAL`), and Shift and Ctrl also come back slowly under Hollow lungs. The test harness is in `tools/balance`: `many.sh` plays whole runs with bots, `upg.sh` measures every upgrade; both take the project folder as their first argument. Set GODOT and ROTBORN_TMP first. GOON=1 goes on after a wipe (to see late rounds), CURSE=0.5 takes half the cursed shrines, HURT=1 with godot -d lists what hurt the heroes, and a file `balance/stop` in ROTBORN_TMP ends all runs.

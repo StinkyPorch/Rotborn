@@ -14,8 +14,10 @@ extends Node3D
 ##
 ## Placed with the map's dice (joined players get the same layout), after the landmarks, hills
 ## and mountains and before the pillars and props, which keep off the holes (scenery.gd).
-## Loaded by path from scenery.gd and enemy.gd (no class_name, like lava_river.gd).
+## Loaded by path from scenery.gd and enemy.gd (no class_name).
 
+const CavernKit := preload("res://cavern_kit.gd")   # Blender-made models (2026-12-22)
+const Kit := preload("res://map_kit.gd")   # pit props, rubble, stalactites, roots (2026-12-22)
 const C := 4.0              # grid cell size = corridor width (m)
 const DEPTH := 6.0          # tunnel floor height is -DEPTH (2026-12-21: was 5; a 5 m ceiling now, was 4)
 const CEIL := -1.0          # tunnel ceiling: the underside of the ground slab
@@ -24,6 +26,7 @@ const EXITS := 3            # branches from the junction (fewer if they don't fi
 const OUT := 11             # how far out (cells from the middle) the holes sit: about 46 m
 const RAIL_H := 0.8         # low rock rail round the sides and back of each hole
 const MAX_LIGHTS := 8
+const FILL_LIGHTS := 10    # more lights where a stretch would be black (2026-12-22)
 const SHROOM_EVERY := 2     # mushroom clusters in every 2nd cell along each wall
 const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 
@@ -327,6 +330,10 @@ func _build_geometry() -> void:
 			var lump := Gfx.part(Gfx.box(Vector3(randf_range(0.8, 1.6), randf_range(0.4, 0.9), randf_range(0.8, 1.6))), wall,
 				ctr + Vector3(randf_range(-1.0, 1.0), CEIL - 0.4, randf_range(-1.0, 1.0)))
 			lump.rotation = Vector3(randf_range(-0.3, 0.3), randf() * TAU, randf_range(-0.3, 0.3))
+			var rock := CavernKit.mesh("Lump", lump.position)
+			if rock != null:
+				lump.scale = (lump.mesh as BoxMesh).size * 0.75
+				lump.mesh = rock
 			body.add_child(lump)
 		# walls on every side that doesn't lead on
 		for dv: Vector2i in DIRS:
@@ -354,6 +361,8 @@ func _build_geometry() -> void:
 		_build_ramp(body, r, wall, floor_mat)
 	_build_ribs(body)
 	_build_mine_cart(body)
+	_furnish(body)
+	_fill_lights(body)
 	sc._flush_vines(self)   # the roots hanging from the ceilings (scenery.gd draws them in bulk)
 
 ## A ramp: one tilted slab from the corridor floor up to the ground, rock walls down both
@@ -385,14 +394,14 @@ func _build_ramp(body: StaticBody3D, r: Dictionary, wall: Color, floor_mat: Mate
 		var wc := mid + side * s * (C * 0.5 + 0.3) + Vector3(0, (-DEPTH + RAIL_H) * 0.5, 0)
 		var size := Vector3(length + 0.6, DEPTH + RAIL_H + 0.4, 0.6) if n.x != 0 else Vector3(0.6, DEPTH + RAIL_H + 0.4, length + 0.6)
 		_solid(body, wc, size)
-		body.add_child(Gfx.part(Gfx.box(size), STONE, wc))   # (2026-12-21: dressed masonry, not rough rock)
+		body.add_child(Gfx.part(CavernKit.block(size), STONE, wc))   # (2026-12-21: dressed masonry, not rough rock)
 		var capsz := Vector3(length + 0.8, 0.25, 0.9) if n.x != 0 else Vector3(0.9, 0.25, length + 0.8)
-		body.add_child(Gfx.part(Gfx.box(capsz), STONE, mid + side * s * (C * 0.5 + 0.3) + Vector3(0, RAIL_H + 0.12, 0)))   # capstones
+		body.add_child(Gfx.part(CavernKit.block(capsz), STONE, mid + side * s * (C * 0.5 + 0.3) + Vector3(0, RAIL_H + 0.12, 0)))   # capstones
 	# rail across the back of the hole (the corridor runs on underneath it)
 	var back := mid - dn * (length * 0.5 + 0.3) + Vector3(0, RAIL_H * 0.5, 0)
 	var bsize := Vector3(0.6, RAIL_H, C + 1.8) if n.x != 0 else Vector3(C + 1.8, RAIL_H, 0.6)
 	_solid(body, back, bsize)
-	body.add_child(Gfx.part(Gfx.box(bsize), STONE, back))
+	body.add_child(Gfx.part(CavernKit.block(bsize), STONE, back))
 	# the way in (2026-12-21, was two big glowing mushrooms): an arched stone gateway over the
 	# top of the ramp, a lantern hanging in it, a glowing rune on the keystone, sconces down the walls
 	var col := _col()
@@ -402,6 +411,11 @@ func _build_ramp(body: StaticBody3D, r: Dictionary, wall: Color, floor_mat: Mate
 		var f := 0.3 + k * 0.4
 		var sp := mid + dn * (length * (f - 0.5)) + side * (C * 0.5 - 0.05) * (1.0 if k == 0 else -1.0)
 		sp.y = -DEPTH * (1.0 - f) + 2.0
+		var inward := side * (-1.0 if k == 0 else 1.0)
+		var lamp := CavernKit.node("WallLamp", CavernKit.fungus(Color(1.0, 0.62, 0.28), true), sp, Vector3.ONE * 1.3, atan2(inward.x, inward.z))
+		if lamp != null:
+			body.add_child(lamp)
+			continue
 		body.add_child(Gfx.part(Gfx.box(Vector3(0.25, 0.35, 0.25)), Color(0.2, 0.17, 0.14), sp))
 		body.add_child(Gfx.part(Gfx.sphere(0.13), Color(1.0, 0.7, 0.35), sp + Vector3(0, 0.28, 0), true))
 	if _lights < MAX_LIGHTS:
@@ -492,7 +506,8 @@ func _build_ribs(body: Node3D) -> void:
 			if not (_straight(c, dv) and _straight(nb, dv)):
 				continue
 			k += 1
-			if k % 2 == 1:
+			if k % 2 == 1:   # pit props between the ribs
+				Kit.add(body, "tunnel/timber_" + "ab"[k / 2 % 2], _center(c, -DEPTH) + Vector3(dv.x, 0, dv.y) * C * 0.5, atan2(dv.x, dv.y))
 				continue
 			var glow := k % 6 == 0
 			var col: Color = _col() if glow else root
@@ -529,15 +544,15 @@ func _gateway(body: StaticBody3D, edge: Vector3, dn: Vector3, side: Vector3, col
 		var pc := edge + side * s * half + Vector3(0, GATE_H * 0.5, 0) - dn * 0.3
 		var psz := Vector3(1.0, GATE_H, 1.0)
 		_solid(body, pc, psz)
-		body.add_child(Gfx.part(Gfx.box(psz), STONE, pc))
-		body.add_child(Gfx.part(Gfx.box(Vector3(1.3, 0.3, 1.3)), STONE, pc + Vector3(0, GATE_H * 0.5 + 0.1, 0)))
-		body.add_child(Gfx.part(Gfx.box(Vector3(1.3, 0.4, 1.3)), STONE, edge + side * s * half + Vector3(0, 0.2, 0) - dn * 0.3))
+		body.add_child(Gfx.part(CavernKit.block(psz), STONE, pc))
+		body.add_child(Gfx.part(CavernKit.block(Vector3(1.3, 0.3, 1.3)), STONE, pc + Vector3(0, GATE_H * 0.5 + 0.1, 0)))
+		body.add_child(Gfx.part(CavernKit.block(Vector3(1.3, 0.4, 1.3)), STONE, edge + side * s * half + Vector3(0, 0.2, 0) - dn * 0.3))
 	var n := 9
 	var yaw := atan2(side.x, side.z)
 	for i in n:
 		var a := PI * (i + 0.5) / n
 		var p := edge - dn * 0.3 + side * cos(a) * half + Vector3(0, GATE_H + 0.15 + sin(a) * half * 0.8, 0)
-		var w := Gfx.part(Gfx.box(Vector3(0.75 if i != n / 2 else 1.0, 0.55, 1.0)), STONE, p)
+		var w := Gfx.part(CavernKit.block(Vector3(0.75 if i != n / 2 else 1.0, 0.55, 1.0)), STONE, p)
 		w.rotation = Vector3(0, yaw - PI * 0.5, 0)
 		w.rotate_object_local(Vector3(0, 0, 1), a - PI * 0.5)
 		body.add_child(w)
@@ -546,9 +561,13 @@ func _gateway(body: StaticBody3D, edge: Vector3, dn: Vector3, side: Vector3, col
 	rune.rotation.y = yaw - PI * 0.5
 	body.add_child(rune)
 	var hang := key - Vector3(0, 0.6, 0) - dn * 0.3
-	body.add_child(Gfx.part(Gfx.cyl(0.02, 0.9), Color(0.2, 0.18, 0.16), hang + Vector3(0, 0.1, 0)))
-	body.add_child(Gfx.part(Gfx.box(Vector3(0.35, 0.45, 0.35)), Color(0.22, 0.18, 0.12), hang - Vector3(0, 0.5, 0)))
-	body.add_child(Gfx.part(Gfx.sphere(0.15), Color(1.0, 0.72, 0.35), hang - Vector3(0, 0.5, 0), true))
+	var lantern := CavernKit.node("Lantern", CavernKit.fungus(Color(1.0, 0.62, 0.28), true), hang + Vector3(0, 0.2, 0))
+	if lantern != null:
+		body.add_child(lantern)
+	else:
+		body.add_child(Gfx.part(Gfx.cyl(0.02, 0.9), Color(0.2, 0.18, 0.16), hang + Vector3(0, 0.1, 0)))
+		body.add_child(Gfx.part(Gfx.box(Vector3(0.35, 0.45, 0.35)), Color(0.22, 0.18, 0.12), hang - Vector3(0, 0.5, 0)))
+		body.add_child(Gfx.part(Gfx.sphere(0.15), Color(1.0, 0.72, 0.35), hang - Vector3(0, 0.5, 0), true))
 	if _lights < MAX_LIGHTS + 3:
 		_lights += 1
 		var l: OmniLight3D = sc._omni(body, hang - Vector3(0, 0.7, 0), Color(1.0, 0.72, 0.4), 1.6, 8.0)
@@ -572,12 +591,18 @@ func _dress(body: StaticBody3D, c: Vector2i, ctr: Vector3) -> void:
 			continue
 		var ax := Vector3(dv.x, 0, dv.y)
 		var across := Vector3(dv.y, 0, dv.x)
-		for sx: float in [-0.45, 0.45]:
+		var track := CavernKit.node("Track", CavernKit.fungus(), ctr + Vector3(0, fy, 0), Vector3.ONE, atan2(ax.x, ax.z))
+		if track != null:
+			body.add_child(track)
+		for sx: float in ([] if track != null else [-0.45, 0.45]):
 			body.add_child(Gfx.part(Gfx.box(Vector3(0.07, 0.08, C) if dv.y != 0 else Vector3(C, 0.08, 0.07)), Color(0.32, 0.26, 0.22), ctr + across * sx + Vector3(0, fy + 0.2, 0)))
 		for k in 5:
 			var sl := Gfx.part(Gfx.box(Vector3(1.3, 0.1, 0.22) if dv.y != 0 else Vector3(0.22, 0.1, 1.3)), Color(0.3, 0.2, 0.12), ctr + ax * (-C * 0.5 + 0.4 + k * 0.8) + Vector3(0, fy + 0.08, 0))
 			sl.rotation.y = randf_range(-0.06, 0.06)
-			body.add_child(sl)
+			if track != null:   # (the dice are still rolled)
+				sl.free()
+			else:
+				body.add_child(sl)
 		if randf() < 0.3:
 			_cart_spot = [ctr, ax]
 		break
@@ -593,15 +618,62 @@ func _dress(body: StaticBody3D, c: Vector2i, ctr: Vector3) -> void:
 		for k in randi_range(3, 6):
 			var b := Gfx.part(Gfx.cyl(0.04, randf_range(0.3, 0.6)), Color(0.85, 0.82, 0.72), corner + Vector3(randf_range(-0.4, 0.4), 0.05, randf_range(-0.4, 0.4)))
 			b.rotation = Vector3(PI * 0.5, randf() * TAU, 0)
+			var bone := CavernKit.node("Bone", CavernKit.fungus(), b.position, Vector3(0.7, 0.7, (b.mesh as CylinderMesh).height), b.rotation.y)
+			if bone != null:
+				b.free()
+				b = bone
 			body.add_child(b)
-		body.add_child(Gfx.part(Gfx.sphere(0.15), Color(0.88, 0.85, 0.76), corner + Vector3(0, 0.13, 0)))
+		var skull := CavernKit.node("Skull", CavernKit.fungus(), corner, Vector3.ONE * 1.15, corner.x + corner.z)
+		body.add_child(skull if skull != null else Gfx.part(Gfx.sphere(0.15), Color(0.88, 0.85, 0.76), corner + Vector3(0, 0.13, 0)))
 	elif r < 0.46 and c != junction:   # a giant mushroom up to the roof
 		var col := _col()
 		var h := DEPTH + CEIL - 0.6
+		var giant := CavernFlora.placed_fit("Mushroom_RedCap", h + 0.2, 2.0, corner, corner.x) if CavernKit.has("Giant_RedCap_m") else null
+		if giant != null:
+			CavernFlora.glow_model(giant, col)
+			body.add_child(giant)
+			return
 		body.add_child(Gfx.part(Gfx.cyl(0.14, h), Color(0.82, 0.78, 0.68), corner + Vector3(0, h * 0.5, 0)))
 		var cap := Gfx.part(Gfx.sphere(0.8), col, corner + Vector3(0, h, 0), true)
 		cap.scale = Vector3(1.0, 0.35, 1.0)
 		body.add_child(cap)
+
+## Rubble at the foot of the walls, stalactites and roots on the ceiling (2026-12-22). Picked by a
+## hash of the cell, never the map's dice, and without collision: it all hugs the rock
+func _furnish(body: Node3D) -> void:
+	for c: Vector2i in cells:
+		if cells[c]["ramp"] >= 0:
+			continue
+		var ctr := _center(c, 0.0)
+		var h := absi(hash(c))
+		for i in DIRS.size():
+			var dv: Vector2i = DIRS[i]
+			var r := (h >> (i * 3)) % 7
+			if r > 3 or (cells.has(c + dv) and _joins(c, dv) and _joins(c + dv, -dv)):
+				continue
+			var out := Vector3(dv.x, 0, dv.y)
+			Kit.add(body, "tunnel/rubble_" + "abca"[r], ctr + out * (C * 0.5 - 0.12) + Vector3(0, -DEPTH, 0), atan2(-out.x, -out.z), Vector3(1.0, 0.85 + r * 0.12, 1.0))
+		var spot := ctr + Vector3((h >> 13) % 5 - 2, 0, (h >> 16) % 5 - 2) * 0.35 + Vector3(0, CEIL - 0.28, 0)
+		var pick := (h >> 19) % 6
+		if pick < 4:
+			Kit.add(body, "tunnel/" + ["drips_a", "drips_b", "roots_a", "roots_b"][pick], spot, (h >> 5) % 628 * 0.01)
+
+## Soft lights in the stretches no other light reaches, coloured by place (no dice)
+func _fill_lights(body: Node3D) -> void:
+	var lit: Array = []
+	for l in body.find_children("*", "OmniLight3D", true, false):
+		lit.append(l.position)
+	var n := 0
+	for c: Vector2i in cells:
+		if n >= FILL_LIGHTS:
+			break
+		var p := _center(c, -DEPTH + 2.6)
+		if cells[c]["ramp"] >= 0 or lit.any(func(q: Vector3): return q.distance_to(p) < C * 2.4):
+			continue
+		n += 1
+		lit.append(p)
+		var l: OmniLight3D = sc._omni(body, p, (_cols[absi(hash(c)) % _cols.size()] as Color).lerp(Color(1.0, 0.8, 0.55), 0.45), 1.3, 9.0)
+		l.shadow_enabled = false
 
 ## One abandoned mine cart, tipped a little, spilling crystals, on a stretch of rails
 func _build_mine_cart(body: StaticBody3D) -> void:
@@ -614,16 +686,20 @@ func _build_mine_cart(body: StaticBody3D) -> void:
 	cart.rotation = Vector3(0, atan2(ax.x, ax.z), 0.08)
 	body.add_child(cart)
 	var iron := Color(0.28, 0.25, 0.23)
-	cart.add_child(Gfx.part(Gfx.box(Vector3(1.1, 0.12, 1.5)), iron, Vector3(0, 0.3, 0)))
-	for sx: float in [-0.55, 0.55]:
-		cart.add_child(Gfx.part(Gfx.box(Vector3(0.08, 0.6, 1.5)), iron.lightened(0.1), Vector3(sx, 0.6, 0)))
-	for sz: float in [-0.75, 0.75]:
-		cart.add_child(Gfx.part(Gfx.box(Vector3(1.1, 0.6, 0.08)), iron.lightened(0.1), Vector3(0, 0.6, sz)))
-	for sx: float in [-0.45, 0.45]:
-		for sz: float in [-0.5, 0.5]:
-			var w := Gfx.part(Gfx.cyl(0.18, 0.08), iron.darkened(0.3), Vector3(sx, 0.18, sz))
-			w.rotation.z = PI * 0.5
-			cart.add_child(w)
+	var model := CavernKit.node("MineCart", CavernKit.fungus(), Vector3.ZERO, Vector3(0.95, 0.95, 0.95))
+	if model != null:
+		cart.add_child(model)
+	else:
+		cart.add_child(Gfx.part(Gfx.box(Vector3(1.1, 0.12, 1.5)), iron, Vector3(0, 0.3, 0)))
+		for sx: float in [-0.55, 0.55]:
+			cart.add_child(Gfx.part(Gfx.box(Vector3(0.08, 0.6, 1.5)), iron.lightened(0.1), Vector3(sx, 0.6, 0)))
+		for sz: float in [-0.75, 0.75]:
+			cart.add_child(Gfx.part(Gfx.box(Vector3(1.1, 0.6, 0.08)), iron.lightened(0.1), Vector3(0, 0.6, sz)))
+		for sx: float in [-0.45, 0.45]:
+			for sz: float in [-0.5, 0.5]:
+				var w := Gfx.part(Gfx.cyl(0.18, 0.08), iron.darkened(0.3), Vector3(sx, 0.18, sz))
+				w.rotation.z = PI * 0.5
+				cart.add_child(w)
 	CavernFlora.crystal_cluster(cart, Vector3(0, 0.5, 0), _col(), 5, 0.7, 0.35)
 	var only_heroes := StaticBody3D.new()   # (bloaters, elites and bosses didn't fit past it and got stuck: they walk through)
 	only_heroes.collision_layer = Ledge.RIM_LAYER
@@ -648,16 +724,25 @@ func _shroom(body: Node3D, pos: Vector3, h: float, col: Color) -> void:
 	stem.top_radius = h * 0.07
 	stem.bottom_radius = h * 0.1
 	stem.height = h
+	stem.radial_segments = 8   # (2026-12-22: 64 by default: these were most of the triangles on the map)
+	stem.rings = 1
 	var s := MeshInstance3D.new()
 	s.mesh = stem
 	s.material_override = _stem_mat
 	s.position = pos + Vector3(0, h * 0.5, 0)
 	s.rotation = Vector3(randf_range(-0.15, 0.15), 0, randf_range(-0.15, 0.15))
+	var km := CavernKit.node("GlowCap", CavernKit.fungus(col, true), pos, Vector3(h * 0.44, h * 1.15, h * 0.44), pos.x * 9.0)
+	if km != null:
+		s.free()
+		body.add_child(km)
+		return
 	body.add_child(s)
 	var cap := SphereMesh.new()
 	cap.radius = h * 0.42
 	cap.height = h * 0.36
 	cap.is_hemisphere = true
+	cap.radial_segments = 16
+	cap.rings = 6
 	var c := MeshInstance3D.new()
 	c.mesh = cap
 	c.material_override = Gfx.material(col, true)
@@ -666,10 +751,16 @@ func _shroom(body: Node3D, pos: Vector3, h: float, col: Color) -> void:
 
 ## A glowing spore sac hanging from the ceiling
 func _sac(body: Node3D, pos: Vector3, col: Color) -> void:
+	var km := CavernKit.node("Sac", CavernKit.fungus(col, true), pos + Vector3(0, 0.25, 0), Vector3.ONE * 1.1, pos.x * 7.0)
+	if km != null:
+		body.add_child(km)
+		return
 	var cord := CylinderMesh.new()
 	cord.top_radius = 0.02
 	cord.bottom_radius = 0.02
 	cord.height = 0.5
+	cord.radial_segments = 5
+	cord.rings = 1
 	var cm := MeshInstance3D.new()
 	cm.mesh = cord
 	cm.material_override = _stem_mat
@@ -678,6 +769,8 @@ func _sac(body: Node3D, pos: Vector3, col: Color) -> void:
 	var ball := SphereMesh.new()
 	ball.radius = 0.16
 	ball.height = 0.36
+	ball.radial_segments = 12
+	ball.rings = 6
 	var b := MeshInstance3D.new()
 	b.mesh = ball
 	b.material_override = Gfx.material(col.lightened(0.2), true)

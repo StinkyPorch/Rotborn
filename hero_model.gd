@@ -54,7 +54,7 @@ const WEAPONS := {
 	"knives": [{"file": "Dagger", "len": 0.42, "grip": -0.1, "hand": "r", "roll": 0.0}],
 	"cleave": [{"file": "Claymore", "len": 1.45, "grip": 0.85, "hand": "r", "roll": 0.0}],
 	"orbs": [],
-	"stars": [{"proc": "wand", "len": 0.62, "grip": 0.15, "hand": "r", "roll": 0.0}],
+	"stars": [{"proc": "wand", "len": 0.62, "grip": 0.12, "hand": "r", "roll": 0.0, "tilt": 0.7, "aims": true}],   # tilt: laid along the fingers, not straight across the fist
 	"slam": [{"file": "Hammer_Double", "len": 1.15, "grip": -1.0, "hand": "r", "roll": 0.0},
 		{"file": "Shield_Round", "len": 0.75, "grip": 0.0, "hand": "l", "roll": 0.0, "shield": true}],
 	"spin": [{"file": "Scythe", "len": 1.9, "grip": -0.6, "hand": "r", "roll": 0.0}],
@@ -67,6 +67,9 @@ const ABILITY_ANIM := {"bow": "Spell_Simple_Shoot", "knives": "Slide_Start", "cl
 	"orbs": "Spell_Simple_Shoot", "slam": "Shield_OneShot", "spin": "Spell_Simple_Shoot", "stars": "Spell_Simple_Shoot"}
 
 const UAL := {"idle": "Idle", "run": "Jog_Fwd", "jump": "Jump", "slide": "Slide", "dead": "Death01"}
+## Poses of the Shift and Ctrl moves (hero_moves.gd ANIMS): [clip, speed]
+const MOVE_POSES := {"roll": ["Roll", 2.8], "step": ["Sprint", 1.6], "charge": ["Sprint", 1.7], "mist": ["Sprint", 0.8],
+	"hook": ["Jump", 1.0], "leap": ["Jump", 1.6], "vault": ["Jump", 1.6], "float": ["Jump", 0.5]}
 const KAYKIT := {"idle": "Idle", "run": "Running_A", "jump": "Jump_Idle", "slide": "Dodge_Forward", "dead": "Death_A"}
 
 static var _scenes: Dictionary = {}
@@ -262,9 +265,18 @@ func _build_anim(lib: AnimationLibrary, map: Dictionary, existing: AnimationPlay
 	var loco := AnimationNodeTransition.new()
 	loco.xfade_time = 0.18
 	var states := ["idle", "run", "jump", "slide", "dead"]
+	if map == UAL:
+		states.append_array(MOVE_POSES.keys())
+	_states = states
 	for i in states.size():
 		loco.add_input(states[i])
 		var an := AnimationNodeAnimation.new()
+		if MOVE_POSES.has(states[i]):
+			an.animation = MOVE_POSES[states[i]][0]
+			bt.add_node(states[i] + "_clip", an, Vector2(-200, i * 120))
+			bt.add_node(states[i], AnimationNodeTimeScale.new(), Vector2(0, i * 120))
+			bt.connect_node(states[i], 0, states[i] + "_clip")
+			continue
 		an.animation = map[states[i]]
 		bt.add_node(states[i], an, Vector2(0, i * 120))
 	bt.add_node("loco", loco, Vector2(300, 200))
@@ -304,6 +316,9 @@ func _build_anim(lib: AnimationLibrary, map: Dictionary, existing: AnimationPlay
 	bt.connect_node("output", 0, "ability")
 	tree.tree_root = bt
 	tree.active = true
+	for s in states:
+		if MOVE_POSES.has(s):
+			tree.set("parameters/%s/scale" % s, MOVE_POSES[s][1])
 	set_state("idle")
 	_attach_weapons()
 
@@ -327,12 +342,70 @@ func _upper_body_paths() -> Array:
 			stack.append(c)
 	return out
 
-## locomotion: idle, run, jump, slide, dead
+## locomotion: idle, run, jump, slide, dead, and the moves' poses
+var _states: Array = []
+var _lean_tw: Tween
 func set_state(s: String) -> void:
+	if not s in _states:   # (a model without the moves' poses)
+		s = "jump" if MOVE_POSES.has(s) else ("idle" if not _states.is_empty() else s)
 	if s == _state or tree == null:
 		return
+	_lean(s)
 	_state = s
 	tree.set("parameters/loco/transition_request", s)
+
+## Scythe vault: a flip, turning about the hips. Charges lean into it. The rest: upright.
+func _lean(s: String) -> void:
+	var to := {"vault": TAU, "charge": 0.35, "mist": 0.3, "hook": 0.7, "float": 0.12}.get(s, 0.0) as float
+	if _lean_tw != null:
+		_lean_tw.kill()
+		_lean_tw = null
+	elif to == 0.0:
+		return
+	var from := wrapf(rotation.x, -PI, PI)
+	_lean_tw = create_tween()
+	_lean_tw.tween_method(func(a: float):
+		rotation.x = a
+		position = Vector3(0, 1.0, 0) - Vector3(0, cos(a), sin(a)), from, to, 0.55 if s == "vault" else 0.12)
+	if to == 0.0:
+		_lean_tw.tween_callback(func(): _lean_tw = null)
+
+## See-through by this much (0 = solid): Spore Witch's Mist step
+func fade(k: float) -> void:
+	for mi in find_children("*", "GeometryInstance3D", true, false):
+		mi.transparency = k
+
+# ---- Where shots leave from (2026-12-22) ----
+const ARM_AIM := preload("res://arm_aim.gd")
+var arm = null               # points the weapon arm at the target (weapons with "aims")
+var _tip: Node3D             # the wand's star
+var _tip_light: OmniLight3D
+
+## The tip of the weapon in the world, INF if this one has none
+func muzzle_pos() -> Vector3:
+	return _tip.global_position if _tip != null and _tip.is_inside_tree() else Vector3.INF
+
+## A bolt leaves the wand: it flicks, and the star on it flares
+func cast_flick(at: Vector3) -> void:
+	if arm != null:
+		arm.aim_at(at)
+		arm.flick()
+	flare(1.0)
+
+func flare(k: float) -> void:
+	if _tip == null or DisplayServer.get_name() == "headless":
+		return
+	if _tip_light == null:
+		_tip_light = OmniLight3D.new()
+		_tip_light.omni_range = 2.5
+		_tip_light.light_color = Color(1.0, 0.75, 0.95)
+		_tip_light.shadow_enabled = false
+		_tip.add_child(_tip_light)
+	var tw := _tip.create_tween().set_parallel(true)
+	tw.tween_property(_tip_light, "light_energy", 0.0, 0.25).from(1.2 * k)
+	var star := _tip.get_parent().get_node_or_null("Star")
+	if star != null:
+		tw.tween_property(star, "scale", Vector3.ONE, 0.25).from(Vector3.ONE * (1.0 + 1.4 * k))
 
 ## Plays the attack swing on the upper body, sped up to fit `period` seconds if needed
 func attack(period: float = 1.0) -> void:
@@ -346,6 +419,10 @@ func attack(period: float = 1.0) -> void:
 	tree.set("parameters/attack/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 func ability() -> void:
+	if arm != null:   # Emily: the wand goes up to the sky
+		arm.raise_up(0.9)
+		flare(1.8)
+		return
 	if tree != null:
 		tree.set("parameters/ability/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
@@ -1023,8 +1100,13 @@ static func _wand() -> Node3D:
 	cap.material_override = Gfx.material(Color(1.0, 0.78, 0.35), false, 0.0, 0.3, 0.8)
 	w.add_child(cap)
 	var star := _star_mesh(0.06, Color(1.0, 0.75, 0.95))
+	star.name = "Star"
 	star.position.y = 0.56
 	w.add_child(star)
+	var tip := Node3D.new()   # bolts leave from here (muzzle_pos)
+	tip.name = "Tip"
+	tip.position.y = 0.6
+	w.add_child(tip)
 	return w
 
 # ---------------- Weapons in the hands ----------------
@@ -1060,7 +1142,13 @@ func _attach_weapons() -> void:
 			var back := -z if side == "l" else z
 			basis = Basis(y, back.cross(y), back)
 		basis = basis.rotated(basis.y, w.get("roll", 0.0))
+		if w.has("tilt"):
+			basis = basis.rotated(basis.z, -float(w["tilt"]))
 		var inst: Node3D = _wand() if w.has("proc") else ps.instantiate()
+		var nicer := ItemKit.weapon(w.get("file", ""))
+		if nicer != null:
+			inst.free()
+			inst = nicer
 		_brighten_weapon(inst)
 		var aabb := _local_aabb(inst)
 		var model_len := maxf(aabb.size.y, 0.001)
@@ -1070,6 +1158,15 @@ func _attach_weapons() -> void:
 		var grip := m_l * 0.55
 		inst.transform = Transform3D(basis.scaled(Vector3.ONE * s), grip - basis.scaled(Vector3.ONE * s) * Vector3(0, w["grip"], 0))
 		att.add_child(inst)
+		if inst.has_node("Tip"):
+			_tip = inst.get_node("Tip")
+		if w.get("aims", false) and _custom_map.is_empty():
+			arm = ARM_AIM.new()
+			if arm.setup(skeleton, basis.y):
+				skeleton.add_child(arm)
+			else:
+				arm.free()
+				arm = null
 
 ## The weapon models are fully metallic, so with little around to reflect they showed up almost
 ## black. Less mirror and a soft rim of light make them read (shared materials).

@@ -52,7 +52,6 @@ var _lan_text := ""
 var finding_address := false     # host: still asking the router (the lobby shows "Finding your address")
 var _seated: Dictionary = {}     # host: peer id -> true for everyone let in (in the lobby or the run)
 var _answer_t := 0.0             # joined: seconds left for the host's first answer (0: it came)
-var _own_theme = null            # joined: the dungeon look picked here, put back when we leave
 
 func is_host() -> bool:
 	return mode == Mode.HOST
@@ -135,7 +134,6 @@ func join(address: String, port: int = PORT) -> bool:
 	if at == "" or port < 1 or port > 65535 or peer.create_client(at, port) != OK:
 		_set_status("Couldn't find %s. Check the address for typos." % address)
 		return false
-	_own_theme = Engine.get_meta("dungeon_theme") if Engine.has_meta("dungeon_theme") else null
 	multiplayer.multiplayer_peer = peer
 	mode = Mode.CLIENT
 	_set_status("Joining %s ..." % address)
@@ -155,11 +153,6 @@ func leave() -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	if mode == Mode.HOST:
 		_upnp_close()
-	elif not welcome.is_empty():   # back to our own dungeon look (the host's stayed on the title screen)
-		if _own_theme == null:
-			Engine.remove_meta("dungeon_theme")
-		else:
-			Engine.set_meta("dungeon_theme", _own_theme)
 	mode = Mode.OFF
 	ready_peers.clear()
 	_seated.clear()
@@ -311,7 +304,6 @@ func _process(delta: float) -> void:
 # skips the lobby.
 var in_lobby := false        # host: waiting in the lobby; joined player: in the host's lobby
 var lobby: Dictionary = {}   # peer id -> {"name", "hero", "ready"} (the host's copy is the real one)
-var lobby_theme := ""        # the host's dungeon name, for the lobby heading
 
 ## This player's name, as the lobby shows it (saved in user://player.cfg)
 func my_name() -> String:
@@ -333,11 +325,10 @@ func my_hero() -> String:
 	return str(s.call("lobby_hero_id")) if s != null and s.has_method("lobby_hero_id") else ""
 
 ## Host: open the lobby (after host() succeeded)
-func open_lobby(theme_name: String) -> void:
+func open_lobby() -> void:
 	if not is_host():
 		return
 	in_lobby = true
-	lobby_theme = theme_name
 	lobby = {1: {"name": my_name(), "hero": my_hero(), "ready": true}}
 	_send_lobby()
 
@@ -377,7 +368,7 @@ func _send_lobby() -> void:
 		return
 	for id in lobby:
 		if id != 1:
-			_lobby_state.rpc_id(id, lobby, lobby_theme)
+			_lobby_state.rpc_id(id, lobby)
 
 ## Joined player -> host, right after connecting: who I am. In the lobby they're added to the
 ## list; once the run has started they drop straight in.
@@ -425,12 +416,11 @@ func _lobby_update(pname: String, hero: String, ready_on: bool) -> void:
 		_send_lobby()
 
 @rpc("authority", "call_remote", "reliable")
-func _lobby_state(state: Dictionary, theme_name: String) -> void:
+func _lobby_state(state: Dictionary) -> void:
 	var first := not in_lobby
 	_answer_t = 0.0
 	in_lobby = true
 	lobby = state
-	lobby_theme = theme_name
 	if first:
 		_set_status("In the host's lobby. Press Ready up when you are.")
 	lobby_changed.emit()
@@ -467,8 +457,6 @@ func _welcome(data: Dictionary) -> void:
 	in_lobby = false   # (the host pressed Start, or the run had already begun)
 	lobby.clear()
 	Engine.set_meta("skip_title", true)
-	Engine.set_meta("dungeon_theme", data["theme"])
-	Engine.set_meta("map_offset", data["map_offset"])
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	get_tree().reload_current_scene.call_deferred()
@@ -498,10 +486,11 @@ func _physics_process(delta: float) -> void:
 	var w = _world()
 	if w == null:
 		return
-	var raw := var_to_bytes(w.build_snapshot())
-	var packed := raw.compress(FileAccess.COMPRESSION_ZSTD)   # (about half the size with a big crowd)
-	for id in ready_peers:
-		_snap.rpc_id(id, raw.size(), packed)
+	for part in [w.build_snapshot()] + w.enemy_parts():   # (a big swarm goes in parts that each fit a packet)
+		var raw := var_to_bytes(part)
+		var packed := raw.compress(FileAccess.COMPRESSION_ZSTD)   # (about half the size with a big crowd)
+		for id in ready_peers:
+			_snap.rpc_id(id, raw.size(), packed)
 
 @rpc("authority", "call_remote", "unreliable_ordered", 1)
 func _snap(raw_size: int, packed: PackedByteArray) -> void:

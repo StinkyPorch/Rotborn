@@ -4,6 +4,10 @@
 // All in world space, so merged pieces line up and nothing needs UVs.
 shader_type spatial;
 
+#include "res://shaders/cavern_regions.gdshaderinc"
+
+uniform sampler2D chisel : hint_default_black, filter_linear_mipmap_anisotropic, repeat_enable;   // broken rock modelled in Blender (cavern_ground.py): slopes, occlusion, height
+uniform float chisel_amount = 0.0;
 uniform sampler2D detail : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float detail_scale = 0.22;
 uniform float band_h = 1.1;        // average band thickness (m)
@@ -59,15 +63,18 @@ void vertex() {
 
 void fragment() {
 	// the layers rise and fall slowly across the map and wobble a little up close
-	float warp = (fbm(wp.xz * 0.025) - 0.5) * 6.0 + (vnoise(wp.xz * 0.35 + wp.y * 0.1) - 0.5) * 0.35;
+	// (2026-12-22: tilted and broken up more: long flat stripes read as wooden planks)
+	float warp = (fbm(wp.xz * 0.025) - 0.5) * 9.0 + (vnoise(wp.xz * 0.35 + wp.y * 0.1) - 0.5) * 0.9;
 	float b = (wp.y + warp) / band_h;
 	float id = floor(b);
 	float f = fract(b);
-	vec3 col = mix(band_color(id), band_color(id + 1.0), smoothstep(0.85, 1.0, f) * 0.35);
+	vec3 col = mix(band_color(id), band_color(id + 1.0), smoothstep(0.55, 1.0, f) * 0.5);
+	col = mix(col, vec3(0.36, 0.28, 0.21), 0.38);   // closer together, so the rock's shape reads before its stripes
 	float lam = 0.5 + 0.5 * sin(b * 31.4 + vnoise(wp.xz * 0.8) * 3.0);   // fine laminations
-	col *= 0.88 + 0.16 * lam;
-	float seam = 1.0 - smoothstep(0.0, 0.05, min(f, 1.0 - f));
-	col *= 1.0 - seam * 0.55;
+	col *= 0.95 + 0.07 * lam;
+	col *= 0.72 + 0.56 * vnoise(vec2((wp.x + wp.z) * 1.1, wp.y * 0.16) + 5.0);   // water stains running down
+	float seam = 1.0 - smoothstep(0.0, 0.06, min(f, 1.0 - f));
+	col *= 1.0 - seam * 0.45 * smoothstep(0.35, 0.6, vnoise(vec2((wp.x - wp.z) * 0.5, id * 3.7)));   // broken seams
 
 	// grain from the rock texture, projected from the three axes
 	vec3 bw = pow(abs(wn), vec3(4.0));
@@ -77,14 +84,36 @@ void fragment() {
 	vec3 tz = texture(detail, wp.xy * detail_scale).rgb;
 	float lum = dot(tx * bw.x + ty * bw.y + tz * bw.z, vec3(0.333));
 	col *= 0.45 + 1.1 * lum;
+	vec4 reg = region_at(wp.xz);
+	col *= mix(vec3(1.0), region_stone(reg), 0.8);
+	if (chisel_amount > 0.0) {   // (2026-12-22)
+		vec4 cx = texture(chisel, vec2(wp.z, -wp.y) / 9.0);
+		vec4 cy = texture(chisel, wp.xz / 9.0);
+		vec4 cz = texture(chisel, vec2(wp.x, -wp.y) / 9.0);
+		vec2 sx = cx.xy * 2.0 - 1.0;
+		vec2 sy = cy.xy * 2.0 - 1.0;
+		vec2 sz = cz.xy * 2.0 - 1.0;
+		vec3 add = vec3(0.0, -sx.y, sx.x) * bw.x + vec3(sy.x, 0.0, sy.y) * bw.y + vec3(sz.x, -sz.y, 0.0) * bw.z;
+		vec3 nn = normalize(wn + add * chisel_amount);
+		NORMAL = normalize((VIEW_MATRIX * vec4(nn, 0.0)).xyz);
+		vec4 ch = cx * bw.x + cy * bw.y + cz * bw.z;
+		col *= mix(1.0, (0.5 + 0.5 * ch.z) * (0.75 + 0.5 * ch.w), 0.8);
+	}
 
 	// moss: on faces that point up, and creeping up the foot of every wall
 	float up = smoothstep(0.55, 0.85, wn.y);
-	float foot = (1.0 - smoothstep(0.0, 1.2 + fbm(wp.xz * 0.5) * 1.2, wp.y)) * step(wn.y, 0.55);
+	// (2026-12-22: measured from the nearest floor, the ground or the tunnels' 6 m down: everything under
+	// the ground used to be solid moss)
+	float foot = (1.0 - smoothstep(0.0, 1.2 + fbm(wp.xz * 0.5) * 1.2, min(abs(wp.y), abs(wp.y + 6.0)))) * step(wn.y, 0.55);
 	float moss = clamp(max(up * smoothstep(0.3, 0.6, fbm(wp.xz * 0.6)), foot * 0.8), 0.0, 1.0);
-	col = mix(col * brightness, moss_color * (0.7 + 0.6 * lum), moss);
+	col = mix(col * brightness, moss_color * region_moss(reg) * (0.7 + 0.6 * lum), moss);
 
-	ALBEDO = col;
+	// 2026-12-23: a breath of the area's light in
+	// the dark, so walls in shadow keep their shape
+	vec3 rg = region_glow(reg);
+	EMISSION = (rg * 0.6 + 0.4) * col * COLOR.rgb * 0.045;
+
+	ALBEDO = col * COLOR.rgb;   // (vertex color: cracks and undercuts of the Blender rocks, white on plain boxes)
 	// damp near the floor, dry and chalky up high
 	ROUGHNESS = mix(mix(0.62, 0.92, smoothstep(0.0, 3.0, wp.y)), 1.0, moss);
 }

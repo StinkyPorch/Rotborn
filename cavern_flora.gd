@@ -7,6 +7,7 @@ extends RefCounted
 ## Bright colors come from the theme's "palette"; the fog and dark rock keep the cold mood.
 
 const NATURE := "res://models/nature/"
+const CavernKit := preload("res://cavern_kit.gd")   # the Blender-made models (2026-12-22); models/nature is the fallback
 const KINDS := ["stalagmite", "umbrella", "cluster", "deadwood", "glowtree", "crystals", "shelfstack"]
 const WEIGHTS := [14, 20, 16, 10, 10, 14, 12]
 const BIG_SHROOMS := ["Mushroom_Common", "Mushroom_RedCap", "Mushroom_Common", "Mushroom_Oyster"]
@@ -30,16 +31,37 @@ static func palette(T: Dictionary) -> Color:
 	return p[randi() % p.size()]
 
 ## Instantiates a model from models/nature (or null if the file is missing)
-static func model(name: String) -> Node3D:
+## `at`: where it will stand, which picks between the kit's variants (no dice: co-op)
+static func model(name: String, at := Vector3.ZERO) -> Node3D:
+	var kit := _kit_model(name, at)
+	if kit != null:
+		return kit
 	var path := NATURE + name + ".gltf"
 	if not _scenes.has(path):
 		_scenes[path] = load(path) if ResourceLoader.exists(path) else null
 	var ps: PackedScene = _scenes[path]
 	return ps.instantiate() if ps != null else null
 
+const KIT_NAMES := {"TwistedTree": "Sporewood", "DeadTree": "Deadwood"}
+static func _kit_model(name: String, at: Vector3) -> Node3D:
+	var rock := name.begins_with("Rock_") or name == "Spire"
+	var kn := name
+	for k in KIT_NAMES:
+		if name.begins_with(k):
+			kn = KIT_NAMES[k]
+	# rocks: the wall color, which scenery.gd _texture_rock turns into sediment rock
+	var mi := CavernKit.node(kn, Gfx.material(DungeonTheme.get_data()["wall"]) if rock else null, Vector3.ZERO, Vector3.ONE, 0.0, at)
+	if mi == null:
+		return null
+	if not rock:
+		mi.set_surface_override_material(0, CavernKit.fungus())
+	var root := Node3D.new()
+	root.add_child(mi)
+	return root
+
 ## Model scaled so its height is `height` meters, feet on the ground
 static func placed(name: String, height: float, pos: Vector3, yaw: float = 0.0) -> Node3D:
-	var m := model(name)
+	var m := model(name, pos + Vector3(yaw, height, 0))
 	if m == null:
 		return null
 	var aabb := _aabb(m)
@@ -53,7 +75,11 @@ static func placed(name: String, height: float, pos: Vector3, yaw: float = 0.0) 
 ## Like placed(), but squeezed to a footprint `width` wide: the mushroom models are wide clumps,
 ## so giant ones are stretched up into tall cave mushrooms that fit around a pillar.
 static func placed_fit(name: String, height: float, width: float, pos: Vector3, yaw: float = 0.0) -> Node3D:
-	var m := model(name)
+	# giants have their own models, drawn short, medium and tall so none gets pulled out of shape
+	var asp := height / maxf(width, 0.01)
+	var m := model(name.replace("Mushroom_", "Giant_") + ("_s" if asp < 1.65 else "_m" if asp < 3.0 else "_t")) if name.begins_with("Mushroom_") else null
+	if m == null:
+		m = model(name, pos)
 	if m == null:
 		return null
 	var aabb := _aabb(m)
@@ -70,6 +96,13 @@ static func placed_fit(name: String, height: float, width: float, pos: Vector3, 
 ## small things; Gfx.bake merges them afterwards.
 static var _bare: Dictionary = {}   # name -> [mesh, transform inside the model, aabb] or null
 static func bare(name: String, height: float, pos: Vector3, yaw: float) -> MeshInstance3D:
+	var km := CavernKit.mesh(name, pos)
+	if km != null:
+		var kb := km.get_aabb()
+		var ks := height / maxf(kb.size.y, 0.01)
+		var kmi := CavernKit.node(name, null, pos - Vector3(0, kb.position.y * ks, 0), Vector3.ONE * ks, yaw, pos)
+		kmi.set_surface_override_material(0, CavernKit.fungus())
+		return kmi
 	if not _bare.has(name):
 		_bare[name] = null
 		var m := model(name)
@@ -124,6 +157,9 @@ static func glow_leaves(m: Node3D, col: Color) -> void:
 	for mi in m.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
 			var src: Material = mi.mesh.surface_get_material(i)
+			if CavernKit.is_fungus(mi.get_surface_override_material(i)):   # (the kit's trees: tinted spore pads)
+				mi.set_surface_override_material(i, CavernKit.fungus(col))
+				continue
 			if src == null or not ("Leaves" in src.resource_name or "Leaf" in src.resource_name):
 				continue
 			if not _leaf_mats.has(key):
@@ -143,6 +179,7 @@ static func glow_leaves(m: Node3D, col: Color) -> void:
 
 static var _glow_mats: Dictionary = {}
 static var _crystal_mats: Dictionary = {}
+static var _crystal_shared: ShaderMaterial   # every tint in one, for merged meshes (Gfx.pack_info)
 static var _crystal_meshes: Array = []
 
 ## Same textured material, with a soft glow in the given color (giant cave mushrooms)
@@ -157,6 +194,9 @@ static func glow_mesh(mi: MeshInstance3D, col: Color) -> void:
 		var src: Material = mi.get_surface_override_material(i)
 		if src == null:
 			src = mi.mesh.surface_get_material(i)
+		if CavernKit.is_fungus(src):
+			mi.set_surface_override_material(i, CavernKit.fungus(col))
+			continue
 		if not (src is BaseMaterial3D):
 			continue
 		var tex: Texture2D = (src as BaseMaterial3D).albedo_texture
@@ -181,7 +221,10 @@ static func glow_mesh(mi: MeshInstance3D, col: Color) -> void:
 ## read as flat low-poly blades). Seven or eight sides that swell slightly at the waist, a
 ## shoulder, then a two-stage point: a ring of chamfer facets turned half a side, then the tip.
 ## Flat-shaded, with the height (0 base .. 1 tip) in the vertex color for the crystal shader.
-static func crystal_mesh(variant: int) -> ArrayMesh:
+static func crystal_mesh(variant: int) -> Mesh:
+	var km := CavernKit.mesh("Crystal_" + "abcd"[variant % 4])
+	if km != null:
+		return km
 	while _crystal_meshes.size() <= variant:
 		var v := _crystal_meshes.size()
 		var rng := RandomNumberGenerator.new()
@@ -250,8 +293,14 @@ static func crystal_material(col: Color) -> ShaderMaterial:
 	if not _crystal_mats.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/crystal.gdshader")
+		if ResourceLoader.exists("res://textures/caverns/noises.png"):
+			m.set_shader_parameter("noises", load("res://textures/caverns/noises.png"))
 		m.set_shader_parameter("tint", col)
 		_crystal_mats[key] = m
+		if _crystal_shared == null:
+			_crystal_shared = m.duplicate()
+			_crystal_shared.set_shader_parameter("packed", true)
+		Gfx.pack_info[m] = [_crystal_shared, Gfx.pack(col, 0.0)]
 	return _crystal_mats[key]
 
 ## A cluster of crystals of mixed size leaning out from one spot. Height in metres.
@@ -273,7 +322,9 @@ static func crystal_cluster(parent: Node3D, pos: Vector3, col: Color, count: int
 
 ## A textured rock pulled up into a tall column (stalagmite), as wide as `width`
 static func tall_rock(height: float, width: float, yaw: float) -> Node3D:
-	var m := model("Rock_Big_%d" % randi_range(1, 2))
+	var old := "Rock_Big_%d" % randi_range(1, 2)
+	var at := Vector3(yaw, height, width)
+	var m := model("Spire", at) if CavernKit.has("Spire") else model(old, at)
 	if m == null:
 		return null
 	var aabb := _aabb(m)

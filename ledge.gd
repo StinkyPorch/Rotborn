@@ -14,6 +14,7 @@ extends Node3D
 ## (along, depth): along runs along the cliff, depth is outward from the cliff edge
 ## (negative = out over the ground floor).
 
+const CavernKit := preload("res://cavern_kit.gd")   # Blender-made models
 const FLOOR := Scenery.FLOOR
 const ARENA := Scenery.ARENA
 const H := Scenery.RING_H
@@ -155,6 +156,15 @@ func _build_ramp(side: int) -> void:
 	var z := dir.cross(Vector3.UP).normalized()
 	var curb := Gfx.part(Gfx.box(Vector3(a.distance_to(b), 0.45, 0.45)), T["wall"], (a + b) * 0.5)
 	curb.basis = Basis(dir, z.cross(dir), z)
+	if CavernKit.has("Rim"):   # rough stones laid along the slope
+		var stones: Array = []
+		var n := int(a.distance_to(b) / 2.4)
+		for k in n:
+			var p := a.lerp(b, (k + 0.5) / n)
+			stones.append([CavernKit.mesh("Rim", p), 0, Transform3D(curb.basis * Basis.from_scale(Vector3(a.distance_to(b) / n + 0.06, 0.52, 0.5)), p - curb.basis.y * 0.26)])
+		curb.mesh = ArrayMesh.new()
+		(curb.mesh as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, Gfx._merge_arrays(stones, false))
+		curb.transform = Transform3D.IDENTITY
 	body.add_child(curb)
 
 ## The low rock wall along the inner edge of the ring (RIM_H high, RIM_T thick), broken into
@@ -169,6 +179,8 @@ func build_rim() -> void:
 		# all of a side's blocks go into one mesh (the ring isn't merged by Gfx.bake): 4 draws in all
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var kit := CavernKit.has("Rim")
+		var stones: Array = []   # [mesh, surface, place] of the Blender stones
 		var gaps: Array = [Vector2(GATE_A0, GATE_A1)]
 		for b in bridges:
 			var a: Vector3 = b[0]
@@ -206,11 +218,18 @@ func build_rim() -> void:
 				var t := RIM_T * randf_range(0.9, 1.25)
 				var xf := Transform3D(Basis(tangent(side), Vector3.UP, -normal(side)) * Basis(Vector3.UP, randf_range(-0.04, 0.04)),
 					side_point(side, a + w * 0.5, RIM_T * 0.5 + randf_range(-0.08, 0.08), H + h * 0.5 - 0.05))
-				st.append_from(Gfx.box(Vector3(w + 0.15, h, t)), 0, xf)
+				if kit:
+					stones.append([CavernKit.mesh("Rim", xf.origin), 0, xf * Transform3D(Basis.from_scale(Vector3(w + 0.08, h + 0.05, t * 1.12)), Vector3(0, -h * 0.5, 0))])
+				else:
+					st.append_from(Gfx.box(Vector3(w + 0.15, h, t)), 0, xf)
 				a += w
 		# plain wall color: scenery.gd's _texture_rock turns it into the cliffs' sediment rock
 		var mi := MeshInstance3D.new()
-		mi.mesh = st.commit()
+		if kit:
+			mi.mesh = ArrayMesh.new()
+			(mi.mesh as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, Gfx._merge_arrays(stones, false))
+		else:
+			mi.mesh = st.commit()
 		mi.material_override = Gfx.material(T["wall"])
 		body.add_child(mi)
 
@@ -273,13 +292,11 @@ func _build_barrier(side: int, len: float) -> void:
 ## Rubble heaped across the way onto the ring at a ramp top (2026-12-19: replaces the glowing
 ## film). Big boulders at the bottom, smaller ones stacked on top, two planks wedged across
 ## and a few mushrooms growing out of it. Looks only: the barrier above does the blocking.
-## In the caverns the boulders are the nature-kit rocks (scenery.gd gives them sediment rock);
-## other looks use blocks in the wall color.
+## The boulders are the nature-kit rocks (scenery.gd gives them sediment rock).
 func _build_barricade(side: int) -> void:
 	var pile := Node3D.new()
 	add_child(pile)
 	_piles.append(pile)
-	var caverns := DungeonTheme.id() == "caverns"
 	var span := GATE_A1 - GATE_A0
 	# rows: [count, height range, depth range, y lift]
 	var rows := [[5, Vector2(1.7, 2.3), Vector2(0.6, 2.0), 0.0],
@@ -293,9 +310,7 @@ func _build_barricade(side: int) -> void:
 			var a := GATE_A0 + span * (k + 0.5) / n + randf_range(-0.4, 0.4)
 			var h := randf_range(hr.x, hr.y)
 			var p := side_point(side, a, randf_range(dr.x, dr.y), H - 0.15 + float(r[3]))
-			var rk: Node3D = null
-			if caverns:
-				rk = CavernFlora.placed(("Rock_Big_%d" % randi_range(1, 2)) if h > 1.6 else ("Rock_Medium_%d" % randi_range(1, 4)), h, p, randf() * TAU)
+			var rk: Node3D = CavernFlora.placed(("Rock_Big_%d" % randi_range(1, 2)) if h > 1.6 else ("Rock_Medium_%d" % randi_range(1, 4)), h, p, randf() * TAU)
 			if rk == null:
 				rk = Gfx.part(Gfx.box(Vector3(h * 1.3, h, h * 1.1)), T["wall"], p + Vector3(0, h * 0.5, 0))
 				rk.rotation = Vector3(randf_range(-0.15, 0.15), randf() * TAU, randf_range(-0.15, 0.15))
@@ -308,14 +323,14 @@ func _build_barricade(side: int) -> void:
 		# (tangent, up, -normal) is right-handed; with +normal the box would be mirrored inside out
 		plank.basis = Basis(tangent(side), Vector3.UP, -normal(side)) * Basis(Vector3(0, 0, 1), 0.45 if k == 0 else -0.45)
 		pile.add_child(plank)
-	if caverns:   # a few glowing caps sprouting from the rubble
-		var col := CavernFlora.palette(T)
-		for k in 3:
-			var m := CavernFlora.placed(["Mushroom_RedCap", "Mushroom_Common", "Mushroom_Oyster"][k], randf_range(0.5, 0.9),
-				side_point(side, GATE_A0 + span * randf_range(0.15, 0.85), randf_range(0.4, 1.2), H + randf_range(1.6, 2.6)), randf() * TAU)
-			if m != null:
-				CavernFlora.glow_model(m, col, 0.4)
-				pile.add_child(m)
+	# a few glowing caps sprouting from the rubble
+	var col := CavernFlora.palette(T)
+	for k in 3:
+		var m := CavernFlora.placed(["Mushroom_RedCap", "Mushroom_Common", "Mushroom_Oyster"][k], randf_range(0.5, 0.9),
+			side_point(side, GATE_A0 + span * randf_range(0.15, 0.85), randf_range(0.4, 1.2), H + randf_range(1.6, 2.6)), randf() * TAU)
+		if m != null:
+			CavernFlora.glow_model(m, col, 0.4)
+			pile.add_child(m)
 	for mi in pile.find_children("*", "GeometryInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
@@ -372,7 +387,7 @@ func gate_of(side: int) -> Vector3:
 func near_gate(p: Vector3) -> bool:
 	for i in 4:
 		var g := gate_of(i)
-		if Vector2(p.x - g.x, p.z - g.z).length() < 3.0 and p.y > H - 1.5:
+		if Vector2(p.x - g.x, p.z - g.z).length() < 3.0 and p.y > H - 1.5 and p.y < H + 5.0:
 			return true
 	return false
 

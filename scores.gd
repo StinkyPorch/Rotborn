@@ -10,7 +10,7 @@ const SAFE_CFG := preload("res://safe_cfg.gd")
 const KEEP := 10   # entries kept on the board
 
 ## Returns the saved board, best first. Each entry is a Dictionary:
-## round, kills, level, time (seconds), look (theme title), date (YYYY-MM-DD).
+## round, kills, level, time (seconds), look (the map's name; older runs may name maps that are gone), date (YYYY-MM-DD).
 static func top() -> Array:
 	var list = SAFE_CFG.load_file(PATH).get_value("scores", "list", [])
 	if typeof(list) != TYPE_ARRAY:
@@ -51,12 +51,12 @@ static func clear() -> void:
 		if FileAccess.file_exists(f):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 
-## One line for a board entry, like "Round 12   48 kills   Lv 9   6:31   Torchlit Crypt".
+## One line for a board entry, like "Round 12   48 kills   Lv 9   6:31".
 static func format(e: Dictionary) -> String:
 	var t := int(e.get("time", 0))
-	return "Round %d   %d kills   Lv %d   %d:%02d   %s" % [
+	return "Round %d   %d kills   Lv %d   %d:%02d" % [
 		int(e.get("round", 0)), int(e.get("kills", 0)), int(e.get("level", 1)),
-		floori(t / 60.0), t % 60, str(e.get("look", ""))]
+		floori(t / 60.0), t % 60]
 
 static func _better(a: Dictionary, b: Dictionary) -> bool:
 	if int(a["round"]) != int(b["round"]):

@@ -13,9 +13,12 @@ var player_ref: Player
 var look: String = ""      # "arrow", "knife" or "" (the theme's shot)
 var pierce: int = 0        # how many extra enemies it can pass through
 var homing = null          # curves toward this enemy (Emily's star bolts)
+var homing_hero: Player = null   # a shaman's curse bends toward this hero
+var from_enemy = null            # the enemy that fired it (vampiric, frost)
 var turn: float = 7.0      # how hard it curves (radians per second, roughly)
 var on_hit: Callable       # called with the hit position (Emily's split bolts)
 var shooter: Player        # the hero who fired it: target-based upgrades (execute, boss damage, lifesteal...)
+var from_hand := false     # leaves the shooter's own weapon (not a ring of arrows or a split star)
 var _hit_ids: Array = []
 # Online co-op: the host tells joined players about each shot when it starts flying; they
 # show a copy (net_ghost) that hurts nothing and goes when the host's shot does
@@ -35,8 +38,10 @@ static var _enemies_frame: int = -1
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON   # drawn smoothly between ticks
 	reset_physics_interpolation.call_deferred()   # (once it's been put in place: no streak from the origin)
-	var m: MeshInstance3D
-	if hostile and look == "spore":   # spitter's glob: glowing core in a wobbling membrane
+	var m := ItemKit.shot(self, look, hostile, dir)   # the Blender models (item_kit.gd), else plain shapes
+	if m != null:
+		_wobble = m if hostile and look != "thorn" else null
+	elif hostile and look == "spore":   # spitter's glob: glowing core in a wobbling membrane
 		var col := DungeonTheme.c("enemy_shot")
 		m = Gfx.part(Gfx.shared_sphere(0.17), col.lightened(0.45), Vector3.ZERO, true)
 		_membrane = MeshInstance3D.new()
@@ -49,6 +54,22 @@ func _ready() -> void:
 			mote.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_membrane.add_child(mote)
 		add_child(_trail(col, 18, 0.5, -3.0))
+	elif hostile and look == "thorn":   # sniper: a long thin thorn
+		var col := Color(1.0, 0.35, 0.25)
+		m = Gfx.part(Gfx.shared_box(Vector3(0.1, 0.1, 1.5)), col.lightened(0.4), Vector3.ZERO, true)
+		m.basis = Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT)
+		add_child(_trail(col, 12, 0.25, 0.0))
+	elif hostile and look == "mote":   # spinner: small and plain, there are many
+		m = Gfx.part(Gfx.shared_sphere(0.26, 8, 4), Color(0.45, 0.8, 1.0), Vector3.ZERO, true)
+	elif hostile and look == "curse":   # shaman: a dark orb with a violet shell
+		var col := Color(0.72, 0.3, 1.0)
+		m = Gfx.part(Gfx.shared_sphere(0.2), Color(0.12, 0.02, 0.18), Vector3.ZERO)
+		_membrane = MeshInstance3D.new()
+		_membrane.mesh = Gfx.shared_sphere(0.4, 12, 6)
+		_membrane.material_override = _membrane_mat(col)
+		_membrane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_membrane)
+		add_child(_trail(col, 20, 0.6, 0.5))
 	elif hostile:
 		m = Gfx.part(Gfx.shared_sphere(0.4), DungeonTheme.c("enemy_shot"), Vector3.ZERO, true)
 		add_child(_trail(DungeonTheme.c("enemy_shot"), 10, 0.3, -1.0))
@@ -85,15 +106,14 @@ func _ready() -> void:
 		m.basis = Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT)
 	else:
 		var col := DungeonTheme.c("shot")
-		if DungeonTheme.id() == "caverns":   # crystal shard
-			m = Gfx.part(Gfx.shared_box(Vector3(0.16, 0.16, 0.5)), col, Vector3.ZERO, true)
-			m.basis = Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT)
-		else:
-			m = Gfx.part(Gfx.shared_sphere(0.22), col, Vector3.ZERO, true)
+		# crystal shard
+		m = Gfx.part(Gfx.shared_box(Vector3(0.16, 0.16, 0.5)), col, Vector3.ZERO, true)
+		m.basis = Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT)
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # glowing shot, shadow not needed
 	add_child(m)
 
 var _membrane: MeshInstance3D
+var _wobble: MeshInstance3D   # a hostile blob: tumbles and swells as it flies
 var _t := 0.0
 static var _membrane_mats := {}
 static func _membrane_mat(col: Color) -> StandardMaterial3D:
@@ -125,7 +145,7 @@ static func _trail(col: Color, amount: int, life: float, grav: float) -> CPUPart
 	tr.scale_amount_min = 0.5
 	tr.scale_amount_max = 1.2
 	tr.mesh = Gfx.shared_sphere(0.05, 4, 2)
-	tr.material_override = Gfx.material(col, true)
+	tr.material_override = ItemKit.spark_mat(col, 1.0)
 	tr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return tr
 
@@ -156,7 +176,12 @@ func _physics_process(delta: float) -> void:
 			_next_net_id += 1
 			net_id = _next_net_id
 			Net.event_all("shot", [net_id, global_position, dir, speed, life, hostile, look,
-				homing.net_id if homing != null and is_instance_valid(homing) else 0, turn], hostile)   # (what can hurt you must not get lost on the way)
+				homing.net_id if homing != null and is_instance_valid(homing) else 0, turn,
+				_shot_peer()], hostile)   # (what can hurt you must not get lost on the way)
+	if _wobble != null:
+		_t += delta
+		_wobble.rotation = Vector3(_t * 3.1, _t * 4.3, 0.0)
+		_wobble.scale = Vector3.ONE * (1.0 + 0.08 * sin(_t * 15.0))
 	if _membrane != null:   # the glob wobbles and its motes spin
 		_t += delta
 		_membrane.scale = Vector3(1.0 + 0.12 * sin(_t * 17.0), 1.0 + 0.12 * sin(_t * 17.0 + 2.0), 1.0 + 0.12 * sin(_t * 17.0 + 4.0))
@@ -169,6 +194,11 @@ func _physics_process(delta: float) -> void:
 				rotation.z += delta * 12.0   # spins as it flies
 		else:
 			homing = null
+	if homing_hero != null:
+		if is_instance_valid(homing_hero) and not homing_hero.is_dead:
+			dir = dir.slerp((homing_hero.global_position + Vector3(0, 1.0, 0) - global_position).normalized(), clampf(turn * delta, 0.0, 1.0)).normalized()
+		else:
+			homing_hero = null
 	var step := dir * speed * delta
 	if _blocked(global_position, global_position + step):
 		if not net_ghost:   # (the host's own shot shows the splash)
@@ -185,7 +215,10 @@ func _physics_process(delta: float) -> void:
 	if hostile:   # hits whichever hero it reaches, not only the one it was aimed at
 		for p in Player.all_heroes(get_tree()):
 			if not p.is_dead and global_position.distance_squared_to(p.global_position + Vector3(0, 1.0, 0)) < 0.81:
+				var before: float = p.hp
 				p.hurt(damage)
+				if p.hp < before and from_enemy != null and is_instance_valid(from_enemy):
+					from_enemy._landed(p)
 				queue_free()
 				return
 		return
@@ -216,3 +249,8 @@ func _physics_process(delta: float) -> void:
 				return
 			pierce -= 1
 			_hit_ids.append(id)
+
+## Slot 9 of the "shot" event: whose hand a hero's shot leaves, or the hero a hostile curse is after
+func _shot_peer() -> int:
+	var h = homing_hero if hostile else (shooter if from_hand else null)
+	return h.net_peer if h != null and is_instance_valid(h) else 0

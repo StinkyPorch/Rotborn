@@ -43,6 +43,16 @@ const OPTIONS := {
 		["classic", "Burrower (classic shapes)", "", 0.0]],
 	"shaman": [["rot_shaman", "Moss shaman", "@fixed:RotShaman", 0.0],
 		["classic", "Shaman (classic shapes)", "", 0.0]],
+	# (2026-12-22) the ranged ones: tinted, with their own parts added in enemy_ranged.gd dress()
+	"sniper": [["marksman", "Thorn marksman", "@sporebound", 2.05],
+		["classic", "Marksman (classic shapes)", "", 0.0]],
+	"mortar": [["mortar", "Spore mortar", "RotPuffball", 1.6, "Green_Spiky_Blob"],
+		["classic", "Mortar (classic shapes)", "", 0.0]],
+	"spinner": [["spinner", "Spore dervish", "@dervish", 0.0],
+		["moss", "Spore dervish (shaman's body)", "@fixed:RotShaman", 0.0],
+		["classic", "Dervish (classic shapes)", "", 0.0]],
+	"spitfly": [["spitfly", "Spit moth", "@fixed:RotMoth", 0.0],
+		["classic", "Spit moth (classic shapes)", "", 0.0]],
 	"boss": [["giant", "Fungal giant (Meshy)", "@meshy:giant", 5.6],
 		["mushroom_king", "Mushroom King (cartoon)", "Mushroom_King", 5.6],
 		["classic", "Spore Matriarch (classic shapes)", "", 0.0],
@@ -96,6 +106,13 @@ static func build(kind: String, id: String = "") -> Node3D:
 		h.set_meta("anim", null)
 		h.set_meta("hero", rig)
 		return h
+	if file == "@dervish":   # (item_kit.gd)
+		var dv := ItemKit.dervish()
+		if dv == null:
+			return build(kind, OPTIONS[kind][1][0])
+		dv.set_meta("anim", null)
+		dv.set_meta("hero", null)
+		return dv
 	var fixed := file.begins_with("@fixed:")
 	var path := DIR + file.trim_prefix("@fixed:") + ".glb"
 	if not _scenes.has(path):
@@ -114,6 +131,8 @@ static func build(kind: String, id: String = "") -> Node3D:
 	var s := height / maxf(aabb.size.y, 0.01)
 	m.scale = Vector3.ONE * s
 	m.position.y = -aabb.position.y * s
+	if file == "Orc":
+		ItemKit.overgrow(m)
 	if worn:   # (after measuring: mushrooms on top don't shrink the body)
 		_wear(m, _scenes[path])
 	var aps := m.find_children("*", "AnimationPlayer", true, false)

@@ -1,6 +1,6 @@
 class_name Player
 extends CharacterBody3D
-## Third-person adventurer. Moves, jumps (twice), slides, and auto-fires bolts.
+## Third-person adventurer. Moves, jumps (twice), has two movement moves (hero_moves.gd), and auto-fires bolts.
 ## The model, shot color and floating particles come from DungeonTheme.
 
 signal died
@@ -18,8 +18,10 @@ const HERO_LAYER := 1 << 4       # physics layer 5: heroes only. Enemies collide
 var hero_override := ""          # play this hero instead of the one picked on the title screen
 var move_input := Vector2.ZERO   # -1..1 per axis, like Input.get_vector("left", "right", "fwd", "back")
 var want_jump := false           # "just pressed" flags: set by whoever drives the hero, used up here
-var want_slide := false
+var want_slide := false          # Shift: the hero's first movement move (hero_moves.gd)
+var want_move2 := false          # Ctrl or C: the second
 var want_ability := false
+var board_pad := false           # the Tab board is up and being used with a controller (tab_board.gd)
 var input_blocked := false       # your hero while a menu is open in co-op (main.gd): stands still
 
 # ---- Online co-op (step 3: net.gd, net_world.gd) ----
@@ -46,7 +48,7 @@ const REVIVE_STEP := 5.0
 const REVIVE_RANGE := 2.2        # metres (flat) a teammate must be from the body
 var revive_tier := 0
 var blessings := 0   # altar blessings bought this run (each costs more)
-var trades := {}      # merchant wares bought this run: ware -> how many (main.gd merchant_price)
+var trades := {}      # merchant wares bought this run: ware -> how many (wares.gd)
 var rerolls := 0   # upgrade rerolls this run: each costs more (main.gd reroll_cost)
 var revive_progress := 0.0       # seconds stood on so far while down
 
@@ -59,6 +61,10 @@ var hp: float = 100.0
 var speed: float = 8.0
 static var omen_speed := 1.0   # omens (main.gd OMENS): heroes' speed and damage this round
 static var omen_dmg := 1.0
+static var omen_stamina := 1.0   # times stamina coming back
+static var omen_moves := 1.0     # times how fast Shift and Ctrl come back (Q: rounds_extra.gd "silence")
+static var omen_frail := 1.0     # times damage heroes take
+static var omen_bond := 0.0      # Blood bond: share of a hit every teammate feels
 var jump_speed: float = 9.0
 var gravity: float = 24.0
 var max_jumps: int = 2
@@ -92,7 +98,11 @@ var hero_id: String = "delver"
 var hero: Dictionary
 var weapon: String = "bow"
 var model: HeroModel          # null = the old block figure
-var dmg_taken: float = 1.0    # Sellsword passive
+const HERO_MOVES := preload("res://hero_moves.gd")
+var moves = HERO_MOVES.new(self)   # the Shift and Ctrl moves
+var dmg_taken: float = 1.0:   # Sellsword passive, Thick hide, Heart of the mountain
+	set(v):
+		dmg_taken = maxf(v, TAKEN_MIN)
 var regen: float = 0.0        # Spore Witch passive
 var heal_per_kill: float = 0.0  # Reaper passive
 var shield_every: float = 0.0   # Bulwark passive: blocks one hit this often
@@ -107,6 +117,42 @@ var _clock: float = 0.0
 # Power-up and milestone perks (main.gd upgrade lists)
 var coin_luck: float = 0.0       # chance per kill of a bonus coin
 var coin_mult: int = 1           # coins per coin pickup
+# Balance (2026-12-22): damage and attack speed upgrades add up instead of multiplying each other
+# (six Whetstones = +120%, not x3), extra shots are weaker than the first, and healing from
+# fighting has a limit per second. The numbers behind each card are in main.gd (pools).
+const RATE_MAX := 1.5            # attack speed upgrades stop at +150%
+const PERIOD_MIN := 0.3          # with everything running (rush, Bloodrush, Death mark): never under this x the weapon's own delay
+const EXTRA_SHOT := 0.45         # each shot after the first deals this share of the damage
+const CRIT_MAX := 0.75
+const TAKEN_MIN := 0.4           # damage reduction stops at 60%
+const LEECH_RATE := 4.0          # healing from kills and hits: at most this much health a second...
+const LEECH_POOL := 12.0         # ...saved up to this much
+const SPEED_MAX := 1.6           # move speed upgrades stop at +60%
+const BLADE_DMG := 0.45          # Orbiting blades: x your damage per cut...
+var blade_mult := 1.0            # ...x this (every pair after the first adds half)
+var dmg_up := 0.0                # damage from upgrades so far (0.4 = +40%)
+var rate_up := 0.0               # attack speed from upgrades so far
+var _leech := LEECH_POOL
+
+func add_damage(share: float) -> void:
+	damage *= (1.0 + dmg_up + share) / (1.0 + dmg_up)
+	dmg_up += share
+
+func add_rate(share: float) -> void:
+	var to := minf(rate_up + share, RATE_MAX)
+	fire_delay *= (1.0 + rate_up) / (1.0 + to)
+	rate_up = to
+
+func add_speed(share: float) -> void:
+	speed = minf(speed + float(hero["speed"]) * share, maxf(speed, float(hero["speed"]) * SPEED_MAX))
+
+## Healing from fighting (Leech moss, Blood moss, Harvest), out of a pool that refills slowly
+func leech(amount: float) -> void:
+	var got := minf(amount, minf(_leech, max_hp - hp))
+	if got > 0.0:
+		_leech -= got
+		hp += got
+
 const ABILITY_CD_MIN := 0.4      # cooldown cuts stop at 60%, so no ability can run without a gap
 var ability_cd_mult: float = 1.0:
 	set(v):
@@ -114,6 +160,7 @@ var ability_cd_mult: float = 1.0:
 var nova_every: float = 0.0      # Spore nova: seconds between pulses (0 = none)
 var _nova_t: float = 0.0
 var blossom: bool = false        # Death blossom: kills burst
+var blossom_dmg := 0.8           # x your damage, 3.5 m round the body
 var _blossoming := false
 var blades: int = 0              # Orbiting blades (non-witch heroes; the witch gets more orbs)
 var _blades: Node3D
@@ -123,19 +170,24 @@ var revives: int = 0             # Second heart
 var pierce_bonus: int = 0        # shots pass through this many more enemies
 var execute_bonus: float = 0.0   # extra damage to enemies under 30% health
 var boss_dmg: float = 1.0        # damage multiplier against bosses
-var lifesteal_chance: float = 0.0  # chance per hit to heal 2
+var lifesteal_chance: float = 0.0  # chance per hit to heal 1
 var chill_chance: float = 0.0    # chance per hit to slow the enemy for 1.5 s
 var frenzy: float = 0.0          # seconds of +25% attack speed after each kill
 var _frenzy_t := 0.0
-var flat_armor: float = 0.0      # taken off every hit (never below a third of it)
+var flat_armor: float = 0.0      # taken off every hit (never below half of it)
 var second_wind: bool = false    # regenerate 3 hp/s while under 30% health
 var drop_luck: float = 1.0       # potion / rush vial / spore pouch drop chances multiplied by this
 var spore_buffs: Dictionary = {}  # spore pouch buffs (spore_pouch.gd): id -> seconds left
-var slide_cd_mult: float = 1.0   # slide cooldown
+const MOVE_CD_MIN := 0.65        # Shift and Ctrl cooldown cuts stop at 35% in all
+var slide_cd_mult: float = 1.0:  # Shift and Ctrl cooldowns (Fleet foot)
+	set(v):
+		slide_cd_mult = maxf(v, MOVE_CD_MIN)
+var _q_denied := 0.0             # >0 just after Q was pressed too early (the HUD slot shakes)
 var xp_mult: float = 1.0
+static var xp_scale := 1.0       # what one soul orb is worth this round (main.gd _set_loot)
 var aura_dmg: float = 0.0        # Static field: damage per pulse (x damage) to enemies within 3.5 m
 var _aura_t := 0.0
-var chain_every: int = 0         # Chain spark: every Nth attack arcs to 3 more enemies
+var chain_every: int = 0         # Chain spark: every Nth attack arcs to a few more enemies
 var _chain_n := 0
 var thorns: float = 0.0          # enemies that hit you take this x your damage
 
@@ -157,8 +209,8 @@ func status_chips() -> Array:
 func ability_info() -> Dictionary:
 	if hero.is_empty():
 		return {}
-	return {"name": hero["ability"], "ready": ability_cd <= 0.0, "cd_frac": clampf(ability_cd / (hero["cooldown"] * ability_cd_mult), 0.0, 1.0),
-		"active": ability_time > 0.0}
+	return {"name": hero["ability"], "secs": ability_cd, "full": hero["cooldown"] * ability_cd_mult,
+		"active": ability_time > 0.0, "denied": _q_denied > 0.0}
 
 func _apply_hero() -> void:
 	hero_id = hero_override if hero_override != "" else Heroes.current()
@@ -248,7 +300,7 @@ func _ready() -> void:
 	cam.top_level = true
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
-	if model != null and DungeonTheme.id() == "caverns":   # headlamp
+	if model != null:   # headlamp
 		var lamp := SpotLight3D.new()
 		lamp.light_color = DungeonTheme.c("player_glow").lerp(Color.WHITE, 0.4)
 		lamp.light_energy = 6.0
@@ -276,13 +328,12 @@ func _ready() -> void:
 	add_child(muzzle)
 	_add_motes()
 
-# Dust, spores or embers drifting around the player (looks only)
+# Spores drifting around the player (looks only)
 func _add_motes() -> void:
 	var col: Color = DungeonTheme.c("motes")
 	var rise: float = DungeonTheme.get_data()["motes_rise"]
 	# 2026-12-20: toned down (was 900 specks 0.11 across at double brightness, hanging all round
-	# you), tinted in the map's spore colors, and rising up off the floor where the map's motes
-	# rise (the crypt's dust still drifts down). Thicker plumes come from weather.gd build_vents.
+	# you), tinted in the map's spore colors, and rising up off the floor. Thicker plumes come from weather.gd build_vents.
 	var p := GPUParticles3D.new()
 	p.amount = 240
 	p.lifetime = 9.0
@@ -291,11 +342,11 @@ func _add_motes() -> void:
 	p.visibility_aabb = AABB(Vector3(-40, -25, -40), Vector3(80, 50, 80))
 	var m := ParticleProcessMaterial.new()
 	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	m.emission_box_extents = Vector3(24, 6, 24) if rise < 0.0 else Vector3(24, 0.5, 24)
-	m.direction = Vector3(0, signf(rise), 0)
-	m.spread = 60.0 if rise < 0.0 else 20.0
-	m.initial_velocity_min = absf(rise) * 0.5
-	m.initial_velocity_max = absf(rise) * 1.5
+	m.emission_box_extents = Vector3(24, 0.5, 24)
+	m.direction = Vector3(0, 1, 0)
+	m.spread = 20.0
+	m.initial_velocity_min = rise * 0.5
+	m.initial_velocity_max = rise * 1.5
 	m.gravity = Vector3(0.15, rise * 0.2, 0.1)
 	m.turbulence_enabled = true
 	m.turbulence_noise_strength = 0.6
@@ -312,14 +363,14 @@ func _add_motes() -> void:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.albedo_texture = Gfx.dot_texture()   # soft round speck (was a hard square)
 	mat.vertex_color_use_as_albedo = true    # (the ramp's color)
-	var glow := 1.0 if DungeonTheme.id() == "crypt" else 1.3   # spores and embers glow a little
+	var glow := 1.3   # the spores glow a little
 	mat.albedo_color = Color(glow, glow, glow, col.a * 0.8)
 	q.material = mat
 	p.draw_pass_1 = q
-	p.position = Vector3(0, 4, 0) if rise < 0.0 else Vector3(0, 0.3, 0)
+	p.position = Vector3(0, 0.3, 0)
 	add_child(p)
 
-# Placeholder models built from shapes, one per theme. Same size as the old one.
+# Placeholder model built from shapes: a delver (only used if the hero model files are missing)
 func _build_model() -> void:
 	var main_col := DungeonTheme.c("player_main")
 	var trim := DungeonTheme.c("player_trim")
@@ -329,60 +380,24 @@ func _build_model() -> void:
 	var cm := CapsuleMesh.new()
 	cm.radius = 0.45
 	cm.height = 1.6
-	match DungeonTheme.id():
-		"crypt":   # knight: steel armor, red tabard, helm with visor slit, shield on the back
-			body.add_child(Gfx.actor(cm, main_col, Vector3(0, 0.9, 0)))
-			body.add_child(Gfx.actor(Gfx.box(Vector3(0.5, 0.9, 0.08)), trim, Vector3(0, 0.85, 0.44)))
-			body.add_child(Gfx.actor(Gfx.cyl(0.47, 0.1), Color(0.3, 0.2, 0.12), Vector3(0, 0.75, 0)))
-			for sx in [-1.0, 1.0]:
-				body.add_child(Gfx.actor(Gfx.box(Vector3(0.26, 0.3, 0.42)), dark, Vector3(sx * 0.2, 0.15, 0.06)))
-				body.add_child(Gfx.actor(Gfx.sphere(0.22), main_col, Vector3(sx * 0.48, 1.45, 0)))
-			var shield := Gfx.actor(Gfx.cyl(0.42, 0.08), trim, Vector3(0, 1.05, -0.5))
-			shield.rotation.x = PI / 2.0
-			body.add_child(shield)
-			body.add_child(Gfx.actor(Gfx.cyl(0.29, 0.5), main_col, Vector3(0, 1.85, 0)))
-			body.add_child(Gfx.actor(Gfx.sphere(0.29), main_col, Vector3(0, 2.1, 0)))
-			body.add_child(Gfx.actor(Gfx.box(Vector3(0.36, 0.05, 0.05)), dark, Vector3(0, 1.9, 0.28)))
-			body.add_child(Gfx.actor(Gfx.box(Vector3(0.06, 0.25, 0.4)), trim, Vector3(0, 2.45, 0)))   # plume
-		"caverns":   # delver block figure (only used if the hero model files are missing)
-			body.add_child(Gfx.actor(cm, main_col, Vector3(0, 0.9, 0)))
-			body.add_child(Gfx.actor(Gfx.cyl(0.47, 0.12), dark, Vector3(0, 0.85, 0)))
-			for sx in [-1.0, 1.0]:
-				body.add_child(Gfx.actor(Gfx.box(Vector3(0.26, 0.3, 0.42)), dark, Vector3(sx * 0.2, 0.15, 0.06)))
-			body.add_child(Gfx.actor(Gfx.box(Vector3(0.7, 0.8, 0.4)), trim, Vector3(0, 1.1, -0.55)))   # pack
-			body.add_child(Gfx.actor(Gfx.cyl(0.12, 0.7), Color(0.6, 0.5, 0.35), Vector3(0, 1.6, -0.55)))   # rolled bedroll
-			body.add_child(Gfx.actor(Gfx.sphere(0.3), skin, Vector3(0, 1.85, 0)))
-			body.add_child(Gfx.actor(Gfx.cyl(0.33, 0.22), trim, Vector3(0, 2.05, 0)))   # cap
-			body.add_child(Gfx.actor(Gfx.cyl(0.08, 0.08), glow, Vector3(0, 2.05, 0.32), true))   # lamp
-			var lamp := SpotLight3D.new()
-			lamp.light_color = glow
-			lamp.light_energy = 6.0
-			lamp.spot_range = 24.0
-			lamp.spot_angle = 30.0
-			lamp.position = Vector3(0, 2.05, 0.36)
-			lamp.rotation.y = PI   # spotlights shine down -Z; the body faces +Z
-			lamp.rotation.x = -0.25   # tilt slightly down
-			body.add_child(lamp)
-		_:   # battlemage: dark robe, hood, staff with a burning tip
-			var robe_mesh := Gfx.cone(0.6, 1.6)
-			robe_mesh.top_radius = 0.3
-			body.add_child(Gfx.actor(robe_mesh, main_col, Vector3(0, 0.8, 0)))
-			body.add_child(Gfx.actor(Gfx.cyl(0.36, 0.12), trim, Vector3(0, 1.1, 0)))
-			body.add_child(Gfx.actor(Gfx.sphere(0.36), main_col, Vector3(0, 1.55, 0)))
-			body.add_child(Gfx.actor(Gfx.sphere(0.27), skin, Vector3(0, 1.85, 0.05)))
-			body.add_child(Gfx.actor(Gfx.cone(0.36, 0.7), main_col, Vector3(0, 2.15, -0.05)))   # hood
-			body.add_child(Gfx.actor(Gfx.sphere(0.05), glow, Vector3(-0.1, 1.9, 0.29), true))
-			body.add_child(Gfx.actor(Gfx.sphere(0.05), glow, Vector3(0.1, 1.9, 0.29), true))
-			var staff := Gfx.actor(Gfx.cyl(0.05, 2.4), Color(0.25, 0.15, 0.1), Vector3(0.55, 1.2, 0.1))
-			staff.rotation.z = -0.1
-			body.add_child(staff)
-			body.add_child(Gfx.actor(Gfx.sphere(0.16), glow, Vector3(0.67, 2.45, 0.1), true))
-			var ember := OmniLight3D.new()
-			ember.light_color = glow
-			ember.light_energy = 1.2
-			ember.omni_range = 5.0
-			ember.position = Vector3(0.67, 2.45, 0.1)
-			body.add_child(ember)
+	body.add_child(Gfx.actor(cm, main_col, Vector3(0, 0.9, 0)))
+	body.add_child(Gfx.actor(Gfx.cyl(0.47, 0.12), dark, Vector3(0, 0.85, 0)))
+	for sx in [-1.0, 1.0]:
+		body.add_child(Gfx.actor(Gfx.box(Vector3(0.26, 0.3, 0.42)), dark, Vector3(sx * 0.2, 0.15, 0.06)))
+	body.add_child(Gfx.actor(Gfx.box(Vector3(0.7, 0.8, 0.4)), trim, Vector3(0, 1.1, -0.55)))   # pack
+	body.add_child(Gfx.actor(Gfx.cyl(0.12, 0.7), Color(0.6, 0.5, 0.35), Vector3(0, 1.6, -0.55)))   # rolled bedroll
+	body.add_child(Gfx.actor(Gfx.sphere(0.3), skin, Vector3(0, 1.85, 0)))
+	body.add_child(Gfx.actor(Gfx.cyl(0.33, 0.22), trim, Vector3(0, 2.05, 0)))   # cap
+	body.add_child(Gfx.actor(Gfx.cyl(0.08, 0.08), glow, Vector3(0, 2.05, 0.32), true))   # lamp
+	var lamp := SpotLight3D.new()
+	lamp.light_color = glow
+	lamp.light_energy = 6.0
+	lamp.spot_range = 24.0
+	lamp.spot_angle = 30.0
+	lamp.position = Vector3(0, 2.05, 0.36)
+	lamp.rotation.y = PI   # spotlights shine down -Z; the body faces +Z
+	lamp.rotation.x = -0.25   # tilt slightly down
+	body.add_child(lamp)
 
 ## Cyan rim around the hero's model (Settings > Outline strength), plus a faint see-through
 ## silhouette wherever scenery hides the hero (shaders/xray.gdshader). The silhouette stays on
@@ -407,11 +422,14 @@ func apply_outline(on: bool) -> void:
 # ---------------- Animation (hero_model.gd) ----------------
 var _air_t := 0.0
 func _update_anim(delta: float, moving: bool) -> void:
+	moves.look(net_anim if net_puppet else anim_now(), delta)
 	if model == null:
 		return
 	_air_t = 0.0 if is_on_floor() else _air_t + delta
 	if is_dead:
 		model.set_state("dead")
+	elif moves.busy():
+		model.set_state(moves.pose())
 	elif sliding:
 		model.set_state("slide")
 	elif _air_t > 0.12:
@@ -436,6 +454,8 @@ func _physics_process(delta: float) -> void:
 	invuln -= delta
 	slide_cd -= delta
 	_update_stamina(delta)
+	moves.tick(delta)
+	_q_denied = maxf(0.0, _q_denied - delta)
 	rush_time = maxf(0.0, rush_time - delta)
 	if not spore_buffs.is_empty():
 		for id in spore_buffs.keys():
@@ -444,6 +464,8 @@ func _physics_process(delta: float) -> void:
 				spore_buffs.erase(id)
 	if is_local:
 		_read_local_input(delta)
+		if want_ability and ability_cd > 0.3 and not is_dead:
+			_q_denied = 0.2
 	if sim_combat:
 		_update_ability(delta)
 		if want_ability:
@@ -455,14 +477,13 @@ func _physics_process(delta: float) -> void:
 	if is_local:
 		_follow_spectate(delta)
 		_place_camera(delta)
-		_update_night_vision(delta)
 		# Camera shake, FOV kick when sliding or rushing
 		trauma = maxf(0.0, trauma - delta * 1.4)
 		var shake := trauma * trauma * Settings.shake
 		cam.h_offset = randf_range(-1.0, 1.0) * shake * 0.5
 		cam.v_offset = randf_range(-1.0, 1.0) * shake * 0.5
 		_roll = randf_range(-1.0, 1.0) * shake * 0.06
-		var fov_target := BASE_FOV + (12.0 if sliding or _dash_t > 0.0 else 0.0) + (6.0 if rush_time > 0.0 else 0.0)
+		var fov_target := BASE_FOV + (12.0 if sliding or moves.act in ["dash", "hook"] else (5.0 if moves.busy() else 0.0)) + (6.0 if rush_time > 0.0 else 0.0)
 		cam.fov = lerpf(cam.fov, fov_target, 8.0 * delta)
 	muzzle.light_energy = maxf(0.0, muzzle.light_energy - delta * 30.0)
 	if is_dead:
@@ -485,37 +506,32 @@ func _physics_process(delta: float) -> void:
 	var cam_basis := Basis(Vector3.UP, yaw)
 	var dir := cam_basis * Vector3(v.x, 0.0, v.y)
 
-	# Slide: Shift, Ctrl or C. Works while standing still too (slides where the camera faces).
-	# (Emily slides like everyone since 2026-12-19; her old Blink, _blink(), is no longer used)
-	# Slide and air dash cost stamina (see STAMINA_MAX). Sliding just after a hard landing rolls.
-	if want_slide and _fall_pending > 0.0 and is_on_floor():   # a moment late is still a roll
+	# Shift, and Ctrl or C: the hero's own two moves (hero_moves.gd). They work standing still too
+	# (the camera's way) and have real cooldowns, no stamina. Just after a hard landing: a roll.
+	if (want_slide or want_move2) and _fall_pending > 0.0 and is_on_floor():   # a moment late is still a roll
 		_land_roll(_fall_pending, 0.0)
 		want_slide = false
-	if want_slide and not is_on_floor() and air_dash_ready and _spend_stamina(DASH_COST):   # once per jump, even right after a slide
-		_air_dash(dir.normalized() if dir.length() > 0.1 else cam_basis * Vector3(0, 0, -1))
-	elif want_slide and is_on_floor() and not sliding and slide_cd <= 0.0 and _spend_stamina(DASH_COST):
-		sliding = true
-		slide_time = SLIDE_LEN
-		slide_cd = (SLIDE_LEN + 0.3) * slide_cd_mult
-		_sfx("slide", -4.0)
-		slide_dir = dir.normalized() if dir.length() > 0.1 else cam_basis * Vector3(0, 0, -1)
+		want_move2 = false
+	if want_slide or want_move2:
+		moves.press(0 if want_slide else 1, dir if dir.length() > 0.1 else cam_basis * Vector3(0, 0, -1))
 
-	var target := dir * speed * omen_speed
+	frost_t -= delta
+	var target := dir * speed * omen_speed * (FROST_SLOW if frost_t > 0.0 else 1.0)
 	if hero_id == "bulwark" and ability_time > 0.0:   # shield wall: braced, 60% speed
 		target *= 0.6
 	if spore_buffs.has("haste"):   # Quickening spores
 		target *= 1.35
 	var icy := on_ice()
-	if sliding:
+	if sliding:   # (a landing roll, or Huntress's Shadow dash)
 		slide_time -= delta * (0.45 if icy else 1.0)   # slides last about twice as long on ice
 		target = slide_dir * speed * omen_speed * (1.0 + 1.2 * (slide_time / SLIDE_LEN))
 		if slide_time <= 0.0:
 			sliding = false
 
 	# Visuals: face where you move, crouch and lean while sliding
-	var face := slide_dir if sliding else dir
+	var face: Vector3 = slide_dir if sliding else (moves.facing() if moves.facing() != Vector3.ZERO else dir)
 	_aim_t -= delta
-	if _aim_t > 0.0 and not sliding and weapon != "orbs":   # turn to face what you're hitting
+	if _aim_t > 0.0 and not sliding and moves.facing() == Vector3.ZERO and weapon != "orbs":   # turn to face what you're hitting
 		body.rotation.y = lerp_angle(body.rotation.y, _aim_yaw, 16.0 * delta)
 	elif face.length() > 0.1:
 		body.rotation.y = lerp_angle(body.rotation.y, atan2(face.x, face.z), 12.0 * delta)
@@ -527,27 +543,22 @@ func _physics_process(delta: float) -> void:
 	var accel := (ICE_ACCEL if icy else 80.0) if is_on_floor() else 25.0
 	velocity.x = move_toward(velocity.x, target.x, accel * delta)
 	velocity.z = move_toward(velocity.z, target.z, accel * delta)
-	if _dash_t > 0.0:   # air dash: a straight burst that hangs in the air for a moment
-		_dash_t -= delta
-		var ds := speed * omen_speed * (AIR_DASH_SPEED if _dash_t > 0.0 else 1.0)   # back to run speed when it ends
-		velocity.x = _dash_dir.x * ds
-		velocity.z = _dash_dir.z * ds
+	moves.drive(dir, delta)
 
-	if is_on_floor():
+	if is_on_floor() and moves.act != "hook":
 		jumps_left = max_jumps
-		air_dash_ready = true
-		_dash_t = 0.0
 		velocity.y = 0.0
-	elif _dash_t > 0.0:
-		velocity.y = maxf(velocity.y - gravity * 0.15 * delta, 0.0)
-	else:
+	elif not moves.vertical(delta):
 		velocity.y -= gravity * delta
+	moves.launch()
 	if want_jump and jumps_left > 0 and _spend_stamina(JUMP_COST if is_on_floor() else AIR_JUMP_COST):
 		if not is_on_floor():   # a jump in mid air breaks the fall: the drop counts from here
 			_fall_top = global_position.y
 		velocity.y = jump_speed
 		jumps_left -= 1
-		sliding = false   # jumping out of a slide keeps your momentum
+		sliding = false   # jumping out of a slide or a dash keeps your momentum
+		if moves.act != "leap":
+			moves.stop()
 		_sfx("jump", -6.0)
 	var was_air := not is_on_floor()
 	var was_at := global_position
@@ -575,6 +586,8 @@ func _physics_process(delta: float) -> void:
 func anim_now() -> String:
 	if is_dead:
 		return "dead"
+	if moves.busy():
+		return moves.pose()
 	if sliding:
 		return "slide"
 	if _air_t > 0.12:
@@ -591,6 +604,7 @@ func _net_follow(delta: float) -> void:
 	body.rotation.y = lerp_angle(body.rotation.y, net_body_yaw, k)
 	if model != null:
 		model.set_state(net_anim)
+	moves.look(net_anim, delta)
 
 ## A joined player's screen: orbs and blades still circle (the host does their damage), and
 ## the ability key asks the host to cast it
@@ -621,6 +635,15 @@ func _dash_move() -> void:
 
 ## Put the hero somewhere (the sanctum throwing everyone out, a new map). A joined player's
 ## hero is moved on their screen too, since they move it.
+## Slowed for a moment by a frost enemy's hit (enemy.gd). Movement runs on your own screen, so
+## a joined player's game is told.
+const FROST_SLOW := 0.7
+var frost_t := 0.0
+func frost(secs: float) -> void:
+	frost_t = maxf(frost_t, secs)
+	if net_puppet and Net.is_host() and net_peer > 1:
+		Net.event_to(net_peer, "frost", [secs])
+
 func place_at(pos: Vector3) -> void:
 	global_position = pos
 	net_pos = pos
@@ -643,12 +666,16 @@ func _read_local_input(delta: float) -> void:
 	move_input = Input.get_vector("left", "right", "fwd", "back")
 	want_jump = Input.is_action_just_pressed("jump")
 	want_slide = Input.is_action_just_pressed("slide")
+	want_move2 = Input.is_action_just_pressed("move2")
 	want_ability = Input.is_action_just_pressed("ability")
+	if board_pad:   # (A, X, Y and RB work the Tab board while Back is held)
+		_clear_wants()
 
 ## The "just pressed" flags only count for one physics frame
 func _clear_wants() -> void:
 	want_jump = false
 	want_slide = false
+	want_move2 = false
 	want_ability = false
 
 ## Sounds: your own hero plays everything; a teammate's personal sounds (getting hurt, picking
@@ -880,23 +907,23 @@ func _place_camera(delta: float) -> void:
 # Fall damage: dropping more than FALL_SAFE metres (say off the upper ring) hurts,
 # FALL_DMG per metre past that. A jump on flat ground is about 1.7 m, a double jump 3.4 m.
 # The drop counts from the highest point since you last stood on something, or since you last
-# broke the fall in mid air: a double jump or an air dash stops the drop and restarts it there.
+# broke the fall in mid air: a double jump or a move (hero_moves.gd) stops the drop and restarts it there.
 # (2026-12-20: it used to always count from the very top, so breaking the fall did nothing.)
 const FALL_SAFE := 6.0       # (was 4)
 const FALL_DMG := 2.0        # per metre past FALL_SAFE (was 3: walking off the 13 m ring costs 14, was 27)
 const FALL_MAX_FRAC := 0.4   # one fall never takes more than this share of your max health
-# Landing roll: press slide just before (or right as) you land from a drop that would hurt.
+# Landing roll: press Shift or Ctrl just before (or right as) you land from a drop that would hurt.
 const ROLL_WINDOW := 0.4     # pressed up to this long before landing: damage x ROLL_MULT
 const ROLL_PERFECT := 0.15   # pressed within this long before landing: no damage at all
 const ROLL_LATE := 0.12      # ...or up to this long after landing (no damage either)
 const ROLL_MULT := 0.3
 const ROLL_LEN := 0.45       # the roll is a short free slide the way you were going
 var _fall_top := 0.0
-var _roll_age := INF         # seconds since slide was last pressed in the air
+var _roll_age := INF         # seconds since Shift or Ctrl was last pressed in the air
 var _fall_pending := 0.0     # a hard landing's damage, held ROLL_LATE s in case you roll late
 var _fall_pending_t := 0.0
 func _fall_check(was_air: bool, delta: float) -> void:
-	_roll_age = 0.0 if want_slide and was_air else _roll_age + delta
+	_roll_age = 0.0 if (want_slide or want_move2) and was_air else _roll_age + delta
 	if _fall_pending > 0.0:   # landed hard a moment ago and didn't roll in time
 		_fall_pending_t -= delta
 		if _fall_pending_t <= 0.0:
@@ -981,7 +1008,7 @@ func _fall_hurt(dmg: float) -> void:
 	if lost > 0:
 		Fx.popup(get_parent(), global_position + Vector3(0, 2.4, 0), "-%d" % lost, Color(1.0, 0.45, 0.4), 40)
 
-# Stamina (2026-12-20): jumps, the air dash and the slide use some; it comes back quickly after
+# Stamina (2026-12-20): jumps use some (the Shift and Ctrl moves have cooldowns instead); it comes back quickly after
 # a short pause. Generous on purpose: enough for several dashes and jumps back to back, it only
 # stops endless spam. Kept by whoever moves the hero (your own screen for your hero, the host
 # for test bots); other players' heroes on your screen never spend it.
@@ -990,7 +1017,6 @@ const STAMINA_REGEN := 38.0    # per second once it comes back (2026-12-21: was 
 const STAMINA_DELAY := 0.65    # seconds after spending before it starts coming back (2026-12-21: was 0.8)
 const JUMP_COST := 10.0        # jump off the ground (was 8)
 const AIR_JUMP_COST := 15.0    # double jump (any jump in mid air; was 12)
-const DASH_COST := 22.0        # slide on the ground, or air dash (landing rolls are free; was 16)
 var stamina := STAMINA_MAX
 var stamina_denied := 0.0      # >0 for a moment after a move was refused (the HUD bar flashes)
 var _stamina_wait := 0.0
@@ -999,7 +1025,7 @@ func _update_stamina(delta: float) -> void:
 	if _stamina_wait > 0.0:
 		_stamina_wait -= delta
 	else:
-		stamina = minf(STAMINA_MAX, stamina + STAMINA_REGEN * delta)
+		stamina = minf(STAMINA_MAX, stamina + STAMINA_REGEN * omen_stamina * delta)
 
 ## Pay for a move; false (and nothing spent) if there isn't enough
 func _spend_stamina(cost: float) -> bool:
@@ -1069,27 +1095,6 @@ func _nearest(list: Array) -> Array:
 	list.sort_custom(func(a, b): return a.global_position.distance_squared_to(here) < b.global_position.distance_squared_to(here))
 	return list
 
-# Air dash (2026-12-18): Shift / Ctrl / C in mid air. One per jump (it comes back when you
-# land), even straight out of a slide. Every hero, Emily too.
-const AIR_DASH_TIME := 0.2    # seconds of burst
-const AIR_DASH_SPEED := 2.6   # times your run speed (about 6 m in all at speed 8)
-var air_dash_ready := true
-var _dash_t := 0.0
-var _dash_dir := Vector3.ZERO
-func _air_dash(d: Vector3) -> void:
-	air_dash_ready = false
-	_dash_t = AIR_DASH_TIME
-	_fall_top = global_position.y   # the dash stops the fall: the drop counts from here
-	_dash_dir = Vector3(d.x, 0.0, d.z).normalized()
-	slide_cd = (SLIDE_LEN + 0.3) * slide_cd_mult
-	velocity.y = maxf(velocity.y, 1.0)
-	sliding = false
-	_sfx("slide", -3.0, 1.35)
-	Fx.burst(get_parent(), global_position + Vector3(0, 1.0, 0), Color(0.75, 0.9, 1.0), 10, 3.5, 0.08)
-	add_trauma(0.12)
-	if model == null:
-		body.rotation.x = 0.5   # lean into it (models keep their jump pose)
-
 func _hit(e, amount: float) -> void:
 	var crit := randf() < crit_chance
 	e.last_hit_by = self
@@ -1101,10 +1106,10 @@ func hit_scale(e) -> float:
 	var m := 1.0
 	if execute_bonus > 0.0 and e.hp < e.max_hp * 0.3:
 		m *= 1.0 + execute_bonus
-	if boss_dmg != 1.0 and e.is_boss():
+	if boss_dmg != 1.0 and (e.is_boss() or e.rank == 2):
 		m *= boss_dmg
 	if spore_buffs.has("might"):   # Mighty spores
-		m *= 2.0
+		m *= 1.5
 	m *= omen_dmg   # omens (main.gd OMENS)
 	if rush_time > 0.0 and rush_dmg > 0.0:   # rush vial (later rounds hit harder)
 		m *= 1.0 + rush_dmg
@@ -1114,8 +1119,8 @@ func hit_scale(e) -> float:
 const RUSH_BASE_TIME := 8.0          # seconds at round 0...
 const RUSH_TIME_PER_ROUND := 0.4     # ...plus this per round...
 const RUSH_MAX_TIME := 20.0          # ...up to this
-const RUSH_DMG_PER_ROUND := 0.03     # +3% damage per round while it lasts...
-const RUSH_MAX_DMG := 0.9            # ...up to +90%
+const RUSH_DMG_PER_ROUND := 0.015    # +1.5% damage per round while it lasts...
+const RUSH_MAX_DMG := 0.4            # ...up to +40%
 const POTION_HEAL := 30.0            # dropped potion: this...
 const POTION_MAX_HP_FRAC := 0.1      # ...plus 10% of max health
 
@@ -1128,48 +1133,12 @@ static func rush_bonus(round_n: int) -> float:
 ## The altar card's text for the rush vial
 static func rush_desc(round_n: int) -> String:
 	var b := roundi(rush_bonus(round_n) * 100.0)
-	return "Fire much faster for %d seconds" % int(rush_secs(round_n)) + ("\nand deal +%d%% damage" % b if b > 0 else "")
+	return "Attack 65%% faster for %d seconds" % int(rush_secs(round_n)) + ("\nand deal +%d%% damage" % b if b > 0 else "")
 
 ## Rush vial (drop or altar): fire much faster, longer and harder the later the round
 func start_rush(round_n: int) -> void:
 	rush_time = maxf(rush_time, rush_secs(round_n))
 	rush_dmg = rush_bonus(round_n)
-
-# ---- Night vision (Gloweye spores, SporePouch.BUFFS "nightsight") ----
-# Only your own screen: your camera's exposure goes up and a soft light follows your hero,
-# both scaled by how dark it is (scenery.daylight), fading in and out.
-const NIGHTSIGHT_EXPOSURE := 1.2     # camera exposure x(1 + this) at full night
-const NIGHTSIGHT_DAY_FRAC := 0.2     # how much of it still applies in full daylight
-const NIGHTSIGHT_LIGHT := 1.6        # energy of the light round your hero at full night
-const NIGHTSIGHT_RANGE := 20.0       # its reach (m)
-const NIGHTSIGHT_FADE := 1.5         # seconds to fade in or out
-var _nv := 0.0
-var _nv_light: OmniLight3D
-var _nv_attr: CameraAttributesPractical
-
-func _update_night_vision(delta: float) -> void:
-	var want := 1.0 if spore_buff("nightsight") > 0.0 and not is_dead else 0.0
-	_nv = move_toward(_nv, want, delta / NIGHTSIGHT_FADE)
-	if _nv <= 0.0 and _nv_attr == null:
-		return
-	var dark := 1.0
-	var sc = get_parent().get("scenery") if get_parent() != null else null
-	if sc != null and sc.get("daylight") != null and float(sc.daylight) >= 0.0:
-		dark = lerpf(NIGHTSIGHT_DAY_FRAC, 1.0, 1.0 - clampf(float(sc.daylight), 0.0, 1.0))
-	var k := _nv * dark
-	if _nv_attr == null:
-		_nv_attr = CameraAttributesPractical.new()
-		cam.attributes = _nv_attr
-		_nv_light = OmniLight3D.new()
-		_nv_light.light_color = Color(0.8, 1.0, 0.85)
-		_nv_light.omni_range = NIGHTSIGHT_RANGE
-		_nv_light.omni_attenuation = 0.6
-		_nv_light.shadow_enabled = false
-		_nv_light.position = Vector3(0, 2.5, 0)
-		add_child(_nv_light)
-	_nv_attr.exposure_multiplier = 1.0 + NIGHTSIGHT_EXPOSURE * k
-	_nv_light.light_energy = NIGHTSIGHT_LIGHT * k
-	_nv_light.visible = k > 0.001
 
 func spore_buff(id: String) -> float:
 	return spore_buffs.get(id, 0.0)
@@ -1181,16 +1150,19 @@ func add_spore_buff(id: String, secs: float) -> void:
 ## On-hit upgrades: lifesteal, chill
 func after_hit(e) -> void:
 	if lifesteal_chance > 0.0 and randf() < lifesteal_chance:
-		hp = minf(max_hp, hp + 2.0)
+		leech(1.0)
 	if chill_chance > 0.0 and is_instance_valid(e) and not e.dead and randf() < chill_chance:
 		e.chill(1.5)
 
 func _period() -> float:
-	var p := fire_delay * (0.4 if rush_time > 0.0 else 1.0)
+	var p := fire_delay * (0.6 if rush_time > 0.0 else 1.0)
 	if hero_id == "reaper" and ability_time > 0.0:
 		p *= 0.7
 	if _frenzy_t > 0.0:
 		p *= 0.8
+	p = maxf(p, float(hero["delay"]) * PERIOD_MIN)
+	if hero_id == "emily" and moves.hovering():   # Star float
+		p *= moves.FLOAT_RATE
 	return p
 
 func _try_fire(delta: float) -> void:
@@ -1208,6 +1180,16 @@ func _try_fire(delta: float) -> void:
 	if list.is_empty():
 		return
 	var first = list[0]
+	if weapon == "stars" and model != null and model.arm != null and not model.arm.ready_to_shoot():
+		# the wand comes up first (a tenth of a second), so the bolt really leaves from it
+		_wand_to(first)
+		if Net.is_host() and _wand_told <= 0.0:
+			_wand_told = 0.4
+			Net.event_all("wand", [net_peer, first.net_id], false)
+		_wand_told -= delta
+		_aim_yaw = atan2(first.global_position.x - global_position.x, first.global_position.z - global_position.z)
+		_aim_t = 0.35
+		return
 	var to: Vector3 = first.global_position - global_position
 	_aim_yaw = atan2(to.x, to.z)
 	_aim_t = 0.35
@@ -1223,7 +1205,7 @@ func _try_fire(delta: float) -> void:
 		"stars":
 			_cast_stars(list)
 	_count_attack(first)
-	if model != null:
+	if model != null and model.arm == null:   # (Emily's arm is moved by arm_aim.gd)
 		model.attack(_period())
 	net_attacks += 1
 	muzzle.light_energy = 2.5
@@ -1237,16 +1219,24 @@ func _area() -> float:
 func _half_growth() -> float:
 	return 1.0 + 0.5 * maxf(0.0, damage / float(hero["damage"]) - 1.0)
 
+## Arrows and knives start at the weapon hand held out towards the target, not inside the chest
+func _front_hand() -> Vector3:
+	var chest := global_position + Vector3(0, 1.4, 0)
+	var at := chest + Basis(Vector3.UP, _aim_yaw) * Vector3(-0.22, 0.05, 0.55)
+	var q := PhysicsRayQueryParameters3D.create(chest, at, 1, hero_rids(get_tree()))
+	return at if get_world_3d().direct_space_state.intersect_ray(q).is_empty() else chest
+
 func _shoot(list: Array) -> void:
-	var origin := global_position + Vector3(0, 1.4, 0)
+	var origin := _front_hand()
 	var knives := weapon == "knives"
 	var count := projectiles * (3 if knives else 1)
 	for i in count:
 		var t = list[(i / (3 if knives else 1)) % list.size()]
 		var pr := Projectile.new()
 		pr.shooter = self
+		pr.from_hand = true
 		pr.pierce = 1 + pierce_bonus   # (arrows go through one enemy from the start)
-		pr.damage = damage * dmg_mult * high_ground()
+		pr.damage = damage * dmg_mult * high_ground() * (1.0 if i < (3 if knives else 1) else EXTRA_SHOT)
 		pr.crit_chance = crit_chance
 		pr.crit_mult = crit_mult
 		pr.look = "knife" if knives else "arrow"
@@ -1296,29 +1286,62 @@ func _spin(radius: float, amount: float) -> void:
 # Starfall 7 x 3 in small blasts every 11 s, the ward does no damage (control only).
 const WARD_EVERY := 9.0
 const WARD_RADIUS := 6.0
-const BLINK_DIST := 7.0
-const BLINK_CD := 1.1
 const STARFALL_RANGE := 16.0
 const STAR_BLAST := 2.6
-const STAR_DMG := 3.0
+const STAR_DMG := 2.4
 var _ward_t := 0.0
 var _bolt_n := 0
 var _familiar: Node3D
 var _sparkles: CPUParticles3D
 
+var _wand_told := 0.0
+
+## Point the wand at an enemy
+func _wand_to(e) -> void:
+	if model != null and model.arm != null and e != null and is_instance_valid(e):
+		model.arm.aim_at(e.global_position + Vector3(0, e.center_y, 0))
+
+## Where spells leave from: the wand's tip, if nothing solid is between it and her
+func _wand_tip() -> Vector3:
+	var chest := global_position + Vector3(0, 1.4, 0)
+	var tip: Vector3 = model.muzzle_pos() if model != null else Vector3.INF
+	if tip == Vector3.INF or tip.distance_to(chest) > 2.5:
+		return _front_hand()
+	var q := PhysicsRayQueryParameters3D.create(chest, tip, 1, hero_rids(get_tree()))
+	return tip if get_world_3d().direct_space_state.intersect_ray(q).is_empty() else chest
+
+## A joined player's screen: this hero's shot just left (net_world.gd "shot"). Turns them and
+## their arm to it, and says where it should start on this screen.
+func show_shot(at: Vector3, dir: Vector3, target) -> Vector3:
+	if not net_puppet:   # your own hero faces what the host has it shoot at, like alone
+		_aim_yaw = atan2(dir.x, dir.z)
+		if target != null:
+			_aim_yaw = atan2(target.global_position.x - global_position.x, target.global_position.z - global_position.z)
+		_aim_t = 0.35
+	if weapon != "stars" or model == null or model.arm == null:
+		return at
+	_wand_to(target)
+	model.cast_flick(target.global_position + Vector3(0, target.center_y, 0) if target != null else at + dir * 8.0)
+	var tip := _wand_tip()
+	return tip if tip.distance_to(at) < 3.0 else at
+
 func _emily_color() -> Color:
 	return hero.get("color", Color(1.0, 0.62, 0.92))
 
 func _cast_stars(list: Array) -> void:
-	var origin := global_position + Vector3(0, 1.5, 0) + Basis(Vector3.UP, _aim_yaw) * Vector3(0.35, 0, 0.3)
+	var aim_e = list[0]
+	if model != null:
+		model.cast_flick(aim_e.global_position + Vector3(0, aim_e.center_y, 0))
+	var origin := _wand_tip()
 	for i in projectiles:
 		var t = list[i % list.size()]
 		var pr := Projectile.new()
 		pr.shooter = self
+		pr.from_hand = true
 		pr.pierce = pierce_bonus
 		pr.look = "star"
 		pr.speed = 19.0
-		pr.damage = damage * dmg_mult * high_ground()
+		pr.damage = damage * dmg_mult * high_ground() * (1.0 if i == 0 else EXTRA_SHOT)
 		pr.crit_chance = crit_chance
 		pr.crit_mult = crit_mult
 		pr.homing = t
@@ -1326,14 +1349,14 @@ func _cast_stars(list: Array) -> void:
 		pr.life = attack_range / pr.speed + 0.6
 		# leaves the wand at an angle and curves in: looks like a spell, not a bullet
 		var to: Vector3 = ((t.global_position + Vector3(0, t.center_y, 0)) - origin).normalized()
-		var side := 0.55 * (1.0 if (_bolt_n + i) % 2 == 0 else -1.0)
-		pr.dir = (to + to.cross(Vector3.UP) * side + Vector3(0, 0.35, 0)).normalized()
+		var side := 0.35 * (1.0 if (_bolt_n + i) % 2 == 0 else -1.0)
+		pr.dir = (to + to.cross(Vector3.UP) * side + Vector3(0, 0.22, 0)).normalized()
 		_bolt_n += 1
 		if _bolt_n % 4 == 0:   # every 4th bolt: a burst of 3 little stars where it lands
 			pr.on_hit = _star_split.bind(pr.damage * 0.5)
 		get_parent().add_child(pr)
 		pr.global_position = origin
-	Fx.burst(get_parent(), origin, _emily_color(), 5, 2.5, 0.05)
+	Fx.burst(get_parent(), origin, _emily_color().lightened(0.3), 9, 2.5, 0.04)
 	_sfx("shoot", -10.0, 1.6)
 
 func _star_split(pos: Vector3, amount: float) -> void:
@@ -1355,6 +1378,16 @@ func _star_split(pos: Vector3, amount: float) -> void:
 		pr.set_deferred("global_position", pos)
 	Fx.burst(get_parent(), pos, _emily_color().lightened(0.3), 10, 4.0, 0.06)
 
+## Starfall and Moon ward leave from the raised wand: sparks off the tip (and a ray to the sky)
+func _wand_spell(col: Color, ray: bool) -> void:
+	get_tree().create_timer(0.14, false).timeout.connect(func():
+		if not is_inside_tree() or is_dead:
+			return
+		var tip := _wand_tip()
+		Fx.burst(get_parent(), tip, col.lightened(0.3), 18, 4.0, 0.05)
+		if ray:
+			Fx.beam(get_parent(), tip, tip + Vector3(0, 12.0, 0), col))
+
 # Starfall: shooting stars rain onto the thickest crowd near you
 func _starfall() -> void:
 	var list := _enemies_in(STARFALL_RANGE, false)
@@ -1370,6 +1403,7 @@ func _starfall() -> void:
 			center = e.global_position
 	center.y = global_position.y if absf(center.y - global_position.y) < 2.0 else center.y
 	_sfx("mega", -6.0, 1.4)
+	_wand_spell(_emily_color(), true)
 	for k in 7:
 		var off := Vector3(randf_range(-3.0, 3.0), 0, randf_range(-3.0, 3.0)) if k > 0 else Vector3.ZERO
 		get_tree().create_timer(0.12 + k * 0.14, false).timeout.connect(_drop_star.bind(center + off))
@@ -1401,7 +1435,7 @@ func _drop_star(at: Vector3) -> void:
 func _star_impact(at: Vector3) -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if not e.dead and e.global_position.distance_to(at) < STAR_BLAST + e.hit_r:
-			_hit(e, STAR_DMG * _half_growth() * high_ground())
+			_hit(e, STAR_DMG * maxf(1.0, damage / float(hero["damage"])) * high_ground())
 	Fx.shockwave(get_parent(), at + Vector3(0, 0.1, 0), STAR_BLAST, _emily_color())
 	Fx.burst(get_parent(), at + Vector3(0, 0.4, 0), Color(1.0, 0.9, 0.6), 16, 6.0, 0.08)
 	add_trauma(0.12)
@@ -1413,6 +1447,10 @@ func _emily_tick(delta: float) -> void:
 	_ward_t -= delta
 	if _ward_t <= 0.0:
 		_ward_t = WARD_EVERY * ability_cd_mult
+		if model != null and model.arm != null:
+			model.ability()
+		Net.event_all("cast", [net_peer], false)
+		_wand_spell(Color(0.8, 0.9, 1.0), false)
 		for e in _enemies_in(WARD_RADIUS, false):
 			e.chill(2.5)
 			if not e.is_boss():
@@ -1420,7 +1458,6 @@ func _emily_tick(delta: float) -> void:
 				push.y = 0.0
 				e.move_and_collide(push.normalized() * 2.0)
 		Fx.shockwave(get_parent(), global_position + Vector3(0, 0.15, 0), WARD_RADIUS, Color(0.75, 0.85, 1.0))
-		Fx.burst(get_parent(), global_position + Vector3(0, 1.2, 0), Color(0.8, 0.9, 1.0), 18, 5.0, 0.06)
 		_sfx("powerup", -10.0, 1.6)
 	if _familiar == null:
 		_build_familiar()
@@ -1462,48 +1499,6 @@ func _build_familiar() -> void:
 	_sparkles.material_override = Gfx.material(_emily_color().lightened(0.4), true)
 	add_child(_sparkles)
 
-# Blink: a short teleport (stops short of walls), can't be hit for a moment. Not used since
-# 2026-12-19 (Emily slides like the others now); kept in case it comes back as an upgrade.
-# (It used to test one ray at hip height, so it could land you half inside a low rock, a
-# crate or a hill and leave you stuck. Now the whole body is swept along the path, lifted
-# BLINK_LIFT so gentle slopes and pebbles don't stop it; you drop the last bit after.)
-const BLINK_LIFT := 0.4
-var _blink_shape: CapsuleShape3D
-func _blink(d: Vector3) -> void:
-	slide_cd = BLINK_CD * slide_cd_mult
-	var from := global_position + Vector3(0, 1.0, 0)
-	if _blink_shape == null:
-		_blink_shape = CapsuleShape3D.new()
-		_blink_shape.radius = 0.45
-		_blink_shape.height = 1.8
-	var q := PhysicsShapeQueryParameters3D.new()
-	q.shape = _blink_shape
-	q.transform = Transform3D(Basis(), global_position + Vector3(0, 0.9 + BLINK_LIFT, 0))
-	q.motion = d * BLINK_DIST
-	q.collision_mask = 1
-	q.exclude = [get_rid()]
-	var space := get_world_3d().direct_space_state
-	var lift := BLINK_LIFT
-	var dist := -1.0
-	for l in [BLINK_LIFT, 0.05]:   # no room to lift (something overhead): try from where we stand
-		q.transform = Transform3D(Basis(), global_position + Vector3(0, 0.9 + l, 0))
-		if space.intersect_shape(q, 1).is_empty():
-			lift = l
-			dist = maxf(0.0, BLINK_DIST * space.cast_motion(q)[0] - 0.05)
-			break
-	if dist < 0.0:   # already touching something: the old hip-height ray
-		lift = 0.0
-		var ray := PhysicsRayQueryParameters3D.create(from, from + d * BLINK_DIST, 1, [get_rid()])
-		var hit := space.intersect_ray(ray)
-		dist = BLINK_DIST if hit.is_empty() else maxf(0.0, from.distance_to(hit["position"]) - 0.8)
-	Fx.burst(get_parent(), from, _emily_color(), 16, 4.0, 0.07)
-	global_position += d * dist + Vector3(0, lift, 0)
-	velocity.x = d.x * speed
-	velocity.z = d.z * speed
-	invuln = maxf(invuln, 0.35)
-	Fx.burst(get_parent(), global_position + Vector3(0, 1.0, 0), Color(1.0, 0.9, 0.7), 20, 5.0, 0.07)
-	_sfx("jump", -4.0, 1.8)
-
 # Spore Witch: orbs that circle the hero and hurt what they touch
 func _build_orbs() -> void:
 	_orbs = Node3D.new()
@@ -1514,7 +1509,9 @@ func _update_orbs(delta: float) -> void:
 	_clock += delta
 	var want := 2 + projectiles + blades
 	while _orbs.get_child_count() < want:
-		var o := Gfx.part(Gfx.shared_sphere(0.28), hero["color"], Vector3.ZERO, true)
+		var o := ItemKit.make("orb", hero["color"], 1.15)
+		if o == null:
+			o = Gfx.part(Gfx.shared_sphere(0.28), hero["color"], Vector3.ZERO, true)
 		o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_orbs.add_child(o)
 	var n := _orbs.get_child_count()
@@ -1549,7 +1546,9 @@ func _count_attack(target) -> void:
 	if chain_every > 0 and _chain_n % chain_every == 0:
 		_chain_spark(target)
 
-## Chain spark (milestone): lightning jumps from the target to up to 3 more nearby enemies
+const CHAIN_TO := 4      # (2026-12-23: was 3 and 0.7, barely felt)
+const CHAIN_DMG := 1.5   # times your damage
+## Chain spark (milestone): lightning jumps from the target to more nearby enemies
 func _chain_spark(from_e) -> void:
 	if not is_instance_valid(from_e):
 		return
@@ -1558,11 +1557,11 @@ func _chain_spark(from_e) -> void:
 		func(e): return e != from_e and not e.dead and e.global_position.distance_to(at) < 8.0)
 	targets.sort_custom(func(a, b): return a.global_position.distance_squared_to(at) < b.global_position.distance_squared_to(at))
 	var prev := at
-	for i in mini(3, targets.size()):
+	for i in mini(CHAIN_TO, targets.size()):
 		var e = targets[i]
 		var to: Vector3 = e.global_position + Vector3(0, e.center_y, 0)
 		Fx.beam(get_parent(), prev, to, Color(0.6, 0.85, 1.0))
-		_hit(e, damage)
+		_hit(e, damage * CHAIN_DMG)
 		prev = to
 	if not targets.is_empty():
 		_sfx("hit", -6.0, 1.8)
@@ -1582,6 +1581,7 @@ func _use_ability() -> void:
 	ability_cd = hero["cooldown"] * ability_cd_mult
 	if model != null:
 		model.ability()
+	Net.event_others(net_peer, "cast", [net_peer], false)
 	_sfx("powerup", -2.0, 1.2)
 	match hero_id:
 		"delver":   # Volley: a ring of arrows
@@ -1644,7 +1644,9 @@ func _update_blades(delta: float) -> void:
 		_blades.position.y = 1.0
 		add_child(_blades)
 	while _blades.get_child_count() < blades:
-		var b := Gfx.part(Gfx.box(Vector3(0.12, 0.08, 0.7)), Color(0.85, 0.9, 1.0), Vector3.ZERO, true)
+		var b := ItemKit.make("blade", (hero["color"] as Color).lightened(0.25), 1.0, 0.1)
+		if b == null:
+			b = Gfx.part(Gfx.box(Vector3(0.12, 0.08, 0.7)), Color(0.85, 0.9, 1.0), Vector3.ZERO, true)
 		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_blades.add_child(b)
 	_clock += delta
@@ -1668,12 +1670,13 @@ func _update_blades(delta: float) -> void:
 				continue
 			if bp.distance_to(e.global_position + Vector3(0, e.center_y, 0)) < e.hit_r + 0.5:
 				_blade_hits[id] = _clock + 0.45
-				_hit(e, damage * 0.8)
+				_hit(e, damage * BLADE_DMG * blade_mult)
 
 func _update_ability(delta: float) -> void:
 	_update_perks(delta)
 	ability_cd = maxf(0.0, ability_cd - delta)
 	shield_cd = maxf(0.0, shield_cd - delta)
+	_leech = minf(LEECH_POOL, _leech + LEECH_RATE * delta)
 	if regen > 0.0 and not is_dead:
 		hp = minf(max_hp, hp + regen * delta)
 	if second_wind and not is_dead and hp < max_hp * 0.3:
@@ -1708,14 +1711,14 @@ func _update_ability(delta: float) -> void:
 		dmg_mult = 1.0
 
 ## Called by enemies when they die to one of your hits (enemy.gd die())
-func on_kill(pos: Vector3 = Vector3.INF) -> void:
+func on_kill(pos: Vector3 = Vector3.INF, pays: bool = true) -> void:
 	if is_dead:
 		return
 	if heal_per_kill > 0.0:
-		hp = minf(max_hp, hp + heal_per_kill)
+		leech(heal_per_kill)
 	if frenzy > 0.0:
 		_frenzy_t = frenzy
-	if coin_luck > 0.0:
+	if coin_luck > 0.0 and pays:
 		var bonus := floori(coin_luck) + (1 if randf() < fmod(coin_luck, 1.0) else 0)   # (past 100%: one for sure, a chance of a second)
 		if bonus > 0:
 			coins += bonus
@@ -1725,7 +1728,7 @@ func on_kill(pos: Vector3 = Vector3.INF) -> void:
 		_blossoming = true
 		for e in get_tree().get_nodes_in_group("enemies"):
 			if not e.dead and e.global_position.distance_to(pos) < 3.5 + e.hit_r:
-				_hit(e, damage * 1.5)
+				_hit(e, damage * blossom_dmg)
 		Fx.shockwave(get_parent(), pos + Vector3(0, 0.1, 0), 3.5, Color(0.9, 0.5, 1.0))
 		_blossoming = false
 
@@ -1735,8 +1738,10 @@ func hurt(amount: float, from = null) -> void:
 	if thorns > 0.0 and from != null and is_instance_valid(from) and not from.dead:
 		from.last_hit_by = self
 		from.take_damage(damage * thorns)
+	if moves.guard_t > 0.0:   # Shield rush
+		amount *= moves.RUSH_GUARD
 	if flat_armor > 0.0:
-		amount = maxf(amount / 3.0, amount - flat_armor)
+		amount = maxf(amount * 0.5, amount - flat_armor)
 	if shield_every > 0.0 and shield_cd <= 0.0:   # Bulwark's shield eats the hit
 		shield_cd = shield_every
 		invuln = 0.25
@@ -1744,7 +1749,9 @@ func hurt(amount: float, from = null) -> void:
 		_sfx("hit", -2.0, 0.5)
 		return
 	invuln = 0.25
-	hp -= amount * dmg_taken
+	hp -= amount * dmg_taken * omen_frail
+	if omen_bond > 0.0:
+		_share_wound(amount * dmg_taken * omen_bond)
 	add_trauma(0.45)
 	damaged.emit()
 	if hp > 0.0:
@@ -1761,6 +1768,14 @@ func hurt(amount: float, from = null) -> void:
 		is_dead = true
 		died.emit()
 
+## Blood bond (main.gd OMENS): the others feel part of it, but it can't take anyone down
+func _share_wound(amount: float) -> void:
+	for p in living(get_tree()):
+		if p != self and p.invuln <= 0.0:
+			p.hp = maxf(minf(p.hp, 1.0), p.hp - amount)
+			p.add_trauma(0.2)
+			Fx.beam(get_parent(), global_position + Vector3(0, 1.1, 0), p.global_position + Vector3(0, 1.1, 0), Color(0.9, 0.1, 0.2))
+
 func add_xp(amount: float) -> void:
 	xp += amount
 	while xp >= xp_needed:
@@ -1774,7 +1789,7 @@ func collect(kind: String) -> void:
 	match kind:
 		"xp":
 			_sfx("xp", -10.0)
-			add_xp(xp_mult)
+			add_xp(xp_mult * xp_scale)
 		"coin":
 			_sfx("coin", -4.0)
 			coins += coin_mult
@@ -1784,9 +1799,6 @@ func collect(kind: String) -> void:
 		"rush":
 			_sfx("powerup")
 			start_rush(int(get_parent().get("round_num")) if get_parent() != null and get_parent().get("round_num") != null else 0)
-		"glowcap":   # night drop: Gloweye spores (night vision)
-			_sfx("powerup")
-			add_spore_buff("nightsight", SporePouch.NIGHTSIGHT_TIME)
 		"chest":
 			_sfx("gift")   # sound file names are unchanged
 			hp = max_hp

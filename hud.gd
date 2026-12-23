@@ -5,7 +5,7 @@ extends CanvasLayer
 ## - bottom left: hero plate (name, level badge, segmented health bar, buff chips)
 ## - bottom edge: experience bar across the full width
 ## - top left: round, enemies left, time.  Top right: coins and kills
-## - top centre: boss bar.  Bottom right: ability slot (Q) with cooldown sweep
+## - top centre: boss bar.  Right of the hero plate: Q, Shift and Ctrl (ability_slot.gd)
 ## Also draws the upgrade / shop cards (show_cards).
 ## main.gd owns the game logic; this file only draws.
 
@@ -38,7 +38,9 @@ var _hero_name: Label
 var _level: Label
 var _hp_text: Label
 var _chips: HBoxContainer
-var _ability: AbilitySlot
+const ABILITY_SLOT := preload("res://ability_slot.gd")
+var _slots: Array = []   # Q, Shift, Ctrl (ability_slot.gd)
+var _plate: Control
 var _cards_row: HBoxContainer
 var _cards_title: Label
 var _cards_sub: Label
@@ -224,6 +226,7 @@ func _fit_root() -> void:
 	_center_width(_boss_box, minf(600.0, room))
 	_boss.custom_minimum_size.x = minf(600.0, room)
 	_fit_tracker()
+	_fit_bottom()
 
 ## The strip grows with what it says (weather, an omen): shrink it rather than run off both edges
 func _fit_tracker() -> void:
@@ -421,6 +424,7 @@ func _refresh_party(m: Node) -> void:
 func _build_hero_plate() -> void:
 	var plate := HudPlate.new()
 	plate.accent = accent
+	_plate = plate
 	root.add_child(plate)
 	plate.anchor_top = 1.0   # bottom centre, the ability just right of it (HUD G1)
 	plate.anchor_bottom = 1.0
@@ -499,18 +503,33 @@ func _build_boss() -> void:
 	_boss_box.add_child(_boss)
 
 func _build_ability() -> void:
-	_ability = AbilitySlot.new()
-	_ability.accent = accent
-	root.add_child(_ability)
-	_ability.anchor_left = 0.5
-	_ability.anchor_right = 0.5
-	_ability.anchor_top = 1.0
-	_ability.anchor_bottom = 1.0
-	_ability.offset_left = 179
-	_ability.offset_right = 257
-	_ability.offset_top = -112
-	_ability.offset_bottom = -34
-	_ability.visible = false
+	for i in 3:   # Q, Shift, Ctrl
+		var s = ABILITY_SLOT.new()
+		s.accent = accent
+		root.add_child(s)
+		s.anchor_left = 0.5
+		s.anchor_right = 0.5
+		s.anchor_top = 1.0
+		s.anchor_bottom = 1.0
+		s.visible = false
+		_slots.append(s)
+
+const SLOT_X := [[179.0, 257.0], [271.0, 341.0], [355.0, 425.0]]   # from the middle of the screen
+const SLOT_BOTTOM := -38.0
+## The hero plate and the three slots sit together at the bottom. With a big HUD on a small or
+## narrow screen the row moves left as far as it must, so Ctrl stays on screen.
+func _fit_bottom() -> void:
+	if _slots.is_empty() or _plate == null:
+		return
+	var half := root.size.x * 0.5
+	var shift := minf(maxf(0.0, SLOT_X[2][1] + 20.0 - half), maxf(0.0, half - 262.0))
+	_plate.offset_left = -257.0 - shift
+	_plate.offset_right = -257.0 + 420.0 - shift
+	for i in 3:
+		_slots[i].offset_left = SLOT_X[i][0] - shift
+		_slots[i].offset_right = SLOT_X[i][1] - shift
+		_slots[i].offset_bottom = SLOT_BOTTOM
+		_slots[i].offset_top = SLOT_BOTTOM - (SLOT_X[i][1] - SLOT_X[i][0])
 
 ## Spectating (co-op, down and watching a teammate): who you watch, the keys and how you get
 ## back up, in a box low on the screen so it's out of the way (it used to sit under the middle)
@@ -559,7 +578,7 @@ func refresh(m: Node) -> void:
 	var p: Player = m.hud_hero()
 	var watching := p != me
 	var t := int(m.elapsed)
-	var left: int = m.to_spawn + m.get_tree().get_nodes_in_group("enemies").size()
+	var left: int = (m.to_spawn + m.rounds.coming()) + m.get_tree().get_nodes_in_group("enemies").size()
 	var wait := ceili(maxf(0.0, m.intermission))
 	if m.round_num == 0 and not m.round_active:   # before the first round: no "ROUND 0"
 		_round.text = "GET READY"
@@ -620,10 +639,13 @@ func refresh(m: Node) -> void:
 		_boss.value = maxf(0.0, b.hp)
 	# ability
 	var ab: Dictionary = p.ability_info()
-	_ability.visible = not ab.is_empty()
-	if _ability.visible:
-		_ability.key = "Y" if m.using_pad else "Q"
-		_ability.set_state(ab["name"], ab["ready"], ab["cd_frac"], ab.get("active", false))
+	for i in 3:
+		_slots[i].visible = not ab.is_empty()
+		if ab.is_empty():
+			continue
+		_slots[i].key = (["Y", "B", "RB"] if m.using_pad else ["Q", "SHIFT", "CTRL"])[i]
+		_slots[i].chime = not watching
+		_slots[i].set_state(ab if i == 0 else p.moves.info(i - 1), p.hero_id + ["2", "0", "1"][i], p.get_instance_id())
 
 func _set_chips(chips: Array) -> void:
 	var kids := _chips.get_children()
@@ -1039,48 +1061,6 @@ class HudIcon extends Control:
 					inner.append(c + (p - c) * 0.78)
 				inner.append(inner[0])
 				draw_polyline(inner, Color(color, 0.45), 1.0, true)
-
-## Bottom-right ability slot: key hint, name, radial cooldown sweep
-class AbilitySlot extends Control:
-	var accent: Color
-	var key := "Q"   # (the controller's button after controller input, like the prompts)
-	var _name := ""
-	var _ready_now := true
-	var _cd := 0.0
-	var _active := false
-	var _t := 0.0
-	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-	func set_state(n: String, ready: bool, cd_frac: float, active: bool) -> void:
-		_name = n
-		_ready_now = ready
-		_cd = cd_frac
-		_active = active
-	func _process(delta: float) -> void:
-		_t += delta
-		queue_redraw()
-	func _draw() -> void:
-		var c := size * 0.5
-		var r := minf(size.x, size.y) * 0.5
-		draw_circle(c, r, Color(0.025, 0.05, 0.025, 0.85))
-		var col := accent if _ready_now else Color(0.42, 0.48, 0.38)
-		if _active:
-			col = accent.lightened(0.4)
-		if not _ready_now and _cd > 0.0:
-			var pts := PackedVector2Array([c])
-			var steps := 32
-			for i in steps + 1:
-				var a := -PI * 0.5 + TAU * (1.0 - _cd) * float(i) / steps
-				pts.append(c + Vector2(cos(a), sin(a)) * (r - 3.0))
-			if pts.size() > 2:
-				draw_colored_polygon(pts, Color(accent, 0.25))
-		var pulse := 0.5 + 0.5 * sin(_t * 4.0) if _ready_now else 0.0
-		draw_arc(c, r - 1.5, 0, TAU, 40, Color(col, 0.7 + 0.3 * pulse), 3.0, true)
-		var font := ThemeDB.fallback_font
-		draw_string_outline(font, Vector2(0, c.y + 9), key, HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, 6, Color(0, 0, 0, 0.9))
-		draw_string(font, Vector2(0, c.y + 9), key, HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, col.lightened(0.3))
-		draw_string_outline(font, Vector2(-60, size.y + 18), _name.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, size.x + 120, 13, 4, Color(0, 0, 0, 0.9))
-		draw_string(font, Vector2(-60, size.y + 18), _name.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, size.x + 120, 13, Color(0.9, 0.94, 0.84))
 
 ## One upgrade / shop card. Coloured header band, vector icon, name, text, price.
 class UpgradeCard extends Button:
