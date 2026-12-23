@@ -26,7 +26,7 @@ static var _next_net_id := 0
 
 func _exit_tree() -> void:
 	if net_id != 0 and Net.is_host():
-		Net.event_all("shot_end", [net_id], false)
+		Net.event_all("shot_end", [net_id], hostile)
 
 # Enemy list shared by every shot in the same physics frame (was fetched once per shot)
 static var _enemies: Array = []
@@ -155,7 +155,8 @@ func _physics_process(delta: float) -> void:
 		if Net.is_host() and not Net.ready_peers.is_empty():
 			_next_net_id += 1
 			net_id = _next_net_id
-			Net.event_all("shot", [net_id, global_position, dir, speed, life, hostile, look], false)
+			Net.event_all("shot", [net_id, global_position, dir, speed, life, hostile, look,
+				homing.net_id if homing != null and is_instance_valid(homing) else 0, turn], hostile)   # (what can hurt you must not get lost on the way)
 	if _membrane != null:   # the glob wobbles and its motes spin
 		_t += delta
 		_membrane.scale = Vector3(1.0 + 0.12 * sin(_t * 17.0), 1.0 + 0.12 * sin(_t * 17.0 + 2.0), 1.0 + 0.12 * sin(_t * 17.0 + 4.0))

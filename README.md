@@ -297,8 +297,9 @@ Update 2026-12-20 (later):
   aside as .broken and the backup used.
 - Shader patterns use a whole-number hash (floor.gdshader hash21): the old one cut stones in half.
 - Bosses and brutes have their own, roomier copy of the path grid (nav_grid.gd).
-- Extra features (prototypes.gd, all on; solo only except the lighting): Rot Hearts, Cursed shrine, Evolutions, boss entrance, last-kill slow motion, Deep glow lighting. F1 panel > Extra features, or -- --proto=heart,look1 for just those (--proto=none for none).
+- Extra features (prototypes.gd, all on, co-op too; the slow motion and the boss camera are solo only): Rot Hearts, Cursed shrine, Evolutions, boss entrance, last-kill slow motion, Deep glow lighting. F1 panel > Extra features, or -- --proto=heart,look1 for just those (--proto=none for none).
 - Arrows pierce 1 enemy and knives 2 from the start; Bloom and Starfall grow with half your damage; ability cooldown cuts stop at 60%.
 - Grunts and hounds leap up to a hero standing on a rock (enemy.gd _leap_*); 60% of spawns come in ahead of a running hero (main.SPAWN_AHEAD).
 - Quitting a run asks first and pays its spores and coins (main.quit_payout). Co-op: rejoin with the same name and hero to get your level, upgrades and coins back (net_world.gd _kept).
 - New settings: master volume, screen shake, controller look speed, invert look.
+- Co-op 0.2.2: joined players see spitters wind up, get enemy shots reliably and see Emily's stars curve; the second boss keeps at most 8 spitters up.

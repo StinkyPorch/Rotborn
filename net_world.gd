@@ -73,6 +73,7 @@ func _catch_up(id: int) -> void:
 	Net.event_to(id, "weather", [main.scenery.weather.current])
 	Net.event_to(id, "omen", [main.omen, main.omen_rounds])
 	Net.event_to(id, "mood", [Sfx.mood])
+	main.proto.catch_up(id)
 	if main.merchant != null and is_instance_valid(main.merchant):
 		Net.event_to(id, "merchant", [main.merchant.global_position])
 	if main.game_over:
@@ -90,6 +91,7 @@ func _keep(p: Player) -> void:
 	for n in FAST + FULL + REVIVE_STATS:
 		var v = p.get(n)
 		s[n] = v.duplicate(true) if v is Dictionary else v
+	s["_evo"] = main.proto.state(p).duplicate(true)
 	_kept[p.player_name + "|" + p.hero_id] = s
 
 func _restore(p: Player) -> bool:
@@ -98,6 +100,8 @@ func _restore(p: Player) -> bool:
 		return false
 	var s: Dictionary = _kept[key]
 	_kept.erase(key)
+	main.proto.set_state(p, s["_evo"])
+	s.erase("_evo")
 	for n in s:
 		if not n in ["is_dead", "dmg_mult", "ability_time", "rush_time", "revive_progress"]:   # (nothing half-finished)
 			p.set(n, s[n])
@@ -362,7 +366,10 @@ func _apply_enemies(a: Array) -> void:
 		e.net_yaw = num[i * 4]
 		e.net_missing = 0
 		if atk[i] != e.net_attacks:
-			e._play_attack()
+			if e.kind == "spitter":
+				e._spit()   # (the throat puffs up before the shot)
+			else:
+				e._play_attack()
 			e.net_attacks = atk[i]
 	for id in _enemies.keys():
 		if seen.has(id):
@@ -430,6 +437,8 @@ var _names := {}   # joined: peer -> player name, from the host (send_names)
 func on_event(kind: String, a: Array) -> void:
 	var m = main
 	match kind:
+		"extra":
+			m.proto.on_net(a[0], a[1])
 		"names":
 			_names = a[0]
 		"omen":   # main.gd OMENS: a rare event for 1 or 2 rounds (hero speed applies here)
@@ -464,6 +473,9 @@ func on_event(kind: String, a: Array) -> void:
 			pr.life = a[4]
 			pr.hostile = a[5]
 			pr.look = a[6]
+			if a[7] != 0 and is_instance_valid(_enemies.get(a[7])):   # (a star curves after the same enemy)
+				pr.homing = _enemies[a[7]]
+				pr.turn = a[8]
 			m.add_child(pr)
 			pr.global_position = a[1]
 			_shots[a[0]] = pr

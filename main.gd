@@ -1720,7 +1720,9 @@ func _spawn_merchant(say_in: float) -> void:
 		Net.event_all("merchant", [pos])
 	get_tree().create_timer(say_in, false).timeout.connect(func():
 		if merchant != null and not round_active and not game_over:
-			_banner("A travelling merchant has set up shop!\nFollow the gold beam. It leaves when the next round starts (Enter: start now).", 4.0))
+			var news := "A travelling merchant has set up shop!\nFollow the gold beam. It leaves when the next round starts"
+			_banner_local(news + " (Enter: start now).", 4.0)
+			Net.event_all("banner", [news + ".", 4.0]))   # (only the host can start it early)
 
 ## The merchant's stand (2026-12-22: models made in Blender, models/merchant): a living wagon
 ## under a huge toadstool, shelves of potions, lanterns and vines, with its keeper out front.

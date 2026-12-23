@@ -1355,10 +1355,13 @@ func _spit() -> void:
 		_anim.speed_scale = 1.2
 		_anim.play(_frog_clip("Weapon"), 0.1)
 		_attack_anim_t = SPIT_WINDUP + 0.45
+		net_attacks += 1   # (joined screens show the wind-up too)
 	else:
 		_play_attack()
 
 func _spit_fire() -> void:
+	if net_puppet:   # (a joined screen: the host fires, this only showed the wind-up)
+		return
 	Sfx.play("boss_shoot", -10.0, 1.8)
 	var origin := global_position + Vector3(0, center_y, 0) + Basis(Vector3.UP, rotation.y) * Vector3(0, 0, 0.6 * base_scale.z)
 	var aim := _aim_at(origin, SPIT_SPEED, maxf(lead, 0.6) if rank == 2 else maxf(lead, SPIT_LEAD_MIN))   # (lead grows late in a run: main.gd)
@@ -1390,11 +1393,13 @@ func _shoot_ring(off: float) -> void:
 		var a := off + i * TAU / BOSS2_RING_SHOTS
 		_hostile_shot(origin, Vector3(cos(a), 0, sin(a)), 10.0, BOSS2_RING_SPEED, 3.5)
 
+const BOSS2_BROOD_MAX := 8   # she stops summoning while this many spitters are up
 func _summon() -> void:
 	var m := get_parent()
 	if m.has_method("_spawn_enemy"):
 		Sfx.play("howl", -6.0, 1.4)
-		for i in 2:
+		var up := get_tree().get_nodes_in_group("enemies").filter(func(e): return e.kind == "spitter" and not e.dead).size()
+		for i in mini(2, BOSS2_BROOD_MAX - up):
 			m._spawn_enemy("spitter")
 
 # Bloater burst: hurts the player if close (visual burst for everyone)

@@ -10,7 +10,8 @@ extends Node
 ##   intro         Boss entrance: letterbox, the camera turns to the boss, its name
 ##   lastkill      The last kill of a round plays in slow motion
 ##
-## The rules parts are solo and offline only for now (they aren't sent to joined players).
+## Online the host runs all of it and tells joined players what to show ("extra" events,
+## on_net below). The slow motion and the boss camera are for playing alone only.
 ## Loaded by path from main.gd (no class_name, like dev_tools.gd).
 
 const IDS := ["heart", "shrine", "evolve", "intro", "lastkill"]
@@ -54,8 +55,49 @@ func _exit_tree() -> void:
 	if _slow:
 		Engine.time_scale = 1.0
 
-func _solo() -> bool:
-	return not Net.online()
+## Host: show something on the joined players' screens
+func _tell(what: String, args: Array, reliable := true) -> void:
+	if Net.is_host():
+		Net.event_all("extra", [what, args], reliable)
+
+func _shake_all(amount: float) -> void:
+	for p in main.players:
+		if is_instance_valid(p):
+			p.add_trauma(amount)
+
+## Joined: the host says what is on the map and how far along it is
+func on_net(what: String, a: Array) -> void:
+	match what:
+		"heart":
+			_clear_heart()
+			_build_heart(a[0])
+			_heart_t = a[1]
+		"heart_t":
+			_heart_t = a[0]
+			_heart_held = a[1]
+		"heart_end":
+			_clear_heart()
+		"shrine":
+			_drop_shrine()
+			_build_shrine(a[0])
+		"shrine_t":
+			_shrine_t = a[0]
+		"shrine_end":
+			_drop_shrine()
+		"evo":   # your upgrades so far, and what they turned into
+			set_state(main.player, a[0])
+
+## Host: someone just came in: what is standing on the map now
+func catch_up(id: int) -> void:
+	if _heart != null:
+		Net.event_to(id, "extra", ["heart", [_heart.global_position, _heart_t]])
+	if _shrine != null:
+		Net.event_to(id, "extra", ["shrine", [_shrine.global_position]])
+	for p in main.players:
+		if is_instance_valid(p) and p.net_peer == id:
+			Net.event_to(id, "extra", ["evo", [state(p)]])
+
+var _tell_t := 0.0
 
 var _was_active := false
 var _boss_seen: Node = null
@@ -63,8 +105,23 @@ func _process(delta: float) -> void:
 	if main == null or main.player == null or main.scenery == null:
 		return
 	_tick_look()
-	if not _solo() or main.game_over:
+	if main.boss != null and is_instance_valid(main.boss) and main.boss != _boss_seen:
+		_boss_seen = main.boss
+		if on("intro") and main.round_active and not main.game_over:
+			_intro(main.boss)
+	if Net.is_client():
+		_show_heart(delta)
+		_show_shrine()
 		return
+	if main.game_over:
+		return
+	_tell_t -= delta
+	if _tell_t <= 0.0:   # a few times a second: how full the circles are
+		_tell_t = 0.15
+		if _heart != null:
+			_tell("heart_t", [_heart_t, _heart_held], false)
+		if _shrine != null:
+			_tell("shrine_t", [_shrine_t], false)
 	var active: bool = main.round_active
 	if active and not _was_active:
 		_round_started()
@@ -77,10 +134,6 @@ func _process(delta: float) -> void:
 		_tick_shrine(delta)
 	if on("evolve"):
 		_tick_evolved(delta)
-	if main.boss != null and is_instance_valid(main.boss) and main.boss != _boss_seen:
-		_boss_seen = main.boss
-		if on("intro") and main.round_active:
-			_intro(main.boss)
 
 # ---------------- Looks ----------------
 # Numbers multiply what the map asks for, so day, night, weather and all three maps still work.
@@ -160,9 +213,14 @@ func _round_cleared() -> void:
 		_end_heart(false)
 	if _cursed:
 		_cursed = false
-		var p = main.player
-		main._spawn_pickup("relic", p.global_position + Basis(Vector3.UP, p.yaw) * Vector3(0, 1.2, -3.0))
-		main._banner("The curse lifts. A relic is yours.", 3.0)
+		if main.players.size() > 1:   # one each
+			for h in main.players.duplicate():
+				main._offer(h, "relic")
+			main._banner("The curse lifts. A relic for each of you.", 3.0)
+		else:
+			var p = main.player
+			main._spawn_pickup("relic", p.global_position + Basis(Vector3.UP, p.yaw) * Vector3(0, 1.2, -3.0))
+			main._banner("The curse lifts. A relic is yours.", 3.0)
 	if on("lastkill") and main.round_kind != "boss":
 		_slowmo()
 	if on("shrine") and (main.round_num + 1) % 5 != 0 and main.round_num >= SHRINE_FROM and randf() < SHRINE_CHANCE:
@@ -170,7 +228,7 @@ func _round_cleared() -> void:
 
 ## A clear spot on the ground floor, between near and far metres from your hero
 func _spot(near: float, far: float, room: float) -> Vector3:
-	var me: Vector3 = main.player.global_position
+	var me: Vector3 = main._lead_hero().global_position
 	for i in 90:
 		var a := randf() * TAU
 		var r := randf_range(near, far)
@@ -181,9 +239,9 @@ func _spot(near: float, far: float, room: float) -> Vector3:
 	return Vector3.INF
 
 func _inside(at: Vector3, r: float) -> bool:
-	var p = main.player
-	return not p.is_dead and Vector2(p.global_position.x - at.x, p.global_position.z - at.z).length() < r \
-		and absf(p.global_position.y - at.y) < 4.0
+	return main.players.any(func(p): return is_instance_valid(p) and not p.is_dead \
+		and Vector2(p.global_position.x - at.x, p.global_position.z - at.z).length() < r \
+		and absf(p.global_position.y - at.y) < 4.0)
 
 ## A flat glowing ring on the floor, and a disc inside it that fills as you hold the spot
 func _ring(parent: Node3D, r: float, col: Color) -> MeshInstance3D:
@@ -260,17 +318,10 @@ func _tick_heart(delta: float) -> void:
 			_spawn_heart()
 	if _heart == null:
 		return
-	_heart_beat += delta
-	var pulse := pow(maxf(0.0, sin(_heart_beat * 5.0)), 6.0)
-	_heart_core.scale = Vector3.ONE * (1.0 + 0.16 * pulse) * lerpf(1.0, 0.45, _heart_t / HEART_SECS)
-	_heart_tag.visible = not main._banner_on   # (the banner says it first)
-	if _inside(_heart.global_position, HEART_R):
+	_heart_held = _inside(_heart.global_position, HEART_R)
+	if _heart_held:
 		_heart_t += delta
-		_heart_tag.text = "Choking the heart  %d%%" % int(_heart_t / HEART_SECS * 100.0)
-	else:
-		_heart_tag.text = "ROT HEART\nstand in the circle"
-	var k := clampf(_heart_t / HEART_SECS, 0.01, 1.0)
-	_heart_disc.scale = Vector3(k, 1, k)
+	_show_heart(delta)
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if not _rushed.has(e.get_instance_id()):
 			_rushed[e.get_instance_id()] = e
@@ -278,10 +329,39 @@ func _tick_heart(delta: float) -> void:
 	if _heart_t >= HEART_SECS:
 		_end_heart(true)
 
+var _heart_held := false
+func _show_heart(delta: float) -> void:
+	if _heart == null:
+		return
+	_heart_beat += delta
+	var pulse := pow(maxf(0.0, sin(_heart_beat * 5.0)), 6.0)
+	_heart_core.scale = Vector3.ONE * (1.0 + 0.16 * pulse) * lerpf(1.0, 0.45, _heart_t / HEART_SECS)
+	_heart_tag.visible = not main._banner_on   # (the banner says it first)
+	if _heart_held:
+		_heart_tag.text = "Choking the heart  %d%%" % int(_heart_t / HEART_SECS * 100.0)
+	else:
+		_heart_tag.text = "ROT HEART\nstand in the circle"
+	var k := clampf(_heart_t / HEART_SECS, 0.01, 1.0)
+	_heart_disc.scale = Vector3(k, 1, k)
+
 func _spawn_heart() -> void:
 	var at := _spot(14.0, 30.0, 3.0)
 	if at == Vector3.INF:
 		return
+	_build_heart(at)
+	_tell("heart", [at, 0.0])
+	_rushed.clear()
+	Fx.shockwave(main, at + Vector3(0, 0.1, 0), HEART_R, HEART_COL)
+	Sfx.play("boss_roar", -8.0, 1.5)
+	main._banner("A ROT HEART is beating\nThe horde is faster until you choke it. Stand in its circle.", 3.5)
+
+func _clear_heart() -> void:
+	if _heart != null:
+		_heart.queue_free()
+		_heart = null
+	_heart_held = false
+
+func _build_heart(at: Vector3) -> void:
 	_heart = Node3D.new()
 	main.add_child(_heart)
 	_heart.global_position = at
@@ -343,15 +423,11 @@ func _spawn_heart() -> void:
 	_heart.add_child(l)
 	_heart_tag = _tag(_heart, 4.2, Color(1.0, 0.75, 0.78))
 	_heart_t = 0.0
-	_rushed.clear()
-	Fx.shockwave(main, at + Vector3(0, 0.1, 0), HEART_R, HEART_COL)
-	Sfx.play("boss_roar", -8.0, 1.5)
-	main._banner("A ROT HEART is beating\nThe horde is faster until you choke it. Stand in its circle.", 3.5)
 
 func _end_heart(won: bool) -> void:
 	var at := _heart.global_position
-	_heart.queue_free()
-	_heart = null
+	_clear_heart()
+	_tell("heart_end", [])
 	for e in _rushed.values():
 		if is_instance_valid(e):
 			e.speed /= HEART_RUSH
@@ -360,7 +436,7 @@ func _end_heart(won: bool) -> void:
 		Fx.shockwave(main, at + Vector3(0, 0.1, 0), 9.0, Color(0.6, 1.0, 0.6))
 		Fx.burst(main, at + Vector3(0, 1.4, 0), HEART_COL, 26, 7.0, 0.16)
 		Sfx.play("mega")
-		main.player.add_trauma(0.4)
+		_shake_all(0.4)
 		for e in get_tree().get_nodes_in_group("enemies"):
 			if not e.dead and e.global_position.distance_to(at) < 9.0:
 				main.player._hit(e, main.player.damage * 3.0)
@@ -398,28 +474,38 @@ func _tick_shrine(delta: float) -> void:
 				e.power *= CURSE_POWER
 	if _shrine == null:
 		return
-	_shrine_tag.visible = not main._banner_on
-	_shrine_flame.rotation.y += delta * 1.4
-	_shrine_flame.position.y = 2.55 + sin(Time.get_ticks_msec() * 0.003) * 0.1
 	if _inside(_shrine.global_position, SHRINE_R):
 		_shrine_t += delta
 	else:
 		_shrine_t = maxf(0.0, _shrine_t - delta * 2.0)
-	var k := clampf(_shrine_t / SHRINE_SECS, 0.01, 1.0)
-	_shrine_disc.scale = Vector3(k, 1, k)
+	_show_shrine()
 	if _shrine_t >= SHRINE_SECS:
 		_cursed_next = true
 		Fx.shockwave(main, _shrine.global_position + Vector3(0, 0.1, 0), 7.0, SHRINE_COL)
 		Sfx.play("howl", -4.0, 0.6)
-		main.player.add_trauma(0.35)
+		_shake_all(0.35)
 		main._banner("CURSE ACCEPTED\nThe next round is nastier. Live through it for a relic.", 3.0)
 		_drop_shrine()
+
+func _show_shrine() -> void:
+	if _shrine == null:
+		return
+	_shrine_tag.visible = not main._banner_on
+	_shrine_flame.rotation.y = Time.get_ticks_msec() * 0.0014
+	_shrine_flame.position.y = 2.55 + sin(Time.get_ticks_msec() * 0.003) * 0.1
+	var k := clampf(_shrine_t / SHRINE_SECS, 0.01, 1.0)
+	_shrine_disc.scale = Vector3(k, 1, k)
 
 func _spawn_shrine() -> void:
 	_drop_shrine()
 	var at := _spot(9.0, 18.0, 2.0)
 	if at == Vector3.INF:
 		return
+	_build_shrine(at)
+	_tell("shrine", [at])
+	Sfx.play("powerup", -8.0, 0.6)
+
+func _build_shrine(at: Vector3) -> void:
 	_shrine_t = 0.0
 	_shrine = Node3D.new()
 	main.add_child(_shrine)
@@ -464,12 +550,12 @@ func _spawn_shrine() -> void:
 	_shrine.add_child(l)
 	_shrine_tag = _tag(_shrine, 3.9, Color(0.88, 0.75, 1.0))
 	_shrine_tag.text = "CURSED SHRINE\nstand here: harder next round, relic if you live"
-	Sfx.play("powerup", -8.0, 0.6)
 
 func _drop_shrine() -> void:
 	if _shrine != null:
 		_shrine.queue_free()
 		_shrine = null
+		_tell("shrine_end", [])
 
 # ---------------- Evolutions ----------------
 # Two certain upgrades together turn into something new, once each per run. The second card of
@@ -481,35 +567,52 @@ const EVOS := {
 	"Comet heels": {"needs": ["Swift boots", "Fleet foot"], "desc": "Your slide leaves a blast behind", "color": Color(1.0, 0.6, 0.25)},
 	"Golden rain": {"needs": ["Prospector", "Lodestone"], "desc": "Every 15 coins you pick up burst into a golden shock", "color": Color(1.0, 0.82, 0.25)},
 }
-var picked := {}        # upgrade name -> times taken (your hero)
-var evolved := {}       # evolution name -> timer
-var _kills_at := 0
-var _coins_at := 0
-var _was_sliding := false
+var _states := {}   # hero instance id -> state (the host has everyone's, a joined player their own)
+
+## picked: upgrade name -> times taken; evolved: evolution name -> timer
+func state(p) -> Dictionary:
+	var id: int = p.get_instance_id()
+	if not _states.has(id):
+		_states[id] = {"picked": {}, "evolved": {}, "kills": 0, "coins": 0, "slid": false}
+	return _states[id]
+
+func set_state(p, s: Dictionary) -> void:
+	_states[p.get_instance_id()] = s
 
 ## main.gd _apply_pick: hero p took this upgrade
 func on_pick(p, upgrade_name: String) -> void:
-	if not p.is_local:
+	if Net.is_client():   # (the host counts, and says)
 		return
+	var S := state(p)
+	var picked: Dictionary = S["picked"]
+	var evolved: Dictionary = S["evolved"]
 	picked[upgrade_name] = int(picked.get(upgrade_name, 0)) + 1
-	if not on("evolve") or not _solo():
+	if not on("evolve"):
 		return
 	for evo in EVOS:
 		if not evolved.has(evo) and EVOS[evo]["needs"].all(func(n): return picked.has(n)):
 			evolved[evo] = 0.0
-			_kills_at = p.kills
-			_coins_at = p.coins
+			S["kills"] = p.kills
+			S["coins"] = p.coins
 			var E: Dictionary = EVOS[evo]
 			var c: Color = E["color"]
 			Fx.shockwave(main, p.global_position + Vector3(0, 0.1, 0), 7.0, c)
 			Fx.burst(main, p.global_position + Vector3(0, 1.2, 0), c, 30, 7.0, 0.14)
 			Sfx.play("mega")
-			main._banner("EVOLVED: %s\n%s" % [evo.to_upper(), E["desc"]], 4.0)
+			var mine := "EVOLVED: %s\n%s" % [evo.to_upper(), E["desc"]]
+			if p.is_local:
+				main._banner_local(mine, 4.0)
+			elif main.is_remote(p):
+				Net.event_to(p.net_peer, "banner", [mine, 4.0])
+	if main.is_remote(p):
+		Net.event_to(p.net_peer, "extra", ["evo", [S]])
 
 ## main.gd _roll_choices: marks cards that would complete (or start) an evolution
 func mark_cards(cards: Array) -> Array:
-	if not on("evolve") or not _solo():
+	if not on("evolve"):
 		return cards
+	var picked: Dictionary = state(main.player)["picked"]
+	var evolved: Dictionary = state(main.player)["evolved"]
 	return cards.map(func(ch):
 		for evo in EVOS:
 			var needs: Array = EVOS[evo]["needs"]
@@ -530,15 +633,21 @@ func _near(at: Vector3, r: float) -> Array:
 	return get_tree().get_nodes_in_group("enemies").filter(
 		func(e): return not e.dead and e.global_position.distance_to(at) < r + e.hit_r)
 
-func _blast(at: Vector3, r: float, mult: float, col: Color) -> void:
+func _blast(p, at: Vector3, r: float, mult: float, col: Color) -> void:
 	for e in _near(at, r):
-		main.player._hit(e, main.player.damage * mult)
+		p._hit(e, p.damage * mult)
 	Fx.shockwave(main, at + Vector3(0, 0.1, 0), r, col)
 
 func _tick_evolved(delta: float) -> void:
-	var p = main.player
-	if p.is_dead or get_tree().paused:
+	if get_tree().paused:
 		return
+	for p in main.players:
+		if is_instance_valid(p) and not p.is_dead and _states.has(p.get_instance_id()):
+			_tick_hero(p, _states[p.get_instance_id()], delta)
+
+func _tick_hero(p, S: Dictionary, delta: float) -> void:
+	var evolved: Dictionary = S["evolved"]
+	var sliding: bool = p.net_anim == "slide" if p.net_puppet else p.sliding
 	for evo in evolved:
 		var c: Color = EVOS[evo]["color"]
 		evolved[evo] += delta
@@ -560,20 +669,20 @@ func _tick_evolved(delta: float) -> void:
 						Fx.beam(main, e.global_position + Vector3(randf_range(-1.5, 1.5), 13.0, randf_range(-1.5, 1.5)), e.global_position + Vector3(0, 0.6, 0), c)
 						p._hit(e, p.damage * 1.5)
 			"Red harvest":
-				if p.kills - _kills_at >= 10:
-					_kills_at = p.kills
+				if p.kills - S["kills"] >= 10:
+					S["kills"] = p.kills
 					p.hp = minf(p.max_hp, p.hp + 15.0)
-					_blast(p.global_position, 6.0, 2.0, c)
+					_blast(p, p.global_position, 6.0, 2.0, c)
 			"Comet heels":
-				if p.sliding and not _was_sliding:
-					_blast(p.global_position, 4.0, 2.0, c)
+				if sliding and not S["slid"]:
+					_blast(p, p.global_position, 4.0, 2.0, c)
 			"Golden rain":
-				if p.coins < _coins_at:   # (spent some)
-					_coins_at = p.coins
-				elif p.coins - _coins_at >= 15:
-					_coins_at = p.coins
-					_blast(p.global_position, 8.0, 3.0, c)
-	_was_sliding = p.sliding
+				if p.coins < S["coins"]:   # (spent some)
+					S["coins"] = p.coins
+				elif p.coins - S["coins"] >= 15:
+					S["coins"] = p.coins
+					_blast(p, p.global_position, 8.0, 3.0, c)
+	S["slid"] = sliding
 
 # ---------------- Boss entrance and last kill ----------------
 const INTRO_SECS := 2.6
@@ -581,7 +690,7 @@ var _slow := false
 
 ## The last kill of a round: a blink of slow motion
 func _slowmo() -> void:
-	if main.players.size() > 1:
+	if main.players.size() > 1 or Net.online():
 		return
 	_slow = true
 	Engine.time_scale = 0.25
@@ -626,7 +735,7 @@ func _intro(boss) -> void:
 	tw.tween_property(title, "modulate:a", 1.0, 0.4).set_delay(0.5)
 	main.hud.show_banner("")
 	main.banner_t = 0.0
-	if main.players.size() <= 1:   # alone: the camera goes and looks at it while both of you wait
+	if main.players.size() <= 1 and not Net.online():   # alone: the camera goes and looks at it while both of you wait
 		p.invuln = maxf(p.invuln, INTRO_SECS + 1.0)
 		p.input_blocked = true
 		p.fire_cd = INTRO_SECS
