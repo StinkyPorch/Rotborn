@@ -17,33 +17,6 @@ uniform vec3 moss_color : source_color = vec3(0.09, 0.15, 0.05);
 varying vec3 wp;
 varying vec3 wn;
 
-// Whole-number hash: the usual fract(sin(x) * 43758.5) rounds differently from cell to cell on some
-// graphics cards and leaves straight seams in the pattern (same fix as floor.gdshader).
-uvec2 hash_u2(vec2 p) {
-	uvec2 q = uvec2(ivec2(round(p * 10.0)) + 1000000);
-	q = q * 1664525u + 1013904223u;
-	q.x += q.y * 1664525u;
-	q.y += q.x * 1664525u;
-	q ^= q >> 16u;
-	q.x += q.y * 1664525u;
-	q.y += q.x * 1664525u;
-	return q ^ (q >> 16u);
-}
-float hash21(vec2 p) { return float(hash_u2(p).x & 0xFFFFFFu) / 16777216.0; }
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-float fbm(vec2 p) {
-	float v = 0.0;
-	float a = 0.5;
-	for (int i = 0; i < 3; i++) { v += vnoise(p) * a; p *= 2.07; a *= 0.5; }
-	return v;
-}
-
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
@@ -52,33 +25,64 @@ void vertex() {
 void fragment() {
 	// grain from the rock texture, projected from the three axes
 	vec3 bw = pow(abs(wn), vec3(4.0));
+	bw = max(bw / (bw.x + bw.y + bw.z) - 0.02, 0.0);
 	bw /= bw.x + bw.y + bw.z;
+	// only the sides that show here are read (240 fps: most rock faces one way, so a third of the reads);
+	// with the slopes worked out beforehand, because they aren't known inside an if
+	vec3 dx = dFdx(wp);
+	vec3 dy = dFdy(wp);
+	vec4 na = vec4(0.0);
+	vec4 nb = vec4(0.0);
+	vec3 td = vec3(0.0);
+	vec4 ch = vec4(0.0);
+	vec3 add = vec3(0.0);
+	const float SOFT = 2.2974 / 13.0;   // the chisel's texture, a little blurred (was a bias of 1.2)
+	if (bw.x > 0.0) {
+		na += textureGrad(noises, wp.zy / 43.0, dx.zy / 43.0, dy.zy / 43.0) * bw.x;
+		nb += textureGrad(noises, wp.yz / 13.0 + 0.3, dx.yz / 13.0, dy.yz / 13.0) * bw.x;
+		td += textureGrad(detail, wp.zy * detail_scale, dx.zy * detail_scale, dy.zy * detail_scale).rgb * bw.x;
+		if (chisel_amount > 0.0) {
+			vec4 c = textureGrad(chisel, vec2(wp.z, -wp.y) / 13.0, vec2(dx.z, -dx.y) * SOFT, vec2(dy.z, -dy.y) * SOFT);
+			vec2 s = c.xy * 2.0 - 1.0;
+			add += vec3(0.0, -s.y, s.x) * bw.x;
+			ch += c * bw.x;
+		}
+	}
+	if (bw.y > 0.0) {
+		na += textureGrad(noises, wp.xz / 43.0, dx.xz / 43.0, dy.xz / 43.0) * bw.y;
+		nb += textureGrad(noises, wp.xz / 13.0 + 0.3, dx.xz / 13.0, dy.xz / 13.0) * bw.y;
+		td += textureGrad(detail, wp.xz * detail_scale, dx.xz * detail_scale, dy.xz * detail_scale).rgb * bw.y;
+		if (chisel_amount > 0.0) {
+			vec4 c = textureGrad(chisel, wp.xz / 13.0, dx.xz * SOFT, dy.xz * SOFT);
+			vec2 s = c.xy * 2.0 - 1.0;
+			add += vec3(s.x, 0.0, s.y) * bw.y;
+			ch += c * bw.y;
+		}
+	}
+	if (bw.z > 0.0) {
+		na += textureGrad(noises, wp.xy / 43.0, dx.xy / 43.0, dy.xy / 43.0) * bw.z;
+		nb += textureGrad(noises, wp.yx / 13.0 + 0.3, dx.yx / 13.0, dy.yx / 13.0) * bw.z;
+		td += textureGrad(detail, wp.xy * detail_scale, dx.xy * detail_scale, dy.xy * detail_scale).rgb * bw.z;
+		if (chisel_amount > 0.0) {
+			vec4 c = textureGrad(chisel, vec2(wp.x, -wp.y) / 13.0, vec2(dx.x, -dx.y) * SOFT, vec2(dy.x, -dy.y) * SOFT);
+			vec2 s = c.xy * 2.0 - 1.0;
+			add += vec3(s.x, -s.y, 0.0) * bw.z;
+			ch += c * bw.z;
+		}
+	}
 	// wide, soft clouds of colour; no lines, no layers
-	vec4 na = texture(noises, wp.zy / 43.0) * bw.x + texture(noises, wp.xz / 43.0) * bw.y + texture(noises, wp.xy / 43.0) * bw.z;
-	vec4 nb = texture(noises, wp.yz / 13.0 + 0.3) * bw.x + texture(noises, wp.xz / 13.0 + 0.3) * bw.y + texture(noises, wp.yx / 13.0 + 0.3) * bw.z;
 	vec3 col = mix(vec3(0.31, 0.235, 0.165), vec3(0.47, 0.37, 0.25), smoothstep(0.25, 0.75, na.r * 0.6 + nb.g * 0.4));
 	col = mix(col, vec3(0.45, 0.29, 0.18), 0.5 * smoothstep(0.35, 0.8, na.g));   // rust
 	col *= 0.88 + 0.24 * nb.b;
 	col = mix(col, vec3(0.33, 0.33, 0.31), 0.45 * smoothstep(0.4, 0.75, na.g));
 	col *= 0.88 + 0.24 * nb.b;
-	vec3 tx = texture(detail, wp.zy * detail_scale).rgb;
-	vec3 ty = texture(detail, wp.xz * detail_scale).rgb;
-	vec3 tz = texture(detail, wp.xy * detail_scale).rgb;
-	float lum = dot(tx * bw.x + ty * bw.y + tz * bw.z, vec3(0.333));
+	float lum = dot(td, vec3(0.333));
 	col *= 0.66 + 0.68 * lum;
 	vec4 reg = region_at(wp.xz);
 	col *= mix(vec3(1.0), region_stone(reg), 0.8);
 	if (chisel_amount > 0.0) {   // (2026-12-22)
-		vec4 cx = texture(chisel, vec2(wp.z, -wp.y) / 13.0, 1.2);
-		vec4 cy = texture(chisel, wp.xz / 13.0, 1.2);
-		vec4 cz = texture(chisel, vec2(wp.x, -wp.y) / 13.0, 1.2);
-		vec2 sx = cx.xy * 2.0 - 1.0;
-		vec2 sy = cy.xy * 2.0 - 1.0;
-		vec2 sz = cz.xy * 2.0 - 1.0;
-		vec3 add = vec3(0.0, -sx.y, sx.x) * bw.x + vec3(sy.x, 0.0, sy.y) * bw.y + vec3(sz.x, -sz.y, 0.0) * bw.z;
 		vec3 nn = normalize(wn + add * chisel_amount);
 		NORMAL = normalize((VIEW_MATRIX * vec4(nn, 0.0)).xyz);
-		vec4 ch = cx * bw.x + cy * bw.y + cz * bw.z;
 		col *= mix(1.0, (0.5 + 0.5 * ch.z) * (0.75 + 0.5 * ch.w), 0.3);
 	}
 

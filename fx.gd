@@ -2,47 +2,27 @@ class_name Fx
 extends RefCounted
 ## Small visual effects: particle bursts, floating damage numbers, hit-stop.
 
-# Finished bursts wait here to be reused instead of being freed and rebuilt each hit
-static var _idle: Array = []
+# Finished bursts wait here to be reused instead of being freed and rebuilt each hit: look and particle
+# count -> bursts. (Giving one another mesh waits for the graphics card to send its old particles
+# back: 2-4 ms.)
+static var _idle := {}
 
-static func burst(parent: Node, pos: Vector3, color: Color, amount: int = 10, speed: float = 5.0, size: float = 0.12) -> void:
-	if Net.is_host():   # joined players see it too (net.gd)
-		Net.fx_all("burst", [pos, color, amount, speed, size])
-	var p: CPUParticles3D = null
-	# reuse a finished burst under the same parent (others stay in the pool for their own
-	# parent; they used to be dropped from it and sat idle in the scene for good)
-	var i := _idle.size() - 1
-	while i >= 0:
-		var c = _idle[i]
-		if not is_instance_valid(c):
-			_idle.remove_at(i)
-		elif c.get_parent() == parent:
-			p = c
-			_idle.remove_at(i)
-			break
-		i -= 1
-	if p == null:
-		p = CPUParticles3D.new()
-		p.one_shot = true
-		p.lifetime = 0.55
-		p.explosiveness = 1.0
-		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-		p.emission_sphere_radius = 0.2
-		p.direction = Vector3(0, 1, 0)
-		p.spread = 180.0
-		p.gravity = Vector3(0, -9.0, 0)
-		p.scale_amount_min = 0.6
-		p.scale_amount_max = 1.3
-		p.scale_amount_curve = _shrink()   # they burn out instead of vanishing
-		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # tiny glowing sparks
-		parent.add_child(p)
-		p.finished.connect(func(): _idle.append(p))
-	p.amount = amount if Settings.get_value("fancy_fx") else maxi(3, amount / 2)   # (F: fewer sparks)
-	p.initial_velocity_min = speed * 0.5
-	p.initial_velocity_max = speed
+## The bursts a crowd uses most, made before the run (many at once when a big hit lands)
+static func ready_bursts(main: Node) -> void:
+	for b: Array in [[6, 0.07, 30], [18, 0.1, 16], [10, 0.12, 8]]:   # hits, deaths, arrivals
+		var free: Array = _idle.get_or_add(_burst_key(DungeonTheme.c("hit"), _sparks(b[0]), b[1]), [])
+		for i in b[2]:
+			free.append(_new_burst(main, DungeonTheme.c("hit"), _sparks(b[0]), b[1], free))
+
+static func _sparks(amount: int) -> int:   # (F: fewer)
+	return amount if Settings.get_value("fancy_fx") else maxi(3, amount / 2)
+
+static func _burst_key(color: Color, amount: int, size: float) -> String:
+	return "burst|%s|%s|%d" % [size, color.to_html(), amount]
+
+static func _new_burst(parent: Node, color: Color, amount: int, size: float, home: Array) -> CPUParticles3D:
 	# bright colours fly as thin sparks along their path, dull ones (dust, bark) as round puffs
 	var dust := color.v < 0.8 and color.s < 0.55
-	p.particle_flag_align_y = not dust
 	var key := "burst|%s|%s" % [size, color.to_html()]
 	if not Gfx._meshes.has(key):
 		var m := SphereMesh.new()
@@ -52,7 +32,50 @@ static func burst(parent: Node, pos: Vector3, color: Color, amount: int = 10, sp
 		m.rings = 3 if dust else 1
 		m.material = Gfx.material(color) if dust else ItemKit.spark_mat(color, 1.35)
 		Gfx._meshes[key] = m
+	var p := CPUParticles3D.new()
+	p.emitting = false
 	p.mesh = Gfx._meshes[key]
+	p.particle_flag_align_y = not dust
+	p.amount = amount
+	p.one_shot = true
+	p.lifetime = 0.55
+	p.explosiveness = 1.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.2
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 180.0
+	p.gravity = Vector3(0, -9.0, 0)
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.3
+	p.scale_amount_curve = _shrink()   # they burn out instead of vanishing
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # tiny glowing sparks
+	parent.add_child(p)
+	p.finished.connect(func(): home.append(p))
+	return p
+
+static func burst(parent: Node, pos: Vector3, color: Color, amount: int = 10, speed: float = 5.0, size: float = 0.12) -> void:
+	if Net.is_host():   # joined players see it too (net.gd)
+		Net.fx_all("burst", [pos, color, amount, speed, size])
+	var p: CPUParticles3D = null
+	amount = _sparks(amount)
+	# reuse a finished burst under the same parent (others stay in the pool for their own
+	# parent; they used to be dropped from it and sat idle in the scene for good)
+	var free: Array = _idle.get_or_add(_burst_key(color, amount, size), [])
+	var i := free.size() - 1
+	while i >= 0:
+		var c = free[i]
+		if not is_instance_valid(c):
+			free.remove_at(i)
+		elif c.get_parent() == parent:
+			p = c
+			free.remove_at(i)
+			break
+		i -= 1
+	if p == null:
+		p = _new_burst(parent, color, amount, size, free)
+	p.initial_velocity_min = speed * 0.5
+	p.initial_velocity_max = speed
+
 	p.global_position = pos
 	p.restart()
 

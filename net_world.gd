@@ -461,7 +461,7 @@ func _apply_enemies(a: Array) -> void:
 		e.net_missing += 1   # gone without a death message (a boss's leftovers, a new map): after a moment
 		if e.net_missing >= 4:
 			_enemies.erase(id)
-			e.queue_free()
+			e.vanish()
 
 func _apply_pickups(a: Array) -> void:
 	var ids: PackedInt32Array = a[0]

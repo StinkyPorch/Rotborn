@@ -33,6 +33,9 @@ func _ready() -> void:
 	add_child(music)
 	music.finished.connect(_loop_music.bind(music))
 
+func _exit_tree() -> void:   # (the game closes: this node lives as long as it runs)
+	EnemySkins.clear_pool()
+
 func _get_stream(sound: String) -> AudioStream:
 	if not cache.has(sound):
 		var path := DIR + sound + ".wav"

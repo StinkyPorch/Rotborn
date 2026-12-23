@@ -388,6 +388,7 @@ func build_vents(spots: Array) -> void:
 func fog_mult() -> float:
 	return lerpf(1.0, MIST_FOG, _mix.get("Mist", 0.0))
 
+var _painted := Vector3.INF
 func _process(delta: float) -> void:
 	for w in _mix:
 		_mix[w] = move_toward(_mix[w], 1.0 if w == current else 0.0, delta / FADE)
@@ -406,15 +407,19 @@ func _process(delta: float) -> void:
 	var night_tint: Color = Color(0.16, 0.2, 0.34)
 	var tint := day_tint.lerp(night_tint, night)
 	var cloud_op: float = lerpf(0.75, 0.4, night) + 0.25 * (_mix["Mist"] + _mix["Dripping rain"])
+	var now := Vector3(night, _mix["Mist"], _mix["Dripping rain"])
+	var recolour := now != _painted   # (the colours only move at dusk, dawn and when the weather turns)
+	_painted = now
 	for c in _clouds:
 		var mi: MeshInstance3D = c[0]
 		mi.position += (c[2] as Vector3) * delta
 		if mi.position.x > a: mi.position.x -= a * 2.0
 		if mi.position.z > a: mi.position.z -= a * 2.0
 		if mi.position.z < -a: mi.position.z += a * 2.0
-		var mat: ShaderMaterial = c[1]
-		mat.set_shader_parameter("tint", tint)
-		mat.set_shader_parameter("opacity", cloud_op)
+		if recolour:
+			var mat: ShaderMaterial = c[1]
+			mat.set_shader_parameter("tint", tint)
+			mat.set_shader_parameter("opacity", cloud_op)
 	var mist: float = _mix["Mist"]
 	for c in _mist:
 		var mi: MeshInstance3D = c[0]
@@ -429,13 +434,14 @@ func _process(delta: float) -> void:
 		mat.set_shader_parameter("tint", Color(0.55, 0.58, 0.6).lerp(Color(0.25, 0.3, 0.45), night))
 		mat.set_shader_parameter("opacity", 0.45 * mist)
 	# aurora: nights only, a little stronger when the sky is clear
-	var aur: float = smoothstep(0.35, 0.9, night) * (1.0 - 0.4 * (_mix["Mist"] + _mix["Dripping rain"]))
-	for i in _aurora.size():
-		var mat: ShaderMaterial = _aurora[i]
-		mat.set_shader_parameter("strength", aur)
-	for mi in get_children():
-		if mi is MeshInstance3D and (mi as MeshInstance3D).material_override in _aurora:
-			mi.visible = aur > 0.01
+	if recolour:
+		var aur: float = smoothstep(0.35, 0.9, night) * (1.0 - 0.4 * (_mix["Mist"] + _mix["Dripping rain"]))
+		for i in _aurora.size():
+			var mat: ShaderMaterial = _aurora[i]
+			mat.set_shader_parameter("strength", aur)
+		for mi in get_children():
+			if mi is MeshInstance3D and (mi as MeshInstance3D).material_override in _aurora:
+				mi.visible = aur > 0.01
 	# rain and spores follow you around (they're only ever drawn near you)
 	var rain: float = _mix["Dripping rain"]
 	var below: bool = TunnelNet.current != null and TunnelNet.current.underground(center)   # no rain or spores in the tunnels

@@ -1153,6 +1153,7 @@ func _build_settings() -> void:
 		main.scenery.apply_shadows(i)
 		_sync_quality())
 	_option(grid, "Anti-aliasing", "antialias", Settings.AA_MODES, func(_i): _sync_quality())
+	_check(grid, "Separate drawing thread\n(experimental: more FPS, restart to apply)", "draw_thread")
 
 	grid = _settings_page(holder, tabs, "Interface")
 	_option(grid, "HUD size (in game)", "hud_scale", hud_names)

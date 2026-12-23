@@ -354,6 +354,25 @@ func set_state(s: String) -> void:
 	_state = s
 	tree.set("parameters/loco/transition_request", s)
 
+## Worn by another enemy from now on (enemy_skins.gd give_back)
+var _used := false
+func reuse() -> void:
+	if _lean_tw != null:
+		_lean_tw.kill()
+		_lean_tw = null
+	_used = true
+	_state = ""
+	if tree != null:
+		tree.set("parameters/attack/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+		tree.set("parameters/atk_speed/scale", 1.0)
+
+## Straight into a state, no fading over from the last one (a reused body was lying dead)
+func snap_state(s: String) -> void:
+	set_state(s)
+	if _used and tree != null:
+		tree.advance(0.0)
+		tree.advance(0.3)
+
 ## Scythe vault: a flip, turning about the hips. Charges lean into it. The rest: upright.
 func _lean(s: String) -> void:
 	var to := {"vault": TAU, "charge": 0.35, "mist": 0.3, "hook": 0.7, "float": 0.12}.get(s, 0.0) as float
@@ -1056,7 +1075,18 @@ func _robe_weights(y: float, sx: float) -> Array:
 	return [b, ws]
 
 ## A little five-pointed star (flat, glowing), for the hat tip and the wand
+static var _stars := {}   # size -> mesh (Emily's ring of five took 6 ms to build)
 static func _star_mesh(r: float, col: Color) -> MeshInstance3D:
+	if not _stars.has(r):
+		_stars[r] = _star_shape(r)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _stars[r]
+	var m := Gfx.material(col, true).duplicate()
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	return mi
+
+static func _star_shape(r: float) -> Mesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var pts: Array = []
@@ -1070,12 +1100,7 @@ static func _star_mesh(r: float, col: Color) -> MeshInstance3D:
 			st.add_vertex(Vector3(0, 0, r * 0.25 * zf))
 			st.add_vertex(pts[k])
 			st.add_vertex(pts[(k + 1) % 10])
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	var m := Gfx.material(col, true).duplicate()
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mi.material_override = m
-	return mi
+	return st.commit()
 
 ## Emily's wand: a slim dark-wood rod with a gold cap and a star on the end.
 ## Built along +Y (like the weapon models) so the hand code can size and grip it.

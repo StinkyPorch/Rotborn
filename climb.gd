@@ -240,6 +240,7 @@ static func tick(e, delta: float) -> void:
 	var face := Vector3(to.x, 0, to.z)
 	var reach: float = 2.0 if not e.is_boss() else 3.6
 	var close: bool = e.attack_range > 0.0 and d < e.attack_range * 0.85 and absf(to.y) < reach
+	e.attack_cd -= delta
 	e._melee(delta, d, reach)
 	if e.kind == "bloater" and d < 2.2 and absf(to.y) < 1.8:
 		e.die()

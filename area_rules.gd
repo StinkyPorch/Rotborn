@@ -31,7 +31,10 @@ const RISE_PAY := 0.35       # the risen pay at most this share of a round's coi
 var ledge: Ledge
 var vents: Array = []        # [pos, how many times it has blown, warned for]
 var pools: Array = []
+const Crowd := preload("res://crowd.gd")
+const SHARE := 9             # the enemies are looked at a ninth at a time, one lot a tick
 var _in := {}                # enemy id -> [enemy, area, last position, full health, rank, may rise]
+var _lot := 0
 var _t := 0.0
 var _at := -1
 var _said := {}
@@ -66,7 +69,13 @@ static func area_at(p: Vector3) -> int:
 	return Regions.at(p)
 
 func in_pool(p: Vector3) -> bool:
-	return p.y < 1.0 and pools.any(func(c): return Vector2(p.x - c.x, p.z - c.z).length() < POOL_R)
+	return p.y < 1.0 and _wet(p)
+
+func _wet(p: Vector3) -> bool:
+	for c: Vector3 in pools:
+		if Vector2(p.x - c.x, p.z - c.z).length_squared() < POOL_R * POOL_R:
+			return true
+	return false
 
 func _physics_process(delta: float) -> void:
 	var main = ledge.sc.get_parent()
@@ -75,6 +84,8 @@ func _physics_process(delta: float) -> void:
 	var drowned: bool = main.round_ev != null and main.round_ev.level > 0.0
 	if not drowned:
 		_tick_vents(main)
+	if not Net.is_client():
+		_mark(drowned)
 	_t -= delta
 	if _t > 0.0:
 		return
@@ -93,26 +104,41 @@ func _physics_process(delta: float) -> void:
 	if not Net.is_client():
 		_rules(main, drowned)
 
-func _rules(main, drowned: bool) -> void:
+## Where each enemy stands, for the rule it dies under; the pools slow it
+func _mark(drowned: bool) -> void:
+	Crowd.refresh(get_tree())
+	_lot = (_lot + 1) % SHARE
+	for i in range(_lot, Crowd.n, SHARE):
+		var at := Crowd.at[i]
+		var k := -1 if drowned else area_at(at)
+		var e = Crowd.list[i]
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var id: int = e.get_instance_id()
+		if k < 0:
+			_in.erase(id)
+			continue
+		if k == MARSH and not e.flyer() and in_pool(at):
+			e.chill(0.3)
+		var was = _in.get(id)
+		if was == null:
+			if e.is_boss():
+				continue
+			_in[id] = [e, k, at, e.max_hp, e.rank, e.pays and e.variant == "" and not e.flyer()]
+		else:
+			was[1] = k
+			was[2] = at
+			was[3] = e.max_hp
+
+func _rules(main, _drowned: bool) -> void:
 	if main.round_num != _round:
 		_round = main.round_num
 		_pay_left = (main.LOOT_BASE + main.LOOT_GROWTH * _round) * main.players.size() * RISE_PAY
-	var now := {}
-	for e in get_tree().get_nodes_in_group("enemies"):
-		if e.dead or e.is_boss():
-			continue
-		var k := area_at(e.global_position)
-		if k < 0 or drowned:
-			continue
-		if k == MARSH and not e.flyer() and in_pool(e.global_position):
-			e.chill(0.3)
-		now[e.get_instance_id()] = [e, k, e.global_position, e.max_hp, e.rank, e.pays and e.variant == "" and not e.flyer()]
-	for id in _in:
-		if now.has(id):
-			continue
+	for id in _in.keys():
 		var was: Array = _in[id]
 		if is_instance_valid(was[0]) and not was[0].dead:
-			continue   # only walked out
+			continue
+		_in.erase(id)
 		var at: Vector3 = was[2]
 		if was[1] == CRYSTAL:
 			Fx.shockwave(main, at + Vector3(0, 0.2, 0), SHATTER_R, COL[CRYSTAL])
@@ -122,7 +148,6 @@ func _rules(main, drowned: bool) -> void:
 					e.take_damage(float(was[3]) * SHATTER)
 		elif was[1] == RUINS and was[5] and was[4] == 0 and main.round_active:
 			_rise(main, at, float(was[3]) * RISEN_HP)
-	_in = now
 
 func _rise(main, at: Vector3, hp: float) -> void:
 	await get_tree().create_timer(1.1, false).timeout

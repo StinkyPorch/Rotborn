@@ -96,6 +96,8 @@ static func body(e) -> void:
 			e.collision_mask = 0
 			e.center_y = 0.0
 			e.hit_r = 1.05
+	if e.skin != null:
+		return
 	var mid: float = 0.0 if e.kind == "spitfly" else 0.8
 	var b := Gfx.actor(Gfx.sphere(0.5), dark, Vector3(0, mid, 0))
 	b.scale.y = 1.5 if mid > 0.0 else 0.8
@@ -161,6 +163,9 @@ static func dress(e) -> void:
 
 static var _tinted := {}
 static func _tint(root: Node, kind: String) -> void:
+	if root.has_meta("tinted"):   # (a body from the pool: once is enough)
+		return
+	root.set_meta("tinted", true)
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		if mi.mesh == null:
 			continue

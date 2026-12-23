@@ -55,7 +55,17 @@ func _process(delta: float) -> void:
 	_t += delta
 	_flash = maxf(0.0, _flash - delta * 1.8)
 	_deny = maxf(0.0, _deny - delta * 3.0)
-	queue_redraw()
+	# 30 times a second is plenty for its slow pulse and the recharge wedge, a flash or a head-shake gets 60;
+	# anything that changes what it says shows at once (240 fps: drawing three of these took 0.3 ms a frame)
+	_due -= delta
+	var now := [icon, key, _name, _active, _secs <= 0.0, ceili(_secs)]
+	if _due <= 0.0 or now != _shown:
+		_due = 1.0 / (60.0 if _flash > 0.0 or _deny > 0.0 else 30.0)
+		_shown = now
+		queue_redraw()
+
+var _due := 0.0
+var _shown := []
 
 func _draw() -> void:
 	var c := size * 0.5 + Vector2(sin(_deny * 22.0) * 5.0 * _deny, 0)

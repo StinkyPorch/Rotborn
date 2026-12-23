@@ -813,17 +813,7 @@ func update_overlay(tag: bool, coop: bool, cost: int, named: bool = false) -> vo
 		if _over.visible and view != null:   # grows with distance so it stays readable far off
 			_over.pixel_size = (0.0065 if nametag else 0.008) * clampf(view.global_position.distance_to(global_position) / 10.0, 1.0, 3.0)
 	if down and _down_ring == null:
-		if _ring_shader == null:
-			_ring_shader = Shader.new()
-			_ring_shader.code = RING_SHADER
-		var plane := PlaneMesh.new()
-		plane.size = Vector2.ONE * REVIVE_RANGE * 2.0
-		var mat := ShaderMaterial.new()
-		mat.shader = _ring_shader
-		_down_ring = MeshInstance3D.new()
-		_down_ring.mesh = plane
-		_down_ring.material_override = mat
-		_down_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_down_ring = down_ring()
 		_down_ring.position = Vector3(0, 0.06, 0)
 		add_child(_down_ring)
 	if _down_ring != null:
@@ -832,6 +822,20 @@ func update_overlay(tag: bool, coop: bool, cost: int, named: bool = false) -> vo
 			var m: ShaderMaterial = _down_ring.material_override
 			m.set_shader_parameter("progress", clampf(revive_progress / revive_need(), 0.0, 1.0))
 			m.set_shader_parameter("pulse", 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006))
+
+static func down_ring() -> MeshInstance3D:
+	if _ring_shader == null:
+		_ring_shader = Shader.new()
+		_ring_shader.code = RING_SHADER
+	var plane := PlaneMesh.new()
+	plane.size = Vector2.ONE * REVIVE_RANGE * 2.0
+	var mat := ShaderMaterial.new()
+	mat.shader = _ring_shader
+	var ring := MeshInstance3D.new()
+	ring.mesh = plane
+	ring.material_override = mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return ring
 
 # ---------------- Everyone in the run ----------------
 ## Every hero in the run, alive or down (the "player" group)
@@ -842,6 +846,11 @@ static func living(tree: SceneTree) -> Array:
 	return all_heroes(tree).filter(func(p): return not p.is_dead)
 
 ## The living hero nearest to pos (null if everyone is down)
+# (enemies ask these of every hero, all the time: crowd.gd and enemy.gd _track_kiting keep them)
+var on_open := false     # on open ground (nav_grid.gd)
+var below := false       # in the tunnels
+var circling := false    # running round in circles
+
 static func nearest_living(tree: SceneTree, pos: Vector3) -> Player:
 	var best: Player = null
 	var best_d := INF
@@ -874,6 +883,7 @@ var _aim_yaw := 0.0
 # behind them at the edge of the map and a wall filled the view as a big black slab.
 const CAM_DIST := 8.0
 var _cam_d := CAM_DIST
+var _cam_was := CAM_DIST   # last tick's: the camera glides between the two (_update_cam)
 var _roll := 0.0   # camera shake tilt
 
 func _process(_delta: float) -> void:
@@ -890,8 +900,9 @@ func _update_cam() -> void:
 	else:
 		origin = get_global_transform_interpolated() * pivot.position
 	var look := Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0.0)), origin)
-	cam.global_transform = look * Transform3D(Basis.from_euler(Vector3(0.0, 0.0, _roll)), Vector3(0, 0, _cam_d))
+	cam.global_transform = look * Transform3D(Basis.from_euler(Vector3(0.0, 0.0, _roll)), Vector3(0, 0, lerpf(_cam_was, _cam_d, Engine.get_physics_interpolation_fraction())))
 func _place_camera(delta: float) -> void:
+	_cam_was = _cam_d
 	var from := pivot.global_position
 	var back := pivot.global_transform.basis.z.normalized()
 	var want := CAM_DIST
@@ -1062,12 +1073,15 @@ func on_ice() -> bool:
 ## Enemies in range. With sight on, ones behind a wall, pillar or rock are left out,
 ## so nothing hits through solid scenery. (Orbs and blades are physical, they skip it.)
 func _enemies_in(radius: float, sight: bool = true) -> Array:
-	var here := global_position
-	var list := get_tree().get_nodes_in_group("enemies").filter(
-		func(e): return not e.dead and not e.burrowed and not e.sunk and e.global_position.distance_squared_to(here) < (radius + e.hit_r) * (radius + e.hit_r))
-	if sight:
-		list = list.filter(func(e): return _can_see(e))
-	return list
+	var list := Crowd.near(get_tree(), global_position, radius)
+	if not sight:
+		return list
+	var seen := []
+	for e in list:
+		if _can_see(e):
+			seen.append(e)
+	return seen
+const Crowd := preload("res://crowd.gd")   # this tick's enemies
 
 var _sight_ray: PhysicsRayQueryParameters3D
 var _sight_frame := -1
@@ -1096,6 +1110,8 @@ func _visible_nearest(radius: float, count: int) -> Array:
 	return out
 
 func _nearest(list: Array) -> Array:
+	if list.size() < 2:
+		return list
 	var here := global_position
 	list.sort_custom(func(a, b): return a.global_position.distance_squared_to(here) < b.global_position.distance_squared_to(here))
 	return list
@@ -1273,7 +1289,7 @@ func _slam(radius: float, amount: float) -> void:
 		if is_instance_valid(e) and not e.dead:
 			var push: Vector3 = e.global_position - global_position
 			push.y = 0.0
-			e.move_and_collide(push.normalized() * 1.2)   # stops at walls instead of shoving through
+			e.shove(push.normalized() * 1.2)   # stops at walls instead of shoving through
 	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), radius, hero["color"])
 	add_trauma(0.12)
 	_sfx("hit", -2.0, 0.6)
@@ -1461,7 +1477,7 @@ func _emily_tick(delta: float) -> void:
 			if not e.is_boss():
 				var push: Vector3 = e.global_position - global_position
 				push.y = 0.0
-				e.move_and_collide(push.normalized() * 2.0)
+				e.shove(push.normalized() * 2.0)
 		Fx.shockwave(get_parent(), global_position + Vector3(0, 0.15, 0), WARD_RADIUS, Color(0.75, 0.85, 1.0))
 		_sfx("powerup", -10.0, 1.6)
 	if _familiar == null:

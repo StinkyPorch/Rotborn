@@ -47,6 +47,7 @@ var _base := {}          # the look's own values, which day and night scale from
 var _lights: Array = []  # [OmniLight3D, base energy]
 static var ice: Array = []   # Vector3(x, z, radius): frozen pools, slippery for the player
 
+const CHUNK := 36.0   # size of the merged pieces (m)
 func build() -> void:
 	var t_build := Time.get_ticks_msec()
 	ice = []
@@ -77,7 +78,11 @@ func build() -> void:
 	# (one per material; plain colors share one vertex-color material, see Gfx.bake).
 	var keep: Array = [ground_body, ledge, weather, under, healing, finds]
 	ledge.finish()
-	Gfx.bake(self, 50.0, keep)
+	if tunnels != null and not tunnels.ramps.is_empty():
+		add_to_group("has_tunnels")   # (Gfx.bake keeps what's below ground apart)
+	Gfx.bake(self, CHUNK, keep)
+	_merge_halos()
+	_find_deep()
 	if skin != null:
 		skin.build(self, _rock_mat)
 	Regions.landmarks(self, ARENA)
@@ -94,7 +99,89 @@ func build() -> void:
 	Gfx.clear_cache()   # mesh data read for merging isn't needed again
 	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
 		print("map: built in ", Time.get_ticks_msec() - t_build, " ms")
+	_fade_lights()
 	_capture_base()
+
+# ---------------- Drawing less (2026-12-23, 240 fps) ----------------
+## The soft glows round the fungi were about 150 sprites with a draw call each: one MultiMesh now
+func _merge_halos() -> void:
+	var list: Array = []
+	for n in find_children("*", "Sprite3D", true, false):
+		if n.has_meta("halo"):
+			list.append(n)
+	if list.is_empty():
+		return
+	var q := QuadMesh.new()   # 1 m wide
+	var m: StandardMaterial3D = (list[0].material_override as StandardMaterial3D).duplicate()
+	m.albedo_color = Color.WHITE
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.billboard_keep_scale = true
+	q.material = m
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = q
+	mm.instance_count = list.size()
+	for i in list.size():
+		var sp: Sprite3D = list[i]
+		var d := sp.pixel_size * sp.texture.get_width()
+		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(d, d, d)), sp.global_position))
+		mm.set_instance_color(i, (sp.material_override as StandardMaterial3D).albedo_color)
+		sp.free()
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+## Small lights switch off far away, where the fog has nearly swallowed them (they fade, no pop)
+const LIGHT_FAR := [24.0, 34.0, 48.0, 48.0, 48.0]   # by quality: Low, Medium, High, Ultra, Custom
+func _fade_lights() -> void:
+	var far: float = LIGHT_FAR[Settings.quality_now()]
+	for l in find_children("*", "OmniLight3D", true, false):
+		if l.omni_range <= 14.0:
+			l.distance_fade_enabled = true
+			l.distance_fade_begin = far
+			l.distance_fade_length = 14.0
+
+var _deep: Array = []     # what lies under the ground slab: the tunnels' corridors
+var _mouths: Array = []   # [middle of the edge where the ceiling starts, direction up the ramp]
+func _find_deep() -> void:
+	if tunnels == null:
+		return
+	for c in get_children():
+		if c.is_in_group("tunnel_chunks"):
+			_deep.append(c)
+	_deep.append_array(tunnels.find_children("*", "MultiMeshInstance3D", true, false))
+	for r in tunnels.ramps:
+		var dn := Vector3(r["dir"].x, 0, r["dir"].y)
+		_mouths.append([tunnels._center(r["cells"][0], 0.0) - dn * tunnels.C * 0.5, dn])
+
+## Can anything under the ground be seen from here? Only from below, or along a line that comes in
+## through one of the holes and under the ceiling at the ramp's foot (with a metre or two to spare)
+func _sees_deep(p: Vector3) -> bool:
+	if p.y < 0.5:
+		return true
+	var h := p.y + 2.0   # above the ceiling's edge (1 m down), and a bit
+	for m in _mouths:
+		var to: Vector3 = p - m[0]
+		var u := to.dot(m[1])
+		var v := absf(to.x * m[1].z - to.z * m[1].x)
+		if u > -1.0 and u <= (tunnels.C * tunnels.RAMP_CELLS + 1.5) * h and v <= tunnels.C * h:
+			return true
+	return false
+
+func _process(_delta: float) -> void:
+	update_view()
+
+func update_view() -> void:
+	if _deep.is_empty():
+		return
+	var cam := get_viewport().get_camera_3d()
+	var on := cam == null or _sees_deep(cam.global_position)
+	if on != _deep[0].visible:
+		for n in _deep:
+			n.visible = on
 
 # ---------------- Light, fog, post-processing ----------------
 func _build_environment() -> void:
@@ -246,6 +333,7 @@ func set_daylight(d: float) -> void:
 
 ## 0 High (4 cascades, the original look), 1 Medium (2 cascades), 2 Off
 func apply_shadows(level: int) -> void:
+	_fade_lights()   # (its reach goes by the quality too)
 	key_light.shadow_enabled = level < 2
 	key_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if level == 0 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 
@@ -726,6 +814,7 @@ func _halo(parent: Node3D, pos: Vector3, radius: float, col: Color, strength: fl
 	m.no_depth_test = false
 	sp.material_override = m
 	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sp.set_meta("halo", true)
 	parent.add_child(sp)
 
 ## A light that slowly breathes between lo and hi energy
@@ -1227,14 +1316,14 @@ func _build_grass_moss() -> void:
 	var tuft: Mesh = _tuft_mesh()   # (always made: it rolls the map's dice)
 	if CavernKit.has("GrassTuft"):
 		tuft = CavernKit.mesh("GrassTuft_a")
-	_multi(tuft, tufts, false)
+	_multi(tuft, tufts)
 	var mound := SphereMesh.new()
 	mound.radius = 1.0
 	mound.height = 2.0
 	mound.radial_segments = 8
 	mound.rings = 4
 	var pad := CavernKit.mesh("MossPad")
-	_multi(pad if pad != null else mound, moss, false)
+	_multi(pad if pad != null else mound, moss)
 
 func _tuft_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -1255,29 +1344,34 @@ func _tuft_mesh() -> ArrayMesh:
 	st.generate_normals()
 	return st.commit()
 
-func _multi(mesh: Mesh, parts: Array, glow: bool) -> void:
-	if parts.is_empty():
-		return
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = mesh
-	mm.instance_count = parts.size()
-	for i in parts.size():
-		mm.set_instance_transform(i, parts[i][0])
-		mm.set_instance_color(i, parts[i][1])
+## One MultiMesh for each GRASS_CHUNK square: only those in view are drawn, the far ones simpler (240 fps)
+const GRASS_CHUNK := 29.0
+func _multi(mesh: Mesh, parts: Array) -> void:
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 1.0
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	if glow:
-		mat.emission_enabled = true
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.material_override = mat
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.visibility_range_end = 70.0
-	add_child(mmi)
+	var cells := {}
+	for p in parts:
+		var o: Vector3 = p[0].origin
+		var c := Vector2i(floori(o.x / GRASS_CHUNK), floori(o.z / GRASS_CHUNK))
+		if not cells.has(c):
+			cells[c] = []
+		cells[c].append(p)
+	for c in cells:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = mesh
+		mm.instance_count = cells[c].size()
+		for i in cells[c].size():
+			mm.set_instance_transform(i, cells[c][i][0])
+			mm.set_instance_color(i, cells[c][i][1])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = mat
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
 
 # ---------------- Overgrowth (2026-12-21) ----------------
 # Lots more shelf fungus and vines: vines hang from the whole ring edge (some with a glowing

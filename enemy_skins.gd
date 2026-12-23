@@ -70,6 +70,100 @@ const DEATH := ["Death"]
 static var _scenes: Dictionary = {}
 static var _fungus_mats: Dictionary = {}
 
+## A model file, kept once loaded. (Letting go of one meant reading it from disk again at the
+## next spawn: 3 ms each time.)
+static func _scene(file: String) -> PackedScene:
+	var path := DIR + file + ".glb"
+	if not _scenes.has(path):
+		_scenes[path] = load(path) if ResourceLoader.exists(path) else null
+	return _scenes[path]
+
+# ---------------- Bodies kept for the next one ----------------
+# The dead leave their body (what build() makes: model, skeleton, player) here, put back to how it
+# was built, and the next enemy of that kind wears it. Only the body: the enemy itself is always new.
+# Bodies of bosses and mini bosses are not kept (they are recoloured).
+const KEEP := 100                # bodies kept per kind at most
+static var _pool := {}           # kind -> bodies nobody wears
+
+## A body for `kind`: one from the pool, or a new one. Null for "classic" shapes.
+static func take(kind: String) -> Node3D:
+	var free: Array = _pool.get(kind, [])
+	while not free.is_empty():
+		var b = free.pop_back()
+		if is_instance_valid(b):
+			return b
+	return _make(kind)
+
+static func _make(kind: String) -> Node3D:
+	var h := build(kind)
+	if h == null:
+		return null
+	h.set_meta("pool", kind)
+	# how it stands now, for give_back()
+	var was: Array = []
+	for n: Node3D in [h] + h.find_children("*", "Node3D", true, false):
+		if n is BoneAttachment3D:   # (its skeleton moves it)
+			continue
+		var pose: Array = []
+		if n is Skeleton3D:
+			for i in n.get_bone_count():
+				pose.append([n.get_bone_pose_position(i), n.get_bone_pose_rotation(i), n.get_bone_pose_scale(i)])
+		was.append([n, n.transform, n.visible, pose])
+	h.set_meta("was", was)
+	return h
+
+## Its wearer is gone: back in the pool as good as new (or freed). Takes it off its parent.
+static func give_back(h: Node3D) -> void:
+	if h.get_parent() != null:
+		h.get_parent().remove_child(h)
+	var kind: String = h.get_meta("pool", "")
+	var free: Array = _pool.get_or_add(kind, [])
+	if kind == "" or free.size() >= KEEP:
+		h.free()
+		return
+	for w: Array in h.get_meta("was"):
+		var n: Node3D = w[0]
+		n.transform = w[1]
+		n.visible = w[2]
+		if n is GeometryInstance3D:
+			n.material_overlay = null
+			n.transparency = 0.0
+		elif n is Skeleton3D:
+			for i in w[3].size():
+				n.set_bone_pose_position(i, w[3][i][0])
+				n.set_bone_pose_rotation(i, w[3][i][1])
+				n.set_bone_pose_scale(i, w[3][i][2])
+	var ap: AnimationPlayer = h.get_meta("anim") if h.has_meta("anim") else null
+	if ap != null:
+		ap.stop(true)
+		ap.speed_scale = 1.0
+		if h.get_meta("run", "") != "":
+			ap.play(h.get_meta("run"))
+	var rig = h.get_meta("hero") if h.has_meta("hero") else null
+	if rig != null:
+		rig.reuse()
+	free.append(h)
+
+## Makes bodies until there are `n` spare ones of `kind`, at most `most` now. True if it made any.
+static func stock(kind: String, n: int, most: int = 1000) -> bool:
+	var free: Array = _pool.get_or_add(kind, [])
+	var made := 0
+	while free.size() < n and made < most:
+		var h := _make(kind)
+		if h == null:
+			break
+		free.append(h)
+		made += 1
+	return made > 0
+
+## The game closes
+static func clear_pool() -> void:
+	for kind in _pool:
+		for h in _pool[kind]:
+			if is_instance_valid(h):
+				h.free()
+	_pool.clear()
+
 static func _cfg() -> ConfigFile:
 	return Heroes._c()
 
@@ -114,14 +208,13 @@ static func build(kind: String, id: String = "") -> Node3D:
 		dv.set_meta("hero", null)
 		return dv
 	var fixed := file.begins_with("@fixed:")
-	var path := DIR + file.trim_prefix("@fixed:") + ".glb"
-	if not _scenes.has(path):
-		_scenes[path] = load(path) if ResourceLoader.exists(path) else null
-	if _scenes[path] == null:
+	var ps := _scene(file.trim_prefix("@fixed:"))
+	if ps == null:
 		return null
 	var holder := Node3D.new()
-	var worn: bool = o.size() > 4 and ResourceLoader.exists(DIR + str(o[4]) + ".glb")
-	var m: Node3D = (load(DIR + str(o[4]) + ".glb") if worn else _scenes[path]).instantiate()
+	var under: PackedScene = _scene(str(o[4])) if o.size() > 4 else null   # whose skeleton and clips it wears
+	var worn := under != null
+	var m: Node3D = (under if worn else ps).instantiate()
 	holder.add_child(m)
 	if fixed:
 		holder.set_meta("anim", null)
@@ -134,7 +227,7 @@ static func build(kind: String, id: String = "") -> Node3D:
 	if file == "Orc":
 		ItemKit.overgrow(m)
 	if worn:   # (after measuring: mushrooms on top don't shrink the body)
-		_wear(m, _scenes[path])
+		_wear(m, ps)
 	var aps := m.find_children("*", "AnimationPlayer", true, false)
 	var ap: AnimationPlayer = aps[0] if not aps.is_empty() else null
 	holder.set_meta("anim", ap)

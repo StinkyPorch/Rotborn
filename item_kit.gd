@@ -35,6 +35,10 @@ static func mesh(name: String) -> Mesh:
 			root.free()
 	return _meshes.get(name)
 
+static func names() -> Array:
+	mesh("")   # (reads the file)
+	return _meshes.keys()
+
 static func has(name: String) -> bool:
 	return mesh(name) != null
 

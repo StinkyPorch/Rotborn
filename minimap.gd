@@ -24,10 +24,30 @@ func _ready() -> void:
 	custom_minimum_size = Vector2(R * 2.0 + 8.0, R * 2.0 + 8.0)
 	size = custom_minimum_size
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dial := Dial.new()   # backdrop: dark disc, faint range rings, moss rim
+	dial.show_behind_parent = true
+	dial.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(dial)
+	dial.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-func _process(_delta: float) -> void:
-	if is_visible_in_tree():
+## The dots and marks move 60 times a second, like what they stand for; the dial under them is drawn once
+var _due := 0.0
+func _process(delta: float) -> void:
+	get_child(0).visible = main != null
+	_due -= delta
+	if _due <= 0.0 and is_visible_in_tree():
+		_due = maxf(_due + 1.0 / 60.0, 0.0)
 		queue_redraw()
+
+class Dial extends Control:
+	func _draw() -> void:
+		var c := size * 0.5
+		draw_circle(c, R + 3.0, Color(0.02, 0.04, 0.02, 0.72))
+		for k in [0.33, 0.66]:
+			draw_arc(c, R * k, 0, TAU, 48, Color(MOSS, 0.12), 1.0, true)
+		draw_line(c + Vector2(-R, 0), c + Vector2(R, 0), Color(MOSS, 0.07), 1.0)
+		draw_line(c + Vector2(0, -R), c + Vector2(0, R), Color(MOSS, 0.07), 1.0)
+		draw_arc(c, R + 2.0, 0, TAU, 64, Color(MOSS, 0.75), 2.0, true)
 
 ## World point -> radar point (centre is `me`, up is the camera's forward)
 func _to_map(me: Vector3, p: Vector3) -> Vector2:
@@ -47,13 +67,6 @@ func _draw() -> void:
 		var f := -cam.global_basis.z
 		if Vector2(f.x, f.z).length() > 0.01:
 			_fwd = Vector2(f.x, f.z).normalized()
-	# backdrop: dark disc, faint range rings, moss rim, a north tick
-	draw_circle(c, R + 3.0, Color(0.02, 0.04, 0.02, 0.72))
-	for k in [0.33, 0.66]:
-		draw_arc(c, R * k, 0, TAU, 48, Color(MOSS, 0.12), 1.0, true)
-	draw_line(c + Vector2(-R, 0), c + Vector2(R, 0), Color(MOSS, 0.07), 1.0)
-	draw_line(c + Vector2(0, -R), c + Vector2(0, R), Color(MOSS, 0.07), 1.0)
-	draw_arc(c, R + 2.0, 0, TAU, 64, Color(MOSS, 0.75), 2.0, true)
 	var north := _to_map(me, me + Vector3(0, 0, -1)).normalized()
 	draw_string(ThemeDB.fallback_font, c + north * (R - 8.0) + Vector2(-4, 5), "N",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(MOSS, 0.6))

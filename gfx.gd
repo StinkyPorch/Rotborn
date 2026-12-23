@@ -136,8 +136,10 @@ static func shared_box(size: Vector3) -> BoxMesh:
 ## chunk > 0 splits the result into a grid of that size (meters) so parts of the
 ## map that are off screen still get culled. Lights, collision and anything under
 ## a node in `skip` are left alone. Returns the merged MeshInstance3Ds, added to root.
+const UNDER := -1
 static func bake(root: Node3D, chunk: float = 0.0, skip: Array = []) -> Array:
 	var groups := {}   # key -> {mat, shadow, parts: [[mesh, xform]]}
+	var deep := chunk > 0.0 and root.is_in_group("has_tunnels")
 	var to_free: Array = []
 	var inv := root.global_transform.affine_inverse()
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
@@ -149,10 +151,12 @@ static func bake(root: Node3D, chunk: float = 0.0, skip: Array = []) -> Array:
 		if skipped or not mi.is_visible_in_tree() or mi.mesh == null:
 			continue
 		var xf: Transform3D = inv * mi.global_transform
-		var cell := Vector2i.ZERO
+		var cell := Vector3i.ZERO
 		if chunk > 0.0:
-			var c: Vector3 = xf * mi.mesh.get_aabb().get_center()
-			cell = Vector2i(floori(c.x / chunk), floori(c.z / chunk))
+			var box: AABB = xf * mi.mesh.get_aabb()
+			var c := box.get_center()
+			# (down in the tunnels: its own chunks, which scenery.gd hides while nobody can see them)
+			cell = Vector3i(floori(c.x / chunk), UNDER if deep and c.y < -1.0 and box.end.y < -0.5 else 0, floori(c.z / chunk))
 		for si in mi.mesh.get_surface_count():
 			var mat: Material = mi.material_override if mi.material_override != null else mi.get_active_material(si)
 			var col := Color.WHITE
@@ -175,16 +179,24 @@ static func bake(root: Node3D, chunk: float = 0.0, skip: Array = []) -> Array:
 		to_free.append(mi)
 	# one ArrayMesh per (cell, shadow mode), one surface per material
 	var meshes := {}
+	var casters := {}   # cell -> the parts whose shadow a simple stand-in casts
 	for key in groups:
 		var g: Dictionary = groups[key]
+		if chunk > 0.0 and g["shadow"] == GeometryInstance3D.SHADOW_CASTING_SETTING_ON and _solid(g["mat"]):
+			if g["cell"].y != UNDER:   # (the sun never gets down there)
+				if not casters.has(g["cell"]):
+					casters[g["cell"]] = []
+				casters[g["cell"]].append_array(g["parts"])
+			g["shadow"] = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var mkey := "%s|%d" % [g["cell"], g["shadow"]]
 		if not meshes.has(mkey):
-			meshes[mkey] = {"mesh": ArrayMesh.new(), "shadow": g["shadow"]}
+			meshes[mkey] = {"mesh": ArrayMesh.new(), "shadow": g["shadow"], "under": g["cell"].y == UNDER}
 		var am: ArrayMesh = meshes[mkey]["mesh"]
 		if am.get_surface_count() >= RenderingServer.MAX_MESH_SURFACES:
 			continue   # never hit in this game; parts would just stay unmerged
 		var tan := g["mat"] is BaseMaterial3D and (g["mat"] as BaseMaterial3D).normal_enabled
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _merge_arrays(g["parts"], tan))
+		var arrays := _merge_arrays(g["parts"], tan)
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], _merge_lods(g["parts"], arrays[Mesh.ARRAY_INDEX].size()) if chunk > 0.0 else {})
 		am.surface_set_material(am.get_surface_count() - 1, g["mat"])
 	for mi in to_free:
 		mi.get_parent().remove_child(mi)
@@ -194,8 +206,19 @@ static func bake(root: Node3D, chunk: float = 0.0, skip: Array = []) -> Array:
 		var mi := MeshInstance3D.new()
 		mi.mesh = meshes[mkey]["mesh"]
 		mi.cast_shadow = meshes[mkey]["shadow"]
+		if meshes[mkey]["under"]:
+			mi.add_to_group("tunnel_chunks")
 		root.add_child(mi)
 		out.append(mi)
+	for cell in casters:   # (see "Shadow stand-ins")
+		var am := _shadow_mesh(casters[cell])
+		if am != null:
+			var mi := MeshInstance3D.new()
+			mi.mesh = am
+			mi.material_override = _shadow_mat()
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			root.add_child(mi)
+			out.append(mi)
 	return out
 
 # ---- Level of detail when merging ----
@@ -209,7 +232,7 @@ static var _lod_cache: Dictionary = {}   # "mesh rid|surface|lod" -> PackedInt32
 
 ## Index list of the simplest LOD that is close enough at this scale, or empty for full detail
 static var _lod_info: Dictionary = {}   # "mesh rid|surface" -> [edge lengths, surface data]
-static func _lod_indices(mesh: Mesh, si: int, scale: float) -> PackedInt32Array:
+static func _lod_indices(mesh: Mesh, si: int, scale: float, tol := LOD_TOL * lod_bias) -> PackedInt32Array:
 	# mesh_get_surface copies the whole surface off the GPU side, so ask once per mesh
 	var ikey := "%d|%d" % [mesh.get_rid().get_id(), si]
 	if not _lod_info.has(ikey):
@@ -221,10 +244,13 @@ static func _lod_indices(mesh: Mesh, si: int, scale: float) -> PackedInt32Array:
 	var edges: Array = _lod_info[ikey][0]
 	var pick := -1
 	for i in edges.size():   # listed from finest to coarsest
-		if edges[i] * scale <= LOD_TOL * lod_bias:
+		if edges[i] * scale <= tol:
 			pick = i
 		else:
 			break
+	return _lod_list(ikey, pick)
+
+static func _lod_list(ikey: String, pick: int) -> PackedInt32Array:
 	if pick < 0:
 		return PackedInt32Array()
 	var key := "%s|%d" % [ikey, pick]
@@ -243,6 +269,151 @@ static func _lod_indices(mesh: Mesh, si: int, scale: float) -> PackedInt32Array:
 			out[i] = bytes.decode_u16(i * 2)
 	_lod_cache[key] = out
 	return out
+
+# ---- LODs of the merged chunks (2026-12-23, 240 fps) ----
+# The merged pieces keep their models' simpler versions as LODs of the whole chunk, so far-away
+# chunks draw with fewer triangles (the engine picks: the change is under a pixel on screen).
+const LOD_STEPS := [0.1, 0.2, 0.4, 0.8]   # shape error in metres
+
+## Triangle list of a part, simplified to `tol` metres
+static func _part_indices(p: Array, tol: float) -> PackedInt32Array:
+	var src = _mesh_arrays(p[0], p[1])[Mesh.ARRAY_INDEX]
+	if src == null:
+		return PackedInt32Array()
+	if not src.is_empty() and not (p[0] is PrimitiveMesh):
+		var s3 := (p[2] as Transform3D).basis.get_scale().abs()
+		var lod := _lod_indices(p[0], p[1], maxf(s3.x, maxf(s3.y, s3.z)), tol)
+		if not lod.is_empty():
+			return lod
+	return src
+
+static func _merge_lods(parts: Array, full: int) -> Dictionary:
+	var out := {}
+	var had := full
+	for tol: float in LOD_STEPS:
+		if tol <= LOD_TOL * lod_bias:
+			continue
+		var idx := PackedInt32Array()
+		var base := 0
+		for p in parts:
+			var verts: int = _mesh_arrays(p[0], p[1])[Mesh.ARRAY_VERTEX].size()
+			var src := _part_indices(p, tol)
+			if src.is_empty():
+				return {}   # (a part without an index list: never in this game)
+			_append_indices(idx, src, base, (p[2] as Transform3D).basis.determinant() < 0.0)
+			base += verts
+		if idx.size() < had * 0.8:   # (worth another list)
+			out[tol] = idx
+			had = idx.size()
+	return out
+
+static func _append_indices(idx: PackedInt32Array, src: PackedInt32Array, base: int, flip: bool) -> void:
+	var start := idx.size()
+	idx.resize(start + src.size())
+	if flip:   # mirrored part: keep faces pointing out
+		for tri in range(0, src.size(), 3):
+			idx[start + tri] = base + src[tri]
+			idx[start + tri + 1] = base + src[tri + 2]
+			idx[start + tri + 2] = base + src[tri + 1]
+	else:
+		for i in src.size():
+			idx[start + i] = base + src[i]
+
+# ---- Shadow stand-ins (2026-12-23, 240 fps) ----
+# The sun drew every triangle of the map again for each of its four shadow maps. Each chunk now
+# casts its shadow with one plain mesh made of the parts' simpler versions; the soft edges hide it.
+const SHADOW_TOL := 0.12
+const SHADOW_STEPS := [0.3, 0.7]
+const SHADOW_MIN := 0.4   # things smaller than this cast none (the undergrowth never did)
+static var _shadow_m: StandardMaterial3D
+static func _shadow_mat() -> StandardMaterial3D:
+	if _shadow_m == null:
+		_shadow_m = StandardMaterial3D.new()
+	return _shadow_m
+
+## Does this material cover its whole surface? (cut-out leaves cast their own shadows)
+static func _solid(m: Material) -> bool:
+	if m is BaseMaterial3D:
+		return m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and m.cull_mode == BaseMaterial3D.CULL_BACK
+	return m == null or m is ShaderMaterial and m.shader.resource_path.get_file() in ["vcolor.gdshader", "fungus.gdshader",
+		"sediment.gdshader", "ruin.gdshader", "crystal.gdshader", "kit_solid.gdshader", "cavern_floor.gdshader"]
+
+## The simpler versions of a mesh for shadows: [[shape error, points, indices], ...] finest first. Points that
+## only differ in normal or colour are one here, so it simplifies much further than the visible one
+static var _shadow_parts: Dictionary = {}
+static func _shadow_part(p: Array, tol: float) -> Array:
+	var key := "%d|%d" % [p[0].get_instance_id(), p[1]]
+	if not _shadow_parts.has(key):
+		var arr := _mesh_arrays(p[0], p[1])
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var src = arr[Mesh.ARRAY_INDEX]
+		if src == null or src.is_empty():
+			src = PackedInt32Array(range(v.size()))
+		var welded := _compact(v, src)
+		var list := [[0.0, welded[0], welded[1]]]
+		if welded[1].size() > 90:
+			var a := []
+			a.resize(Mesh.ARRAY_MAX)
+			a[Mesh.ARRAY_VERTEX] = welded[0]
+			a[Mesh.ARRAY_INDEX] = welded[1]
+			var im := ImporterMesh.new()
+			im.add_surface(Mesh.PRIMITIVE_TRIANGLES, a)
+			im.generate_lods(180.0, 180.0, [])
+			for i in im.get_surface_lod_count(0):
+				var c := _compact(welded[0], im.get_surface_lod_indices(0, i))
+				list.append([im.get_surface_lod_size(0, i), c[0], c[1]])
+		_shadow_parts[key] = list
+	var s3 := (p[2] as Transform3D).basis.get_scale().abs()
+	var s := maxf(s3.x, maxf(s3.y, s3.z))
+	var best: Array = _shadow_parts[key][0]
+	for e: Array in _shadow_parts[key]:
+		if e[0] * s > tol:
+			break
+		best = e
+	return [best[1], best[2]]
+
+## Only the points these triangles use, each once: [points, indices]
+static func _compact(v: PackedVector3Array, src: PackedInt32Array) -> Array:
+	var at := {}
+	var pts := PackedVector3Array()
+	var ix := PackedInt32Array()
+	ix.resize(src.size())
+	for i in src.size():
+		var q := v[src[i]]
+		var k: int = at.get(q, -1)
+		if k < 0:
+			k = pts.size()
+			at[q] = k
+			pts.append(q)
+		ix[i] = k
+	return [pts, ix]
+
+static func _shadow_mesh(parts: Array) -> ArrayMesh:
+	parts = parts.filter(func(p): return ((p[2] as Transform3D) * (p[0] as Mesh).get_aabb()).get_longest_axis_size() >= SHADOW_MIN)
+	var verts := PackedVector3Array()
+	var lists: Array = []
+	for tol: float in [SHADOW_TOL] + SHADOW_STEPS:
+		var idx := PackedInt32Array()
+		var pts := PackedVector3Array()
+		for p in parts:
+			var e := _shadow_part(p, tol)
+			_append_indices(idx, e[1], verts.size() + pts.size(), (p[2] as Transform3D).basis.determinant() < 0.0)
+			pts.append_array((p[2] as Transform3D) * (e[0] as PackedVector3Array))
+		if lists.is_empty() or idx.size() < lists[-1][1].size() * 0.7:
+			lists.append([tol, idx])
+			verts.append_array(pts)
+	if verts.is_empty():
+		return null
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_INDEX] = lists[0][1]
+	var lods := {}
+	for l in lists.slice(1):
+		lods[l[0]] = l[1]
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], lods)
+	return am
 
 # Joins mesh surfaces into one set of arrays, moved by their transforms.
 # Normals use the inverse-transpose so squashed spheres light the same as before.
@@ -263,6 +434,7 @@ static func clear_cache() -> void:
 	_arrays.clear()
 	_lod_info.clear()   # keyed by mesh RIDs, which can be reused once a mesh is freed
 	_lod_cache.clear()
+	_shadow_parts.clear()
 
 static func _merge_arrays(parts: Array, tangents: bool = true) -> Array:
 	var verts := PackedVector3Array()

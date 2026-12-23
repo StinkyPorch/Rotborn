@@ -81,6 +81,7 @@ const DEFAULTS := {
 	"shadows": 0,            # index into SHADOW_LEVELS
 	"antialias": 4,          # index into AA_MODES (4 = MSAA 4x without the FXAA blur)
 	"show_fps": false,
+	"draw_thread": false,    # drawing on its own processor core: faster in swarms, but Godot calls it experimental. Takes a restart
 	"ui_scale": 2,           # index into UI_SCALES (2 = 100%)
 	"hud_scale": 3,          # index into HUD_SCALES (3 = 100%)
 	"outline_strength": 0.5, # colored rims on enemies and the hero: 0 = off, 1 = the old full rim
@@ -156,10 +157,10 @@ static func apply(key: String) -> void:
 			var tree := Engine.get_main_loop() as SceneTree
 			if tree != null:
 				tree.root.content_scale_factor = UI_SCALES[clampi(get_value("ui_scale"), 0, UI_SCALES.size() - 1)]
-		"vsync":
-			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if get_value("vsync") else DisplayServer.VSYNC_DISABLED)
-		"refresh":
-			Engine.max_fps = refresh_fps()
+		"vsync", "refresh":
+			_apply_pace()
+		"draw_thread":
+			_write_draw_thread()
 		"mouse_sens":
 			mouse_sens = clampf(float(get_value("mouse_sens")), MOUSE_SENS_MIN, MOUSE_SENS_MAX)
 		"pad_sens":
@@ -188,6 +189,34 @@ static func apply(key: String) -> void:
 		"music_on", "music_volume", "sfx_volume":
 			Sfx.apply_settings(get_value("music_on"), get_value("music_volume"), get_value("sfx_volume"))
 		# fancy_fx, shadows and show_fps are read by main.gd / menus.gd when they need them
+	if key in QUALITY[0]:   # Low and Medium switch far things to their simpler shapes sooner
+		var t3 := Engine.get_main_loop() as SceneTree
+		if t3 != null:
+			t3.root.mesh_lod_threshold = [3.0, 2.0, 1.0, 1.0, 1.0][quality_now()]
+
+## Godot picks how it draws before any script runs, so the choice waits in a file it reads at
+## the next start (project.godot, config/project_settings_override).
+const DRAW_THREAD_PATH := "user://draw_thread.cfg"
+static func _write_draw_thread() -> void:
+	var on: bool = get_value("draw_thread")
+	if on == FileAccess.file_exists(DRAW_THREAD_PATH):
+		return
+	if on:
+		var f := FileAccess.open(DRAW_THREAD_PATH, FileAccess.WRITE)
+		if f != null:
+			f.store_string("[rendering]\n\ndriver/threads/thread_model=2\n")
+	else:
+		DirAccess.remove_absolute(DRAW_THREAD_PATH)
+
+## VSync and the frame cap. (Dropping the cap when VSync runs at the same rate was tried on 2026-12-23: no steadier.)
+static func _apply_pace() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var vs: bool = get_value("vsync")
+	var mode := DisplayServer.VSYNC_ENABLED if vs else DisplayServer.VSYNC_DISABLED
+	if DisplayServer.window_get_vsync_mode() != mode:   # (setting it rebuilds the swapchain: a hitch)
+		DisplayServer.window_set_vsync_mode(mode)
+	Engine.max_fps = refresh_fps()
 
 static func _apply_window() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
@@ -211,4 +240,4 @@ static func _apply_window() -> void:
 			size = size.min(usable.size)   # never bigger than the monitor
 			win.size = size
 			win.position = usable.position + (usable.size - size) / 2
-	Engine.max_fps = refresh_fps()   # "match monitor" follows the screen the window is on
+	_apply_pace()   # "match monitor" follows the screen the window is on

@@ -202,7 +202,7 @@ func _process(delta: float) -> void:
 		if not active:
 			return
 	if Engine.get_process_frames() % 10 == 0:
-		_hide_labels()
+		_hide_labels(true)
 	_draw_it()
 
 func press_skip() -> void:
@@ -214,9 +214,9 @@ func press_skip() -> void:
 
 ## Floating texts (names, damage numbers) would hang in the air over the title: away while it runs
 var _labels: Array = []
-func _hide_labels() -> void:
-	for l in main.find_children("*", "Label3D", true, false):
-		if l.visible:
+func _hide_labels(new_only := false) -> void:   # new_only: those made since (damage numbers are main's own children)
+	for l in main.get_children() if new_only else main.find_children("*", "Label3D", true, false):
+		if l is Label3D and l.visible:
 			l.visible = false
 			_labels.append(l)
 

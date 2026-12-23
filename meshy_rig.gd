@@ -25,6 +25,7 @@ const SPECS := {
 }
 
 static var _cache: Dictionary = {}   # id -> [ArrayMesh, Skin, rests(Array of Vector3 global)]
+static var _cannot := {}             # ids that couldn't be built (no GPU: headless)
 
 var skeleton: Skeleton3D
 var spec: Dictionary
@@ -40,20 +41,23 @@ var _root: Node3D
 ## Builds a model's skinned mesh ahead of time (the giant takes a moment), so the first
 ## spawn doesn't stutter. Safe to call more than once.
 static func prewarm(id: String) -> void:
-	if _cache.has(id) or not SPECS.has(id) or not ResourceLoader.exists(SPECS[id]["file"]):
+	if _cache.has(id) or _cannot.has(id) or not SPECS.has(id) or not ResourceLoader.exists(SPECS[id]["file"]):
 		return
 	var built := _build(SPECS[id])
-	if not built.is_empty():
+	if built.is_empty():
+		_cannot[id] = true
+	else:
 		_cache[id] = built
 
 ## height = how tall in metres. Returns false if the model file is missing.
 func setup(id: String, height: float) -> bool:
 	spec = SPECS.get(id, {})
-	if spec.is_empty() or not ResourceLoader.exists(spec["file"]):
+	if spec.is_empty() or _cannot.has(id) or not ResourceLoader.exists(spec["file"]):
 		return false
 	if not _cache.has(id):
 		var built := _build(spec)
 		if built.is_empty():
+			_cannot[id] = true
 			return false
 		_cache[id] = built
 	var c: Array = _cache[id]
@@ -198,6 +202,17 @@ func set_state(st: String) -> void:
 	if st == "dead":
 		_dead_t = 0.0
 
+## Worn by another enemy from now on (enemy_skins.gd give_back; its nodes are already back in place)
+func reuse() -> void:
+	_state = "idle"
+	_phase = 0.0
+	_speed = 0.0
+	_last_pos = Vector3.ZERO
+	_attack_t = 0.0
+	_attack_len = 0.6
+	_dead_t = -1.0
+	_acc = 0.0
+
 func attack(period: float = 0.6) -> void:
 	_attack_len = clampf(period, 0.3, 1.2)
 	_attack_t = _attack_len
@@ -205,24 +220,18 @@ func attack(period: float = 0.6) -> void:
 ## Far-away and off-screen rigs pose themselves less often: every pose change makes the GPU
 ## re-skin the whole 15k-triangle body, and in a crowd of 80 most are distant or behind you.
 var _acc := 0.0
-var _slot := randi() % 6
+var _gap := randf() * 0.03   # seconds until the next pose
+const Crowd := preload("res://crowd.gd")
 func _process(delta: float) -> void:
-	if skeleton == null or not is_inside_tree():
-		return
 	_acc += delta
+	if _acc < _gap or skeleton == null or not is_inside_tree():
+		return
 	var cam := get_viewport().get_camera_3d()
 	if cam != null and _dead_t < 0.0:
 		var p := global_position
-		var every := 1
-		var d2 := cam.global_position.distance_squared_to(p)
-		if not cam.is_position_in_frustum(p + Vector3(0, 1.0, 0)) and d2 > 9.0:
-			every = 6
-		elif d2 > 40.0 * 40.0:
-			every = 3
-		elif d2 > 20.0 * 20.0:
-			every = 2
-		if (Engine.get_process_frames() + _slot) % every != 0:
-			return
+		_gap = Crowd.gap(cam, cam.global_position, p)
+	else:
+		_gap = 0.0
 	delta = _acc
 	_acc = 0.0
 	var gp := global_position

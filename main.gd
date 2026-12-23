@@ -168,6 +168,7 @@ var menu: Control         # the card overlay; visible while an upgrade or shop m
 var menus: GameMenus   # title screen, pause menu, settings (menus.gd)
 const DEV_TOOLS := preload("res://dev_tools.gd")   # testing panel (F1 or `) and --round=N etc. launch args
 var dev: Node
+const WARMUP := preload("res://warmup.gd")   # loads and draws everything once before play
 const PROTOTYPES := preload("res://prototypes.gd")   # hearts, shrine, evolutions, boss entrance, lighting (F1 > Extra features)
 var proto: Node
 var round_ev: Node        # rising rot and rockfall (round_events.gd)
@@ -193,9 +194,11 @@ func _ready() -> void:
 	dev.main = self
 	if not joined:
 		dev.before_build()   # test setup: starting round and map (dev_tools.gd)
+	WARMUP.begin()
 	for id in MeshyRig.SPECS:   # rig the Meshy enemy models now rather than mid-fight (only if one is in use)
 		if id in [EnemySkins.choice("grunt"), EnemySkins.choice("boss")]:
 			MeshyRig.prewarm(id)
+	WARMUP.finish()
 	randomize()
 	map_seed = int(Net.welcome["seed"]) if joined else (dev_seed() if dev_seed() != 0 else randi())
 	_setup_input()
@@ -217,6 +220,7 @@ func _ready() -> void:
 		scenery.weather.set_current(str(Net.welcome.get("weather", "Clear")))
 		set_omens(Net.welcome.get("omens", {}))
 	_add_coin_markers()
+	Fx.ready_bursts(self)
 	_build_hud()
 	_banner_local(DungeonTheme.s("title"), 2.5)   # just the map's name (the controls list is in Pause > Controls)
 	menus = GameMenus.new()
@@ -251,6 +255,7 @@ func _ready() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED   # restart: straight into the run
 	else:
 		menus.show_title()
+	WARMUP.draw_all(self)
 	if Net.is_host() or joined:   # online co-op (net.gd): the part of the game that talks to the others
 		start_net()
 
@@ -278,6 +283,8 @@ func _build_map() -> void:
 ## Enemy pathing grid (nav_grid.gd), once the new map's bodies are in the physics space.
 ## Only where the enemies think (solo and the host).
 func _build_nav() -> void:
+	if NavGrid.current != null:
+		NavGrid.current.finish()
 	NavGrid.current = null
 	if Net.is_client():
 		return
@@ -1073,8 +1080,7 @@ func _round_clear() -> void:
 		p.revive_progress = 0.0
 	if round_kind == "boss":
 		for e in get_tree().get_nodes_in_group("enemies"):
-			e.remove_from_group("enemies")
-			e.queue_free()   # leftover grunts vanish with their boss
+			e.vanish()   # leftover grunts vanish with their boss
 		_banner("%s defeated!" % boss_title + omen_line, 3.0)
 	elif round_kind == "hounds":
 		var lead := _lead_hero()
@@ -1090,8 +1096,11 @@ func _spawn_pickup(kind: String, pos: Vector3) -> void:
 	p.global_position = pos
 
 func _spot_is_clear(pos: Vector3, margin: float = 1.2) -> bool:
-	for b in scenery.blockers:
-		if Vector2(pos.x - b.x, pos.z - b.y).length() < b.z + margin:
+	var x := pos.x
+	var z := pos.z
+	for b: Vector3 in scenery.blockers:
+		var r := b.z + margin
+		if absf(x - b.x) < r and absf(z - b.y) < r and Vector2(x - b.x, z - b.y).length() < r:
 			return false
 	return true
 
@@ -1177,7 +1186,7 @@ func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, varian
 		# ground floor only: the ring band (FLOOR..ARENA) is solid rock down here
 		pos.x = clampf(pos.x, -Scenery.FLOOR + 3.0, Scenery.FLOOR - 3.0)
 		pos.z = clampf(pos.z, -Scenery.FLOOR + 3.0, Scenery.FLOOR - 3.0)
-		if _spot_is_clear(pos, 2.6 if big else 1.2) and _room_to_stand(pos, big) and _clear_of_heroes(pos, dist_min * 0.6):   # a boss is 3 m across
+		if _room_to_stand(pos, big) and _clear_of_heroes(pos, dist_min * 0.6) and _spot_is_clear(pos, 2.6 if big else 1.2):   # a boss is 3 m across
 			ok = true
 			break
 	if not ok and not big:
@@ -1186,7 +1195,7 @@ func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, varian
 		# last random spot tried, which could be inside a pillar)
 		for attempt in 200:
 			var p2 := Vector3(randf_range(-Scenery.FLOOR + 5.0, Scenery.FLOOR - 5.0), 0.3, randf_range(-Scenery.FLOOR + 5.0, Scenery.FLOOR - 5.0))
-			if _spot_is_clear(p2, 2.6) and _room_to_stand(p2, true) and _clear_of_heroes(p2, 12.0):
+			if _room_to_stand(p2, true) and _clear_of_heroes(p2, 12.0) and _spot_is_clear(p2, 2.6):
 				pos = p2
 				break
 	var e := Enemy.new()

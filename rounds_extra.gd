@@ -308,7 +308,7 @@ func _swarm_point(c: Vector3, a: float) -> Vector3:
 		var r := randf_range(20.0, 28.0)
 		var p := Vector3(clampf(c.x + cos(b) * r, -Scenery.FLOOR + 5.0, Scenery.FLOOR - 5.0), 0.0,
 			clampf(c.z + sin(b) * r, -Scenery.FLOOR + 5.0, Scenery.FLOOR - 5.0))
-		if main._spot_is_clear(p, 1.6) and main._room_to_stand(p, true) and main._clear_of_heroes(p, 13.0):
+		if main._room_to_stand(p, true) and main._clear_of_heroes(p, 13.0) and main._spot_is_clear(p, 1.6):
 			return floor_at(p, 0.0)
 	return floor_at(Vector3(clampf(c.x, -40.0, 40.0), 0.0, clampf(c.z + (30.0 if c.z < 0.0 else -30.0), -40.0, 40.0)), 0.0)
 
@@ -317,7 +317,7 @@ func small_one(kind: String, at: Vector3, spread: float) -> Enemy:
 	var p := at
 	for i in 6:
 		var q := at + Vector3(randf_range(-spread, spread), 0.0, randf_range(-spread, spread))
-		if main._spot_is_clear(q, 0.8) and main._room_to_stand(q, false):
+		if main._room_to_stand(q, false) and main._spot_is_clear(q, 0.8):
 			p = q
 			break
 	var e: Enemy = main._spawn_enemy(kind, 0, floor_at(p, at.y) + Vector3(0, 0.3, 0), "swarm")

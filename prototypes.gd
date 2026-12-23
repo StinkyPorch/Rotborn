@@ -153,6 +153,10 @@ const LOOK_HAZE := [null, Color(0.55, 0.86, 0.95), Color(0.9, 0.97, 0.95), Color
 const NIGHT_AMB := 3.4
 const NIGHT_KEY := 1.6
 var _look_was := 0
+var _look_age := 0
+var _look_day := -1.0
+var _look_dark := false
+var _look_sc: Node = null
 func _tick_look() -> void:
 	var sc = main.scenery
 	var i := look()
@@ -168,9 +172,19 @@ func _tick_look() -> void:
 			sc.daylight = -1.0
 			sc.set_daylight(d)
 		return
+	var d: float = clampf(sc.daylight, 0.0, 1.0)
+	# nothing has changed: twice a second is plenty (it set 130 values every frame). The darkness omen
+	# dims what this sets, so then it's every frame.
+	_look_age += 1
+	var dark: bool = main.rounds != null and main.rounds._dark > 0.0
+	if i == _look_was and d == _look_day and sc == _look_sc and not dark and not _look_dark and _look_age < 120:
+		return
+	_look_age = 0
+	_look_day = d
+	_look_sc = sc
+	_look_dark = dark
 	_look_was = i
 	var L: Dictionary = LOOK[i]
-	var d: float = clampf(sc.daylight, 0.0, 1.0)
 	var b: Dictionary = sc._base
 	if b.is_empty():
 		return
@@ -416,6 +430,10 @@ func _heart_count() -> int:
 func _spawn_hearts() -> void:
 	var n := 0
 	for i in _heart_count():
+		if i > 0:   # (one a frame: three at once took 7 ms)
+			await get_tree().process_frame
+			if not is_inside_tree() or main.game_over or not main.round_active:
+				return
 		n += int(_spawn_heart())
 	if n == 0:
 		return

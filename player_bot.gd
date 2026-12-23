@@ -11,6 +11,7 @@ const FOLLOW_DIST := 7.0     # walks back to you when farther than this
 const KITE_DIST := 6.0       # backs away from enemies closer than this
 const WARP_DIST := 45.0      # lost (fell off, wedged): pops back next to you
 
+const Crowd := preload("res://crowd.gd")   # this tick's enemies
 var hero: Player
 var leader: Player           # the hero to stay with (yours)
 var plain := false           # only walks and jumps (tests)
@@ -30,15 +31,20 @@ func _physics_process(delta: float) -> void:
 	var close: Node3D = null
 	var close_d := INF
 	var crowd := 0
-	for e in get_tree().get_nodes_in_group("enemies"):
-		if e.dead:
-			continue
-		var d: float = e.global_position.distance_to(me)
-		if d < 8.0:
-			crowd += 1
-		if d < close_d:
-			close_d = d
-			close = e
+	Crowd.refresh(get_tree())
+	var at := Crowd.at
+	for i in Crowd.n:
+		var d := at[i].distance_squared_to(me)
+		if d < 64.0 or d < close_d:
+			var e = Crowd.list[i]
+			if not is_instance_valid(e) or e.dead:
+				continue
+			if d < 64.0:
+				crowd += 1
+			if d < close_d:
+				close_d = d
+				close = e
+	close_d = sqrt(close_d)
 	var ev = hero.get_parent().get("round_ev")   # rot or rocks send it somewhere (round_events.gd)
 	var safe: Vector3 = ev.bot_goal(hero) if ev != null else Vector3.INF
 	var down := _downed_mate(me)   # a teammate is down: go and stand on them (main.gd revives them)

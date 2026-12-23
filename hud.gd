@@ -409,9 +409,9 @@ func _refresh_party(m: Node) -> void:
 			pc.add_theme_stylebox_override("panel", sb)
 			(r[1] as ColorRect).color = Color(0.45, 0.45, 0.47) if down else col
 			pc.modulate = Color(0.75, 0.75, 0.78) if down else Color.WHITE
+			(r[2] as Label).add_theme_color_override("font_color", Color(1.0, 0.45, 0.45) if down else Color(0.95, 0.95, 0.92))
 		var name_text := "%s  (%s)" % [p.display_name(), p.hero_name] if p.display_name() != p.hero_name else p.hero_name
 		(r[2] as Label).text = ("DOWN  " if down else "") + name_text
-		(r[2] as Label).add_theme_color_override("font_color", Color(1.0, 0.45, 0.45) if down else Color(0.95, 0.95, 0.92))
 		(r[3] as Label).text = "Lv %d" % p.level
 		var hp: HudBar = r[4]
 		hp.max_value = p.max_hp
@@ -571,6 +571,7 @@ func show_spectate(text: String) -> void:
 ## Called every frame by main.gd. The hero plate, experience bar and ability slot show
 ## main.hud_hero(): your hero, or the teammate you're watching while you're down (their
 ## health, level and buffs). Coins and kills stay your own.
+var _arc_drawn := Vector2(-1, -1)
 var _night_shown := -1   # 0 day, 1 night, as last styled
 func refresh(m: Node) -> void:
 	minimap.main = m
@@ -592,7 +593,10 @@ func refresh(m: Node) -> void:
 	var cyc: float = m.clock
 	_arc.night = m.is_night
 	_arc.frac = clampf(cyc / m.DAY_LEN if not m.is_night else (cyc - m.DAY_LEN) / m.NIGHT_LEN, 0.0, 1.0)
-	_arc.queue_redraw()
+	var arc_now := Vector2(roundf(_arc.frac * 400.0), float(m.is_night))   # (it creeps: redrawn only when it has moved)
+	if arc_now != _arc_drawn:
+		_arc_drawn = arc_now
+		_arc.queue_redraw()
 	if int(m.is_night) != _night_shown:   # theme overrides re-layout the label: only on change
 		_night_shown = int(m.is_night)
 		_day.add_theme_color_override("font_color", Color(0.62, 0.7, 1.0) if m.is_night else Color(0.95, 0.88, 0.62))

@@ -541,7 +541,7 @@ func _host_land() -> void:
 func _shove(e, by: Vector3) -> void:
 	if not is_instance_valid(e) or e.dead or e.is_boss() or e.collision_mask == 0:
 		return
-	e.move_and_collide(by * (0.3 if e.rank >= 2 else 1.0))
+	e.shove(by * (0.3 if e.rank >= 2 else 1.0))
 
 # ======================= Looks, on every screen =======================
 ## A move starts (phase 0) or lands (1)
@@ -728,7 +728,27 @@ func _draw_rope() -> void:
 	var up := Vector3.UP if absf((_rope_end - a).normalized().y) < 0.99 else Vector3.RIGHT
 	_rope.global_transform = Transform3D(Basis.looking_at(_rope_end - a, up).scaled_local(Vector3(1, 1, len)), (a + _rope_end) * 0.5)
 
-## A see-through copy of the hero as they stand, fading out
+## A see-through copy of the hero as they stand, fading out. It is the same mesh on a skeleton that
+## keeps still: baking the pose into a new mesh took 5 ms for each part, 20 times a second.
+class Ghost extends MeshInstance3D:
+	var bones: RID
+	var many := 0
+	func stand_like(mi: MeshInstance3D) -> void:
+		mesh = mi.mesh
+		var from := mi.get_skin_reference().get_skeleton()
+		var n := RenderingServer.skeleton_get_bone_count(from)
+		if not bones.is_valid():
+			bones = RenderingServer.skeleton_create()
+		if n != many:
+			many = n
+			RenderingServer.skeleton_allocate_data(bones, n)
+		for i in n:
+			RenderingServer.skeleton_bone_set_transform(bones, i, RenderingServer.skeleton_bone_get_transform(from, i))
+		RenderingServer.instance_attach_skeleton(get_instance(), bones)
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE and bones.is_valid():
+			RenderingServer.free_rid(bones)
+var _ghosts: Array = []      # those that have faded, for the next ones
 static var _echo_mats := {}
 func _echo() -> void:
 	if p.model == null or p.model.skeleton == null or DisplayServer.get_name() == "headless":
@@ -742,15 +762,26 @@ func _echo() -> void:
 		m.albedo_color = Color(col, 0.35)
 		_echo_mats[p.hero_id] = m
 	for mi in p.model.skeleton.find_children("*", "MeshInstance3D", false, false):
-		if mi.skin == null or not mi.visible:
+		if mi.skin == null or not mi.visible or mi.get_skin_reference() == null:
 			continue
-		var g := MeshInstance3D.new()
-		g.mesh = mi.bake_mesh_from_current_skeleton_pose()
+		var g: Ghost = null
+		while g == null and not _ghosts.is_empty():
+			g = _ghosts.pop_back() if is_instance_valid(_ghosts.back()) else null
+			if g == null:
+				_ghosts.pop_back()
+		if g == null:
+			g = Ghost.new()
+			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			p.get_parent().add_child(g)
 		g.material_override = _echo_mats[p.hero_id]
-		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		p.get_parent().add_child(g)
+		g.stand_like(mi)
+		g.transparency = 0.0
+		g.visible = true
 		g.global_transform = mi.global_transform
 		g.reset_physics_interpolation()
 		var tw := g.create_tween()
 		tw.tween_property(g, "transparency", 1.0, 0.35)
-		tw.tween_callback(g.queue_free)
+		var home := _ghosts   # (the hero may be gone by then)
+		tw.tween_callback(func():
+			g.visible = false
+			home.append(g))

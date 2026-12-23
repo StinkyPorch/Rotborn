@@ -1,0 +1,187 @@
+extends RefCounted
+## Getting ready before play (2026-12-23): whatever a fight needs is loaded while the map is being
+## built, so nothing is read from disk (up to 100 ms each) in the middle of a round.
+## Called from main.gd _ready. Once per start of the game: a restart finds it all still here.
+
+## Bodies ready to wear per kind (enemy_skins.gd); more are made when a crowd needs them
+const BODIES := {"grunt": 60, "hound": 60, "bug": 50, "spitter": 14, "bloater": 10, "burrower": 6,
+	"shaman": 4, "sniper": 6, "mortar": 5, "spinner": 5, "spitfly": 5}
+
+static var _asked: Array = []
+static var _kept: Array = []     # (loaded files stay loaded while something holds them)
+static var _done := false
+
+## Starts reading the files, on other threads
+static func begin() -> void:
+	if _done:
+		return
+	for kind in EnemySkins.OPTIONS:
+		var o: Array = EnemySkins.OPTIONS[kind][0]
+		for file: String in [o[2]] + ([o[4]] if o.size() > 4 else []):
+			if not file.is_empty() and (not file.begins_with("@") or file.begins_with("@fixed:")):
+				_ask(EnemySkins.DIR + file.trim_prefix("@fixed:") + ".glb")
+	for s in MeshyRig.SPECS:
+		_ask(MeshyRig.SPECS[s]["file"])
+	for file in ResourceLoader.list_directory("res://shaders/"):   # (reading and compiling one: 3-7 ms)
+		if file.ends_with(".gdshader"):
+			_ask("res://shaders/" + file)
+	_ask(ItemKit.FILE)
+	for path in ["res://models/merchant/Cart.glb", "res://models/merchant/Keeper.glb"]:
+		_ask(path)
+	for file in ResourceLoader.list_directory(Sfx.DIR):
+		if file.ends_with(".wav"):
+			_ask(Sfx.DIR + file)
+	for mood in Sfx.MUSIC:
+		for path in Sfx.MUSIC[mood]:
+			_ask(path)
+
+static func _ask(path: String) -> void:
+	if not path in _asked and ResourceLoader.exists(path) and ResourceLoader.load_threaded_request(path) == OK:
+		_asked.append(path)
+
+## Waits for them and makes the first bodies
+static func finish() -> void:
+	if _done:
+		return
+	_done = true
+	for path in _asked:
+		_kept.append(ResourceLoader.load_threaded_get(path))
+	for kind in ["boss", "boss2"]:
+		var b := EnemySkins.build(kind)
+		if b != null:
+			b.free()
+	for kind in BODIES:
+		EnemySkins.stock(kind, BODIES[kind])
+
+# ---------------- Drawing everything once ----------------
+# The first time something is drawn the graphics card has to compile how (2-90 ms, on a new PC
+# more). So one of everything a run can bring stands in front of the camera for a few frames, behind
+# a cover the colour of the loading screen.
+const FRAMES := 5
+static var _drawn := false
+
+static func draw_all(main: Node3D) -> void:
+	if _drawn or DisplayServer.get_name() == "headless":
+		return
+	_drawn = true
+	var cover := CanvasLayer.new()
+	cover.layer = 120
+	for font_size in [13, 16, 17, 20, 25]:   # (the round card's lettering, under the cover)
+		var l: Label = main.warn._label("ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 .,:%+-'", font_size, Color.WHITE, font_size > 13)
+		cover.add_child(l)
+	var dark := ColorRect.new()
+	dark.color = ProjectSettings.get_setting("rendering/environment/defaults/default_clear_color")
+	dark.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cover.add_child(dark)
+	main.add_child(cover)
+	await main.get_tree().process_frame   # (the title's camera is in place)
+	var cam := main.get_viewport().get_camera_3d()
+	if cam == null:
+		cover.queue_free()
+		return
+	var stage := Node3D.new()
+	stage.process_mode = Node.PROCESS_MODE_ALWAYS   # (the title stops the game)
+	main.add_child(stage)
+	stage.global_transform = cam.global_transform.translated_local(Vector3(0, 0, -11))
+	var quiet: bool = Net.quiet
+	Net.quiet = true
+	var bodies := _fill(main, stage)
+	Net.quiet = quiet
+	var looks := [Enemy.outline_mat(), Enemy.glow_mat("fast"), Enemy.flash_mat(), null]
+	for i in FRAMES:
+		for b in bodies:
+			for g in b.find_children("*", "GeometryInstance3D", true, false):
+				g.material_overlay = looks[mini(i, looks.size() - 1)]
+		await RenderingServer.frame_post_draw
+		if not is_instance_valid(main) or not main.is_inside_tree():
+			return
+	for b in bodies:
+		if b.has_meta("pool"):
+			EnemySkins.give_back(b)
+	stage.queue_free()
+	cover.queue_free()
+
+static func _fill(main: Node3D, stage: Node3D) -> Array:
+	var n := [0]
+	var place := func(what: Node3D) -> void:   # side by side in rows, all in view
+		stage.add_child(what)
+		what.position = Vector3((n[0] % 12) * 1.1 - 6.0, (n[0] / 12) * 1.1 - 3.0, 0.0)
+		n[0] += 1
+	var bodies: Array = []
+	for kind in EnemySkins.OPTIONS:
+		var b := EnemySkins.build(kind) if kind.begins_with("boss") else EnemySkins.take(kind)
+		if b != null:
+			place.call(b)
+			CharLight.mark(b)
+			bodies.append(b)
+	for item in ItemKit.names():
+		place.call(ItemKit.make(item))
+	for glow in [false, true]:
+		for mesh: Mesh in [Gfx.shared_box(Vector3.ONE * 0.3), Gfx.shared_sphere(0.2), Gfx.shared_cyl(0.2, 0.3)]:
+			place.call(Gfx.part(mesh, Color(0.9, 0.5, 0.3), Vector3.ZERO, glow))
+			place.call(Gfx.actor(mesh, Color(0.9, 0.5, 0.3), Vector3.ZERO, glow))
+	for kind in Pickup.REST_H:
+		var p := Pickup.new()
+		p.kind = kind
+		p.net_puppet = true
+		p.set_process(false)
+		place.call(p)
+	var pouch := SporePouch.new()
+	pouch.net_puppet = true
+	place.call(pouch)
+	for file in ["Cart", "Keeper"]:
+		var ps := load("res://models/merchant/%s.glb" % file) as PackedScene
+		if ps != null:
+			place.call(ps.instantiate())
+	var spots := Node3D.new()
+	place.call(spots)
+	main.proto._ring(spots, 1.0, Color.RED)
+	main.proto._tag(spots, 0.0, Color.RED).text = "ROT HEART 0123456789%"
+	stage.add_child(Projectile._trail(Color(1.0, 0.4, 0.3), 10, 0.5, 0.0))
+	# a hero who is down, and what they hold while floating or charging (hero_moves.gd)
+	place.call(Player.down_ring())
+	var over := Label3D.new()
+	over.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	over.no_depth_test = true
+	over.font_size = 34
+	over.outline_size = 10
+	over.text = "IS DOWN Stand here 0123456789 s, or E: coins REVIVING /."
+	place.call(over)
+	place.call(HeroModel._star_mesh(0.16, Color.WHITE))
+	var glass := StandardMaterial3D.new()
+	glass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var dome := MeshInstance3D.new()
+	dome.mesh = SphereMesh.new()
+	dome.material_override = glass
+	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	place.call(dome)
+	# the hero, see-through and as an afterimage (hero_moves.gd)
+	var ghost := StandardMaterial3D.new()
+	ghost.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ghost.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ghost.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	if main.player != null and main.player.model != null:
+		for mi in main.player.model.find_children("*", "MeshInstance3D", true, false):
+			for mat in [ghost, null]:
+				var g := MeshInstance3D.new()
+				g.mesh = mi.mesh
+				g.material_override = mat if mat != null else mi.material_override
+				g.transparency = 0.0 if mat != null else 0.6
+				stage.add_child(g)
+	# effects: they need a place in the world
+	var at := stage.global_position
+	var side := stage.global_basis.x
+	Fx.burst(stage, at, Color(1.0, 0.5, 0.2), 10)
+	Fx.burst(stage, at + side, Color(0.4, 0.35, 0.3), 10)
+	Fx.popup(stage, at, "0123456789!", Color.WHITE)
+	Fx.popup(stage, at + side, "0123456789!", Color.WHITE, 64)
+	Fx.slash(stage, at, 0.0, 2.0, 2.0, Color.WHITE)
+	Fx.beam(stage, at, at + side * 2.0, Color.WHITE)
+	Fx.warn(stage, at - side, 1.0, Color.RED, 1.0)
+	Fx.aim(stage, at, at - side * 3.0, Color.RED, 1.0, 0.05)
+	Fx.charge(stage, at, 0.5, Color.RED, 1.0)
+	Fx.lob(stage, at, at + side, Color.RED, 1.0)
+	Fx.shockwave(stage, at, 2.0, Color.RED)
+	return bodies

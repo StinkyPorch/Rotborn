@@ -31,9 +31,7 @@ func _exit_tree() -> void:
 	if net_id != 0 and Net.is_host():
 		Net.event_all("shot_end", [net_id], hostile)
 
-# Enemy list shared by every shot in the same physics frame (was fetched once per shot)
-static var _enemies: Array = []
-static var _enemies_frame: int = -1
+const Crowd := preload("res://crowd.gd")   # this tick's enemies and heroes
 
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON   # drawn smoothly between ticks
@@ -153,7 +151,14 @@ static func _trail(col: Color, amount: int, life: float, grav: float) -> CPUPart
 static var _ray: PhysicsRayQueryParameters3D
 static var _ray_frame: int = -1
 
-func _blocked(from: Vector3, to: Vector3) -> bool:
+const LOOK_AHEAD := 0.25   # seconds
+var _clear := 0.0          # metres ahead known to be free
+## Something solid within `step` metres? A straight shot looks a quarter of a second ahead and then flies
+## on without asking (the scenery stands still); one that bends asks every tick.
+func _blocked(from: Vector3, step: float) -> bool:
+	if _clear >= step:
+		_clear -= step
+		return false
 	var frame := Engine.get_physics_frames()
 	if _ray == null:
 		_ray = PhysicsRayQueryParameters3D.new()
@@ -162,9 +167,18 @@ func _blocked(from: Vector3, to: Vector3) -> bool:
 		_ray_frame = frame
 		var ex: Array[RID] = Player.hero_rids(get_tree()).duplicate()   # every hero (hostile shots hit them below)
 		_ray.exclude = ex
+	var far := step if homing != null or homing_hero != null else maxf(step, minf(speed * LOOK_AHEAD, speed * life))
 	_ray.from = from
-	_ray.to = to
-	return not get_world_3d().direct_space_state.intersect_ray(_ray).is_empty()
+	_ray.to = from + dir * far
+	var hit := get_world_3d().direct_space_state.intersect_ray(_ray)
+	if not hit.is_empty():
+		far = from.distance_to(hit["position"])
+		if far <= step:
+			return true
+	_clear = far - step
+	if homing != null or homing_hero != null:
+		_clear = 0.0
+	return false
 
 func _physics_process(delta: float) -> void:
 	if not _net_sent:   # first frame: it has its place and heading now
@@ -196,13 +210,14 @@ func _physics_process(delta: float) -> void:
 			dir = dir.slerp((homing_hero.global_position + Vector3(0, 1.0, 0) - global_position).normalized(), clampf(turn * delta, 0.0, 1.0)).normalized()
 		else:
 			homing_hero = null
-	var step := dir * speed * delta
-	if _blocked(global_position, global_position + step):
+	var here := global_position
+	if _blocked(here, speed * delta):
 		if not net_ghost:   # (the host's own shot shows the splash)
 			Fx.burst(get_parent(), global_position, DungeonTheme.c("enemy_shot" if hostile else "shot"), 4, 2.5, 0.05)
 		queue_free()
 		return
-	global_position += step
+	here += dir * speed * delta
+	global_position = here
 	life -= delta
 	if life <= 0.0:
 		queue_free()
@@ -210,8 +225,12 @@ func _physics_process(delta: float) -> void:
 	if net_ghost:
 		return
 	if hostile:   # hits whichever hero it reaches, not only the one it was aimed at
-		for p in Player.all_heroes(get_tree()):
-			if not p.is_dead and global_position.distance_squared_to(p.global_position + Vector3(0, 1.0, 0)) < 0.81:
+		Crowd.refresh(get_tree())
+		for i in Crowd.hero_at.size():
+			if here.distance_squared_to(Crowd.hero_at[i]) > 9.0:
+				continue
+			var p = Crowd.heroes[i]
+			if not p.is_dead and here.distance_squared_to(p.global_position + Vector3(0, 1.0, 0)) < 0.81:
 				var before: float = p.hp
 				p.hurt(damage)
 				if p.hp < before and from_enemy != null and is_instance_valid(from_enemy):
@@ -219,12 +238,19 @@ func _physics_process(delta: float) -> void:
 				queue_free()
 				return
 		return
-	var frame := Engine.get_physics_frames()
-	if frame != _enemies_frame:
-		_enemies_frame = frame
-		_enemies = get_tree().get_nodes_in_group("enemies")
-	var here := global_position
-	for e in _enemies:
+	Crowd.refresh(get_tree())
+	var at := Crowd.at
+	var r := Crowd.r
+	for i in Crowd.n:
+		var p := at[i]
+		var ox := here.x - p.x
+		if ox > 3.5 or ox < -3.5:   # (nobody is wider)
+			continue
+		var oz := here.z - p.z
+		var wide := r[i] + 0.2
+		if ox * ox + oz * oz > wide * wide:
+			continue
+		var e = Crowd.list[i]
 		if not is_instance_valid(e) or e.dead or e.burrowed or e.sunk:   # killed earlier this frame, or under the ground: shots pass over
 			continue
 		if here.distance_squared_to(e.global_position + Vector3(0, e.center_y, 0)) < e.hit_r * e.hit_r:
