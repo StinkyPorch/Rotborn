@@ -60,8 +60,8 @@ func build(scenery: Node3D) -> void:
 func _puff(p: Vector3) -> void:
 	var b := AnimatableBody3D.new()
 	b.sync_to_physics = true
+	b.position = p   # (before it goes in: set later, it stays at the middle of the map while the game is paused, on the title hero)
 	add_child(b)
-	b.position = p
 	Looks.puff(b)
 	var cs := CollisionShape3D.new()
 	var cy := CylinderShape3D.new()

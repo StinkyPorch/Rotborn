@@ -815,7 +815,7 @@ func _build_title_stage(p) -> void:
 	var pal := [glow, Color(0.4, 0.85, 1.0), Color(0.85, 0.5, 1.0)]
 	for k in 14:
 		var sx := -1.0 if k % 2 == 0 else 1.0
-		var pos := Vector3(sx * randf_range(3.3, 3.8), 0, randf_range(-9.0, 0.5))
+		var pos := Vector3(sx * randf_range(3.3, 3.8), 0, randf_range(-9.0, -5.0))   # (behind the heroes at the sides, not on them)
 		var mu := CavernFlora.placed(["Mushroom_Common", "Mushroom_RedCap", "Mushroom_Oyster"][k % 3], randf_range(0.4, 0.9), pos, randf() * TAU)
 		if mu != null:
 			CavernFlora.glow_model(mu, pal[k % 3], 0.8)
