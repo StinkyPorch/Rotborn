@@ -57,7 +57,7 @@ func _draw() -> void:
 
 # ---------------- pieces ----------------
 func _leaf(at: Vector2, ang: float, s: float, col: Color) -> void:
-	if s <= 0.01:
+	if s <= 0.06:   # (under a pixel or two: too thin to triangulate, an error each time one sprouted)
 		return
 	var pts := PackedVector2Array()
 	for i in 9:
@@ -72,7 +72,7 @@ func _leaf(at: Vector2, ang: float, s: float, col: Color) -> void:
 	draw_line(at, at + Vector2(12.0 * s, 0).rotated(ang), col.darkened(0.35), 1.0, true)
 
 func _mushroom(base: Vector2, s: float, cap: Color, glow: float) -> void:
-	if s <= 0.01:
+	if s <= 0.06:   # (under a pixel or two: too thin to triangulate, an error each time one sprouted)
 		return
 	var h := 18.0 * s
 	var stem := PackedVector2Array([base + Vector2(-2.5 * s, 0), base + Vector2(2.5 * s, 0), base + Vector2(1.8 * s, -h), base + Vector2(-1.8 * s, -h)])

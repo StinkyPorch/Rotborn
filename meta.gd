@@ -5,6 +5,7 @@ extends RefCounted
 ## All numbers here are first guesses for a playtest, edit freely.
 
 const PATH := "user://meta.cfg"
+const SAFE_CFG := preload("res://safe_cfg.gd")
 
 ## id: [name, description per level, max level, base cost, cost added per level]
 const UPGRADES := {
@@ -24,8 +25,7 @@ static var _cfg: ConfigFile
 
 static func _cfg_ok() -> ConfigFile:
 	if _cfg == null:
-		_cfg = ConfigFile.new()
-		_cfg.load(PATH)
+		_cfg = SAFE_CFG.load_file(PATH)
 	return _cfg
 
 static func spores() -> int:
@@ -43,7 +43,7 @@ static func is_maxed(id: String) -> bool:
 
 static func add_spores(n: int) -> void:
 	_cfg_ok().set_value("meta", "spores", spores() + n)
-	_cfg.save(PATH)
+	SAFE_CFG.save_file(_cfg, PATH)
 
 static func buy(id: String) -> bool:
 	if is_maxed(id) or spores() < cost(id):
@@ -51,7 +51,7 @@ static func buy(id: String) -> bool:
 	var c := cost(id)
 	_cfg.set_value("meta", "spores", spores() - c)
 	_cfg.set_value("levels", id, level(id) + 1)
-	_cfg.save(PATH)
+	SAFE_CFG.save_file(_cfg, PATH)
 	return true
 
 ## Applies the bought upgrades to a fresh player at the start of a run.

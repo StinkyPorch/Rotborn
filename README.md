@@ -7,7 +7,7 @@ This is the dungeon reskin of North Pole Panic 3D. Gameplay is unchanged: same r
 stats, upgrades, map layout rules and collision sizes. Only the look and the names changed.
 
 ## Look prototypes
-Three looks are built in. Press T in game to switch (it restarts the run).
+Three maps are built in. The testing panel (F1) switches between them.
 To pick the one the game starts in, change DEFAULT at the top of dungeon_theme.gd (0, 1 or 2).
 
 0. Torchlit Crypt: grey flagstones, braziers, ghost-green altar. Knight vs skeletons,
@@ -20,7 +20,7 @@ To pick the one the game starts in, change DEFAULT at the top of dungeon_theme.g
 Every color, name and enemy word lives in dungeon_theme.gd, so a look can be tuned there.
 
 Controls: WASD move, arrow keys or mouse move the camera, Space jump (double jump),
-Shift/Ctrl/C slide, M toggles music, F toggles heavy effects, T switches dungeon look,
+Shift/Ctrl/C slide, M toggles music, F toggles heavy effects,
 E uses the altar or the sealed room's door, Esc frees the mouse, click recaptures it. Shots fire automatically.
 
 ## Spending coins
@@ -60,10 +60,7 @@ Files:
 - gfx.gd            helpers that build shapes in code
 - sfx.gd            sound player (autoload): Sfx.play("name")
 
-Sound: sounds/ is not in this copy. The game runs silently without it (each missing sound
-logs a warning). Sound names in code are unchanged (for example the chest still plays
-"gift"), so the old sounds/ folder drops straight in. The old sounds are probably festive,
-so they will want redoing via tools/make_sounds.py.
+Sound: the files are in sounds/, made by tools/make_sounds.py.
 
 Graphics: needs the Forward+ renderer (the default) for glow, ambient occlusion and volumetric fog.
 If it runs slowly, press F in game, or turn off FANCY_FX / FLOOR_SHADER at the top of scenery.gd.
@@ -85,7 +82,7 @@ high scores (scores.gd) and the coin uses (sanctum.gd, altar shop). The title sc
 - F still toggles glow, SSAO and volumetric fog.
 
 ## Priority-list additions (2026-12-14)
-- Default look is now Fungal Caverns (dungeon_theme.gd DEFAULT = 1). T still cycles looks.
+- Default look is now Fungal Caverns (dungeon_theme.gd DEFAULT = 1).
 - Coin markers (coin_marker.gd): a glowing floor ring and floating price tag at the altar shop and the
   sanctum door. Gold and pulsing = you can afford it, grey with "need N more" = not yet. The door tag
   switches from "Unseal" to "Drop the gate" once you're inside.
@@ -294,3 +291,14 @@ Update 2026-12-20 (later):
 - Spore pouches burst when you walk into them (no more pressing E).
 - The "Hosting on port 7000..." banner at the start of a hosted run is gone (the address is still
   in the lobby and the pause menu).
+
+## Checkup (2026-12-22)
+- Saves (safe_cfg.gd): written to a .tmp file first, the last one kept as .bak, a damaged one set
+  aside as .broken and the backup used.
+- Shader patterns use a whole-number hash (floor.gdshader hash21): the old one cut stones in half.
+- Bosses and brutes have their own, roomier copy of the path grid (nav_grid.gd).
+- Extra features (prototypes.gd, all on; solo only except the lighting): Rot Hearts, Cursed shrine, Evolutions, boss entrance, last-kill slow motion, Deep glow lighting. F1 panel > Extra features, or -- --proto=heart,look1 for just those (--proto=none for none).
+- Arrows pierce 1 enemy and knives 2 from the start; Bloom and Starfall grow with half your damage; ability cooldown cuts stop at 60%.
+- Grunts and hounds leap up to a hero standing on a rock (enemy.gd _leap_*); 60% of spawns come in ahead of a running hero (main.SPAWN_AHEAD).
+- Quitting a run asks first and pays its spores and coins (main.quit_payout). Co-op: rejoin with the same name and hero to get your level, upgrades and coins back (net_world.gd _kept).
+- New settings: master volume, screen shake, controller look speed, invert look.

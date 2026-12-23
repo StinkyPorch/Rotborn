@@ -6,15 +6,13 @@ class_name HighScores
 ## Other scripts only need: HighScores.submit(run) after a death, HighScores.top() or HighScores.best().
 
 const PATH := "user://highscores.cfg"
+const SAFE_CFG := preload("res://safe_cfg.gd")
 const KEEP := 10   # entries kept on the board
 
 ## Returns the saved board, best first. Each entry is a Dictionary:
 ## round, kills, level, time (seconds), look (theme title), date (YYYY-MM-DD).
 static func top() -> Array:
-	var cfg := ConfigFile.new()
-	if cfg.load(PATH) != OK:
-		return []
-	var list = cfg.get_value("scores", "list", [])
+	var list = SAFE_CFG.load_file(PATH).get_value("scores", "list", [])
 	if typeof(list) != TYPE_ARRAY:
 		return []
 	var out: Array = []
@@ -44,15 +42,14 @@ static func submit(run: Dictionary) -> int:
 	var cfg := ConfigFile.new()
 	cfg.set_value("scores", "version", 1)
 	cfg.set_value("scores", "list", list)
-	var err := cfg.save(PATH)
-	if err != OK:
-		push_warning("High scores could not be saved (error %d)" % err)
+	SAFE_CFG.save_file(cfg, PATH)
 	return place
 
 ## Deletes the board.
 static func clear() -> void:
-	if FileAccess.file_exists(PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
+	for f in [PATH, PATH + ".bak"]:   # (the backup too, or it would come back)
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 
 ## One line for a board entry, like "Round 12   48 kills   Lv 9   6:31   Torchlit Crypt".
 static func format(e: Dictionary) -> String:

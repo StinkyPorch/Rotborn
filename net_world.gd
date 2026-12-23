@@ -13,7 +13,8 @@ var main   # main.gd
 
 # Hero stats in snapshots: FAST every time, FULL about once a second (they change rarely)
 const FAST := ["hp", "max_hp", "xp", "xp_needed", "level", "coins", "kills", "bosses_killed", "is_dead",
-	"ability_cd", "ability_time", "rush_time", "shield_cd", "revives", "spore_buffs", "dmg_mult"]
+	"ability_cd", "ability_time", "rush_time", "shield_cd", "revives", "spore_buffs", "dmg_mult",
+	"blessings", "trades", "rerolls"]   # (what your next blessing, ware or reroll costs)
 const FULL := ["speed", "jump_speed", "max_jumps", "damage", "fire_delay", "projectiles", "pickup_range",
 	"attack_range", "crit_chance", "crit_mult", "shield_every", "ability_cd_mult", "blades", "coin_mult",
 	"coin_luck", "slide_cd_mult", "nova_every", "blossom", "pierce_bonus", "execute_bonus", "boss_dmg",
@@ -30,13 +31,11 @@ var _pickups := {}
 var _pouches := {}
 var _shots := {}
 var _snap_n := 0
-var _snap_frame := -1
-var _snap_cache: Array = []
 var _state_t := 0.0
 
 func start() -> void:
 	if Net.is_host():
-		for id in multiplayer.get_peers():   # after a restart: everyone still here loads the new run
+		for id in Net.seated():   # after a restart: everyone still here loads the new run
 			Net.send_welcome(id)
 	elif Net.is_client():
 		Net.client_loaded(main.player.hero_id, Meta.my_levels(), main.player.player_name)
@@ -49,7 +48,9 @@ func add_remote_hero(id: int, hero_id: String, levels: Dictionary, pname: String
 		hero_id = ""
 	var lv := {}   # their between-run upgrades, kept inside the normal limits
 	for k in Meta.UPGRADES:
-		lv[k] = clampi(int(levels.get(k, 0)), 0, int(Meta.UPGRADES[k][2]))
+		var n = levels.get(k, 0)
+		lv[k] = clampi(n if n is int else 0, 0, int(Meta.UPGRADES[k][2]))
+	_free_ghost(id, hero_id, pname)
 	var p: Player = main._add_hero(false, hero_id, false, lv)
 	p.net_peer = id
 	p.net_puppet = true
@@ -59,16 +60,74 @@ func add_remote_hero(id: int, hero_id: String, levels: Dictionary, pname: String
 	p.invuln = 2.0
 	p.player_name = pname if pname != "" else "Player %d" % main.players.size()
 	_heroes[id] = p
-	main._banner("%s joined the run as %s." % [p.display_name(), p.hero_name], 3.0)
+	if _restore(p):
+		main._banner("%s is back, level %d." % [p.display_name(), p.level], 3.0)
+	else:
+		main._banner("%s joined the run as %s." % [p.display_name(), p.hero_name], 3.0)
 	send_names()
+	_catch_up(id)
+
+## Host: things told once, as they happen, that this player missed: before they joined, or
+## while their game was still building the map. (A new map they missed is in the snapshots.)
+func _catch_up(id: int) -> void:
+	Net.event_to(id, "weather", [main.scenery.weather.current])
+	Net.event_to(id, "omen", [main.omen, main.omen_rounds])
+	Net.event_to(id, "mood", [Sfx.mood])
+	if main.merchant != null and is_instance_valid(main.merchant):
+		Net.event_to(id, "merchant", [main.merchant.global_position])
+	if main.game_over:
+		Net.event_to(id, "banner", ["This run is over.\nYou're in the next one, as soon as the host starts it.", 600.0])
+
+# ---- Coming back (2026-12-22): leave or drop out, rejoin with the same name and hero, and
+# your level, upgrades and coins are still there for the rest of the run ----
+var _kept := {}    # "name|hero" -> stats
+var _heard := {}   # peer id -> when its hero last moved (ms)
+
+func _keep(p: Player) -> void:
+	if p.player_name == "":
+		return
+	var s := {}
+	for n in FAST + FULL + REVIVE_STATS:
+		var v = p.get(n)
+		s[n] = v.duplicate(true) if v is Dictionary else v
+	_kept[p.player_name + "|" + p.hero_id] = s
+
+func _restore(p: Player) -> bool:
+	var key := p.player_name + "|" + p.hero_id
+	if not _kept.has(key):
+		return false
+	var s: Dictionary = _kept[key]
+	_kept.erase(key)
+	for n in s:
+		if not n in ["is_dead", "dmg_mult", "ability_time", "rush_time", "revive_progress"]:   # (nothing half-finished)
+			p.set(n, s[n])
+	p.hp = clampf(p.hp, p.max_hp * 0.4, p.max_hp)
+	return true
+
+## Back before the host noticed the old connection was gone: that one makes way
+func _free_ghost(id: int, hero_id: String, pname: String) -> void:
+	if pname == "":
+		return
+	for old in _heroes.keys():
+		var h = _heroes[old]
+		if old == id or not is_instance_valid(h) or h.player_name != pname or h.hero_id != hero_id:
+			continue
+		if Time.get_ticks_msec() - int(_heard.get(old, 0)) > 4000:   # (a live game reports 20 times a second)
+			multiplayer.multiplayer_peer.disconnect_peer(old, true)
+			Net._on_peer_disconnected(old)
+			return
 
 func peer_left(id: int) -> void:
 	var p = _heroes.get(id)
 	_heroes.erase(id)
 	if p != null and is_instance_valid(p):
+		_keep(p)
 		main._banner("%s left the run." % p.display_name(), 3.0)
 		main.remove_hero(p)
 	send_names()
+	# they were the last one standing: nobody is left to revive the rest or clear the round
+	if not main.game_over and main.players.all(func(h): return h.is_dead):
+		main._on_died()
 
 ## Host: every hero's player name (peer -> name) to everyone, when someone joins or leaves.
 ## Sent once as an event rather than in every snapshot (those are already near a packet's size).
@@ -83,6 +142,11 @@ func remote_hero_state(id: int, data: Array) -> void:
 	var p = _heroes.get(id)
 	if p == null or not is_instance_valid(p) or data.size() < 5:
 		return
+	if not (data[0] is Vector3 and data[1] is Vector3 and data[2] is float and data[3] is String and data[4] is float):
+		return
+	if not (data[0].is_finite() and data[1].is_finite() and is_finite(data[2]) and is_finite(data[4])):
+		return   # (one bad number would spread to every enemy that chases them)
+	_heard[id] = Time.get_ticks_msec()
 	p.net_pos = data[0]
 	p.velocity = data[1]
 	p.net_body_yaw = data[2]
@@ -107,22 +171,15 @@ func on_request(id: int, kind: String, args: Array) -> void:
 		"reroll":
 			main.reroll_for(p)
 		"buy":
-			if args.size() == 1:
+			if args.size() == 1 and not p.is_dead:
 				main.buy_for(p, str(args[0]))
 		"fall":
-			if args.size() == 1 and not p.is_dead:
-				var dmg := clampf(float(args[0]), 0.0, 500.0)
-				p.invuln = 0.0
-				p.hurt(dmg)
-				Fx.burst(main, p.global_position + Vector3(0, 0.2, 0), Color(0.7, 0.65, 0.6), 14, 4.0, 0.08)
-				Fx.popup(main, p.global_position + Vector3(0, 2.4, 0), "-%d" % roundi(dmg), Color(1.0, 0.45, 0.4), 40)
+			if args.size() == 1 and args[0] is float and is_finite(args[0]) and not p.is_dead:
+				var dmg := clampf(args[0], 0.0, 500.0)
+				p._fall_hurt(dmg)
 
-## The run as it is now, for one joined player (the same for all of them, built once a frame)
-func build_snapshot(_id: int) -> Array:
-	var frame := Engine.get_physics_frames()
-	if frame == _snap_frame:
-		return _snap_cache
-	_snap_frame = frame
+## The run as it is now (the same for every joined player)
+func build_snapshot() -> Array:
 	_snap_n += 1
 	var full := _snap_n % FULL_EVERY == 1
 	var m = main
@@ -167,8 +224,7 @@ func build_snapshot(_id: int) -> Array:
 			continue
 		b_ids.append(b.net_id)
 		b_pos.append(b.global_position)
-	_snap_cache = [state, heroes, [e_ids, e_kinds, e_pos, e_num, e_atk], [d_ids, d_kinds, d_pos], [b_ids, b_pos]]
-	return _snap_cache
+	return [state, heroes, [e_ids, e_kinds, e_pos, e_num, e_atk], [d_ids, d_kinds, d_pos], [b_ids, b_pos]]
 
 func _stats(p: Player, names: Array) -> Array:
 	var out := []
@@ -193,6 +249,9 @@ func apply_snapshot(data: Array) -> void:
 		return
 	var m = main
 	var st: Array = data[0]
+	if int(st[9]) > m.map_tier:   # the run moved on while we were still building the last map
+		on_event("teleport", [st[9]])
+		return
 	m.round_num = st[0]
 	m.round_kind = st[1]
 	m.round_active = st[2]
@@ -439,6 +498,8 @@ func on_event(kind: String, a: Array) -> void:
 			if m.scenery.ledge != null and not m.scenery.ledge.unlocked:
 				m.scenery.ledge.unlock()
 		"teleport":
+			if int(a[0]) <= m.map_tier:   # (already there: a snapshot said so first)
+				return
 			_enemies.clear()
 			_pickups.clear()
 			_pouches.clear()

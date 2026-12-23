@@ -164,6 +164,11 @@ func _draw_roots() -> void:
 				draw_circle(q, 6.0, Color(MOSS.lightened(0.5), 0.2))
 				draw_circle(q, 2.6, Color(0.93, 1.0, 0.82))
 
+## (a mushroom only just sprouting is too small to fill in: it printed an error every frame)
+func _mushroom(base: Vector2, s: float, cap: Color, glow: float) -> void:
+	if s > 0.06:
+		super(base, s, cap, glow)
+
 func _draw_frame() -> void:
 	var grow := clampf(_t / 2.0, 0.0, 1.0)
 	var breathe := 0.5 + 0.5 * sin(_t * 1.4)

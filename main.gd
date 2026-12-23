@@ -147,6 +147,8 @@ var menu: Control         # the card overlay; visible while an upgrade or shop m
 var menus: GameMenus   # title screen, pause menu, settings (menus.gd)
 const DEV_TOOLS := preload("res://dev_tools.gd")   # testing panel (F1 or `) and --round=N etc. launch args
 var dev: Node
+const PROTOTYPES := preload("res://prototypes.gd")   # hearts, shrine, evolutions, boss entrance, lighting (F1 > Extra features)
+var proto: Node
 var dev_force_kind := ""   # set by dev_tools.gd: the next round's kind (normal, hounds, swarm, boss, boss2)
 
 func _ready() -> void:
@@ -194,6 +196,9 @@ func _ready() -> void:
 	menus = GameMenus.new()
 	add_child(menus)
 	menus.setup(self)
+	proto = PROTOTYPES.new()
+	proto.main = self
+	add_child(proto)
 	add_child(dev)
 	dev.after_build()   # test setup: level, coins, time, god mode, bots
 	Sfx.mood = "run" if Engine.get_meta("skip_title", false) else "title"
@@ -237,6 +242,8 @@ func _build_nav() -> void:
 func swap_local_hero(id: String) -> void:
 	Heroes.set_current(id)
 	if player.hero_id == id:
+		Meta.remove(player)   # upgrades bought on the title screen since this hero was made
+		Meta.apply(player)
 		return
 	var old := player
 	var pos := old.global_position
@@ -398,8 +405,14 @@ func _add_hero(local: bool, hero_id: String, bot: bool = true, meta_levels = nul
 	Meta.apply(p, meta_levels)   # upgrades kept between runs (meta.gd)
 	return p
 
+## How to choose a card, for the hints: the controller has no number keys
+func _keys(n: int) -> String:
+	return "D-pad and A" if using_pad else "Keys 1-%d" % n
+
 ## Test bots: run the game with  -- --bots=N  (N = 1 to 3) after Godot's own arguments
 func _bot_count() -> int:
+	if not DEV_TOOLS.enabled():   # (never in the public release)
+		return 0
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bots="):
 			return clampi(a.trim_prefix("--bots=").to_int(), 0, 3)
@@ -610,11 +623,16 @@ func day_text() -> String:
 func _teleport() -> void:
 	if game_over:
 		return
+	if not Net.is_client():
+		_merchant_leave()
 	map_tier += 1
 	Engine.set_meta("map_offset", map_tier)
 	if Net.is_host():   # joined players build the same new map
 		Net.event_all("teleport", [map_tier])
-	for g in ["enemies", "pickups", "pouches"]:
+	# Loot on the ground comes with you (it used to vanish: a relic still flying to you, or the
+	# pouch you hadn't walked to yet). Joined screens drop their copies; the host's come again.
+	var loot: Array = [] if Net.is_client() else get_tree().get_nodes_in_group("pickups") + get_tree().get_nodes_in_group("pouches")
+	for g in (["enemies", "pickups", "pouches"] if Net.is_client() else ["enemies"]):
 		for n in get_tree().get_nodes_in_group(g):
 			n.queue_free()
 	for c in get_children():
@@ -644,12 +662,26 @@ func _teleport() -> void:
 		if not (Net.is_client() and p.net_puppet):   # (others' heroes are placed by their own players)
 			p.place_at(Vector3(2.5 * i, 0.5, 0))
 		p.invuln = 2.0
+	for n: Node3D in loot:
+		var a := randf() * TAU
+		if n is Pickup:
+			n.attracted = true
+			n.player = players.pick_random()   # (it finds someone standing if they're down)
+			n.global_position = n.player.global_position + Vector3(cos(a) * 3.0, 1.0, sin(a) * 3.0)
+		else:   # a pouch: a few steps off, inside the open start area
+			n.global_position = Vector3(cos(a) * 4.5, 0.0, sin(a) * 4.5)
 	if not Net.is_client():   # (a joined screen gets these from the host)
 		Fx.shockwave(self, Vector3(0, 0.1, 0), 8.0, DungeonTheme.c("light"))
 		Sfx.play("mega")
 	player.add_trauma(0.5)
 	_banner("You fall deeper: %s\nMap %d. Enemies hit %d%% harder and have %d%% more health." % [
 		DungeonTheme.s("title"), map_tier + 1, roundi((pow(MAP_DMG, map_tier) - 1.0) * 100.0), roundi((pow(MAP_HP, map_tier) - 1.0) * 100.0)], 5.0)
+	if not Net.is_client() and not round_active and round_num >= MERCHANT_FROM:   # the merchant sets up on the new map
+		var sc := scenery
+		for i in 3:   # (its bodies are in the physics space by then)
+			await get_tree().physics_frame
+		if sc == scenery and not round_active and not game_over:
+			_spawn_merchant(5.0)
 
 func _round_count() -> int:
 	var base := int(ROUND_BASE + round_num * ROUND_GROWTH)
@@ -751,18 +783,62 @@ func set_omen(o_name: String, rounds: int) -> void:
 	if Net.is_host():
 		Net.event_all("omen", [omen, omen_rounds])
 
-## A round was cleared: the omen has one round less to go
-func _omen_round_done() -> void:
+## A round was cleared: the omen has one round less to go. Returns a line for the round's
+## banner when it ends (its own banner was replaced by that one before anyone could see it).
+func _omen_round_done() -> String:
 	if omen == "" or Net.is_client():
-		return
+		return ""
 	omen_rounds -= 1
 	if omen_rounds <= 0:
-		_banner("The %s passes." % omen.to_lower(), 2.5)
+		var line := "\nThe %s passes." % omen.to_lower()
 		set_omen("", 0)
-	elif Net.is_host():
+		return line
+	if Net.is_host():
 		Net.event_all("omen", [omen, omen_rounds])
+	return ""
+
+## Safety net: one enemy caught somewhere (a crack in the cliffs, a hole) must never keep a round
+## from ending. If it hasn't got 2 m from the same spot in 12 s with every hero far off, or at the
+## end of a round has been far from everyone for 40 s, it comes up near a hero instead.
+var _rescue_t := 0.0
+func _rescue_stuck(delta: float) -> void:
+	_rescue_t += delta
+	if _rescue_t < 1.0:
+		return
+	_rescue_t = 0.0
+	if scenery.sanctum.gate_down:   # they may be waiting at the gate
+		return
+	for e in get_tree().get_nodes_in_group("enemies"):
+		var h := Player.nearest_living(get_tree(), e.global_position)
+		if h == null or e.dead:
+			continue
+		var at: Vector3 = e.global_position
+		var info: Array = e.get_meta("stuck", [at, 0.0, 0.0])   # where, seconds there, seconds far off
+		var far := at.distance_to(h.global_position)
+		var still: float = info[1] + 1.0 if far > 10.0 and at.distance_to(info[0]) < 2.0 else 0.0
+		var away: float = info[2] + 1.0 if far > 14.0 and to_spawn <= 0 else 0.0
+		if still >= 12.0 and e.kind in ["spitter", "shaman"] and h._can_see(e):
+			still = 0.0   # (they stand off and shoot)
+		if still >= 12.0 or away >= 40.0 or at.y < -30.0:
+			var big: bool = e.kind == "boss" or e.kind == "boss2" or e.rank == 2
+			for attempt in 30:
+				var ang := randf() * TAU
+				var r := randf_range(13.0, 20.0)
+				var p := Vector3(clampf(h.global_position.x + cos(ang) * r, -Scenery.FLOOR + 5.0, Scenery.FLOOR - 5.0), 0.3,
+					clampf(h.global_position.z + sin(ang) * r, -Scenery.FLOOR + 5.0, Scenery.FLOOR - 5.0))
+				if _spot_is_clear(p, 2.6 if big else 1.2) and _room_to_stand(p, big) and _clear_of_heroes(p, 9.0):
+					Fx.burst(self, p, DungeonTheme.c("floor_a"), 14, 4.0, 0.12)
+					e.global_position = p + Vector3(0, 2.0 if e.kind == "bug" else 0.0, 0)
+					e.velocity = Vector3.ZERO
+					e.reset_physics_interpolation()
+					at = e.global_position
+					still = 0.0
+					away = 0.0
+					break
+		e.set_meta("stuck", [info[0] if still > 0.0 else at, still, away])
 
 func _update_round(delta: float) -> void:
+	_rescue_stuck(delta)
 	var alive := get_tree().get_node_count_in_group("enemies")
 	var t: float = _team(TEAM_COUNT)
 	if t != _round_team:   # someone joined or left mid-round: the rest of the round follows
@@ -770,9 +846,11 @@ func _update_round(delta: float) -> void:
 		_round_team = t
 	spawn_cd -= delta
 	if to_spawn > 0 and spawn_cd <= 0.0 and alive < _alive_cap():
-		_spawn_enemy("hound" if round_kind == "hounds" else _pick_normal_kind())
-		to_spawn -= 1
-		spawn_cd = _spawn_interval()
+		if _spawn_enemy("hound" if round_kind == "hounds" else _pick_normal_kind()) != null:
+			to_spawn -= 1
+			spawn_cd = _spawn_interval()
+		else:   # no room anywhere just now: try again shortly (it used to be lost)
+			spawn_cd = 0.25
 	if round_kind == "boss":
 		if boss == null or not is_instance_valid(boss) or boss.dead:
 			_round_clear()
@@ -847,10 +925,11 @@ func _round_clear() -> void:
 	Sfx.set_mood("run")
 	scenery.sanctum.lock_for_boss(false)   # the room opens again after a boss
 	intermission = BREAK_TIME
-	if round_num >= MERCHANT_FROM and not Net.is_client():
-		_spawn_merchant()
+	var moving_on := round_kind == "boss" and round_num % MAP_EVERY == 0   # (then it comes to the next map: _teleport)
+	if round_num >= MERCHANT_FROM and not Net.is_client() and not moving_on:
+		_spawn_merchant(3.0)
 	Sfx.play("round_clear")
-	_omen_round_done()
+	var omen_line := _omen_round_done()
 	for p in get_tree().get_nodes_in_group("pickups"):
 		p.attracted = true   # leftover loot flies to you
 	for p in players:   # heroes who went down get back up
@@ -862,16 +941,16 @@ func _round_clear() -> void:
 		for e in get_tree().get_nodes_in_group("enemies"):
 			e.remove_from_group("enemies")
 			e.queue_free()   # leftover grunts vanish with their boss
-		_banner("%s defeated!" % boss_title, 3.0)
-		if round_num % MAP_EVERY == 0:
+		_banner("%s defeated!" % boss_title + omen_line, 3.0)
+		if moving_on:
 			intermission = BREAK_TIME
 			get_tree().create_timer(3.0, false).timeout.connect(_teleport)
 	elif round_kind == "hounds":
 		var lead := _lead_hero()
 		_spawn_pickup("chest", lead.global_position + Basis(Vector3.UP, lead.yaw) * Vector3(0, 1.2, -3.0))
-		_banner("Hound round cleared! Grab the treasure chest.", 3.0)
+		_banner("Hound round cleared! Grab the treasure chest." + omen_line, 3.0)
 	else:
-		_banner("Round %d cleared" % round_num, 2.0)
+		_banner("Round %d cleared" % round_num + omen_line, 2.0 if omen_line == "" else 3.0)
 
 func _spawn_pickup(kind: String, pos: Vector3) -> void:
 	var p := Pickup.new()
@@ -884,6 +963,12 @@ func _spot_is_clear(pos: Vector3, margin: float = 1.2) -> bool:
 		if Vector2(pos.x - b.x, pos.z - b.y).length() < b.z + margin:
 			return false
 	return true
+
+## No log, rock or ruin right where it would stand (the blockers list only has the big things;
+## a boss could come in wedged against the cliff and never move)
+func _room_to_stand(pos: Vector3, big: bool) -> bool:
+	var grid = NavGrid.current
+	return grid == null or not grid.is_solid(grid.cell_of(pos), big)
 
 ## x = health, y = speed, z = damage multipliers for an enemy spawned now
 func _difficulty(boss_kind: bool) -> Vector3:
@@ -913,6 +998,7 @@ func _clear_of_heroes(pos: Vector3, dist: float) -> bool:
 			return false
 	return true
 
+const SPAWN_AHEAD := 0.6   # share of spawns that come in ahead of a hero who is running
 ## rank: 0 a normal spawn (may come as an elite late on), 2 a mini boss (_spawn_mini)
 func _spawn_enemy(kind: String, rank: int = 0) -> Enemy:
 	var pos := Vector3.ZERO
@@ -923,7 +1009,11 @@ func _spawn_enemy(kind: String, rank: int = 0) -> Enemy:
 	var on_ring: bool = not big and Ledge.current != null and Ledge.current.unlocked and randf() < 0.33
 	# ground spawns come in round one hero picked at random (round you, when you're alone)
 	var team := Player.living(get_tree())
-	var anchor: Vector3 = team.pick_random().global_position if not team.is_empty() else player.global_position
+	var who: Player = team.pick_random() if not team.is_empty() else player
+	var anchor: Vector3 = who.global_position
+	# a hero on the run meets most of them head-on: wide laps used to leave every spawn behind
+	var run: Vector3 = Enemy.run_ahead(who)
+	var ahead: bool = not big and run != Vector3.ZERO and randf() < SPAWN_AHEAD
 	for attempt in 20:   # keep trying until the spot isn't inside a pillar
 		if on_ring:
 			var side := randi() % 4
@@ -934,12 +1024,14 @@ func _spawn_enemy(kind: String, rank: int = 0) -> Enemy:
 				break
 			continue
 		var ang := randf() * TAU
+		if ahead and attempt < 12:
+			ang = atan2(run.z, run.x) + randf_range(-0.6, 0.6)
 		var r := randf_range(dist_min, dist_min + 8.0)
 		pos = Vector3(anchor.x, 0.0, anchor.z) + Vector3(cos(ang) * r, 0.3, sin(ang) * r)
 		# ground floor only: the ring band (FLOOR..ARENA) is solid rock down here
 		pos.x = clampf(pos.x, -Scenery.FLOOR + 3.0, Scenery.FLOOR - 3.0)
 		pos.z = clampf(pos.z, -Scenery.FLOOR + 3.0, Scenery.FLOOR - 3.0)
-		if _spot_is_clear(pos, 2.6 if big else 1.2) and _clear_of_heroes(pos, dist_min * 0.6):   # a boss is 3 m across
+		if _spot_is_clear(pos, 2.6 if big else 1.2) and _room_to_stand(pos, big) and _clear_of_heroes(pos, dist_min * 0.6):   # a boss is 3 m across
 			ok = true
 			break
 	if not ok and not big:
@@ -948,7 +1040,7 @@ func _spawn_enemy(kind: String, rank: int = 0) -> Enemy:
 		# last random spot tried, which could be inside a pillar or the sealed room)
 		for attempt in 200:
 			var p2 := Vector3(randf_range(-Scenery.FLOOR + 5.0, Scenery.FLOOR - 5.0), 0.3, randf_range(-Scenery.FLOOR + 5.0, Scenery.FLOOR - 5.0))
-			if _spot_is_clear(p2, 2.6) and _clear_of_heroes(p2, 12.0):
+			if _spot_is_clear(p2, 2.6) and _room_to_stand(p2, true) and _clear_of_heroes(p2, 12.0):
 				pos = p2
 				break
 	var e := Enemy.new()
@@ -1016,7 +1108,7 @@ func _banner(text: String, secs: float) -> void:
 ## Only on this screen
 func _banner_local(text: String, secs: float) -> void:
 	if hud != null:
-		hud.show_banner(text)
+		hud.show_banner(text.replace("{key}", "X" if using_pad else "E"))   # (each screen says its own button)
 		_banner_on = text != ""
 	banner_t = secs
 
@@ -1047,6 +1139,38 @@ func _on_damaged() -> void:
 	flash.color.a = 0.3
 	create_tween().tween_property(flash, "color:a", 0.0, 0.3)
 
+## Quitting a run pays out too: spores for the rounds you cleared and your kills. Once per run.
+var _run_paid := false
+func quit_reward() -> int:
+	if game_over or _run_paid or menus == null or menus.on_title:
+		return 0
+	return Meta.reward(maxi(0, round_num - 1 if round_active else round_num), player.kills)
+
+## Joined, and already paid for part of this run when you left it before
+func _paid_before() -> Dictionary:
+	var was: Dictionary = Engine.get_meta("coop_paid", {})
+	return was if Net.is_client() and was.get("seed", -1) == map_seed else {}
+
+func quit_payout() -> void:
+	if game_over or _run_paid or menus == null or menus.on_title:
+		return
+	var earned := quit_reward()
+	_run_paid = true
+	if earned <= 0:
+		return
+	var was := _paid_before()
+	earned = maxi(0, earned - int(was.get("spores", 0)))
+	Meta.add_spores(earned)
+	Heroes.record_run(round_num, maxi(0, player.kills - int(was.get("kills", 0))),
+		maxi(0, player.bosses_killed - int(was.get("bosses", 0))), maxi(0, player.coins - int(was.get("coins", 0))))
+	if Net.is_client():   # you can come back to this run: what was paid now is not paid again
+		Engine.set_meta("coop_paid", {"seed": map_seed, "spores": earned + int(was.get("spores", 0)),
+			"kills": player.kills, "bosses": player.bosses_killed, "coins": player.coins})
+	var run := {"round": round_num, "kills": player.kills, "level": player.level,
+		"time": int(elapsed), "look": DungeonTheme.s("title")}
+	HighScores.submit(run)
+	Heroes.record_best(player.hero_id, run)
+
 func _on_died() -> void:
 	game_over = true
 	if quick_pick:
@@ -1057,13 +1181,16 @@ func _on_died() -> void:
 	if not Net.is_client():   # (a joined screen hears the host's)
 		Sfx.play("game_over")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_run_paid = true
 	var t := int(elapsed)
 	var place := HighScores.submit({"round": round_num, "kills": player.kills, "level": player.level,
 		"time": t, "look": DungeonTheme.s("title")})
-	Heroes.record_run(round_num, player.kills, player.bosses_killed, player.coins)
+	var was := _paid_before()
+	Heroes.record_run(round_num, maxi(0, player.kills - int(was.get("kills", 0))),
+		maxi(0, player.bosses_killed - int(was.get("bosses", 0))), maxi(0, player.coins - int(was.get("coins", 0))))
 	Heroes.record_best(player.hero_id, {"round": round_num, "kills": player.kills, "level": player.level,
 		"time": t, "look": DungeonTheme.s("title")})   # this hero's best (shown on the Play solo screen)
-	var earned := Meta.reward(round_num, player.kills)
+	var earned := maxi(0, Meta.reward(round_num, player.kills) - int(was.get("spores", 0)))
 	Meta.add_spores(earned)
 	_banner_local("", 0.0)
 	# the end-of-run screen (run_end.gd)
@@ -1240,7 +1367,7 @@ func interact_for(p: Player) -> void:
 		var was_sealed := sanctum.sealed
 		if sanctum.interact_for(p):
 			if was_sealed:
-				_banner("The %s is open.\nStand inside to heal. Press E at the door to drop the %s." % [Sanctum.room_name(), Sanctum.gate_name()], 4.0)
+				_banner("The %s is open.\nStand inside to heal. Press {key} at the door to drop the %s." % [Sanctum.room_name(), Sanctum.gate_name()], 4.0)
 		else:
 			_sound_for(p, "hurt", -8.0, 1.5)   # can't afford it (or standing in the doorway)
 		return
@@ -1315,7 +1442,7 @@ func _bless_cost(p: Player = null) -> int:
 	return SHOP_BLESS_COST + SHOP_BLESS_STEP * (p if p != null else player).blessings
 
 func _build_shop() -> void:
-	hud.show_cards("ALTAR OFFERINGS", "You have %d coins.  Keys 1-3 to buy." % player.coins, _shop_items(),
+	hud.show_cards("ALTAR OFFERINGS", "You have %d coins.  %s to buy." % [player.coins, _keys(3)], _shop_items(),
 		[["Leave", _close_current_menu, false]])
 
 ## The altar's three offerings, for the cards (alone) or the strip (co-op)
@@ -1545,8 +1672,8 @@ func _build_trade() -> void:
 	if _trade_head == null:
 		_trade_head = TradeHead.new()
 	_trade_head.refresh(player.coins, _trade_quip)
-	hud.show_cards("", "Keys 1-4 to buy.  Every ware is one per visit, and costs a little more next time." if can_pause()
-		else "Keys 1-4 to buy.  The break's clock is still running!", _merchant_items(), [["Leave  (%s)" % ("B" if using_pad else "E"), _leave_trade, false]],
+	hud.show_cards("", _keys(4) + " to buy.  Every ware is one per visit, and most cost a little more next time." if can_pause()
+		else _keys(4) + " to buy.  The break's clock is still running!", _merchant_items(), [["Leave  (%s)" % ("B" if using_pad else "E"), _leave_trade, false]],
 		{"header": _trade_head, "cancel": _leave_trade})
 
 func _leave_trade() -> void:
@@ -1573,8 +1700,9 @@ func _stand_fits(p: Vector3, room: float) -> bool:
 	q.collision_mask = 1
 	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
-## Host / solo: pick a spot near the middle and set up (joined screens get the spot)
-func _spawn_merchant() -> void:
+## Host / solo: pick a spot near the middle and set up (joined screens get the spot).
+## say_in: seconds until its banner, so it doesn't fight the "round cleared" one
+func _spawn_merchant(say_in: float) -> void:
 	var pos := Vector3(0, 0, 14.0)
 	for i in 180:
 		var a := randf() * TAU
@@ -1590,7 +1718,9 @@ func _spawn_merchant() -> void:
 	_merchant_at(pos)
 	if Net.is_host():
 		Net.event_all("merchant", [pos])
-	_banner("A travelling merchant has set up shop!\nFollow the gold beam. It leaves when the next round starts (Enter: start now).", 4.0)
+	get_tree().create_timer(say_in, false).timeout.connect(func():
+		if merchant != null and not round_active and not game_over:
+			_banner("A travelling merchant has set up shop!\nFollow the gold beam. It leaves when the next round starts (Enter: start now).", 4.0))
 
 ## The merchant's stand (2026-12-22: models made in Blender, models/merchant): a living wagon
 ## under a huge toadstool, shelves of potions, lanterns and vines, with its keeper out front.
@@ -1713,6 +1843,7 @@ func _apply_pick(p: Player, kind: String, upgrade_name: String) -> bool:
 	for ch in _pool(kind, p):
 		if ch["name"] == upgrade_name:
 			ch["apply"].call()
+			proto.on_pick(p, upgrade_name)   # (prototypes.gd: evolutions)
 			return true
 	return false
 
@@ -1766,11 +1897,18 @@ func _show_menu() -> void:
 			_saved_choices = []
 		_show_quick()
 		return
+	if quick_pick:   # (solo: coming from the altar's strip, which would stay up under the cards)
+		quick_pick = false
+		hud.hide_quick()
 	if can_pause():
 		get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if pending[0] != "shop" and pending[0] != "merchant":
-		_roll_choices()
+		if _saved_choices.is_empty():
+			_roll_choices()
+		else:   # a blessing the altar was opened in front of: the same three, not a free reroll
+			choices = _saved_choices
+			_saved_choices = []
 	_rebuild_menu()
 	menu.show()
 
@@ -1794,7 +1932,7 @@ func _show_quick() -> void:
 	var col: Color = {"relic": DungeonTheme.c("boss_trim").lerp(DungeonTheme.c("coin"), 0.5), "chest": Color(1.0, 0.6, 0.25),
 		"pouch": SporePouch.RARITY["upgrade"], "milestone": Color(0.75, 0.45, 1.0), "blessing": DungeonTheme.c("accent")}.get(kind, DungeonTheme.c("light"))
 	var title: String = {"relic": "RELIC FOUND", "chest": "TREASURE CHEST", "pouch": "SPORE POUCH",
-		"milestone": "LEVEL %d MILESTONE" % player.level, "blessing": "ALTAR BLESSING"}.get(kind, "LEVEL %d" % player.level)
+		"milestone": "LEVEL %d MILESTONE" % _pick_level(), "blessing": "ALTAR BLESSING"}.get(kind, "LEVEL %d" % _pick_level())
 	if pending.size() > 1:
 		title += "   (+%d more)" % (pending.size() - 1)
 	var items: Array = []
@@ -1851,10 +1989,14 @@ func _update_menu_hold(delta: float) -> void:
 		_menu_grace -= delta
 		player.invuln = maxf(player.invuln, 0.1)
 
+## The level the pick on screen is for: several gained at once are picked one after the other
+func _pick_level() -> int:
+	return player.level - pending.slice(1).filter(func(k): return k == "level" or k == "milestone").size()
+
 func _roll_choices() -> void:
 	var pool := _pool(pending[0], player)
 	pool.shuffle()
-	choices = pool.slice(0, 3)
+	choices = proto.mark_cards(pool.slice(0, 3))   # (prototypes.gd: evolution hints)
 
 func _rebuild_menu() -> void:
 	if pending[0] == "shop":
@@ -1864,7 +2006,7 @@ func _rebuild_menu() -> void:
 		_build_trade()
 		return
 	var title := ""
-	var sub := "Keys 1-3 to pick."
+	var sub := _keys(3) + " to pick."
 	var col: Color = hud.MOSS
 	var tag := "upgrade"
 	match pending[0]:
@@ -1884,7 +2026,7 @@ func _rebuild_menu() -> void:
 			col = SporePouch.RARITY["upgrade"]
 			tag = "loot"
 		"milestone":
-			title = "LEVEL %d  MILESTONE" % player.level
+			title = "LEVEL %d  MILESTONE" % _pick_level()
 			sub = "A rare pick: these never show up on normal level-ups.  " + sub
 			col = Color(0.75, 0.45, 1.0)
 			tag = "milestone"
@@ -1893,7 +2035,7 @@ func _rebuild_menu() -> void:
 			col = DungeonTheme.c("accent")
 			tag = "blessing"
 		_:
-			title = "LEVEL %d" % player.level
+			title = "LEVEL %d" % _pick_level()
 	if not can_pause():
 		sub += "  The fight goes on while you choose!"
 	var cards: Array = []
@@ -1952,12 +2094,20 @@ func _on_reroll() -> void:
 		_rebuild_menu()
 
 # Add your own upgrades: a name, a description, and a function that changes the hero (p).
+# Cards that would do nothing for this hero are left out (2026-12-22, see _without).
 func _upgrade_pool(p: Player) -> Array:
 	var shots := DungeonTheme.s("shots")
-	return [
+	var skip := []
+	if not _shoots(p):
+		skip.append("Barbed tips")
+	if p.crit_chance > 0.999:
+		skip.append("Lucky charm")
+	if p.ability_cd_mult <= Player.ABILITY_CD_MIN + 0.001:
+		skip.append("Focus")
+	return _without(skip, [
 		{"name": "Whetstone", "desc": "+20% damage", "apply": _up_damage.bind(p), "icon": "damage"},
 		{"name": "Quick hands", "desc": "Attack 12% faster", "apply": _up_rate.bind(p), "icon": "rate"},
-		{"name": "Twin " + shots, "desc": "+1 %s per volley" % DungeonTheme.s("shot_name"), "apply": _up_multi.bind(p), "icon": "multi"},
+		{"name": "Twin " + shots, "desc": _shots_desc(p, 1), "apply": _up_multi.bind(p), "icon": "multi"},
 		{"name": "Swift boots", "desc": "+15% move speed", "apply": _up_speed.bind(p), "icon": "speed"},
 		{"name": "Stout heart", "desc": "+25 max health and heal 25", "apply": _up_health.bind(p), "icon": "health"},
 		{"name": "Lodestone", "desc": "+50% pickup range", "apply": _up_magnet.bind(p), "icon": "magnet"},
@@ -1983,15 +2133,33 @@ func _upgrade_pool(p: Player) -> Array:
 		{"name": "Scavenger", "desc": "Potions, rush vials and spore pouches drop 50% more often", "apply": func(): p.drop_luck *= 1.5, "icon": "potion"},
 		{"name": "Fleet foot", "desc": "Slide cooldown 25% shorter", "apply": func(): p.slide_cd_mult *= 0.75, "icon": "speed"},
 		{"name": "Scholar", "desc": "+20% experience", "apply": func(): p.xp_mult *= 1.2, "icon": "star"},
-		{"name": "Static field", "desc": "Zap enemies within 3.5 m for 30% damage twice a second" if p.aura_dmg <= 0.0 else "Static field hits 30% harder",
+		{"name": "Static field", "desc": "Zap enemies within 3.5 m for 30% damage every 0.6 s" if p.aura_dmg <= 0.0 else "Static field hits 30% harder",
 			"apply": func(): p.aura_dmg = 0.3 if p.aura_dmg <= 0.0 else p.aura_dmg * 1.3, "icon": "area"},
-	]
+	])
+
+func _without(names: Array, list: Array) -> Array:
+	return list.filter(func(ch): return not ch["name"] in names)
+
+## Does this hero fire something? (The others swing or have orbs: nothing to pass through enemies)
+func _shoots(p: Player) -> bool:
+	return p.weapon in ["bow", "knives", "stars"]
+
+## What n extra shots do for hero p (player.gd _area: wider swings for melee)
+func _shots_desc(p: Player, n: int) -> String:
+	match p.weapon:
+		"orbs":
+			return "+%d %s circling you" % [n, "orb" if n == 1 else "orbs"]
+		"knives":
+			return "+%d %s of 3 knives per throw" % [n, "fan" if n == 1 else "fans"]
+		"cleave", "slam", "spin":
+			return "Your swings reach %d%% wider" % (12 * n)
+	return "+%d %s per volley" % [n, DungeonTheme.s("shot_name" if n == 1 else "shots")]
 
 # Milestones (every 5th level): build-changing picks that the normal level-ups never offer
 func _milestone_pool(p: Player) -> Array:
 	var orb_word := "orbs" if p.weapon == "orbs" else "blades"
-	return [
-		{"name": "Spore nova", "desc": "Every 5 s a pulse hits everything within 6 m for 2x damage" if p.nova_every <= 0.0 else "Your pulse fires 30% more often",
+	return _without((["Chain spark"] if p.chain_every == 2 else []) + (["Overcharge"] if p.ability_cd_mult <= Player.ABILITY_CD_MIN + 0.001 else []), [   # (every 2nd attack is as far as it goes)
+		{"name": "Spore nova", "desc": "Every 5 s a pulse hits everything within 6 m for 2x damage" if p.nova_every <= 0.0 else "Your pulse comes 30% sooner",
 			"apply": func(): p.nova_every = 5.0 if p.nova_every <= 0.0 else p.nova_every * 0.7, "icon": "area"},
 		{"name": "Death blossom", "desc": "Kills burst for 1.5x damage around the body" if not p.blossom else "+25% damage (you already burst)",
 			"apply": _ms_blossom.bind(p), "icon": "multi"},
@@ -2009,13 +2177,18 @@ func _milestone_pool(p: Player) -> Array:
 			"apply": func(): p.chain_every = 3 if p.chain_every <= 0 else 2, "icon": "multi"},
 		{"name": "Thornhide", "desc": "Enemies that hit you take 3x your damage" if p.thorns <= 0.0 else "Thorns hit twice as hard",
 			"apply": func(): p.thorns = 3.0 if p.thorns <= 0.0 else p.thorns * 2.0, "icon": "jump"},
-	]
+	])
 
 # Relics (boss loot): much bigger than the normal pool
 func _epic_pool(p: Player) -> Array:
-	return [
+	var skip := []
+	if not _shoots(p):
+		skip.append("Hydra fangs")
+	if p.crit_chance > 0.999 and p.crit_mult >= 3.0:
+		skip.append("Assassin's eye")
+	return _without(skip, [
 		{"name": "Runeforged " + DungeonTheme.s("shots"), "desc": "+60% damage", "apply": _epic_damage.bind(p), "icon": "damage"},
-		{"name": DungeonTheme.s("barrage"), "desc": "+3 %s per volley" % DungeonTheme.s("shots"), "apply": _epic_multi.bind(p), "icon": "multi"},
+		{"name": DungeonTheme.s("barrage"), "desc": _shots_desc(p, 3), "apply": _epic_multi.bind(p), "icon": "multi"},
 		{"name": "Berserker's rhythm", "desc": "Fire almost twice as fast", "apply": _epic_rate.bind(p), "icon": "rate"},
 		{"name": "Troll blood", "desc": "+60 max health and full heal", "apply": _epic_health.bind(p), "icon": "health"},
 		{"name": "Boots of the gale", "desc": "+30% speed and an extra jump", "apply": _epic_speed.bind(p), "icon": "speed"},
@@ -2023,7 +2196,7 @@ func _epic_pool(p: Player) -> Array:
 		{"name": "Assassin's eye", "desc": "+25% crit chance, crits deal 3x", "apply": _epic_crit.bind(p), "icon": "crit"},
 		{"name": "Hydra fangs", "desc": "Shots pass through 2 more enemies and +25% damage", "apply": _epic_hydra.bind(p), "icon": "multi"},
 		{"name": "Heart of the mountain", "desc": "Take 25% less damage and +40 max health", "apply": _epic_mountain.bind(p), "icon": "health"},
-	]
+	])
 
 func _ms_blossom(p: Player) -> void:
 	if p.blossom:

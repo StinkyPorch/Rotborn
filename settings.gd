@@ -14,6 +14,9 @@ const FPS_LIMITS := [30, 60, 90, 120, 144, 165, 240, 0]   # the old "fps_limit" 
 const REFRESH_RATES := [-1, 30, 60, 75, 90, 100, 120, 144, 165, 180, 240, 360, 0]
 const MOUSE_SENS_MIN := 0.1
 const MOUSE_SENS_MAX := 3.0
+static var shake := 1.0
+static var pad_sens := 1.0
+static var invert_y := false
 static var mouse_sens := 1.0   # cached for player.gd, which reads it on every mouse move
 
 ## The monitor's refresh rate in Hz (60 if the system doesn't say)
@@ -69,6 +72,10 @@ const DEFAULTS := {
 	"vsync": true,
 	"refresh": 0,            # index into REFRESH_RATES (0 = match the monitor)
 	"mouse_sens": 1.0,       # camera turn speed from the mouse, MOUSE_SENS_MIN..MAX (1 = the old speed)
+	"pad_sens": 1.0,         # camera turn speed from the controller stick (and arrow keys)
+	"invert_y": false,       # look up / down the other way round
+	"shake": 1.0,            # screen shake, 0 = none
+	"master_volume": 1.0,    # everything, 0..1
 	"render_scale": 4,       # index into RENDER_SCALES (4 = 100%)
 	"fancy_fx": true,        # glow, ambient occlusion, volumetric fog (F in game)
 	"shadows": 0,            # index into SHADOW_LEVELS
@@ -155,6 +162,14 @@ static func apply(key: String) -> void:
 			Engine.max_fps = refresh_fps()
 		"mouse_sens":
 			mouse_sens = clampf(float(get_value("mouse_sens")), MOUSE_SENS_MIN, MOUSE_SENS_MAX)
+		"pad_sens":
+			pad_sens = clampf(float(get_value("pad_sens")), 0.3, 3.0)
+		"invert_y":
+			invert_y = bool(get_value("invert_y"))
+		"shake":
+			shake = clampf(float(get_value("shake")), 0.0, 1.0)
+		"master_volume":
+			AudioServer.set_bus_volume_db(0, linear_to_db(maxf(float(get_value("master_volume")), 0.0001)))
 		"render_scale":
 			var tree := Engine.get_main_loop() as SceneTree
 			if tree != null:

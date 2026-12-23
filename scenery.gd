@@ -55,9 +55,6 @@ func build() -> void:
 	weather.env = env
 	_build_ground()
 	_build_landmarks()
-	tunnels = Tunnels.new()   # underground tunnels (tunnels.gd), before the pillars and props
-	add_child(tunnels)
-	tunnels.build(self)
 	_build_pillars()
 	_build_wall_dressing()
 	_build_cliffs()
@@ -404,6 +401,11 @@ func _solidify(root: Node3D, skip: Array = []) -> void:
 			shape.set_faces(moved)
 			cs.shape = shape
 			hull_faces += faces.size() / 3
+		elif mi.mesh is BoxMesh:   # an exact box. (2026-12-22: a wrap a hair off the box under it jammed heroes for good, unable to move or jump, at the crypt and forge mountains)
+			var bx := BoxShape3D.new()
+			bx.size = (mi.mesh as BoxMesh).size * xf.basis.get_scale().abs()
+			cs.shape = bx
+			cs.transform = Transform3D(xf.basis.orthonormalized(), xf.origin)
 		else:
 			# rocks, crystals, boxes: a simplified wrap round the model (much cheaper than its
 			# every triangle, and these shapes have no overhangs to walk under)
@@ -471,6 +473,12 @@ func _build_landmarks() -> void:
 	_build_formations()
 	if theme_id == "caverns":
 		_build_bridge_trees()
+	# underground tunnels (tunnels.gd), before the pillars and props. (2026-12-22: before the ruins
+	# and logs too: those filled the floor first and left 3 cavern maps in 10 with no tunnels.)
+	tunnels = Tunnels.new()
+	add_child(tunnels)
+	tunnels.build(self)
+	if theme_id == "caverns":
 		_build_points_of_interest()
 		_build_logs()
 	if theme_id == "caverns":
@@ -2253,7 +2261,7 @@ func _build_cliffs() -> void:
 						shelf.rotation.y = atan2(out.x, out.z)
 						CavernFlora.glow_model(shelf, vc, 0.35)
 						add_child(shelf)
-			if k % 7 == 3:   # crystals at the foot (solid, but too low to climb out from)
+			if k % 7 == 3 and not (a > Ledge.RAMP_A0 - 7.0 and a < Ledge.RAMP_A0):   # crystals at the foot (solid, but too low to climb out from; none in the mouth of a ramp)
 				var cp := Ledge.side_point(side, a, -depth - 0.7)
 				CavernFlora.crystal_cluster(self, cp, CavernFlora.palette(T), randi_range(3, 5), randf_range(1.2, 2.2), 0.5)
 				var cc := CylinderShape3D.new()
@@ -2422,7 +2430,6 @@ func _mountain(pos: Vector3, r: float, tunnel: bool = false) -> void:
 		cs.shape = bs
 		cs.position = off + Vector3(0, h * 0.5, 0)
 		cs.rotation.y = yaw
-		body.add_child(cs)
 		var rk: Node3D = CavernFlora.placed("Rock_Big_%d" % randi_range(1, 2), h, off, yaw) if caverns else null
 		if rk != null:   # stretch the boulder model over the box it stands for
 			var ab := CavernFlora._aabb(rk)
@@ -2430,6 +2437,7 @@ func _mountain(pos: Vector3, r: float, tunnel: bool = false) -> void:
 			rk.scale = Vector3(size.x / maxf(ab.size.x, 0.1), s, size.z / maxf(ab.size.z, 0.1))
 			body.add_child(rk)
 		else:
+			body.add_child(cs)   # (a boulder gets only its own wrap from _solidify: a box just under it can jam a hero between the two)
 			var part := Gfx.part(Gfx.box(size), T["wall"], off + Vector3(0, h * 0.5, 0))
 			part.rotation.y = yaw
 			body.add_child(part)
@@ -2681,7 +2689,7 @@ func _hill(pos: Vector3, radius: float, height: float, flat: bool) -> void:
 			for v in [a, c, b, a, d, c, a, b, c, a, c, d]:
 				st.set_normal(nrm.call(v))
 				st.add_vertex(v)
-			for v in [a, c, b, a, d, c]:
+			for v in ([a, c, b, a, d, c] if ri > 0 else [a, c, b]):   # (at the peak the second one has no area, and bodies caught on it)
 				faces.append(v)
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(faces)

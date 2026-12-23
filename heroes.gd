@@ -8,6 +8,7 @@ extends RefCounted
 ## or earned by a task (lifetime kills, best round, bosses beaten).
 
 const PATH := "user://heroes.cfg"
+const SAFE_CFG := preload("res://safe_cfg.gd")
 
 ## weapon: bow, knives, cleave, orbs, slam, spin, stars   (player.gd runs them)
 ## look: default model option (hero_model.gd LOOKS)
@@ -15,7 +16,7 @@ const ROSTER := {
 	"delver": {
 		"name": "Delver", "role": "Ranged hunter",
 		"look": "delver", "weapon": "bow", "weapon_name": "Longbow",
-		"weapon_desc": "Arrows at the nearest enemy. Long range.",
+		"weapon_desc": "Arrows at the nearest enemy, passing through one. Long range.",
 		"range": 18.0, "damage": 0.9, "delay": 0.62, "hp": 100.0, "speed": 8.0,   # (balance 2026-12-21: was 0.75 / 0.7, the weakest)
 		"passive": "Keen eye: +5% critical chance.",
 		"ability": "Volley", "ability_desc": "Loose 16 arrows in a ring around you.", "cooldown": 12.0,
@@ -25,10 +26,10 @@ const ROSTER := {
 	"huntress": {
 		"name": "Huntress", "role": "Fast skirmisher",
 		"look": "huntress", "weapon": "knives", "weapon_name": "Throwing knives",
-		"weapon_desc": "Fans of 3 knives that pierce one enemy. Medium range.",
+		"weapon_desc": "Fans of 3 knives that pierce two enemies. Medium range.",
 		"range": 12.0, "damage": 0.45, "delay": 0.6, "hp": 85.0, "speed": 9.2,   # (balance: was 0.6 / 0.55, 2-3x everyone up close)
 		"passive": "Light step: +15% move speed (already included).",
-		"ability": "Shadow dash", "ability_desc": "Dash 9 m and can't be hurt for half a second.", "cooldown": 6.0,
+		"ability": "Shadow dash", "ability_desc": "Dash 6 m and can't be hurt for half a second.", "cooldown": 6.0,
 		"unlock": {"type": "kills", "amount": 300},
 		"color": Color(0.55, 1.0, 0.3),
 	},
@@ -48,7 +49,7 @@ const ROSTER := {
 		"weapon_desc": "3 glowing orbs circle you and hurt what they touch. +1 orb per extra shot upgrade.",
 		"range": 2.8, "damage": 0.75, "delay": 0.5, "hp": 95.0, "speed": 8.0,   # (balance: was 0.9 dmg, 90 hp)
 		"passive": "Regrowth: heals 1 health per second.",
-		"ability": "Bloom", "ability_desc": "Spore burst: 60 damage within 7 m and heal 20.", "cooldown": 14.0,
+		"ability": "Bloom", "ability_desc": "Spore burst: 60 damage within 7 m and heal 20. Grows with half your damage upgrades.", "cooldown": 14.0,
 		"unlock": {"type": "round", "amount": 10},
 		"color": Color(0.75, 0.35, 1.0),
 		"gear": {"glow": Color(0.75, 0.35, 1.0)},
@@ -59,7 +60,7 @@ const ROSTER := {
 		"weapon_desc": "Slams the ground, hitting and pushing back everything close.",
 		"range": 3.3, "damage": 1.5, "delay": 1.4, "hp": 170.0, "speed": 7.0,   # (balance: was 1.9, top crowd damage and top survival)
 		"passive": "Shield: blocks one hit every 8 seconds.",
-		"ability": "Shield wall", "ability_desc": "Can't be hurt for 3 seconds.", "cooldown": 18.0,
+		"ability": "Shield wall", "ability_desc": "Can't be hurt for 3 seconds, but you walk slower.", "cooldown": 18.0,
 		"unlock": {"type": "coins", "amount": 300},
 		"color": Color(0.35, 0.55, 1.0),
 	},
@@ -69,7 +70,7 @@ const ROSTER := {
 		"weapon_desc": "Homing star bolts that curve onto the nearest enemy. Every 4th bolt bursts into 3 little stars on impact.",
 		"range": 14.0, "damage": 0.8, "delay": 0.62, "hp": 90.0, "speed": 8.4,   # (balance: was 0.7)
 		"passive": "Spells: Moon ward goes off by itself every 9 s (slows and pushes back everything within 6 m).",
-		"ability": "Starfall", "ability_desc": "7 shooting stars crash down on the biggest crowd within 16 m (30 damage each, 2.6 m blast).", "cooldown": 11.0,
+		"ability": "Starfall", "ability_desc": "7 shooting stars crash down on the biggest crowd within 16 m (30 damage each, 2.6 m blast). Grows with half your damage upgrades.", "cooldown": 11.0,
 		"unlock": {"type": "free"},
 		"color": Color(1.0, 0.62, 0.92),
 		"hat": Color(0.32, 0.16, 0.5),   # her star hat, worn with every model option
@@ -90,12 +91,11 @@ static var _cfg: ConfigFile
 
 static func _c() -> ConfigFile:
 	if _cfg == null:
-		_cfg = ConfigFile.new()
-		_cfg.load(PATH)
+		_cfg = SAFE_CFG.load_file(PATH)
 	return _cfg
 
 static func _save() -> void:
-	_c().save(PATH)
+	SAFE_CFG.save_file(_c(), PATH)
 
 static func ids() -> Array:
 	return ROSTER.keys()
@@ -141,7 +141,8 @@ static func record_run(round_num: int, kills: int, bosses: int, coins_left: int)
 ## Best run with each hero (2026-12-20, shown on the Play solo screen): round first, then
 ## kills, then the quicker time (HighScores._better). Same fields as a high-score entry.
 static func best_run(id: String) -> Dictionary:
-	return _c().get_value("hero_best", id, {})
+	var run = _c().get_value("hero_best", id, {})
+	return run if run is Dictionary and run.has("round") else {}   # (a damaged entry counts as none)
 
 static func record_best(id: String, run: Dictionary) -> bool:
 	var old := best_run(id)

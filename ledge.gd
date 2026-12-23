@@ -516,7 +516,8 @@ func _ring_route(from: Vector3, goal: Vector3) -> Vector3:
 			var c := Vector3(cx * MID, from.y, cz * MID)
 			if from.distance_to(c) < 1.5 or _crosses_hole(from, c):
 				continue
-			var d := from.distance_to(c) + c.distance_to(goal)
+			var ds := absf(_loop_s(c) - _loop_s(goal))   # the rest of the way round the ring (straight across, two corners tied and enemies paced between them for good)
+			var d := from.distance_to(c) + minf(ds, LOOP - ds)
 			if d < bd:
 				bd = d
 				best = c

@@ -379,6 +379,7 @@ func _build() -> void:
 	var th := Theme.new()
 	th.default_font_size = 14
 	_panel = PanelContainer.new()
+	th.set_icon("unchecked", "CheckBox", _empty_box())   # (the stock one is invisible on the dark panel)
 	_panel.theme = th
 	_panel.visible = false
 	var box := StyleBoxFlat.new()
@@ -470,6 +471,21 @@ func _build() -> void:
 	_w["map"].selected = maxi(0, IDS.find(DungeonTheme.id()))
 	_offline_only.append(_btn(r, "Switch map", func(): switch_map(IDS[_w["map"].selected])))
 
+	# --- prototypes (prototypes.gd) ---
+	_heading(col, "Extra features")
+	var P = main.PROTOTYPES
+	r = _row(col)
+	var lk := _opt(r, P.LOOKS)
+	lk.selected = P.look()
+	lk.item_selected.connect(func(i: int): P.set_look(i))
+	for pair in [["heart", "Rot Hearts: hold a circle mid-round"], ["shrine", "Cursed shrine between rounds"], ["evolve", "Upgrade evolutions"], ["intro", "Boss entrance"], ["lastkill", "Slow motion on the last kill"]]:
+		var cb := CheckBox.new()
+		cb.text = pair[1]
+		cb.focus_mode = Control.FOCUS_NONE
+		cb.button_pressed = P.on(pair[0])
+		cb.toggled.connect(func(v: bool): P.set_on(pair[0], v))
+		col.add_child(cb)
+
 	# --- setup ---
 	_heading(col, "Test run setup (every run start, R too)")
 	var grid := GridContainer.new()
@@ -505,6 +521,12 @@ func _build() -> void:
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD
 		note.add_theme_color_override("font_color", Color(1.0, 0.6, 0.4))
 		col.add_child(note)
+
+func _empty_box() -> ImageTexture:
+	var im := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	im.fill_rect(Rect2i(1, 1, 14, 14), Color(0.62, 0.62, 0.62))
+	im.fill_rect(Rect2i(2, 2, 12, 12), Color(0.1, 0.1, 0.1))
+	return ImageTexture.create_from_image(im)
 
 func _heading(parent: Control, text: String) -> void:
 	var l := Label.new()

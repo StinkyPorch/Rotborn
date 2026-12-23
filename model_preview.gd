@@ -23,8 +23,9 @@ func _init() -> void:
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
 	viewport.msaa_3d = Viewport.MSAA_2X
-	viewport.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(viewport)
+	visibility_changed.connect(func():   # (asleep while its screen is closed: the lobby's four heroes kept animating all run)
+		process_mode = Node.PROCESS_MODE_ALWAYS if is_visible_in_tree() else Node.PROCESS_MODE_DISABLED)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_CLEAR_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -75,7 +76,6 @@ func clear() -> void:
 func show_hero(look_id: String, weapon: String, hat := Color(0, 0, 0, 0), gear: Dictionary = {}, reframe := true) -> void:
 	clear()
 	var m := HeroModel.new()
-	m.process_mode = Node.PROCESS_MODE_ALWAYS
 	m.hat_color = hat
 	m.gear = gear
 	stage.add_child(m)

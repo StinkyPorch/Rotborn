@@ -30,10 +30,18 @@ signal lobby_changed   # the lobby's player list or ready states changed (menus.
 const PORT := 7000
 const MAX_PLAYERS := 4
 const SNAP_EVERY := 1.0 / 15.0
+const SPARE_SEATS := 2          # connections past MAX_PLAYERS, only to tell them the game is full
+# How long a player who has gone quiet is waited for (ms). A slow or busy PC freezes while it
+# builds the map, and with ENet's own limits a long freeze got it thrown out on joining ("The
+# host left the game").
+const PATIENCE_MIN := 30000
+const PATIENCE_MAX := 60000
+const ANSWER_WAIT := 30.0       # joined, but not a word from the host for this long: give up
 
 enum Mode { OFF, HOST, CLIENT }
 var mode := Mode.OFF
 var status := ""                 # last message for the title screen ("Hosting on ...", "Can't reach ...")
+var news := false                # a run ended under us: the title screen opens on Play together, where status says why
 var welcome: Dictionary = {}     # joined player: what the host sent (seed, map look, slot) for the next load
 var ready_peers: Dictionary = {} # host: peer id -> true once their game has built the map and made a hero
 var quiet := false               # true while a joined game replays a change the host already showed (no double sounds)
@@ -42,6 +50,9 @@ var _snap_t := 0.0
 var _host_port := 0
 var _lan_text := ""
 var finding_address := false     # host: still asking the router (the lobby shows "Finding your address")
+var _seated: Dictionary = {}     # host: peer id -> true for everyone let in (in the lobby or the run)
+var _answer_t := 0.0             # joined: seconds left for the host's first answer (0: it came)
+var _own_theme = null            # joined: the dungeon look picked here, put back when we leave
 
 func is_host() -> bool:
 	return mode == Mode.HOST
@@ -82,7 +93,8 @@ func _ready() -> void:
 func _set_status(text: String) -> void:
 	status = text
 	status_changed.emit(text)
-	print("net: ", text)
+	if text != "":
+		print("net: ", text)
 
 # ---------------- Hosting and joining ----------------
 func host(port: int = PORT, bind: String = "") -> bool:
@@ -90,7 +102,7 @@ func host(port: int = PORT, bind: String = "") -> bool:
 	var peer := ENetMultiplayerPeer.new()
 	if bind != "":
 		peer.set_bind_ip(bind)
-	var err := peer.create_server(port, MAX_PLAYERS - 1)
+	var err := peer.create_server(port, MAX_PLAYERS - 1 + SPARE_SEATS)
 	if err != OK:
 		_set_status("Couldn't host. Is another game already hosting on this PC?")
 		return false
@@ -110,13 +122,20 @@ func host(port: int = PORT, bind: String = "") -> bool:
 		_set_status(_lan_text)
 	return true
 
+## address: an IP or a name, with its own port if it has one ("name.gl.at.ply.gg:51234", as
+## playit.gg gives out)
 func join(address: String, port: int = PORT) -> bool:
 	leave()
+	address = address.strip_edges()
+	var at := address
+	if at.count(":") == 1:   # (more than one: an IPv6 address)
+		port = at.get_slice(":", 1).to_int()
+		at = at.get_slice(":", 0)
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_client(address.strip_edges(), port)
-	if err != OK:
-		_set_status("Couldn't start joining %s" % address)
+	if at == "" or port < 1 or port > 65535 or peer.create_client(at, port) != OK:
+		_set_status("Couldn't find %s. Check the address for typos." % address)
 		return false
+	_own_theme = Engine.get_meta("dungeon_theme") if Engine.has_meta("dungeon_theme") else null
 	multiplayer.multiplayer_peer = peer
 	mode = Mode.CLIENT
 	_set_status("Joining %s ..." % address)
@@ -127,6 +146,8 @@ func leave() -> void:
 	in_lobby = false
 	lobby.clear()
 	lobby_changed.emit()
+	if status != "":   # (what it said was about the game we're leaving)
+		_set_status("")
 	if mode == Mode.OFF:
 		return
 	if multiplayer.multiplayer_peer != null:
@@ -134,8 +155,15 @@ func leave() -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	if mode == Mode.HOST:
 		_upnp_close()
+	elif not welcome.is_empty():   # back to our own dungeon look (the host's stayed on the title screen)
+		if _own_theme == null:
+			Engine.remove_meta("dungeon_theme")
+		else:
+			Engine.set_meta("dungeon_theme", _own_theme)
 	mode = Mode.OFF
 	ready_peers.clear()
+	_seated.clear()
+	_answer_t = 0.0
 	welcome = {}
 
 # ---------------- UPnP: the router opens the port by itself ----------------
@@ -239,11 +267,19 @@ func _world():
 	var s := get_tree().current_scene
 	return s.get("net_world") if s != null else null
 
-func _on_peer_connected(_id: int) -> void:
-	pass   # (the joined player says hello first: see _hello below, for the lobby)
+func _on_peer_connected(id: int) -> void:   # (the joined player says hello first: see _hello below)
+	if is_host():
+		_be_patient(id)
+
+func _be_patient(id: int) -> void:
+	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	var link := peer.get_peer(id) if peer != null else null
+	if link != null:
+		link.set_timeout(32, PATIENCE_MIN, PATIENCE_MAX)   # (32: ENet's own number of tries)
 
 func _on_peer_disconnected(id: int) -> void:
 	if is_host():
+		_seated.erase(id)
 		if lobby.erase(id):
 			_send_lobby()
 		ready_peers.erase(id)
@@ -252,8 +288,20 @@ func _on_peer_disconnected(id: int) -> void:
 			w.peer_left(id)
 
 func _on_connected() -> void:
+	_be_patient(1)
+	_answer_t = ANSWER_WAIT
 	_set_status("Connected. Waiting for the host ...")
-	_hello.rpc_id(1, my_name(), my_hero())
+	_hello.rpc_id(1, my_name(), my_hero(), my_version())
+
+func my_version() -> String:
+	return str(ProjectSettings.get_setting("application/config/version", "dev"))
+
+func _process(delta: float) -> void:
+	if _answer_t > 0.0 and is_client():
+		_answer_t -= delta
+		if _answer_t <= 0.0:   # (too different a version can't even read our hello)
+			leave()
+			_set_status("The host didn't answer. Check that you both have the same version of the game.")
 
 # ---------------- Lobby (2026-12-20) ----------------
 # Hosting from the title screen opens a lobby instead of starting the run: friends who join
@@ -334,15 +382,40 @@ func _send_lobby() -> void:
 ## Joined player -> host, right after connecting: who I am. In the lobby they're added to the
 ## list; once the run has started they drop straight in.
 @rpc("any_peer", "call_remote", "reliable")
-func _hello(pname: String, hero: String) -> void:
+func _hello(pname: String, hero: String, version: String) -> void:
 	if not is_host():
 		return
 	var id := multiplayer.get_remote_sender_id()
+	var mine := my_version()
+	if version != mine and version != "dev" and mine != "dev":   # ("dev": run from the editor, which may be testing with a release)
+		_turn_away(id, "The host has version %s of the game and you have %s. You both need the same one." % [mine, version])
+		return
+	if not _seated.has(id) and _seated.size() >= MAX_PLAYERS - 1:
+		_turn_away(id, "That game is full (%d players)." % MAX_PLAYERS)
+		return
+	_seated[id] = true
 	if in_lobby:
 		lobby[id] = {"name": pname.strip_edges().left(16), "hero": hero, "ready": false}
 		_send_lobby()
 	else:
 		send_welcome(id)
+
+## Host: tell someone why they can't come in. Their game leaves when it hears; if it doesn't, it's dropped.
+func _turn_away(id: int, why: String) -> void:
+	_refused.rpc_id(id, why)
+	await get_tree().create_timer(3.0).timeout
+	if is_host() and id in multiplayer.get_peers() and not _seated.has(id):
+		multiplayer.multiplayer_peer.disconnect_peer(id)
+
+@rpc("authority", "call_remote", "reliable")
+func _refused(why: String) -> void:
+	await get_tree().process_frame   # (not in the middle of reading the host's messages)
+	leave()
+	_set_status(why)
+
+## Host: everyone let in, loaded or not (net_world.gd start)
+func seated() -> Array:
+	return _seated.keys()
 
 @rpc("any_peer", "call_remote", "reliable")
 func _lobby_update(pname: String, hero: String, ready_on: bool) -> void:
@@ -354,6 +427,7 @@ func _lobby_update(pname: String, hero: String, ready_on: bool) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _lobby_state(state: Dictionary, theme_name: String) -> void:
 	var first := not in_lobby
+	_answer_t = 0.0
 	in_lobby = true
 	lobby = state
 	lobby_theme = theme_name
@@ -362,12 +436,16 @@ func _lobby_state(state: Dictionary, theme_name: String) -> void:
 	lobby_changed.emit()
 
 func _on_failed() -> void:
-	_set_status("Couldn't reach the host. Check the address, and that their game is still open.")
 	leave()
+	_set_status("Couldn't reach the host. Check the address, and that their game is still open.")
 
 func _on_server_gone() -> void:
+	var in_run := not welcome.is_empty()
 	leave()
 	_set_status("The host left the game.")
+	if not in_run:   # (from the lobby: still on our own title screen, nothing to load again)
+		return
+	news = true
 	Engine.set_meta("skip_title", false)
 	get_tree().paused = false
 	Engine.time_scale = 1.0
@@ -385,6 +463,7 @@ func send_welcome(id: int) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _welcome(data: Dictionary) -> void:
 	welcome = data
+	_answer_t = 0.0
 	in_lobby = false   # (the host pressed Start, or the run had already begun)
 	lobby.clear()
 	Engine.set_meta("skip_title", true)
@@ -402,14 +481,16 @@ func client_loaded(hero_id: String, meta_levels: Dictionary, pname: String) -> v
 func _client_ready(hero_id: String, meta_levels: Dictionary, pname: String) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	var w = _world()
-	if is_host() and w != null:
+	if is_host() and w != null and _seated.has(id) and not ready_peers.has(id):   # (once per welcome)
 		ready_peers[id] = true   # (first, so messages about their new hero reach them)
 		w.add_remote_hero(id, hero_id, meta_levels, pname.strip_edges().left(16))
 
 # ---------------- Snapshots and hero states ----------------
 func _physics_process(delta: float) -> void:
 	if not is_host() or ready_peers.is_empty():
+		_fast.clear()
 		return
+	_send_fast()
 	_snap_t -= delta
 	if _snap_t > 0.0:
 		return
@@ -417,13 +498,18 @@ func _physics_process(delta: float) -> void:
 	var w = _world()
 	if w == null:
 		return
+	var raw := var_to_bytes(w.build_snapshot())
+	var packed := raw.compress(FileAccess.COMPRESSION_ZSTD)   # (about half the size with a big crowd)
 	for id in ready_peers:
-		_snap.rpc_id(id, w.build_snapshot(id))
+		_snap.rpc_id(id, raw.size(), packed)
 
 @rpc("authority", "call_remote", "unreliable_ordered", 1)
-func _snap(data: Array) -> void:
+func _snap(raw_size: int, packed: PackedByteArray) -> void:
 	var w = _world()
-	if w != null:
+	if w == null:
+		return
+	var data = bytes_to_var(packed.decompress(raw_size, FileAccess.COMPRESSION_ZSTD))
+	if data is Array:
 		w.apply_snapshot(data)
 
 func send_hero_state(data: Array) -> void:
@@ -449,7 +535,21 @@ func event_to(id: int, kind: String, args: Array = [], reliable: bool = true) ->
 	if reliable:
 		_event.rpc_id(id, kind, args)
 	else:
-		_event_fast.rpc_id(id, kind, args)
+		if not _fast.has(id):
+			_fast[id] = []
+		_fast[id].append([kind, args])
+
+## Effects, sounds and shots wait for the next physics tick and go out a handful to a packet
+## (a big fight made hundreds of tiny packets a second)
+const FAST_PER_PACKET := 8
+var _fast := {}   # peer id -> [[kind, args], ...]
+func _send_fast() -> void:
+	for id in _fast:
+		var list: Array = _fast[id]
+		if ready_peers.has(id):
+			for i in range(0, list.size(), FAST_PER_PACKET):
+				_events_fast.rpc_id(id, list.slice(i, i + FAST_PER_PACKET))
+	_fast.clear()
 
 func event_others(skip_id: int, kind: String, args: Array = [], reliable: bool = true) -> void:
 	for id in ready_peers:
@@ -461,8 +561,9 @@ func _event(kind: String, args: Array) -> void:
 	_on_event(kind, args)
 
 @rpc("authority", "call_remote", "unreliable", 3)
-func _event_fast(kind: String, args: Array) -> void:
-	_on_event(kind, args)
+func _events_fast(list: Array) -> void:
+	for e in list:
+		_on_event(e[0], e[1])
 
 func _on_event(kind: String, args: Array) -> void:
 	var w = _world()
@@ -474,7 +575,7 @@ func fx_all(fx_name: String, args: Array) -> void:
 	if quiet:
 		return
 	if is_host() and not ready_peers.is_empty():
-		event_all("fx", [fx_name, args], false)
+		event_all("fx", [fx_name, args], fx_name == "warn")   # (a boss's warning circle must not get lost: it stays for seconds and hurts)
 
 func sound_all(sound: String, db: float, pitch: float) -> void:
 	if is_host() and not ready_peers.is_empty():

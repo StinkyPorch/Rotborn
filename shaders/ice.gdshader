@@ -12,10 +12,19 @@ void vertex() {
 	lpos = VERTEX;
 }
 
-vec2 hash2(vec2 p) {
-	p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
-	return fract(sin(p) * 43758.5453);
+// Whole-number hash: the usual fract(sin(x) * 43758.5) rounds differently from cell to cell on some
+// graphics cards and leaves straight seams in the pattern (same fix as floor.gdshader).
+uvec2 hash_u2(vec2 p) {
+	uvec2 q = uvec2(ivec2(round(p * 10.0)) + 1000000);
+	q = q * 1664525u + 1013904223u;
+	q.x += q.y * 1664525u;
+	q.y += q.x * 1664525u;
+	q ^= q >> 16u;
+	q.x += q.y * 1664525u;
+	q.y += q.x * 1664525u;
+	return q ^ (q >> 16u);
 }
+vec2 hash2(vec2 p) { return vec2(hash_u2(p) & uvec2(0xFFFFFFu)) / 16777216.0; }
 
 // distance to the nearest cell border (voronoi) = crack lines
 float cracks(vec2 p) {

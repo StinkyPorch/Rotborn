@@ -140,6 +140,10 @@ func _ready() -> void:
 	# Crowd: enemies no longer collide with each other in the physics engine
 	# (that cost grew with the square of the crowd). Spacing comes from _separation() instead.
 	collision_mask = 1 | Player.HERO_LAYER   # ground, pillars and heroes only
+	# A bit over the default 45: the top of a tunnel ramp has a 13 cm lip, which a hound's narrow
+	# capsule meets at 47 degrees. It took that for a wall, so no hound could follow you down.
+	floor_max_angle = deg_to_rad(52.0)
+	floor_snap_length = 0.3   # (at the default 0.1 anything crossing the very top of a hill stopped dead there)
 	if net_puppet:   # a copy: nothing to bump into
 		collision_layer = 0
 		collision_mask = 0
@@ -191,6 +195,7 @@ func _ready() -> void:
 		_apply_rank()
 	if rank == 1:
 		_apply_affix()
+	_nav_big = is_boss() or (rank == 2 and kind == "grunt")
 	CharLight.mark(visual)
 	set_process(false)
 	_flash.call_deferred(false)   # puts the outline on once the model is in place
@@ -598,6 +603,8 @@ func net_die() -> void:
 	queue_free()
 
 func _physics_process(delta: float) -> void:
+	if dead:   # killed earlier this same frame (it's only freed at the end of it): no last hit
+		return
 	if net_puppet:
 		_net_follow(delta)
 		return
@@ -613,9 +620,13 @@ func _physics_process(delta: float) -> void:
 		_fly(delta)
 		_animate(delta, true)
 		return
+	if _leaping > 0.0:   # in the air, on the way up to a hero on a rock
+		_leap_fly(delta)
+		return
 	var to_player := target.global_position - global_position
 	to_player.y = 0.0
 	var d := to_player.length()
+	_leap_watch(delta, d)
 	# Walk to the player (or cut them off if they run in circles), or around the sanctum
 	# walls and through its door
 	_track_kiting(get_tree())
@@ -671,7 +682,7 @@ func _physics_process(delta: float) -> void:
 	if _lunge_t > 0.0:   # Pack Alpha mid-leap (or the Matriarch's charge): straight on, fast
 		_lunge_t -= delta
 		dir = _lunge_dir
-		move = speed * (M_CHARGE_SPEED if kind == "boss" else MINI_LUNGE_SPEED) * _chill_mult()
+		move = speed * (M_CHARGE_SPEED if kind == "boss" else MINI_LUNGE_SPEED) * _chill_mult() * omen_speed
 		if kind == "boss" and not _charge_hit:
 			for p in Player.living(get_tree()):
 				var off: Vector3 = p.global_position - global_position
@@ -853,11 +864,18 @@ static func _track_kiting(tree: SceneTree) -> void:
 		keep[id] = k
 	_kite = keep
 
+## Which way a running hero is about to be going (zero while they stand or stroll)
+static func run_ahead(p) -> Vector3:
+	var k = _kite.get(p.get_instance_id())
+	if k == null or not k["moving"] or k["spd"] < KITE_SPEED:
+		return Vector3.ZERO
+	return (k["vel"] as Vector3).normalized().rotated(Vector3.UP, clampf(k["turn"] * 1.5, -1.2, 1.2))
+
 ## Where to walk: the target itself, or (cutters, while it circles) the spot on its circle
 ## where we'd meet it
 func _cut_off_goal(d: float) -> Vector3:
 	var tp := target.global_position
-	if kind == "spitter" or d < CUT_NEAR or tp.y > 3.0 or absf(global_position.y - tp.y) > 2.0:
+	if kind == "spitter" or kind == "shaman" or d < CUT_NEAR or tp.y > 3.0 or absf(global_position.y - tp.y) > 2.0:
 		return tp
 	if Sanctum.current != null and Sanctum.current.holds(target):
 		return tp
@@ -930,6 +948,8 @@ func _release(act: String) -> void:
 			_ring2_t = BOSS2_RING_FOLLOW
 		"aim":
 			_shoot_aimed()
+		"leap":
+			_leap_go()
 		"slam":
 			_slam()
 		"lunge":
@@ -957,6 +977,50 @@ func _release(act: String) -> void:
 					var e = m._spawn_enemy("bloater" if i == 0 else "grunt")
 					if e != null:
 						e.global_position = global_position + Vector3(randf_range(-3, 3), 0.3, randf_range(-3, 3))
+
+# ---- Leaping up (2026-12-22): no safe spots on rocks ----
+# A grunt or hound stuck under a hero who stands up on something for LEAP_WAIT s crouches,
+# then jumps up to them.
+const LEAP_WAIT := 2.0
+const LEAP_NEAR := 6.5
+const LEAP_MAX_UP := 7.0      # higher than this (the upper ring) they use the ramps
+var _leap_wait := 0.0
+var _leaping := 0.0
+func _leap_watch(delta: float, d: float) -> void:
+	if not kind in ["grunt", "hound"] or rank == 2:
+		return
+	var up := target.global_position.y - global_position.y
+	if d < LEAP_NEAR and up > 1.6 and up < LEAP_MAX_UP and absf(target.velocity.y) < 1.0 and is_on_floor() and target.global_position.y > 1.0:
+		_leap_wait += delta
+		if _leap_wait >= LEAP_WAIT and _tell_t <= 0.0:
+			_leap_wait = -randf_range(0.0, 1.5)   # (a pack takes turns)
+			_tell("leap", 0.4)
+	else:
+		_leap_wait = minf(_leap_wait, maxf(0.0, _leap_wait - delta))
+
+func _leap_go() -> void:
+	var to := target.global_position - global_position
+	if to.y < 1.0 or to.y > LEAP_MAX_UP:
+		return
+	var vy := sqrt(2.0 * 24.0 * (to.y + 1.0))
+	var secs := vy / 24.0 + sqrt(2.0 / 24.0)   # up, then down the last metre onto the rock
+	velocity = Vector3(to.x / secs, vy, to.z / secs)
+	_leaping = secs + 0.6
+	Sfx.play("howl", -10.0, 1.6)
+
+func _leap_fly(delta: float) -> void:
+	_leaping -= delta
+	var flat := Vector2(velocity.x, velocity.z)
+	velocity.y -= 24.0 * delta
+	move_and_slide()
+	if velocity.y > 0.0:   # brushing the rock on the way up does not stop it
+		velocity.x = flat.x
+		velocity.z = flat.y
+	_animate(delta, true)
+	if flat.length() > 0.1:
+		rotation.y = atan2(flat.x, flat.y)
+	if is_on_floor() and velocity.y <= 0.0:
+		_leaping = 0.0
 
 ## Second boss: paired rings, aimed shard fans between them, and summons
 func _boss2_attacks(delta: float) -> void:
@@ -1199,7 +1263,7 @@ func _fly(delta: float) -> void:
 	attack_cd -= delta
 	_weave += delta * 2.3
 	var goal: Vector3
-	var spd := speed * _chill_mult()
+	var spd := speed * _chill_mult() * omen_speed
 	if _retreat > 0.0:
 		_retreat -= delta
 		var away := Vector3(me.x - aim.x, 0, me.z - aim.z).normalized()
@@ -1207,7 +1271,7 @@ func _fly(delta: float) -> void:
 	elif _dive > 0.0:
 		_dive -= delta
 		goal = aim
-		spd = speed * BUG_DIVE_SPEED
+		spd *= BUG_DIVE_SPEED
 		if me.distance_to(aim) < attack_range:
 			target.hurt(_hit_power() * touch_damage, self)
 			_play_attack()
@@ -1249,7 +1313,7 @@ func _fly(delta: float) -> void:
 			_dive = 0.0
 			_retreat = 0.6
 			next = me + Vector3(0, velocity.y * delta, 0)
-	if tn != null and tn.underground(me) and not tn.cells.has(tn.cell_of(next)):
+	if tn != null and me.y < 0.3 and tn.underground(me) and not tn.cells.has(tn.cell_of(next)):
 		next = Vector3(me.x, next.y, me.z)   # in the tunnels it stays in them (no flying through the rock)
 		velocity = Vector3(0, velocity.y, 0)
 	global_position = next
@@ -1376,6 +1440,7 @@ var _nav_age := 9.0
 var _nav_every := 1.0
 var _nav_goal := Vector2i(-99, -99)
 var _nav_direct := true
+var _nav_big := false   # too wide for 1 m gaps: takes nav_grid.gd's roomier routes
 
 func _take_knock() -> void:
 	var by := last_hit_by
@@ -1525,6 +1590,8 @@ func _process(delta: float) -> void:
 			_flash(false)
 
 func die() -> void:
+	if dead:   # (a bloater shot in the frame it reached you used to die, pay out and burst twice)
+		return
 	if Net.is_host():   # joined screens drop their copy as a corpse
 		Net.event_all("edie", [net_id])
 	dead = true
@@ -1734,10 +1801,16 @@ func _burrow_move(delta: float, d: float, move: float) -> float:
 			_erupt()
 		return 0.0
 	if burrowed:
-		if d < BURROW_SURFACE and absf(target.global_position.y - global_position.y) < 1.6:
-			_erupt_t = ERUPT_TELL
-			_play_attack()   # the warning ring (joined screens too)
-			return 0.0
+		if d < BURROW_SURFACE:
+			if absf(target.global_position.y - global_position.y) < 1.6:
+				_erupt_t = ERUPT_TELL
+				_play_attack()   # the warning ring (joined screens too)
+				return 0.0
+			set_burrowed(false)   # you're up on a rock: it comes up anyway, or nobody could ever hit it
+			_surface_t = SURFACE_TIME
+			attack_cd = maxf(attack_cd, 0.8)
+			Fx.burst(get_parent(), global_position + Vector3(0, 0.3, 0), DungeonTheme.c("floor_a"), 12, 3.0, 0.12)
+			return move
 		return move * BURROW_SPEED
 	_surface_t -= delta
 	if _surface_t <= 0.0 and d > 5.0:

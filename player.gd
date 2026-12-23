@@ -107,7 +107,10 @@ var _clock: float = 0.0
 # Power-up and milestone perks (main.gd upgrade lists)
 var coin_luck: float = 0.0       # chance per kill of a bonus coin
 var coin_mult: int = 1           # coins per coin pickup
-var ability_cd_mult: float = 1.0
+const ABILITY_CD_MIN := 0.4      # cooldown cuts stop at 60%, so no ability can run without a gap
+var ability_cd_mult: float = 1.0:
+	set(v):
+		ability_cd_mult = maxf(v, ABILITY_CD_MIN)
 var nova_every: float = 0.0      # Spore nova: seconds between pulses (0 = none)
 var _nova_t: float = 0.0
 var blossom: bool = false        # Death blossom: kills burst
@@ -427,7 +430,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_local and event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var sens := 0.003 * Settings.mouse_sens   # Settings > Mouse sensitivity (1x = 0.003 rad per pixel)
 		yaw -= event.relative.x * sens
-		pitch = clampf(pitch - event.relative.y * sens, -1.3, 0.1)
+		pitch = clampf(pitch - event.relative.y * sens * (-1.0 if Settings.invert_y else 1.0), -1.3, 0.1)
 
 func _physics_process(delta: float) -> void:
 	invuln -= delta
@@ -455,7 +458,7 @@ func _physics_process(delta: float) -> void:
 		_update_night_vision(delta)
 		# Camera shake, FOV kick when sliding or rushing
 		trauma = maxf(0.0, trauma - delta * 1.4)
-		var shake := trauma * trauma
+		var shake := trauma * trauma * Settings.shake
 		cam.h_offset = randf_range(-1.0, 1.0) * shake * 0.5
 		cam.v_offset = randf_range(-1.0, 1.0) * shake * 0.5
 		_roll = randf_range(-1.0, 1.0) * shake * 0.06
@@ -547,7 +550,9 @@ func _physics_process(delta: float) -> void:
 		sliding = false   # jumping out of a slide keeps your momentum
 		_sfx("jump", -6.0)
 	var was_air := not is_on_floor()
+	var was_at := global_position
 	move_and_slide()
+	_unjam(delta, was_at)
 	_fall_check(was_air, delta)
 	# last resort: never outside the outer walls, whatever got you there
 	var lim := Scenery.ARENA - 0.6
@@ -620,6 +625,8 @@ func place_at(pos: Vector3) -> void:
 	global_position = pos
 	net_pos = pos
 	velocity = Vector3.ZERO
+	_fall_top = pos.y   # (moved while in the air: that wasn't a fall)
+	_fall_pending = 0.0
 	reset_physics_interpolation()   # (a jump, not a move: no smoothing across it)
 	if net_puppet and Net.is_host() and net_peer > 1:
 		Net.event_to(net_peer, "warp", [pos])
@@ -631,8 +638,8 @@ func _read_local_input(delta: float) -> void:
 		move_input = Vector2.ZERO
 		_clear_wants()
 		return
-	yaw -= Input.get_axis("look_left", "look_right") * LOOK_SPEED * delta
-	pitch = clampf(pitch + Input.get_axis("look_down", "look_up") * LOOK_SPEED * 0.6 * delta, -1.3, 0.1)
+	yaw -= Input.get_axis("look_left", "look_right") * LOOK_SPEED * Settings.pad_sens * delta
+	pitch = clampf(pitch + Input.get_axis("look_down", "look_up") * LOOK_SPEED * 0.6 * Settings.pad_sens * (-1.0 if Settings.invert_y else 1.0) * delta, -1.3, 0.1)
 	move_input = Input.get_vector("left", "right", "fwd", "back")
 	want_jump = Input.is_action_just_pressed("jump")
 	want_slide = Input.is_action_just_pressed("slide")
@@ -700,6 +707,7 @@ func revive(frac: float) -> void:
 	invuln = 2.0
 	velocity = Vector3.ZERO
 	stamina = STAMINA_MAX
+	_fall_top = global_position.y
 	_fall_pending = 0.0
 	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 4.0, Color(0.6, 1.0, 0.7))
 	_sfx("mega")
@@ -929,16 +937,49 @@ func _land_roll(dmg: float, mult: float) -> void:
 	if dmg * mult >= 1.0:
 		_fall_hurt(dmg * mult)
 
+## Safety net: wedged between two rocks so tightly that no direction works, jumping included.
+## After half a second of pushing, you're set down in the nearest open spot.
+var _jam_t := 0.0
+func _unjam(delta: float, was_at: Vector3) -> void:
+	if move_input == Vector2.ZERO:
+		_jam_t = 0.0
+		return
+	if global_position.distance_to(was_at) > 0.0005:
+		_jam_t = 0.0
+		return
+	_jam_t += delta
+	if _jam_t < 0.5:
+		return
+	_jam_t = 0.0
+	for i in 8:
+		if not test_move(global_transform, Vector3(cos(i * TAU / 8.0), 0.0, sin(i * TAU / 8.0)) * 0.15):
+			return   # just walking into a wall
+	if not test_move(global_transform, Vector3(0, 0.3, 0)):
+		return
+	for r: float in [0.6, 1.0, 1.5, 2.2, 3.0]:
+		for i in 12:
+			var at := global_position + Vector3(cos(i * TAU / 12.0) * r, 0.4, sin(i * TAU / 12.0) * r)
+			if not test_move(Transform3D(global_basis, at), Vector3(0, 0.01, 0)) and not test_move(Transform3D(global_basis, at), Vector3(0.3, 0, 0)):
+				global_position = at
+				velocity = Vector3.ZERO
+				reset_physics_interpolation()
+				return
+
 func _fall_hurt(dmg: float) -> void:
 	if is_dead:
 		return
 	if not sim_combat:   # a joined player's own hero: the host keeps its health
 		Net.request("fall", [dmg])
 		return
+	if hero_id == "bulwark" and ability_time > 0.0:   # Shield wall: can't be hurt, by a fall either
+		return
 	invuln = 0.0
+	var before := hp
 	hurt(dmg)
 	Fx.burst(get_parent(), global_position + Vector3(0, 0.2, 0), Color(0.7, 0.65, 0.6), 14, 4.0, 0.08)
-	Fx.popup(get_parent(), global_position + Vector3(0, 2.4, 0), "-%d" % roundi(dmg), Color(1.0, 0.45, 0.4), 40)
+	var lost := roundi(before - hp)   # what it really cost: armor counts, and Bulwark's shield can eat all of it
+	if lost > 0:
+		Fx.popup(get_parent(), global_position + Vector3(0, 2.4, 0), "-%d" % lost, Color(1.0, 0.45, 0.4), 40)
 
 # Stamina (2026-12-20): jumps, the air dash and the slide use some; it comes back quickly after
 # a short pause. Generous on purpose: enough for several dashes and jumps back to back, it only
@@ -990,7 +1031,7 @@ func on_ice() -> bool:
 func _enemies_in(radius: float, sight: bool = true) -> Array:
 	var here := global_position
 	var list := get_tree().get_nodes_in_group("enemies").filter(
-		func(e): return not e.dead and e.global_position.distance_squared_to(here) < (radius + e.hit_r) * (radius + e.hit_r))
+		func(e): return not e.dead and not e.burrowed and e.global_position.distance_squared_to(here) < (radius + e.hit_r) * (radius + e.hit_r))
 	if sight:
 		list = list.filter(func(e): return _can_see(e))
 	return list
@@ -1181,9 +1222,7 @@ func _try_fire(delta: float) -> void:
 			_spin(attack_range * _area(), damage)
 		"stars":
 			_cast_stars(list)
-	_chain_n += 1
-	if chain_every > 0 and _chain_n % chain_every == 0:
-		_chain_spark(first)
+	_count_attack(first)
 	if model != null:
 		model.attack(_period())
 	net_attacks += 1
@@ -1194,6 +1233,10 @@ func _try_fire(delta: float) -> void:
 func _area() -> float:
 	return 1.0 + 0.12 * (projectiles - 1)
 
+## Bloom and Starfall: grow with half of your damage upgrades
+func _half_growth() -> float:
+	return 1.0 + 0.5 * maxf(0.0, damage / float(hero["damage"]) - 1.0)
+
 func _shoot(list: Array) -> void:
 	var origin := global_position + Vector3(0, 1.4, 0)
 	var knives := weapon == "knives"
@@ -1202,7 +1245,7 @@ func _shoot(list: Array) -> void:
 		var t = list[(i / (3 if knives else 1)) % list.size()]
 		var pr := Projectile.new()
 		pr.shooter = self
-		pr.pierce = pierce_bonus
+		pr.pierce = 1 + pierce_bonus   # (arrows go through one enemy from the start)
 		pr.damage = damage * dmg_mult * high_ground()
 		pr.crit_chance = crit_chance
 		pr.crit_mult = crit_mult
@@ -1210,7 +1253,7 @@ func _shoot(list: Array) -> void:
 		var d: Vector3 = ((t.global_position + Vector3(0, t.center_y, 0)) - origin).normalized()
 		if knives:
 			d = d.rotated(Vector3.UP, ((i % 3) - 1) * 0.18)
-			pr.pierce = 1 + pierce_bonus
+			pr.pierce = 2 + pierce_bonus
 			pr.life = attack_range / pr.speed + 0.2
 		elif i > 0:
 			d = (d + Vector3(randf_range(-0.06, 0.06), 0.0, randf_range(-0.06, 0.06))).normalized()
@@ -1358,7 +1401,7 @@ func _drop_star(at: Vector3) -> void:
 func _star_impact(at: Vector3) -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if not e.dead and e.global_position.distance_to(at) < STAR_BLAST + e.hit_r:
-			_hit(e, STAR_DMG * high_ground())
+			_hit(e, STAR_DMG * _half_growth() * high_ground())
 	Fx.shockwave(get_parent(), at + Vector3(0, 0.1, 0), STAR_BLAST, _emily_color())
 	Fx.burst(get_parent(), at + Vector3(0, 0.4, 0), Color(1.0, 0.9, 0.6), 16, 6.0, 0.08)
 	add_trauma(0.12)
@@ -1493,8 +1536,18 @@ func _update_orbs(delta: float) -> void:
 			if _orb_hits.get(id, 0.0) > _clock:
 				continue
 			if op.distance_to(e.global_position + Vector3(0, e.center_y, 0)) < e.hit_r + 0.35:
-				_orb_hits[id] = _clock + 0.5
+				# (2026-12-22: was a fixed 0.5 s, so attack speed upgrades and the rush vial did
+				# nothing for her. Her own delay is 0.5, so the base rate is the same.)
+				_orb_hits[id] = _clock + _period()
 				_hit(e, damage)
+				if fire_cd <= 0.0:   # one "attack" per period, however many the orbs touch (Chain spark)
+					fire_cd = _period()
+					_count_attack(e)
+
+func _count_attack(target) -> void:
+	_chain_n += 1
+	if chain_every > 0 and _chain_n % chain_every == 0:
+		_chain_spark(target)
 
 ## Chain spark (milestone): lightning jumps from the target to up to 3 more nearby enemies
 func _chain_spark(from_e) -> void:
@@ -1556,7 +1609,7 @@ func _use_ability() -> void:
 			_spin_tick = 0.0
 		"witch":   # Bloom
 			for e in _enemies_in(7.0):
-				_hit(e, 6.0)
+				_hit(e, 6.0 * _half_growth())
 			hp = minf(max_hp, hp + 20.0)
 			Fx.shockwave(get_parent(), global_position + Vector3(0, 0.2, 0), 7.0, hero["color"])
 			ability_time = 3.0   # orbs swing wider for a moment
@@ -1662,9 +1715,11 @@ func on_kill(pos: Vector3 = Vector3.INF) -> void:
 		hp = minf(max_hp, hp + heal_per_kill)
 	if frenzy > 0.0:
 		_frenzy_t = frenzy
-	if coin_luck > 0.0 and randf() < coin_luck:
-		coins += 1
-		_sfx("coin", -8.0, 1.3)
+	if coin_luck > 0.0:
+		var bonus := floori(coin_luck) + (1 if randf() < fmod(coin_luck, 1.0) else 0)   # (past 100%: one for sure, a chance of a second)
+		if bonus > 0:
+			coins += bonus
+			_sfx("coin", -8.0, 1.3)
 	# Death blossom: the body bursts and hurts what's near it (bursts don't set off more bursts)
 	if blossom and pos != Vector3.INF and not _blossoming:
 		_blossoming = true

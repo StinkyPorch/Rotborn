@@ -14,8 +14,18 @@ uniform float tile_size = 2.5;
 
 varying vec3 world_pos;
 
+// Whole-number hash. The usual fract(sin(x) * 43758.5) one rounds differently from cell to cell on
+// some graphics cards, which cut stones in half along straight lines.
 float hash21(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+	uvec2 q = uvec2(ivec2(round(p * 10.0)) + 1000000);
+	q = q * 1664525u + 1013904223u;
+	q.x += q.y * 1664525u;
+	q.y += q.x * 1664525u;
+	q ^= q >> 16u;
+	q.x += q.y * 1664525u;
+	q.y += q.x * 1664525u;
+	q ^= q >> 16u;
+	return float(q.x & 0xFFFFFFu) / 16777216.0;
 }
 
 float vnoise(vec2 p) {

@@ -38,6 +38,7 @@ var show_fps := false
 # settings widgets that need refreshing when the screen opens
 var w := {}
 
+const META_CARD := preload("res://meta_card.gd")
 func setup(m: Node) -> void:
 	main = m
 	layer = 10   # above the HUD and the upgrade menu
@@ -110,6 +111,7 @@ func resume() -> void:
 	_hide_all()
 	dim.hide()
 	if main.menu.visible:
+		main.hud.focus_cards()   # (the pause menu had the keys / controller)
 		return   # an upgrade menu is still waiting, leave the game paused
 	get_tree().paused = false
 	if not main.game_over:
@@ -121,6 +123,8 @@ func _push(screen: Control) -> void:
 
 func _back() -> void:
 	var leaving_lobby: bool = not stack.is_empty() and stack.back() == lobby_panel and Net.in_lobby
+	if not stack.is_empty() and stack.back() == coop_panel and Net.online():   # still trying to join: stop (a solo run would wait for that host)
+		leaving_lobby = true
 	stack.pop_back()
 	if leaving_lobby:   # leaving the lobby: stop hosting, or leave the host's lobby
 		Net.leave()
@@ -141,7 +145,7 @@ func _show(screen: Control) -> void:
 		first_focus[screen].grab_focus.call_deferred()
 
 func _hide_all() -> void:
-	for s in [title_panel, pause_panel, settings_panel, controls_panel, upgrades_panel, heroes_panel, coop_panel, lobby_panel]:
+	for s in [title_panel, pause_panel, quit_panel, settings_panel, controls_panel, upgrades_panel, heroes_panel, coop_panel, lobby_panel]:
 		if s != null:
 			s.hide()
 
@@ -155,6 +159,12 @@ func _input(event: InputEvent) -> void:
 		_skip_intro()
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_F11:   # (here too: main.gd's F11 sleeps while the game is paused, so it did nothing in menus)
+			Settings.toggle_fullscreen()
+			get_viewport().set_input_as_handled()
+		if event.physical_keycode in [KEY_F11, KEY_M] and settings_panel.visible:   # (M: sfx.gd switches the music)
+			_sync_settings.call_deferred()
 	# In a run only "pause" (Esc / Start) opens the pause menu: the controller's B button is
 	# ui_cancel too, and it's also slide. In menus, B / Esc / Start all go back.
 	var pause: bool = event.is_action_pressed("pause")
@@ -218,7 +228,7 @@ func _screen(heading: String, with_panel: bool = true, pad: int = 28) -> Array:
 	var center := CenterContainer.new()
 	center.visible = false
 	root.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	GameHud.keep_inside(center)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 10)
 	if with_panel:
@@ -229,6 +239,7 @@ func _screen(heading: String, with_panel: bool = true, pad: int = 28) -> Array:
 			margin.add_theme_constant_override("margin_" + side, pad if side in ["top", "bottom"] else 28)
 		panel.add_child(margin)
 		margin.add_child(col)
+		_vines(panel)
 	else:
 		center.add_child(col)
 	if heading != "":
@@ -239,6 +250,17 @@ func _screen(heading: String, with_panel: bool = true, pad: int = 28) -> Array:
 		h.add_theme_color_override("font_color", Color(0.56, 0.8, 0.36).lightened(0.3))
 		col.add_child(h)
 	return [center, col]
+
+## The mossy panel with vines growing over its edge (every menu, 2026-12-22)
+func _vines(panel: PanelContainer) -> void:
+	var skin := _box(Color(0.03, 0.05, 0.028, 0.93), Color(0.3, 0.46, 0.2), 2, 0)
+	skin.set_corner_radius_all(18)
+	skin.shadow_color = Color(0, 0, 0, 0.6)
+	skin.shadow_size = 24
+	panel.add_theme_stylebox_override("panel", skin)
+	var frame: Control = LOBBY_UI.new()
+	frame.mode = "frame"
+	panel.add_child(frame)   # (over the panel edge)
 
 func _button(col: Container, text: String, action: Callable, screen: Control = null) -> Button:
 	var b := Button.new()
@@ -918,8 +940,33 @@ func _build_pause() -> void:
 	_button(col, "Resume", resume, pause_panel)
 	_button(col, "Settings", func(): _push(settings_panel))
 	_button(col, "Controls", func(): _push(controls_panel))
-	_button(col, "Quit to title", _reload.bind(true))
-	_button(col, "Quit game", get_tree().quit)
+	_button(col, "Quit to title", _ask_quit.bind(false))
+	_button(col, "Quit game", _ask_quit.bind(true))
+	s = _screen("Quit this run?")
+	quit_panel = s[0]
+	col = s[1]
+	quit_text = Label.new()
+	quit_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(quit_text)
+	_button(col, "Keep playing", _back, quit_panel)
+	quit_yes = _button(col, "Quit", func():
+		main.quit_payout()
+		if _quit_game:
+			get_tree().quit()
+		else:
+			_reload(true))
+
+var quit_panel: Control
+var quit_text: Label
+var quit_yes: Button
+var _quit_game := false
+func _ask_quit(whole_game: bool) -> void:
+	_quit_game = whole_game
+	quit_yes.text = "Quit game" if whole_game else "Quit to title"
+	quit_text.text = "You keep %d spores and %d coins.\nThe run itself ends here." % [main.quit_reward(), main.player.coins if main.quit_reward() > 0 else 0]
+	if Net.is_host():
+		quit_text.text += "\nIt ends for your friends too."
+	_push(quit_panel)
 
 # Upgrades kept between runs (meta.gd)
 func _build_upgrades() -> void:
@@ -940,30 +987,27 @@ func _refresh_upgrades() -> void:
 	have.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	have.add_theme_color_override("font_color", DungeonTheme.c("coin"))
 	upgrades_list.add_child(have)
+	var cards := GridContainer.new()
+	cards.columns = 3
+	cards.add_theme_constant_override("h_separation", 12)
+	cards.add_theme_constant_override("v_separation", 12)
+	upgrades_list.add_child(cards)
 	for id in Meta.UPGRADES:
-		var u: Array = Meta.UPGRADES[id]
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(560, 46)
-		var lv := Meta.level(id)
-		if Meta.is_maxed(id):
-			b.text = "%s  %d/%d   %s   (max)" % [u[0], lv, u[2], u[1]]
-			b.disabled = true
-		else:
-			b.text = "%s  %d/%d   %s   %d spores" % [u[0], lv, u[2], u[1], Meta.cost(id)]
-			b.disabled = Meta.spores() < Meta.cost(id)
-		b.pressed.connect(func():
+		var b = META_CARD.new()
+		b.setup_meta(id, main.hud.bold)
+		b.picked.connect(func():
 			if Meta.buy(id):
 				Sfx.play("powerup")
+				var at: int = b.get_index()   # (stay on this upgrade)
 				_refresh_upgrades()
-				upgrades_list.get_child(1).grab_focus())
-		upgrades_list.add_child(b)
-		_one_pick(b)
+				upgrades_list.get_child(1).get_child(at).grab_focus())
+		cards.add_child(b)
 	if upgrades_title_btn != null:
 		upgrades_title_btn.text = "Upgrades (%d spores)" % Meta.spores()
-	first_focus[upgrades_panel] = upgrades_list.get_child(1)
+	first_focus[upgrades_panel] = cards.get_child(0)
 
 func _build_controls() -> void:
-	var s := _screen("Controls")
+	var s := _screen("Controls", true, 16)
 	controls_panel = s[0]
 	var col: VBoxContainer = s[1]
 	col.add_child(_controls_reference())
@@ -980,8 +1024,10 @@ const CONTROL_GROUPS := [
 	["Fighting", [
 		["Fire", ["Auto"], ["Auto"]],
 		["Hero ability", ["Q"], ["Y", "RT"]],
-		["Use altar, room, ledge", ["E"], ["X"]],
-		["Pick upgrade", ["1", "2", "3"], ["D-pad", "A"]]]],
+		["Use, trade, revive", ["E"], ["X"]],
+		["Pick upgrade", ["1", "2", "3"], ["D-pad", "A"]],
+		["Altar and co-op picks", ["1", "2", "3"], ["LB", "LT"]],
+		["Start next round now", ["Enter"], []]]],
 	["Menus and other", [
 		["Pause", ["Esc"], ["Start"]],
 		["Back (in menus)", ["Esc"], ["B"]],
@@ -1105,11 +1151,13 @@ func _build_settings() -> void:
 	grid = _settings_page(holder, tabs, "Interface")
 	_option(grid, "HUD size (in game)", "hud_scale", hud_names)
 	_option(grid, "Menu and text size", "ui_scale", ui_names)
+	_slider(grid, "Screen shake", "shake")
 	_slider(grid, "Outline strength (0% = off)", "outline_strength")
 	_color(grid, "Enemy outline color", "outline_enemy")
 	_color(grid, "Hero outline color", "outline_hero")
 
 	grid = _settings_page(holder, tabs, "Audio")
+	_slider(grid, "Master volume", "master_volume")
 	_check(grid, "Music", "music_on")
 	_slider(grid, "Music volume", "music_volume")
 	_slider(grid, "Sound volume", "sfx_volume")
@@ -1117,8 +1165,11 @@ func _build_settings() -> void:
 	grid = _settings_page(holder, tabs, "Controls")
 	_slider(grid, "Mouse sensitivity", "mouse_sens", Settings.MOUSE_SENS_MIN, Settings.MOUSE_SENS_MAX, 0.05,
 		func(v: float) -> String: return "%.2fx" % v)
+	_slider(grid, "Controller look speed", "pad_sens", 0.3, 3.0, 0.05,
+		func(v: float) -> String: return "%.2fx" % v)
+	_check(grid, "Invert look up / down", "invert_y")
 	var ref := ScrollContainer.new()   # the full list of controls under the slider (scrolls if short on room)
-	ref.custom_minimum_size = Vector2(620, 330)
+	ref.custom_minimum_size = Vector2(620, 230)
 	ref.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	ref.add_child(_controls_reference())
 	ref.visible = false
@@ -1133,7 +1184,6 @@ func _build_settings() -> void:
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(note)
 	_button(col, "Back", _back)
-	first_focus[settings_panel] = w["window_mode"]
 
 ## One settings tab: a button in the row and a two-column grid of options under it
 var _settings_tabs := {}   # name -> [Button, GridContainer]
@@ -1161,6 +1211,12 @@ func _show_settings_tab(name: String) -> void:
 		(_settings_tabs[n][1] as GridContainer).visible = on
 		if _settings_extra.has(n):
 			(_settings_extra[n] as Control).visible = on
+	# the tab stays as you left it, so the screen's first pick is this tab's first option
+	# (it was always Window mode: hidden behind another tab, keys and controllers got stuck)
+	for c in (_settings_tabs[name][1] as GridContainer).find_children("*", "Control", true, false):
+		if (c as Control).focus_mode == Control.FOCUS_ALL:
+			first_focus[settings_panel] = c
+			break
 
 func _section(grid: GridContainer, text: String) -> void:
 	var l := Label.new()
@@ -1339,7 +1395,7 @@ func _build_heroes() -> void:
 	hero_info.bbcode_enabled = true
 	hero_info.fit_content = false   # fixed height, scrolls for the wordier heroes (fits 720p)
 	hero_info.scroll_active = true
-	hero_info.custom_minimum_size = Vector2(380, 380)
+	hero_info.custom_minimum_size = Vector2(380, 392)   # (Emily has the most to read: 388)
 	hero_info.add_theme_font_size_override("normal_font_size", 15)
 	hero_info.add_theme_font_size_override("bold_font_size", 16)
 	right.add_child(hero_info)
@@ -1378,7 +1434,8 @@ func _refresh_heroes() -> void:
 			b.add_theme_color_override("font_color", Color(0.55, 0.55, 0.58))
 		b.pressed.connect(func():
 			hero_sel = id
-			_refresh_heroes())
+			_refresh_heroes()
+			hero_list.get_child(Heroes.ids().find(id)).grab_focus())   # (the list was rebuilt: keep the keys / controller on it)
 		hero_list.add_child(b)
 		_one_pick(b)
 	hero_purse.text = "Coin purse: %d   (coins you still carry when a run ends are saved here)" % Heroes.coin_purse()
@@ -1543,6 +1600,11 @@ func _build_coop() -> void:
 	col.add_child(coop_status)
 	Net.status_changed.connect(_on_net_status)
 	_button(col, "Back", _back)
+	if Net.news:   # (the host left mid-run: you used to land on the title with no word why)
+		Net.news = false
+		(func():
+			if on_title:
+				_push(coop_panel)).call_deferred()
 
 func _on_net_status(text: String) -> void:
 	if is_instance_valid(coop_status):
@@ -1570,15 +1632,6 @@ func _build_lobby() -> void:
 	lobby_panel = s[0]
 	var col: VBoxContainer = s[1]
 	col.add_theme_constant_override("separation", 8)
-	var panel: PanelContainer = lobby_panel.get_child(0)
-	var skin := _box(Color(0.03, 0.05, 0.028, 0.93), Color(0.3, 0.46, 0.2), 2, 0)
-	skin.set_corner_radius_all(18)
-	skin.shadow_color = Color(0, 0, 0, 0.6)
-	skin.shadow_size = 24
-	panel.add_theme_stylebox_override("panel", skin)
-	var frame: Control = LOBBY_UI.new()
-	frame.mode = "frame"
-	panel.add_child(frame)   # (over the panel's edge)
 
 	var logo: Control = FUNGAL_UI.new()   # the title's toadstool lettering, with mushroom caps for the O's
 	logo.logo_style = "toadstool"
@@ -1727,6 +1780,7 @@ func _refresh_lobby() -> void:
 func _on_lobby_start() -> void:
 	if not Net.is_host() or not Net.lobby_all_ready():
 		return
+	main.swap_local_hero(Heroes.current())   # (your hero is made with the title screen: you may have picked another since)
 	main.start_net()          # (first, so joined players' heroes have somewhere to arrive)
 	Net.start_lobby_game()    # everyone in the lobby loads this run's map
 	_on_play()

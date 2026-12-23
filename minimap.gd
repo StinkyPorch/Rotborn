@@ -75,6 +75,8 @@ func _draw() -> void:
 		draw_circle(mp, 6.0, Color(0.15, 0.12, 0.02))
 		draw_circle(mp, 4.6, MERCHANT)
 		draw_string(ThemeDB.fallback_font, mp + Vector2(-3.5, 4.5), "$", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.25, 0.18, 0.0))
+	for n in get_tree().get_nodes_in_group("proto_marks"):   # (prototypes.gd)
+		_mark_diamond(c + _pin(_to_map(me, n.global_position)), 6.0, n.get_meta("map_mark"))
 	# teammates, then you on top
 	for p in Player.all_heroes(get_tree()):
 		if p == me_p or not is_instance_valid(p):

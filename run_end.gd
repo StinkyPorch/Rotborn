@@ -25,7 +25,7 @@ func show_run(d: Dictionary) -> void:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
 	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	GameHud.keep_inside(center)
 	var col := VBoxContainer.new()
 	col.custom_minimum_size.x = PANEL_W
 	col.add_theme_constant_override("separation", 18)
@@ -64,7 +64,8 @@ func show_run(d: Dictionary) -> void:
 	keep.add_theme_constant_override("separation", 12)
 	col.add_child(keep)
 	keep.add_child(_reward("+%d SPORES" % int(d.get("spores", 0)), "%d saved for upgrades" % int(d.get("spores_total", 0)), Color(0.55, 1.0, 0.6)))
-	keep.add_child(_reward("%d COINS BANKED" % int(d.get("banked", 0)), "Coin purse %d for heroes" % int(d.get("purse", 0)), gold))
+	if not Heroes.ALL_FREE:   # (the purse only buys heroes, and they're all free: see menus.gd hero_purse)
+		keep.add_child(_reward("%d COINS BANKED" % int(d.get("banked", 0)), "Coin purse %d for heroes" % int(d.get("purse", 0)), gold))
 
 	# high scores
 	var board: Array = d.get("scores", [])
@@ -76,12 +77,20 @@ func show_run(d: Dictionary) -> void:
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 14)
 	col.add_child(buttons)
-	_play = _button("PLAY AGAIN", "R", true)
-	_play.pressed.connect(func(): play_again.emit())
+	var joined: bool = Net.is_client()   # (the host starts the next run: R / Start do nothing here)
+	_play = _button("PLAY AGAIN", "" if joined else ("START" if get_tree().current_scene.get("using_pad") else "R"), true)
+	# (not before the screen has faded in: jumping as you fell pressed Play again unseen)
+	_play.pressed.connect(func(): if modulate.a > 0.6: play_again.emit())
 	buttons.add_child(_play)
 	var title := _button("TITLE SCREEN", "", false)
-	title.pressed.connect(func(): to_title.emit())
+	title.pressed.connect(func(): if modulate.a > 0.6: to_title.emit())
 	buttons.add_child(title)
+	if joined:   # say so on the button: main.gd's "Waiting for the host" banner is hidden behind this screen
+		_play.pressed.connect(func():
+			if modulate.a > 0.6:
+				_play.text = "WAITING FOR HOST"
+				_play.disabled = true
+				title.grab_focus())
 	_play.grab_focus.call_deferred()
 
 	# fade and slide in

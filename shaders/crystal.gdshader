@@ -11,7 +11,18 @@ uniform float glow = 1.0;
 
 varying vec3 wp;
 
-float hash31(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+// Whole-number hash: the usual fract(sin(x) * 43758.5) rounds differently from cell to cell on some
+// graphics cards and leaves straight seams in the pattern (same fix as floor.gdshader).
+float hash31(vec3 p) {
+	uvec3 q = uvec3(ivec3(round(p)) + 1000000);
+	q = q * 1664525u + 1013904223u;
+	q.x += q.y * q.z;
+	q.y += q.z * q.x;
+	q.z += q.x * q.y;
+	q ^= q >> 16u;
+	q.x += q.y * q.z;
+	return float(q.x & 0xFFFFFFu) / 16777216.0;
+}
 float noise3(vec3 p) {
 	vec3 i = floor(p);
 	vec3 f = fract(p);

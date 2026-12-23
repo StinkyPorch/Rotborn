@@ -10,6 +10,7 @@ uniform float opacity = 0.0;
 uniform vec2 drift = vec2(0.01, 0.004);
 uniform float seed = 0.0;
 uniform float billboard = 0.0;
+uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 
 void vertex() {
 	if (billboard > 0.5) {
@@ -26,5 +27,9 @@ void fragment() {
 	float r = length(UV - 0.5) * 2.0;
 	float a = smoothstep(1.0, 0.35, r) * smoothstep(0.35, 0.75, n);
 	ALBEDO = tint * (0.8 + 0.4 * n);
+	// soft where the card meets the floor or a wall (it used to end in a hard line), and up close
+	vec4 behind = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, texture(depth_tex, SCREEN_UV).r, 1.0);
+	float gap = -behind.z / behind.w + VERTEX.z;
+	a *= smoothstep(0.0, 2.5, gap) * smoothstep(1.0, 6.0, -VERTEX.z);
 	ALPHA = a * opacity;
 }

@@ -194,7 +194,7 @@ func _physics_process(delta: float) -> void:
 		_enemies = get_tree().get_nodes_in_group("enemies")
 	var here := global_position
 	for e in _enemies:
-		if not is_instance_valid(e) or e.dead:   # killed earlier this frame: it left the group
+		if not is_instance_valid(e) or e.dead or e.burrowed:   # killed earlier this frame, or under the ground: shots pass over
 			continue
 		if here.distance_squared_to(e.global_position + Vector3(0, e.center_y, 0)) < e.hit_r * e.hit_r:
 			var id: int = e.get_instance_id()

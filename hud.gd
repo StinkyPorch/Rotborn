@@ -143,11 +143,6 @@ func build() -> void:
 	prompt_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	prompt_label.position.y += 110
 
-	_build_cards()
-	set_hud_scale(Settings.hud_scale())
-	get_viewport().size_changed.connect(_fit_root)
-	_build_quick()
-	_build_spectate()
 	minimap = MINIMAP.new()
 	root.add_child(minimap)
 	var mw: float = minimap.custom_minimum_size.x
@@ -157,6 +152,12 @@ func build() -> void:
 	minimap.offset_right = -20.0
 	minimap.offset_top = 48.0   # (under the FPS counter)
 	minimap.offset_bottom = 48.0 + mw
+
+	_build_cards()   # (over everything above: the minimap used to shine through the cards)
+	set_hud_scale(Settings.hud_scale())
+	get_viewport().size_changed.connect(_fit_root)
+	_build_quick()
+	_build_spectate()
 
 ## Shows a banner (first line big, the rest small under it) with a quick punch-in, or fades the
 ## current one out when text is "". main.gd decides how long it stays.
@@ -174,10 +175,15 @@ func show_banner(text: String) -> void:
 	var head: String = lines[0]
 	center_label.text = head
 	# short headlines ("Round 4", boss names) get the big type; sentences stay readable
-	center_label.add_theme_font_size_override("font_size", 54 if head.length() <= 30 else 32)
+	var box_w := _banner_box.offset_right - _banner_box.offset_left
+	var font_px := 54 if head.length() <= 30 else 32
+	var head_w := bold.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, font_px).x + 12.0
+	if head_w > box_w:   # a little smaller before it wraps
+		font_px = maxi(24, int(font_px * box_w / head_w))
+	center_label.add_theme_font_size_override("font_size", font_px)
 	_banner_sub.text = lines[1] if lines.size() > 1 else ""
 	_banner_sub.visible = _banner_sub.text != ""
-	_banner_box.pivot_offset = Vector2(560, 60)
+	_banner_box.pivot_offset = Vector2(box_w * 0.5, 60)
 	_banner_box.scale = Vector2(1.18, 1.18)
 	_banner_box.modulate.a = 0.0
 	_banner_tw.set_parallel(true)
@@ -211,6 +217,41 @@ func _fit_root() -> void:
 	root.position = Vector2.ZERO
 	root.scale = Vector2(_hud_scale, _hud_scale)
 	root.size = view / _hud_scale
+	# The banner and the boss bar keep between the minimap and (co-op) the party list. That only
+	# matters when the HUD or the interface is set big: then they get narrower.
+	var room := root.size.x - 2.0 * (264.0 if not _party_rows.is_empty() else 184.0)
+	_center_width(_banner_box, minf(1120.0, room))
+	_center_width(_boss_box, minf(600.0, room))
+	_boss.custom_minimum_size.x = minf(600.0, room)
+	_fit_tracker()
+
+## The strip grows with what it says (weather, an omen): shrink it rather than run off both edges
+func _fit_tracker() -> void:
+	var k := minf(1.0, (root.size.x - 28.0) / maxf(_tracker.size.x, 1.0))
+	_tracker.pivot_offset = Vector2(_tracker.size.x * 0.5, 0)
+	_tracker.scale = Vector2(k, k)
+
+func _center_width(c: Control, w: float) -> void:
+	c.offset_left = -w * 0.5
+	c.offset_right = w * 0.5
+
+## Keeps a full-screen CenterContainer's contents on screen: when they need more room than there
+## is (big interface size, short window) the whole container is laid out bigger and scaled down
+## to fit. At normal sizes nothing changes. (Also used by menus.gd and run_end.gd.)
+static func keep_inside(c: CenterContainer) -> void:
+	var fit := func() -> void:
+		var view := (c.get_parent() as Control).size
+		var need := c.get_combined_minimum_size()
+		if view.x < 10.0 or need.x < 1.0 or need.y < 1.0:
+			return
+		var k := minf(1.0, minf(view.x / need.x, view.y / need.y))
+		c.scale = Vector2(k, k)
+		c.position = Vector2.ZERO
+		c.size = view / k
+	c.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	c.minimum_size_changed.connect(fit)
+	(c.get_parent() as Control).resized.connect(fit)
+	fit.call()
 
 # ---------------- Run tracker strip (HUD G1, 2026-12-20) ----------------
 # One strip across the top middle: the round, how the round stands (enemies left, or the
@@ -219,8 +260,11 @@ func _fit_root() -> void:
 # your coins and kills. It replaces the two top corners.
 var _day: Label
 var _arc: DayArc
+var _tracker: PanelContainer
 func _build_tracker() -> void:
 	var panel := PanelContainer.new()
+	_tracker = panel
+	panel.resized.connect(_fit_tracker)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := _flat(Color(0.03, 0.06, 0.03, 0.78), accent.darkened(0.35), 1)
 	sb.skew = Vector2.ZERO
@@ -339,6 +383,7 @@ func _refresh_party(m: Node) -> void:
 			team.append(p)
 	while _party_rows.size() < team.size():
 		_party_rows.append(_party_row())
+		_fit_root()
 	for i in _party_rows.size():
 		var r: Array = _party_rows[i]
 		var pc: PanelContainer = r[0]
@@ -400,6 +445,9 @@ func _build_hero_plate() -> void:
 	plate.add_child(_level)
 	_hero_name = _label(18, accent.lightened(0.5), 5, true)
 	_hero_name.position = Vector2(84, 8)
+	_hero_name.size = Vector2(226, 26)   # (up to the health number: a long "WATCHING ..." ran under it)
+	_hero_name.clip_text = true
+	_hero_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	plate.add_child(_hero_name)
 	_hp_text = _label(16, Color(1, 0.92, 0.92), 5, true)
 	_hp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -533,7 +581,7 @@ func refresh(m: Node) -> void:
 	_coins.text = str(me.coins)
 	_kills.text = str(me.kills)
 	_level.text = str(p.level)
-	_hero_name.text = ("WATCHING  " + p.display_name().to_upper() + "  (" + p.hero_name.to_upper() + ")") if watching else p.hero_name.to_upper()
+	_hero_name.text = ("WATCHING  " + p.display_name() + ("  (%s)" % p.hero_name if p.display_name() != p.hero_name else "")).to_upper() if watching else p.hero_name.to_upper()
 	_hp.max_value = p.max_hp
 	_hp.value = maxf(0.0, p.hp)
 	_hp_text.text = "%d / %d" % [ceili(maxf(0.0, p.hp)), int(p.max_hp)]
@@ -574,6 +622,7 @@ func refresh(m: Node) -> void:
 	var ab: Dictionary = p.ability_info()
 	_ability.visible = not ab.is_empty()
 	if _ability.visible:
+		_ability.key = "Y" if m.using_pad else "Q"
 		_ability.set_state(ab["name"], ab["ready"], ab["cd_frac"], ab.get("active", false))
 
 func _set_chips(chips: Array) -> void:
@@ -618,7 +667,8 @@ func _build_cards() -> void:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
 	menu.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	keep_inside(center)
+	menu.visibility_changed.connect(func(): _banner_box.visible = not menu.visible)   # (a banner showed through behind the title)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 14)
 	center.add_child(col)
@@ -673,7 +723,9 @@ func show_cards(title: String, sub: String, cards: Array, extras: Array, opts: D
 		var d: Dictionary = cards[i]
 		var card := UpgradeCard.new()
 		card.setup(d, i + 1, bold)
-		card.picked.connect(d["action"])
+		card.picked.connect(func():   # (not while it's still being dealt: a jump press as the cards opened picked the first one)
+			if card.modulate.a > 0.95:
+				d["action"].call())
 		_cards_row.add_child(card)
 		_card_actions.append(d["action"] if not d.get("disabled", false) else Callable())
 		if first == null and not d.get("disabled", false):
@@ -683,6 +735,13 @@ func show_cards(title: String, sub: String, cards: Array, extras: Array, opts: D
 		var tw := card.create_tween()
 		tw.tween_interval(0.06 * i)
 		tw.tween_property(card, "modulate:a", 1.0, 0.18)
+	# left / right step from card to card (by distance alone, the button underneath was "nearer"
+	# than the next ware, so a controller fell onto Leave halfway along the merchant's row)
+	var row := _cards_row.get_children()
+	for i in row.size():
+		row[i].focus_neighbor_left = row[i].get_path_to(row[maxi(i - 1, 0)])
+		row[i].focus_neighbor_right = row[i].get_path_to(row[mini(i + 1, row.size() - 1)])
+		row[i].focus_neighbor_top = NodePath(".")
 	for e in extras:
 		var b := Button.new()
 		b.text = e[0]
@@ -699,9 +758,14 @@ func show_cards(title: String, sub: String, cards: Array, extras: Array, opts: D
 	menu.show()
 	if _cards_cancel.is_valid() and _cards_extra.get_child_count() > 0:
 		first = _cards_extra.get_child(-1)
-	if first != null:
-		var f := first
-		(func(): if is_instance_valid(f) and f.is_inside_tree(): f.grab_focus()).call_deferred()
+	_cards_first = first
+	focus_cards.call_deferred()
+
+## Puts the keys / controller on the cards (when they open, and when the pause menu closes over them)
+var _cards_first: Control
+func focus_cards() -> void:
+	if is_instance_valid(_cards_first) and _cards_first.is_inside_tree():
+		_cards_first.grab_focus()
 
 func _flat(bg: Color, border: Color, bw: int) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -979,6 +1043,7 @@ class HudIcon extends Control:
 ## Bottom-right ability slot: key hint, name, radial cooldown sweep
 class AbilitySlot extends Control:
 	var accent: Color
+	var key := "Q"   # (the controller's button after controller input, like the prompts)
 	var _name := ""
 	var _ready_now := true
 	var _cd := 0.0
@@ -1012,8 +1077,8 @@ class AbilitySlot extends Control:
 		var pulse := 0.5 + 0.5 * sin(_t * 4.0) if _ready_now else 0.0
 		draw_arc(c, r - 1.5, 0, TAU, 40, Color(col, 0.7 + 0.3 * pulse), 3.0, true)
 		var font := ThemeDB.fallback_font
-		draw_string_outline(font, Vector2(0, c.y + 9), "Q", HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, 6, Color(0, 0, 0, 0.9))
-		draw_string(font, Vector2(0, c.y + 9), "Q", HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, col.lightened(0.3))
+		draw_string_outline(font, Vector2(0, c.y + 9), key, HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, 6, Color(0, 0, 0, 0.9))
+		draw_string(font, Vector2(0, c.y + 9), key, HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, col.lightened(0.3))
 		draw_string_outline(font, Vector2(-60, size.y + 18), _name.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, size.x + 120, 13, 4, Color(0, 0, 0, 0.9))
 		draw_string(font, Vector2(-60, size.y + 18), _name.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, size.x + 120, 13, Color(0.9, 0.94, 0.84))
 

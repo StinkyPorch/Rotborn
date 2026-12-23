@@ -625,7 +625,11 @@ func _build_mine_cart(body: StaticBody3D) -> void:
 			w.rotation.z = PI * 0.5
 			cart.add_child(w)
 	CavernFlora.crystal_cluster(cart, Vector3(0, 0.5, 0), _col(), 5, 0.7, 0.35)
-	_solid(body, cart.position + Vector3(0, 0.5, 0), Vector3(1.2, 1.0, 1.6) if absf(ax.z) > 0.5 else Vector3(1.6, 1.0, 1.2))
+	var only_heroes := StaticBody3D.new()   # (bloaters, elites and bosses didn't fit past it and got stuck: they walk through)
+	only_heroes.collision_layer = Ledge.RIM_LAYER
+	only_heroes.collision_mask = 0
+	body.add_child(only_heroes)
+	_solid(only_heroes, cart.position + Vector3(0, 0.5, 0), Vector3(1.2, 1.0, 1.6) if absf(ax.z) > 0.5 else Vector3(1.6, 1.0, 1.2))
 
 func _solid(body: StaticBody3D, pos: Vector3, size: Vector3) -> void:
 	var cs := CollisionShape3D.new()

@@ -458,18 +458,22 @@ func _unseal() -> void:
 	tw.tween_callback(seal.hide)
 	create_tween().tween_property(inner_light, "light_energy", 2.5, 1.2)
 
+var _gate_tw: Tween
 func _set_gate(down: bool) -> void:
+	if _gate_tw != null:   # (raised and dropped again quickly: the old move hid the gate that had just come down)
+		_gate_tw.kill()
 	gate_down = down
 	gate_shape.set_deferred("disabled", not down)
 	Sfx.play("slide", 0.0, 0.6)
 	if down:
 		gate.visible = true
 		gate.position.y = WALL_H
-		create_tween().tween_property(gate, "position:y", 0.0, 0.25).set_trans(Tween.TRANS_QUAD)
+		_gate_tw = create_tween()
+		_gate_tw.tween_property(gate, "position:y", 0.0, 0.25).set_trans(Tween.TRANS_QUAD)
 	else:
-		var tw := create_tween()
-		tw.tween_property(gate, "position:y", WALL_H, 0.3)
-		tw.tween_callback(gate.hide)
+		_gate_tw = create_tween()
+		_gate_tw.tween_property(gate, "position:y", WALL_H, 0.3)
+		_gate_tw.tween_callback(gate.hide)
 
 func _process(delta: float) -> void:
 	var inside := player_inside()

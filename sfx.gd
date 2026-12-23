@@ -19,6 +19,11 @@ var fx_db: float = 0.0        # set from Settings (sound effects volume)
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS   # keep working while the game is paused
+	# every sound file peaks at full scale, so a busy fight (16 at once plus music) ran up to 4 dB
+	# over and crackled: the limiter catches just those peaks
+	var lim := AudioEffectHardLimiter.new()
+	lim.ceiling_db = -0.3
+	AudioServer.add_bus_effect(0, lim)
 	for i in POOL_SIZE:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -80,6 +85,7 @@ const FADE := 1.5
 var mood := "run"
 var _music_b: AudioStreamPlayer   # second player for crossfades
 var _run_i := -1
+var _fade: Tween
 
 func start_music() -> void:
 	set_mood(mood, true)
@@ -107,7 +113,12 @@ func set_mood(m: String, force: bool = false) -> void:
 	music.stream = stream
 	music.volume_db = -40.0
 	music.play()
-	var tw := create_tween().set_parallel(true)
+	# (a fade still running would go on to stop the player we just started: pressing Play within
+	# 1.5 s of the title music starting left the whole run without music)
+	if _fade != null:
+		_fade.kill()
+	_fade = create_tween().set_parallel(true)
+	var tw := _fade
 	tw.tween_property(music, "volume_db", music_db, FADE)
 	if _music_b.playing:
 		tw.tween_property(_music_b, "volume_db", -40.0, FADE)
@@ -143,6 +154,9 @@ func apply_settings(on: bool, music_vol: float, fx_vol: float) -> void:
 	var base := MUSIC_BASE_DB if ResourceLoader.exists(MUSIC["run"][0]) else -14.0
 	music_db = base + linear_to_db(maxf(music_vol, 0.001))
 	fx_db = linear_to_db(maxf(fx_vol, 0.001))
+	if _fade != null and _fade.is_running():   # (it would carry on to the old volume)
+		_fade.kill()
+		_music_b.stop()
 	music.volume_db = music_db
 	music_on = on and music_vol > 0.001
 	if music_on:
