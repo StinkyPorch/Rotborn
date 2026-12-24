@@ -349,10 +349,10 @@ func _make_foe() -> void:
 			we.environment.glow_enabled = false
 	_view.show_node(_dressed, F["tall"])
 	_view.visible = false
-	var rig = _body.get_meta("hero", null)
+	var rig = (_body.get_meta("hero") if _body.has_meta("hero") else null)
 	if rig != null:
 		rig.set_state("idle")
-	var ap = _body.get_meta("anim", null)
+	var ap = (_body.get_meta("anim") if _body.has_meta("anim") else null)
 	if ap != null and str(_body.get_meta("idle", "")) != "":
 		ap.play(_body.get_meta("idle"))
 
@@ -371,7 +371,7 @@ func _live(_delta: float) -> void:
 			v.rotation.z = sin(t * 1.8) * 0.07
 	if t > 1.8 and not _roared:
 		_roared = true
-		var rig = _body.get_meta("hero", null)
+		var rig = (_body.get_meta("hero") if _body.has_meta("hero") else null)
 		if rig != null and rig.has_method("attack"):
 			rig.attack(1.1)
 

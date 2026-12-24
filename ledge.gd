@@ -5,10 +5,10 @@ extends Node3D
 ## 13 m up, over one of the map's four areas, each with a job and a reward (ledge_jobs.gd). Ways up:
 ##   corners   steps of mushroom caps up to a big cap, and from it cap by cap to that side's ledge
 ##   springs   one under each ledge: throws you straight up onto it
-##   vines     from each ledge down to the middle of the map
+##   flowers   one on each ledge fires you down to the middle of the map (playthings.gd)
 ## Enemies climb after you by themselves (climb.gd). The high places are dry when the rot rises
 ## (round_events.gd). What it all looks like is in ring_looks.gd; the rules on the ground in area_rules.gd.
-## Built with the map's dice, so every screen of a co-op game gets the same one. Springs and vines move a
+## Built with the map's dice, so every screen of a co-op game gets the same one. Springs move a
 ## hero on the screen that moves it.
 ##
 ## Sides: 0 north (-Z), 1 east (+X), 2 south (+Z), 3 west (-X). Positions on a side use
@@ -26,7 +26,6 @@ const CORNER_TOP := 7.2
 const CHAIN := [[37.0, 8.4, 2.9, -5.5], [30.0, 9.8, 2.8, -5.5], [23.2, 11.1, 2.8, -5.5], [16.8, 12.3, 2.5, -3.6]]   # corner to ledge: along, top, radius, depth
 const SPRING_R := 1.5
 const SPRING_RISE := H + 3.2
-const VINE_SPEED := 19.0
 
 static var current: Ledge
 
@@ -35,15 +34,14 @@ var sc: Node3D                # scenery.gd
 var fixed := Node3D.new()     # still shapes: textured with the map, then merged (finish)
 var body := StaticBody3D.new()
 var springs: Array = []       # [pos, speed up]
-var vines: Array = []         # [from, to]
+var launches: Array = []      # [from, to]: the cannon flowers up here
 var ways: Array = []          # [foot, top]: how a bot gets up
 var stairs: Array = []        # the first step of each corner's stairs, on the floor beside it
 var safe_spots: Array = []    # dry places to stand, well above the rot
 var jobs: Node3D              # ledge_jobs.gd
 var areas: Node3D             # area_rules.gd
 var _top_mat: Material
-var _riding := {}             # hero -> [vine, metres along]
-var _rest := {}               # hero -> seconds until the next spring or vine
+var _rest := {}               # hero -> seconds until the next spring
 
 func _enter_tree() -> void:
 	current = self
@@ -124,7 +122,7 @@ func _shape(at: Vector3, s: Shape3D) -> void:
 	cs.position = at
 	body.add_child(cs)
 
-# ---------------- Caps, springs, vines ----------------
+# ---------------- Caps and springs ----------------
 static func corner_at(i: int) -> Vector3:   # between side i and the next
 	return (normal(i) + tangent(i)) * CORNER + Vector3(0, CORNER_TOP, 0)
 
@@ -171,13 +169,9 @@ func _build_ways(i: int) -> void:
 	springs.append([at, sqrt(2.0 * 24.0 * SPRING_RISE)])
 	sc._reserve(at, SPRING_R + 1.2, true)
 	ways.append([at, side_point(i, -9.0, 2.0, H)])
-	var a := side_point(i, 8.5, 2.2, H)   # and a vine from it to the middle
-	var b := normal(i) * 13.0 + tangent(i) * 10.0
-	Looks.vine(self, a, b)
-	vines.append([a, b])
-	for k in 14:   # nothing tall under it
-		var z := a.lerp(b, k / 13.0)
-		sc._reserve(Vector3(z.x, 0, z.z), 1.4, k > 11)
+	var b := normal(i) * 13.0 + tangent(i) * 10.0   # and a cannon flower from it to the middle
+	launches.append([side_point(i, 8.5, 2.2, H), b])
+	sc._reserve(b, 1.8, true)
 
 ## Throw a hero up. Runs on the screen that moves it: a joined player's own is told by the host.
 static func throw(p, up: float) -> void:
@@ -204,10 +198,6 @@ func _physics_process(delta: float) -> void:
 		var id: int = p.get_instance_id()
 		_rest[id] = float(_rest.get(id, 0.0)) - delta
 		if p.is_dead:
-			_riding.erase(id)
-			continue
-		if _riding.has(id):
-			_ride(p, id, delta)
 			continue
 		if _rest[id] > 0.0:
 			continue
@@ -221,15 +211,7 @@ func _physics_process(delta: float) -> void:
 					Fx.burst(sc.get_parent(), at + Vector3(0, 0.4, 0), Color(1.0, 0.6, 0.85), 14, 6.0, 0.1)
 					p._sfx("jump", 0.0, 0.7)
 					break
-			continue
-		if rot > -1.0:   # (the vines end in the rot)
-			continue
-		for z in vines:
-			var d: Vector3 = at - z[0]
-			if absf(d.y) < 1.5 and Vector2(d.x, d.z).length() < 1.4 and p.is_on_floor():
-				_riding[id] = [z, 0.0]
-				p._sfx("slide", -2.0, 1.4)
-				break
+
 
 ## On a spring, or on the rot right over one: they still throw through it
 func over_spring(at: Vector3, rot: float) -> bool:
@@ -238,25 +220,6 @@ func over_spring(at: Vector3, rot: float) -> bool:
 		if d.y > -0.4 and d.y < maxf(0.9, rot - s[0].y + 0.6) and Vector2(d.x, d.z).length() < SPRING_R:
 			return true
 	return false
-
-func _ride(p, id: int, delta: float) -> void:
-	var z: Array = _riding[id][0]
-	var a: Vector3 = z[0]
-	var b: Vector3 = z[1]
-	var long := a.distance_to(b)
-	_riding[id][1] += VINE_SPEED * delta
-	var f: float = _riding[id][1] / long
-	var dir := (b - a) / long
-	if f >= 1.0 or (p.is_local and Input.is_action_just_pressed("jump") and _riding[id][1] > 2.0):
-		_riding.erase(id)
-		_rest[id] = 1.2
-		p.velocity = Vector3(dir.x, 0, dir.z) * 9.0
-		p._fall_top = p.global_position.y
-		return
-	p.moves.stop()
-	p.global_position = a.lerp(b, f) + Vector3(0, 0.3 - sin(f * PI) * long * 0.03, 0)
-	p.velocity = Vector3(dir.x, 0, dir.z) * 2.0
-	p._fall_top = p.global_position.y
 
 # ---------------- Getting up there (test bots; enemies climb) ----------------
 ## The next place to walk (or jump) to from `from` on the way up to `goal`

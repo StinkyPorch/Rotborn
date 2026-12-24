@@ -78,28 +78,6 @@ static func spring(into: Node, at: Vector3, col: Color) -> bool:
 	_put(s, "Bounce", CavernKit.fungus(col, true), Vector3.ZERO)
 	return true
 
-static func vine(into: Node, a: Vector3, b: Vector3, col: Color) -> bool:
-	if not ok():
-		return false
-	var up := Vector3(0, 2.3, 0)
-	var n := 28
-	var prev := a + up
-	var mat := CavernKit.fungus(col)
-	for k in range(1, n + 1):
-		var f := float(k) / n
-		var p := (a + up).lerp(b + up, f) - Vector3(0, sin(f * PI) * a.distance_to(b) * 0.03, 0)
-		var y := (p - prev).normalized()
-		var x := y.cross(Vector3.UP).normalized()
-		var seg := _put(into, "VineRope", mat, prev)
-		seg.basis = Basis(x * 0.1, y * prev.distance_to(p), x.cross(y) * 0.1)
-		if k % 2 == 0 and k < n:
-			_put(into, "VineTuft", mat, p, Vector3.ONE * 1.15, _spin(p))
-		prev = p
-	var go := atan2(b.x - a.x, b.z - a.z)
-	_put(into, "VinePost", mat, a, Vector3.ONE, go)
-	_put(into, "VinePost", mat, b, Vector3.ONE, go + PI)
-	return true
-
 static func puff(into: Node3D) -> bool:
 	var m := _put(into, "PuffCap", CavernKit.fungus(), Vector3.ZERO)
 	if m == null:

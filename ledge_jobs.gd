@@ -37,7 +37,7 @@ func build(l: Ledge) -> void:
 	kinds.shuffle()
 	for i in 4:
 		var at := Ledge.side_point(i, 0.0, 6.0, Ledge.H + 0.05)
-		var path: Array = [at, Ledge.side_point(i, 10.5, 5.5, Ledge.H), Ledge.side_point(i, 12.3, 1.0, Ledge.H)]   # (clear of the vine)
+		var path: Array = [at, Ledge.side_point(i, 10.5, 5.5, Ledge.H), Ledge.side_point(i, 12.3, 1.0, Ledge.H)]   # (clear of the cannon flower)
 		for k in range(Ledge.CHAIN.size() - 1, -1, -1):
 			var q: Array = Ledge.CHAIN[k]
 			path.append(Ledge.side_point(i, q[0], q[3], q[1]))

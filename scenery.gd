@@ -25,9 +25,10 @@ var keepout: Array = []    # Vector3(x, z, radius): pillars and props never over
 var env: Environment
 var fx_on: bool = FANCY_FX
 var T: Dictionary
-var ledge: Ledge       # what's above the floor: ledges, caps, springs, vines (ledge.gd)
+var ledge: Ledge       # what's above the floor: ledges, caps, springs (ledge.gd)
 var healing: Node3D    # the healing pool (healing_pool.gd)
 var finds: Node3D      # puff caps, ore and blooms (map_finds.gd)
+var toys: Node3D       # bounce caps, cannon flowers, boom shrooms... (playthings.gd)
 var weather: Weather   # clouds, aurora, rain, mist and spores (weather.gd)
 const CavernKit := preload("res://cavern_kit.gd")   # Blender-made models for the caverns (2026-12-22)
 const Regions := preload("res://cavern_regions.gd")   # four areas with their own colours (2026-12-22)
@@ -68,15 +69,18 @@ func build() -> void:
 	finds = load("res://map_finds.gd").new()
 	add_child(finds)
 	finds.build(self)
+	toys = load("res://playthings.gd").new()
+	add_child(toys)
+	toys.build(self)
 	var under := _build_undergrowth()
 	_build_grass_moss()
 	var skin := _skin()
 	_texture_rock(self)
-	Regions.paint(self, T.get("palette", []), [ground_body, ledge, weather, tunnels, healing, finds])
+	Regions.paint(self, T.get("palette", []), [ground_body, ledge, weather, tunnels, healing, finds, toys])
 	weather.build_vents(_spore_spots())   # (before the merge below: it looks for the mushrooms)
 	# ~600-900 separate static parts -> a few merged meshes per 50 m square of the map
 	# (one per material; plain colors share one vertex-color material, see Gfx.bake).
-	var keep: Array = [ground_body, ledge, weather, under, healing, finds]
+	var keep: Array = [ground_body, ledge, weather, under, healing, finds, toys]
 	ledge.finish()
 	if tunnels != null and not tunnels.ramps.is_empty():
 		add_to_group("has_tunnels")   # (Gfx.bake keeps what's below ground apart)
@@ -2140,6 +2144,7 @@ func _build_undergrowth() -> Node3D:
 # None of it blocks movement. It all merges into the map chunks (Gfx.bake) except the halos.
 const GLOW_SPOTS := 88
 const GLOW_LIGHTS := 18
+var glow_at: Array = []   # where it grows (playthings.gd keeps clear of it)
 func _build_glow_floor() -> void:
 	var pal: Array = T.get("palette", [T["light"]])
 	var lights := 0
@@ -2152,6 +2157,7 @@ func _build_glow_floor() -> void:
 			continue
 		pos.y = ground_y(pos.x, pos.z)
 		placed += 1
+		glow_at.append(pos)
 		var col: Color = pal[randi() % pal.size()]
 		var kind := randi() % 4
 		match kind:

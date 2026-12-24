@@ -80,6 +80,7 @@ func _catch_up(id: int) -> void:
 	main.round_ev.catch_up(id)
 	main.scenery.ledge.jobs.catch_up(id)
 	main.scenery.finds.catch_up(id)
+	main.scenery.toys.catch_up(id)
 	if main.merchant != null and is_instance_valid(main.merchant):
 		Net.event_to(id, "merchant", [main.merchant.global_position, main.wares.stock])
 	if main.game_over:
@@ -627,6 +628,8 @@ func on_event(kind: String, a: Array) -> void:
 			m.scenery.ledge.jobs.on_net(a[0], a[1])
 		"finds":   # ore and blooms (map_finds.gd)
 			m.scenery.finds.on_net(a[0])
+		"toy":   # playthings.gd
+			m.scenery.toys.on_net(a)
 		"over":
 			if not m.game_over:
 				m._on_died()

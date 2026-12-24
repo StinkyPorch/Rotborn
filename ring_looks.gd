@@ -110,26 +110,6 @@ static func spring(into: Ledge, at: Vector3, _area: int) -> void:
 	into.add_child(ring)
 	_lamp(into, at + Vector3(0, 1.2, 0), col, 1.0, 6.0)
 
-## The rope from a (up on the ledge) to b. You hang 2.3 under it, and it sags 3% of its length.
-static func vine(into: Ledge, a: Vector3, b: Vector3) -> void:
-	var col := Color(0.55, 1.0, 0.4)
-	if not Models.vine(into.fixed, a, b, col):
-		var up := Vector3(0, 2.3, 0)
-		var n := 12
-		var prev := a + up
-		for k in range(1, n + 1):
-			var f := float(k) / n
-			var p := (a + up).lerp(b + up, f) - Vector3(0, sin(f * PI) * a.distance_to(b) * 0.03, 0)
-			var seg := Gfx.part(Gfx.cyl(0.07, prev.distance_to(p) + 0.05), col.darkened(0.35), (prev + p) * 0.5, k % 3 == 0)
-			seg.basis = Basis(Quaternion(Vector3.UP, (p - prev).normalized()))
-			into.fixed.add_child(seg)
-			prev = p
-		for e: Vector3 in [a, b]:
-			into.fixed.add_child(Gfx.part(Gfx.cyl(0.14, 2.5), Color(0.34, 0.24, 0.16), e + Vector3(0.0, 1.2, 0.0)))
-	var ring := ItemKit.zone(1.6, col, true)
-	ring.position = a + Vector3(0, 0.1, 0)
-	into.add_child(ring)
-
 static func vent(into: Ledge, at: Vector3) -> void:
 	if Models.vent(into.fixed, at):
 		return

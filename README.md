@@ -38,7 +38,8 @@ Files:
 - enemy.gd          grunt, hound and boss behavior, drops and models per look
 - projectile.gd     player shots and boss shots
 - pickup.gd         xp, coins, potion, rush vial, treasure chest, relic
-- ledge.gd          ledges, mushroom caps, springs and vines (see "High and low" at the end)
+- ledge.gd          ledges, mushroom caps and springs (see "High and low" at the end)
+- playthings.gd     bounce caps, cannon flowers, boom shrooms, snapjaws, shroomlings, shy shrooms (models: `tools/blender/cavern_toys.py` makes `toys.glb`)
 - scenery.gd        the map: lighting, fog, floor, walls, centerpiece, pillars, cover
 - fx.gd             particle bursts, damage numbers, hit-stop
 - shaders/          floor.gdshader (procedural floor for each look), vignette.gdshader
@@ -313,7 +314,7 @@ Update 2026-12-20 (later):
 - Four areas (cavern_regions.gd and cavern_regions.gdshaderinc, keep both alike): Old Ruins, Ember Grove, Crystal Garden,
   Glow Marsh, each with its colours and a landmark high on its wall. Looks only.
 - Tinted fungi and crystals share one material once merged (Gfx.pack_info: the tint sits in UV2).
-- Ledges, caps, springs, vines, puff caps, job marks, ore, vents and the healing pool: `tools/blender/cavern_ring.py` makes `ring.glb`, `ring_models.gd` puts them in (called from `ring_looks.gd`). The caps' tops lie on their collision.
+- Ledges, caps, springs, puff caps, job marks, ore, vents and the healing pool: `tools/blender/cavern_ring.py` makes `ring.glb`, `ring_models.gd` puts them in (called from `ring_looks.gd`). The caps' tops lie on their collision.
 - `rock_skin.gd` draws one soft face over all the cliff pieces round the map; their collision is unchanged.
 - Missing files fall back to the old shapes.
 
@@ -325,6 +326,6 @@ Drops, shots, orbiting blades and orbs, the Rot Heart, the cursed shrine, the ra
 Damage and attack speed upgrades add up instead of multiplying (`player.gd` `add_damage`, `add_rate`), with limits on attack speed, crit, damage reduction, speed and healing from fighting (`RATE_MAX`, `CRIT_MAX`, `TAKEN_MIN`, `SPEED_MAX`, `LEECH_RATE`). Enemy numbers for 1 to 4 heroes are the `TEAM_*`, `BOSS_TEAM_HP` and `MINI_TEAM_HP` tables in `main.gd`; difficulty is one smooth climb per round (`_difficulty`). Loot and experience are paid per round and hero, not per enemy (`_set_loot`). Numbers pass of 2026-12-23: bosses and enemies hit softer, bosses take about 1 to 1.5 minutes, every hero gets 20% health back when a round is cleared (`REST_HEAL`), and Shift and Ctrl also come back slowly under Hollow lungs. The test harness is in `tools/balance`: `many.sh` plays whole runs with bots, `upg.sh` measures every upgrade; both take the project folder as their first argument. Set GODOT and ROTBORN_TMP first. GOON=1 goes on after a wipe (to see late rounds), CURSE=0.5 takes half the cursed shrines, HURT=1 with godot -d lists what hurt the heroes, and a file `balance/stop` in ROTBORN_TMP ends all runs.
 
 ## High and low (2026-12-23)
-- `ledge.gd`: one ledge a side, 13 m up. Ways up: mushroom steps in each corner, a spring under each ledge; a vine leads back down. `ledge_jobs.gd`: a job with a reward on each. `area_rules.gd`: what the ground does in each of the four areas. `map_finds.gd`: puff caps, ore, blooms. Looks: `ring_looks.gd`.
+- `ledge.gd`: one ledge a side, 13 m up. Ways up: mushroom steps in each corner, a spring under each ledge; a cannon flower (`playthings.gd`) fires you back down. `ledge_jobs.gd`: a job with a reward on each. `area_rules.gd`: what the ground does in each of the four areas. `map_finds.gd`: puff caps, ore, blooms. Looks: `ring_looks.gd`.
 - `round_events.gd`: rising rot (go up) and rockfall (go down), in turn: round 7, then the next ordinary round five or more later. Warning on the shared card (14 s and 17 s). F7 in a testing build starts one. `--seed=N` gives the same map every time.
 - `healing_pool.gd`: in the Glow Marsh, 3 health a second for everyone in it, from a store of 50 + 3 a round for each hero that refills every round. It replaced the sealed room and its ward.
