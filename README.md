@@ -119,6 +119,7 @@ Universal Base Characters, Modular Character Outfits, Universal Animation Librar
 Ultimate Monsters, Animated Animals and Stylized Nature MegaKit. License notes are in each models/ folder.
 
 - Fungal miner and fungal giant models made with Meshy (meshy.ai), CC BY 4.0. See models/meshy/LICENSE.txt.
+- Round intro lettering: Titan One by Rodrigo Fuenzalida, SIL Open Font License 1.1. See fonts/TitanOne-OFL.txt.
 
 ## Polish pass (2026-12-16)
 - Visibility: enemies get an orange outline (bosses red), the hero a cyan one (shaders/outline.gdshader, used as material_overlay). Toggle in Settings ("Outlines on enemies and hero"). Headlamp is twice as bright and wider, plus a soft light around the hero.

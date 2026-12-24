@@ -706,18 +706,13 @@ func _start_round() -> void:
 	_merchant_leave()
 	round_num += 1
 	warn.round_starts()
-	if round_num % BOSS_EVERY == 0:
-		round_kind = "boss"
-	elif round_num % HOUND_EVERY == 0:
-		round_kind = "hounds"
-	elif round_num % SWARM_EVERY == 0 and round_num > 0:
-		round_kind = "swarm"
-	else:
-		round_kind = "normal"
+	round_kind = _kind_of(round_num)
 	var forced := dev_force_kind   # testing panel (dev_tools.gd)
 	dev_force_kind = ""
 	if forced != "":
 		round_kind = "boss" if forced == "boss2" else forced
+	if not Net.is_client() and (plan.get("round") != round_num or plan.get("kind") != round_kind):   # (round 1, or changed by hand)
+		plan = _plan_round(round_num, round_kind)
 	to_spawn = _round_count()
 	_set_loot()
 	_round_team = _team(TEAM_COUNT)
@@ -725,9 +720,11 @@ func _start_round() -> void:
 	round_active = true
 	_mini_pending = round_num % MINI_EVERY == 0
 	_mini_due = 0
+	if round_kind != "boss":
+		warn.begins(round_num)
 	match round_kind:
 		"hounds":
-			warn.coming("hounds", {"name": DungeonTheme.s("hounds"), "line": "Fast but fragile. Clear them for a chest"})
+			warn.coming("hounds", {"name": DungeonTheme.s("hounds"), "line": "Fast but weak. Clear them for a chest"})
 			spawn_cd = warn.SECS
 			if _mini_pending:   # (it comes with them)
 				_mini_due = _mini_count()
@@ -746,7 +743,6 @@ func _start_round() -> void:
 			spawn_cd = warn.SECS
 		_:
 			Sfx.play("round_start")
-			_banner("Round %d" % round_num, 2.5)
 	if not round_ev.special():   # (one of those is enough: no new omen on top)
 		_roll_omens()
 	announce_omens()
@@ -811,29 +807,66 @@ func has_rule(rule: String, waiting := false) -> bool:   # waiting: also those t
 			return true
 	return false
 
+## The new omens planned for this round (_plan_round) join the ones still running
 func _roll_omens() -> void:
-	if Net.is_client() or round_num < OMEN_FROM or (round_kind == "boss" and round_num < OMEN_BOSS_FROM):
+	if Net.is_client():
 		return
-	var fresh: Array = []
+	var fresh := false
+	for n in plan.get("omens", {}):
+		if not omens.has(n) and players.size() >= int(OMENS[n].get("team", 1)):   # (a teammate may have left meanwhile)
+			omens[n] = plan["omens"][n]
+			fresh = true
+	if fresh:
+		set_omens(omens)
+
+## New omens for round n: name -> rounds they last
+func _pick_omens(n: int, kind: String) -> Dictionary:
+	var got := {}
+	if n < OMEN_FROM or (kind == "boss" and n < OMEN_BOSS_FROM):
+		return got
 	for k in STACK_FROM.size():
-		if omens.size() > k:   # (one still running counts)
+		if omens.size() + got.size() > k:   # (one still running counts)
 			continue
-		var chance: float = minf(OMEN_CHANCE + OMEN_PER_ROUND * (round_num - OMEN_FROM), OMEN_CHANCE_MAX) if k == 0 else STACK_CHANCE[k]
-		if round_num < STACK_FROM[k] or randf() > chance:
+		var chance: float = minf(OMEN_CHANCE + OMEN_PER_ROUND * (n - OMEN_FROM), OMEN_CHANCE_MAX) if k == 0 else STACK_CHANCE[k]
+		if n < STACK_FROM[k] or randf() > chance:
 			break
 		var good := randf() < GOOD_SHARE
-		var pool := OMENS.keys().filter(func(n):
-			var o: Dictionary = OMENS[n]
-			return not omens.has(n) and not o.has("curse") and o.get("bad", false) != good and round_num >= int(o.get("from", 0)) \
-				and players.size() >= int(o.get("team", 1)) and (round_kind != "boss" or o.get("boss", false)))
+		var pool := OMENS.keys().filter(func(m):
+			var o: Dictionary = OMENS[m]
+			return not omens.has(m) and not got.has(m) and not o.has("curse") and o.get("bad", false) != good and n >= int(o.get("from", 0)) \
+				and players.size() >= int(o.get("team", 1)) and (kind != "boss" or o.get("boss", false)))
 		if pool.is_empty():
 			break
-		var pick: String = pool.pick_random()
-		omens[pick] = randi_range(1, 2)
-		fresh.append(pick)
-	if fresh.is_empty():
-		return
-	set_omens(omens)
+		got[pool.pick_random()] = randi_range(1, 2)
+	return got
+
+# ---- What the next round brings ----
+# Decided by the host the moment a round is cleared, so the break can show it (round_intro.gd):
+# {round, kind, omens (new ones: name -> rounds), roam (a stray mini boss), foe ({id, count}: who is shown)}
+var plan := {}
+
+func _kind_of(n: int) -> String:
+	if n % BOSS_EVERY == 0:
+		return "boss"
+	if n % HOUND_EVERY == 0:
+		return "hounds"
+	return "swarm" if n % SWARM_EVERY == 0 else "normal"
+
+func _plan_round(n: int, kind: String) -> Dictionary:
+	var quiet: bool = kind == "normal" and round_ev.event_of(n) != ""   # (rising rot or rockfall: that's enough)
+	var fresh := {} if quiet else _pick_omens(n, kind)
+	var twins: bool = (omens.keys() + fresh.keys()).any(func(o): return "minis" in str(OMENS[o].get("run", "")).split(" "))
+	var roam: bool = kind == "normal" and not quiet and not twins and n >= MINI_ROAM_FROM and randf() < MINI_ROAM
+	var foe := {}
+	if kind == "boss":
+		foe = {"id": "boss2" if n % BOSS2_EVERY == 0 else "boss", "count": 1}
+	else:
+		var count := _mini_count(n, kind) if roam or n % MINI_EVERY == 0 else 0
+		if twins:
+			count = maxi(2, count)
+		if count > 0:
+			foe = {"id": _peek_mini(n), "count": count}
+	return {"round": n, "kind": kind, "omens": fresh, "roam": roam, "foe": foe}
 
 ## Every omen of this round goes on the card; each begins when its countdown ends
 func announce_omens() -> void:
@@ -874,20 +907,16 @@ func set_omens(list: Dictionary) -> void:
 	if Net.is_host():
 		Net.event_all("omens", [omens, omens_wait])
 
-## A round was cleared: every omen has one round less to go. Returns a line for the round's
-## banner when some end (their own banner was replaced by that one before anyone could see it).
-func _omen_round_done() -> String:
+## A round was cleared: every omen has one round less to go
+func _omen_round_done() -> void:
 	if omens.is_empty() or Net.is_client():
-		return ""
-	var gone: Array = []
+		return
 	for n in omens.keys():
 		omens[n] -= 1
 		if omens[n] <= 0:
-			gone.append(str(n).to_lower())
 			omens.erase(n)
 	omens_wait = omens.keys()   # (the rest rest during the break, and are announced again)
 	set_omens(omens)
-	return "" if gone.is_empty() else "\nPassed: %s." % ", ".join(gone)
 
 ## Safety net: one enemy caught somewhere (a crack in the cliffs, a hole) must never keep a round
 ## from ending. If it hasn't got 2 m from the same spot in 12 s with every hero far off, or at the
@@ -957,19 +986,24 @@ var _round_team := 1.0   # TEAM_COUNT when this round's count was set
 
 var _mini_due := 0       # mini bosses still to come this round (off boss and hound rounds)
 var _mini_bag: Array = []
-func _next_mini() -> String:
-	if round_num <= MINI_EVERY and _mini_bag.is_empty():
-		return MINI_FIRST
+func _peek_mini(n: int) -> String:   # who comes next
 	if _mini_bag.is_empty():
+		if n <= MINI_EVERY:
+			return MINI_FIRST
 		_mini_bag = Enemy.Moves.MINIS.keys()
 		_mini_bag.shuffle()
-	return _mini_bag.pop_back()
+	return _mini_bag.back()
+
+func _next_mini() -> String:
+	var id := _peek_mini(round_num)
+	_mini_bag.pop_back()   # (nothing to take on round 5)
+	return id
 
 ## How many mini bosses come together now
-func _mini_count() -> int:
-	var n: int = _team(MINI_TOGETHER) if round_kind != "boss" else 1   # (its boss is trouble enough)
+func _mini_count(num := round_num, kind := round_kind) -> int:
+	var n: int = _team(MINI_TOGETHER) if kind != "boss" else 1   # (its boss is trouble enough)
 	for r in MINI_MORE_AT:
-		if round_num >= r:
+		if num >= r:
 			n += 1
 	return mini(n, MINI_MAX)
 
@@ -1072,7 +1106,9 @@ func _round_clear() -> void:
 	if _merchant_due() and not Net.is_client():
 		_spawn_merchant(3.0)
 	Sfx.play("round_clear")
-	var omen_line := _omen_round_done()
+	_omen_round_done()
+	if not Net.is_client():
+		plan = _plan_round(round_num + 1, _kind_of(round_num + 1))
 	warn.round_over()
 	round_ev.news()
 	for p in get_tree().get_nodes_in_group("pickups"):
@@ -1087,13 +1123,13 @@ func _round_clear() -> void:
 	if round_kind == "boss":
 		for e in get_tree().get_nodes_in_group("enemies"):
 			e.vanish()   # leftover grunts vanish with their boss
-		_banner("%s defeated!" % boss_title + omen_line, 3.0)
+		warn.cleared("%s DEFEATED" % boss_title.to_upper())
 	elif round_kind == "hounds":
 		var lead := _lead_hero()
 		_spawn_pickup("chest", lead.global_position + Basis(Vector3.UP, lead.yaw) * Vector3(0, 1.2, -3.0))
-		_banner("Hound round cleared! Grab the treasure chest." + omen_line, 3.0)
+		warn.cleared("GRAB THE CHEST")
 	else:
-		_banner("Round %d cleared" % round_num + omen_line, 2.0 if omen_line == "" else 4.0)
+		warn.cleared("CLEARED")
 
 func _spawn_pickup(kind: String, pos: Vector3) -> void:
 	var p := Pickup.new()

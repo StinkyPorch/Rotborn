@@ -228,10 +228,10 @@ func _round_started() -> void:
 		main._mini_due = maxi(main._mini_due, 2 if big or main.round_num >= CURSE_MINIS_FROM else 1)
 		if not main.has_rule("minis", true):
 			main.rounds.warn_mini()
-		main.warn.coming("cursed", {"name": "Cursed round", "line": "More of them, and worse. Survive it for a relic", "col": main.warn.CURSE})
+		main.warn.coming("cursed", {"name": "Cursed round", "line": "Survive it for a relic", "col": main.warn.CURSE})
 	if on("heart") and main.round_kind in ["normal", "swarm"] and not main.round_ev.special() and main.round_num >= HEART_FROM and main.round_num % 2 == 0:
 		_heart_in = main.warn.SECS
-		main.warn.coming("heart", {"name": "Rot Heart", "line": "Hold its circle, or they get faster"})
+		main.warn.coming("heart", {"name": "Rot Heart", "line": "Hold its circle or they speed up"})
 
 func _round_cleared() -> void:
 	_heart_in = 0.0
@@ -595,7 +595,7 @@ func _tick_shrine(delta: float) -> void:
 	_show_shrine()
 	if _shrine_t >= SHRINE_SECS:
 		_cursed_next = true
-		main.warn.next("cursed", {"name": "Cursed round", "line": "You took the curse. Get ready for the worst", "col": main.warn.CURSE})
+		main.warn.next("cursed", {"name": "Cursed round", "line": "Survive it for a relic", "col": main.warn.CURSE})
 		Fx.shockwave(main, _shrine.global_position + Vector3(0, 0.1, 0), 7.0, SHRINE_COL)
 		Sfx.play("howl", -4.0, 0.6)
 		_shake_all(0.35)

@@ -24,8 +24,8 @@ const GAP := 5                # rounds from one to the next, or the first ordina
 const DRY := -20.0
 const COL := {"flood": Color(1.0, 0.5, 0.1), "storm": Color(0.4, 1.0, 0.6)}
 # What the warning card says (round_warn.gd): in the round itself, and in the break before it
-const CARD := {"flood": ["Rising rot", "Get up high: springs, corner steps, ledges. The tunnels fill first", "The floor floods. Find your way up: springs, corner steps"],
-	"storm": ["Rockfall", "The roof comes down. Get into the tunnels", "The roof comes down. Find your way into the tunnels"]}
+const CARD := {"flood": ["Rising rot", "The floor floods. Get up high", "The floor floods. Find a way up"],
+	"storm": ["Rockfall", "The roof falls. Get into the tunnels", "The roof falls. Find a tunnel"]}
 
 var main
 var cur := ""                 # event running now

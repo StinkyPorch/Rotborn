@@ -66,9 +66,15 @@ static func draw_all(main: Node3D) -> void:
 	_drawn = true
 	var cover := CanvasLayer.new()
 	cover.layer = 120
-	for font_size in [13, 16, 17, 20, 25]:   # (the round card's lettering, under the cover)
-		var l: Label = main.warn._label("ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 .,:%+-'", font_size, Color.WHITE, font_size > 13)
-		cover.add_child(l)
+	for font_size in [12, 13, 16]:   # (the list of the round's rules, under the cover)
+		cover.add_child(main.warn._label("ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 .,:%+-'", font_size, Color.WHITE))
+	var intro = main.warn.INTRO.new()   # and the round intro, as it stands with everything on it
+	intro.title = "ROUND 0123456789"
+	intro.sub = "CLEARED"
+	intro.foe = {"id": "alpha", "count": 1}
+	intro.mods = ["good", "bad", "curse"].map(func(h): return {"id": h, "name": "Abcdefghijklmnopqr", "line": "stuvwxyz .,", "how": h})
+	intro.t = 3.0
+	cover.add_child(intro)
 	var dark := ColorRect.new()
 	dark.color = ProjectSettings.get_setting("rendering/environment/defaults/default_clear_color")
 	dark.set_anchors_preset(Control.PRESET_FULL_RECT)

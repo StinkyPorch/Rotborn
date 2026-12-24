@@ -22,6 +22,10 @@ func on_net(what: String, a: Array) -> void:
 			_swarm_marks(a[0])
 		"warn":
 			main.warn.on_net(a[0], a[1], a[2])
+		"cleared":
+			main.warn.show_cleared(a[0], a[1], a[2], a[3])
+		"begins":
+			main.warn.show_begins(a[0])
 		_:
 			main.entrance.on_net(what, a)   # intro, intro_votes, intro_end
 
@@ -197,7 +201,7 @@ func round_started() -> void:
 	var quiet: bool = main.round_ev.special()   # (rising rot or rockfall: that's enough)
 	if main.has_rule("minis", true):
 		main._mini_due = maxi(2, main._mini_due)
-	elif main.round_kind == "normal" and not quiet and r >= main.MINI_ROAM_FROM and randf() < main.MINI_ROAM:
+	elif main.plan.get("roam", false):   # (decided in the break before)
 		main._mini_due = main._mini_count()
 		warn_mini()
 	if main.round_kind == "swarm":
@@ -210,19 +214,19 @@ func round_started() -> void:
 			_plan.append(main.warn.SECS + 1.0 + i * 13.0)
 	elif main.round_kind == "normal" and not quiet and r >= SWARM_FROM and randf() < minf(SWARM_CHANCE + SWARM_PER_ROUND * r, SWARM_CHANCE_MAX):
 		_plan.append(randf_range(8.0, 15.0))
-		main.warn.coming("swarm", {"name": "Swarm", "line": "A big pack of small ones is on its way", "col": SWARM_COL, "secs": _plan[0]})
+		main.warn.coming("swarm", {"name": "Swarm", "line": "A big pack is on its way", "col": SWARM_COL, "secs": _plan[0]})
 		if r >= SWARM_TWICE_FROM and randf() < 0.45:
 			_plan.append(_plan[0] + randf_range(14.0, 22.0))
 
 ## main._start_round: a swarm round begins
 func swarm_round() -> void:
 	swarm_kind = _pick_kind()
-	main.warn.coming("swarm", {"name": "Swarm round: " + SWARM_NAMES[swarm_kind], "line": "Weak, but far too many. Keep moving", "col": SWARM_COL})
+	main.warn.coming("swarm", {"name": "Swarm: " + SWARM_NAMES[swarm_kind], "line": "Weak, but far too many", "col": SWARM_COL})
 
 ## A mini boss is due in this round
 func warn_mini() -> void:
 	var one: bool = main._mini_due < 2
-	main.warn.coming("mini", {"name": "Mini boss" if one else "%d mini bosses" % main._mini_due, "line": "Something big is coming. Get ready"})
+	main.warn.coming("mini", {"name": "Mini boss" if one else "%d mini bosses" % main._mini_due, "line": "Something big is coming"})
 
 ## Small ones announced but not here yet (for the "left" count; joined screens get it with to_spawn)
 func coming() -> int:

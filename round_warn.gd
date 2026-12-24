@@ -1,8 +1,9 @@
 extends Node
 ## Round warnings (2026-12-23): everything that makes a round different is announced together at
-## its start, on one card: name, what to do about it, and a countdown. It only begins when its
-## countdown ends. Then it stays listed under the minimap until the round is over; during the
-## break the list says what is already known about the next round. (main.warn)
+## its start, on neon signs down the left (round_intro.gd): what it is, what it does, a countdown. It only begins when its
+## countdown ends. Then it stays listed under the minimap until the round is over. When a round is
+## cleared the next one's (main.gd _plan_round) come on the big intro, with its boss or mini boss,
+## and stay in the list during the break. (main.warn)
 ##
 ##   coming(id, {name, line, secs, col, good, start})   host: announce it now, start() when it begins
 ##   next(id, {name, line, col})                        host: "next round", during the break
@@ -12,38 +13,38 @@ extends Node
 ## and count down by themselves.
 
 const SECS := 7.0            # to react, unless said otherwise
-const NEXT_SHOWN := 7.0      # how long the card shows during the break (the list stays)
+const INTRO := preload("res://round_intro.gd")
 const BAD := Color(1.0, 0.5, 0.35)
 const GOOD := Color(0.6, 1.0, 0.6)
 const CURSE := Color(0.82, 0.5, 1.0)
 
-## What to do about each omen (main.gd OMENS)
+## What each omen does (main.gd OMENS), in a few words: read at a glance
 const TIPS := {
-	"Blood moon": "They are faster and hit harder. Stay back",
-	"Frenzied rot": "They are much faster. Don't get surrounded",
-	"Iron spores": "They hit much harder. Dodge first",
-	"Spore bloom": "You are faster and hit harder. Go all in",
-	"Hunter's wind": "You run much faster. Keep moving",
-	"Leaden air": "You are slowed. Fight with your back free",
-	"Withering": "You hit softer. Take the weak ones first",
-	"Black fog": "You can barely see. Watch the minimap",
-	"Bursting dead": "The dead explode. Step off the circles",
-	"Blood bond": "You feel each other's wounds. Play safe",
-	"Numb legs": "Stamina comes back slowly. Save it",
-	"Quaking ground": "The ground breaks open. Never stand still",
-	"Splitting rot": "The dead split in two. Keep some room",
-	"Restless dead": "Some dead rise again. Watch the green rings",
-	"Twin terrors": "Two mini bosses are coming. Get ready",
-	"Champions": "All new ones are elites. One at a time",
-	"Swarming season": "Swarm after swarm. Find a good spot",
-	"Firing line": "Far more of them shoot. Use cover",
-	"Stampede": "They all come at once. Keep a way out",
-	"Marked": "They all hunt one of you. Run, or cover",
-	"Brittle bones": "You take 35% more damage. Don't get hit",
-	"Gravebound": "The dead rise again. Watch the green rings",
-	"Eye of the rot": "Dark, and the ground breaks. Keep moving",
-	"Hollow lungs": "Stamina and moves are slow to return",
-	"Rotten harvest": "The dead explode and split. Keep away",
+	"Blood moon": "They are faster and hit harder",
+	"Frenzied rot": "They are much faster",
+	"Iron spores": "They hit much harder",
+	"Spore bloom": "You run faster and hit harder",
+	"Hunter's wind": "You run much faster",
+	"Leaden air": "You are slowed",
+	"Withering": "You hit softer",
+	"Black fog": "You can barely see",
+	"Bursting dead": "The dead explode",
+	"Blood bond": "You feel each other's wounds",
+	"Numb legs": "Stamina comes back slowly",
+	"Quaking ground": "The ground breaks. Keep moving",
+	"Splitting rot": "The dead split in two",
+	"Restless dead": "Some dead rise again",
+	"Twin terrors": "Two mini bosses are coming",
+	"Champions": "Every enemy is an elite",
+	"Swarming season": "Swarm after swarm",
+	"Firing line": "Far more of them shoot",
+	"Stampede": "They all come at once",
+	"Marked": "They all hunt one of you",
+	"Brittle bones": "You take 35% more damage",
+	"Gravebound": "The dead rise again",
+	"Eye of the rot": "Dark, and the ground breaks",
+	"Hollow lungs": "Stamina and moves return slowly",
+	"Rotten harvest": "The dead explode and split",
 }
 
 var main: Node
@@ -101,12 +102,12 @@ func round_over() -> void:
 	_drop_all()
 	var n: int = main.round_num + 1
 	if n % main.BOSS_EVERY == 0:
-		next("kind", {"name": "Boss round", "line": "Spend your coins and get ready"})
+		next("kind", {"name": "Boss round", "line": "Spend your coins first"})
 	elif n % main.HOUND_EVERY == 0:
-		next("kind", {"name": DungeonTheme.s("hounds"), "line": "Fast ones, and a mini boss leads them"})
+		next("kind", {"name": DungeonTheme.s("hounds"), "line": "Fast, and a mini boss leads them"})
 	elif n % main.SWARM_EVERY == 0:
-		next("kind", {"name": "Swarm round", "line": "Small, weak, and far too many"})
-	for o in main.omens:
+		next("kind", {"name": "Swarm round", "line": "Weak, but far too many"})
+	for o in main.omens.keys() + main.plan.get("omens", {}).keys():   # (still running, then new)
 		next("omen:" + str(o), omen_item(o))
 
 func _drop_all() -> void:
@@ -138,7 +139,7 @@ func _process(delta: float) -> void:
 	if soon <= 3 and soon > 0 and soon != _tick:
 		Sfx.play("pick", -9.0, 0.7)
 	_tick = soon
-	_tick_card(delta)
+	_tick_signs()
 	_tick_list()
 
 func _host_tick(delta: float) -> void:
@@ -165,7 +166,7 @@ func _host_tick(delta: float) -> void:
 				_put("omen:" + str(n), omen_item(n), "live")
 				_fresh = false
 	for id in items.keys():
-		if str(id).begins_with("omen:") and not main.omens.has(str(id).trim_prefix("omen:")):
+		if str(id).begins_with("omen:") and items[id]["state"] != "next" and not main.omens.has(str(id).trim_prefix("omen:")):
 			done(id)
 	if began:
 		Sfx.play("boss_roar", -12.0, 1.25)
@@ -182,7 +183,7 @@ func _host_tick(delta: float) -> void:
 		main.rounds._tell("warn", [items, _fresh, main.round_num])
 		_num = main.round_num
 		if _fresh:
-			_open_card()
+			_open_signs()
 		_fresh = false
 
 ## Joined: the host's list
@@ -190,155 +191,118 @@ func on_net(list: Dictionary, fresh: bool, num: int) -> void:
 	_num = num   # (the snapshot with the new number may come later)
 	items = list
 	if fresh:
-		_open_card()
+		_open_signs()
 
 ## Host: someone just came in
 func catch_up(id: int) -> void:
 	Net.event_to(id, "rounds", ["warn", [items, items.values().any(func(i): return i["state"] == "coming"), main.round_num]])
 
-# ---------------- The card (top middle, where the round's banner is) ----------------
-const CARD_TOP := 128.0
-var _card: PanelContainer
-var _head: Label
-var _grid: GridContainer
-var _rows := {}          # id -> [count label, bar]
-var _card_ids: Array = []
+# ---------------- The intro and the signs (round_intro.gd) ----------------
+var _intro: Control      # the round was cleared: what comes next
+var _signs: Control      # the round begins, or something new in it: with countdowns
+var _intro_num := 0      # the round the intro says was cleared
 var _num := 0            # the round it is about
-var _hold := 0.0         # seconds it still stays
-var _banner_at := -1.0   # where the HUD's banner box belongs (it moves below the card meanwhile)
 
-func _label(text: String, size: int, col: Color, bold := false) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", size)
-	if bold:
-		l.add_theme_font_override("font", main.hud.bold)
-	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	l.add_theme_constant_override("outline_size", 5)
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return l
+func _open(mode: String, title: String, sub: String) -> Control:
+	var c = INTRO.new()
+	c.mode = mode
+	c.title = title
+	c.sub = sub
+	c.party = main.hud._party
+	return c
 
-func _open_card() -> void:
+func _show(c: Control) -> void:
+	main.hud.root.add_child(c)
+	main.hud.root.move_child(c, main.hud._banner_box.get_index())   # (under the upgrade cards)
+
+static func _up(c) -> bool:
+	return is_instance_valid(c) and not c.is_queued_for_deletion() and not c.leaving()
+
+func _sign_of(id: String) -> Dictionary:
+	var it: Dictionary = items[id]
+	var col: Color = it["col"]
+	var m := {"id": id, "name": _title_case(it["name"]), "line": str(it["line"]), "how": "good" if it["good"] else ("curse" if col.is_equal_approx(CURSE) else "bad")}
+	if it["state"] == "coming":
+		m["left"] = it["left"]
+		m["secs"] = it["secs"]
+	return m
+
+static func _title_case(s: String) -> String:
+	return " ".join(Array(s.to_lower().split(" ")).map(func(w): return w.left(1).to_upper() + w.substr(1)))
+
+## main._round_clear, on the host: everyone sees the round's end and what comes next
+func cleared(sub: String) -> void:
+	if Net.is_client():
+		return
+	var signs: Array = items.keys().filter(func(id): return items[id]["state"] == "next").map(_sign_of)
+	var foe: Dictionary = main.plan.get("foe", {})
+	main.rounds._tell("cleared", [main.round_num, sub, signs, foe])
+	show_cleared(main.round_num, sub, signs, foe)
+
+func show_cleared(num: int, sub: String, signs: Array, foe: Dictionary) -> void:
+	if main.hud == null or main.player == null:
+		return
+	for old in [_intro, _signs]:
+		if is_instance_valid(old):
+			old.queue_free()
+	_intro_num = num
+	_intro = _open("clear", "ROUND %d" % num, sub)
+	_intro.mods = signs.duplicate(true)
+	_intro.foe = foe.duplicate()
+	_intro.hold = func(): return main.menu != null and main.menu.visible
+	_show(_intro)
+
+## main._start_round: the number on a small cap (a boss makes its own entrance)
+func begins(num: int) -> void:
+	if Net.is_host():
+		main.rounds._tell("begins", [num])
+	show_begins(num)
+
+func show_begins(num: int) -> void:
+	if main.hud == null or main.player == null:
+		return
+	if _up(_intro):
+		_intro.leave()
+	if _up(_signs):   # (the signs came first)
+		if _signs.t < 1.0:
+			_signs.title = "ROUND %d" % num
+			_signs.cap = true
+		return
+	_signs = _open("start", "ROUND %d" % num, "BEGINS")
+	_signs.secs = INTRO.CAP_SECS
+	_show(_signs)
+
+## Something is coming: its sign, with the countdown
+func _open_signs() -> void:
 	var active: Array = items.keys().filter(func(id): return items[id]["state"] == "coming")
-	var brk := active.is_empty()
-	_card_ids = active if not brk else items.keys().filter(func(id): return items[id]["state"] == "next")
-	var cursed := "cursed" in _card_ids and _card_ids.size() > 1   # (then it is said in the title)
-	if cursed:
-		_card_ids.erase("cursed")
-	if _card_ids.is_empty():
+	if active.is_empty() or main.hud == null:
 		return
-	if _card == null:
-		_card = PanelContainer.new()
-		_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.02, 0.035, 0.025, 0.72)
-		sb.border_color = Color(1.0, 0.75, 0.4, 0.45)
-		sb.border_width_bottom = 2
-		sb.set_corner_radius_all(6)
-		sb.content_margin_left = 20
-		sb.content_margin_right = 20
-		sb.content_margin_top = 8
-		sb.content_margin_bottom = 12
-		_card.add_theme_stylebox_override("panel", sb)
-		var v := VBoxContainer.new()
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.add_theme_constant_override("separation", 6)
-		_card.add_child(v)
-		_head = _label("", 20, Color(1.0, 0.93, 0.8), true)
-		_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		v.add_child(_head)
-		_grid = GridContainer.new()
-		_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_grid.add_theme_constant_override("h_separation", 26)
-		_grid.add_theme_constant_override("v_separation", 6)
-		v.add_child(_grid)
-		main.hud.root.add_child(_card)
-		main.hud.root.move_child(_card, main.hud._banner_box.get_index())   # (under the upgrade cards)
-		_card.anchor_left = 0.5
-		_card.anchor_right = 0.5
-		_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
-		_card.offset_top = CARD_TOP
-	_head.text = "NEXT ROUND" if brk else "ROUND %d" % _num
-	if cursed:
-		_head.text += ": CURSED. Survive it for a relic"
-	for c in _grid.get_children():
-		_grid.remove_child(c)
-		c.queue_free()
-	_rows.clear()
-	_grid.columns = 2 if _card_ids.size() > 3 else 1
-	for id in _card_ids:
-		var it: Dictionary = items[id]
-		var row := HBoxContainer.new()
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_theme_constant_override("separation", 14)
-		row.custom_minimum_size.x = 315.0
-		var text := VBoxContainer.new()
-		text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		text.add_theme_constant_override("separation", 0)
-		text.add_child(_label(str(it["name"]).to_upper(), 17, it["col"], true))
-		text.add_child(_label(it["line"], 13, Color(0.95, 0.93, 0.88)))
-		var bar := ProgressBar.new()
-		bar.show_percentage = false
-		bar.custom_minimum_size.y = 4
-		bar.max_value = 1.0
-		bar.step = 0.0
-		var fill := StyleBoxFlat.new()
-		fill.bg_color = it["col"]
-		var back := StyleBoxFlat.new()
-		back.bg_color = Color(1, 1, 1, 0.12)
-		bar.add_theme_stylebox_override("fill", fill)
-		bar.add_theme_stylebox_override("background", back)
-		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bar.visible = not brk
-		text.add_child(bar)
-		row.add_child(text)
-		var count := _label("", 25, Color(1, 1, 1), true)
-		count.custom_minimum_size.x = 44
-		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		count.visible = not brk
-		row.add_child(count)
-		_grid.add_child(row)
-		_rows[id] = [count, bar]
-	_hold = NEXT_SHOWN if brk else 1.2
-	_card.reset_size()
-	if not _card.visible or _card.modulate.a < 0.05:
-		_card.modulate.a = 0.0
-	_card.show()
-	if not brk and main.hud.center_label.text.begins_with("Round "):   # (its number is on the card)
-		main.hud.show_banner("")
-		main.banner_t = 0.0
+	if _up(_intro):
+		_intro.leave()
+	if not _up(_signs):
+		_signs = _open("start", "ROUND %d" % _num, "BEGINS")
+		_signs.cap = false
+		_signs.secs = 1.0
+		_show(_signs)
+	var there: Array = _signs.mods.map(func(m): return m["id"])
+	for id in active:
+		if not id in there:
+			_signs.add(_sign_of(id))
 
-func _tick_card(delta: float) -> void:
-	if _card == null or not _card.visible:
+func _tick_signs() -> void:
+	if main.round_active and main.round_num > _intro_num and _up(_intro):   # (joined, the message is here before the round is over)
+		_intro.leave()
+	if not is_instance_valid(_signs):
 		return
+	var party: Control = main.hud._party   # (they stay in view: it's a fight)
+	_signs.top = party.position.y + party.size.y + 12.0 if main.players.size() > 1 else 0.0
 	var waiting := false
-	for id in _rows:
-		var it = items.get(id)
-		var count: Label = _rows[id][0]
-		var bar: ProgressBar = _rows[id][1]
-		if it != null and it["state"] == "coming":
-			waiting = true
-			count.text = str(ceili(it["left"]))
-			bar.value = it["left"] / it["secs"]
-		elif count.text != "NOW":
-			count.text = "NOW"
-			count.add_theme_font_size_override("font_size", 16)
-			bar.value = 0.0
-	if not waiting:
-		_hold -= delta
-	var show: bool = waiting or _hold > 0.0
-	_card.modulate.a = move_toward(_card.modulate.a, 1.0 if show else 0.0, delta * 5.0)
-	var box: Control = main.hud._banner_box   # other banners go below it meanwhile
-	if _banner_at < 0.0:
-		_banner_at = box.offset_top
-	var tall := box.offset_bottom - box.offset_top
-	box.offset_top = CARD_TOP + _card.size.y + 6.0 if show else _banner_at
-	box.offset_bottom = box.offset_top + tall
-	if not show and _card.modulate.a <= 0.0:
-		_card.hide()
+	for m in _signs.mods:
+		var it = items.get(m["id"])
+		m["left"] = it["left"] if it != null and it["state"] == "coming" else 0.0
+		waiting = waiting or m["left"] > 0.0
+	if waiting:
+		_signs.secs = maxf(_signs.secs, _signs.t + 1.4)
 
 # ---------------- The list under the minimap ----------------
 var _list: VBoxContainer
@@ -352,47 +316,89 @@ func _tick_list() -> void:
 	var sig := ""
 	for id in items:
 		if items[id]["state"] == "coming":
-			continue   # (it's on the card in the middle)
+			continue   # (it has a sign)
 		if items[id]["state"] == "live" and not _live_at.has(id):
 			_live_at[id] = now
 		sig += "%s%s%s|" % [id, items[id]["state"], now - int(_live_at.get(id, 0)) < LINE_MS]
 	for id in _live_at.keys():
 		if not items.has(id) or items[id]["state"] != "live":
 			_live_at.erase(id)
-	sig += str(_card != null and _card.visible)
+	var hidden: bool = _up(_intro) or (_up(_signs) and not _signs.mods.is_empty())   # (they say it all)
+	sig += str(hidden)
 	if sig == _list_sig:
 		return
 	_list_sig = sig
 	if _list == null:
 		_list = VBoxContainer.new()
 		_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_list.add_theme_constant_override("separation", 0)
+		_list.add_theme_constant_override("separation", 5)
 		main.hud.root.add_child(_list)
 		main.hud.root.move_child(_list, main.hud._banner_box.get_index())
 		_list.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 		_list.offset_left = -340.0
 		_list.offset_right = -20.0
 		_list.offset_top = main.hud.minimap.offset_bottom + 34.0
-	_list.visible = _card == null or not _card.visible   # (the card says it all while it's up)
+	_list.visible = not hidden
 	for c in _list.get_children():
 		_list.remove_child(c)
 		c.queue_free()
+	var first := true
 	for id in items:
 		var it: Dictionary = items[id]
 		if it["state"] == "coming":
 			continue
 		var live: bool = it["state"] == "live"
-		var tail := "" if live else "   next round"
+		if not live and first:
+			var head := _label("NEXT ROUND", 13, INTRO.CYAN)
+			head.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			_list.add_child(head)
+			first = false
+		var m := _sign_of(id)
 		var more := int(main.omens.get(str(id).trim_prefix("omen:"), 1)) if live else 1
-		if more > 1:
-			tail = "   %d rounds" % more
-		var col: Color = it["col"]
-		_line(str(it["name"]).to_upper() + tail, 17, col if live else col.lerp(Color(0.75, 0.75, 0.72), 0.45))
-		if live and now - int(_live_at.get(id, 0)) < LINE_MS:
-			_line(it["line"], 13, Color(0.88, 0.88, 0.82))
+		_row(m, "%d rounds" % more if more > 1 else "", live and now - int(_live_at.get(id, 0)) < LINE_MS)
 
-func _line(text: String, size: int, col: Color) -> void:
-	var l := _label(text, size, col)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_list.add_child(l)
+func _label(text: String, size: int, col: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_font_override("font", INTRO.font())
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	l.add_theme_constant_override("outline_size", 4)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+## A small neon sign: what it is, and its badge at the right
+func _row(m: Dictionary, tail: String, long: bool) -> void:
+	var L: Dictionary = INTRO.LOOK[m["how"]]
+	var pc := PanelContainer.new()
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.size_flags_horizontal = Control.SIZE_SHRINK_END
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(INTRO.PANEL, 0.82)
+	sb.border_color = Color(L["col"], 0.9)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(10)
+	sb.content_margin_left = 11
+	sb.content_margin_right = 7
+	sb.content_margin_top = 3
+	sb.content_margin_bottom = 4
+	pc.add_theme_stylebox_override("panel", sb)
+	var h := HBoxContainer.new()
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_theme_constant_override("separation", 8)
+	pc.add_child(h)
+	var v := VBoxContainer.new()
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", -1)
+	h.add_child(v)
+	for l in [_label(m["name"], 16, L["ink"])] + ([_label(m["line"], 13, INTRO.SOFT)] if long else []) + ([_label(tail, 12, INTRO.CYAN)] if tail != "" else []):
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		v.add_child(l)
+	var b := Control.new()
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.custom_minimum_size = Vector2(20, 20)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.draw.connect(func(): INTRO.badge(b, Vector2(10, 10), 9.0, m["how"]))
+	h.add_child(b)
+	_list.add_child(pc)
