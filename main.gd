@@ -223,7 +223,6 @@ func _ready() -> void:
 	_add_coin_markers()
 	Fx.ready_bursts(self)
 	_build_hud()
-	_banner_local(DungeonTheme.s("title"), 2.5)   # just the map's name (the controls list is in Pause > Controls)
 	menus = GameMenus.new()
 	add_child(menus)
 	menus.setup(self)
