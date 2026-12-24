@@ -147,7 +147,7 @@ func add_rate(share: float) -> void:
 func add_speed(share: float) -> void:
 	speed = minf(speed + float(hero["speed"]) * share, maxf(speed, float(hero["speed"]) * SPEED_MAX))
 
-## Healing from fighting (Leech moss, Blood moss, Harvest), out of a pool that refills slowly
+## Healing from fighting (Leech moss, Harvest), out of a pool that refills slowly
 func leech(amount: float) -> void:
 	var got := minf(amount, minf(_leech, max_hp - hp))
 	if got > 0.0:
@@ -180,7 +180,7 @@ var second_wind: bool = false    # regenerate 3 hp/s while under 30% health
 var drop_luck: float = 1.0       # potion / rush vial / spore pouch drop chances multiplied by this
 var spore_buffs: Dictionary = {}  # spore pouch buffs (spore_pouch.gd): id -> seconds left
 const MOVE_CD_MIN := 0.65        # Shift and Ctrl cooldown cuts stop at 35% in all
-var slide_cd_mult: float = 1.0:  # Shift and Ctrl cooldowns (Fleet foot)
+var slide_cd_mult: float = 1.0:  # Shift and Ctrl cooldowns (Swift boots)
 	set(v):
 		slide_cd_mult = maxf(v, MOVE_CD_MIN)
 var _q_denied := 0.0             # >0 just after Q was pressed too early (the HUD slot shakes)
@@ -1090,6 +1090,8 @@ const Crowd := preload("res://crowd.gd")   # this tick's enemies
 var _sight_ray: PhysicsRayQueryParameters3D
 var _sight_frame := -1
 func _can_see(e) -> bool:
+	if e.veiled:   # (a boss hiding in its lanterns: nothing to aim at)
+		return false
 	if _sight_ray == null:
 		_sight_ray = PhysicsRayQueryParameters3D.new()
 		_sight_ray.collision_mask = 1

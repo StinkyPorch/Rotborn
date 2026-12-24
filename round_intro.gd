@@ -27,6 +27,7 @@ const PANEL := Color(0.03, 0.02, 0.06)
 # and for mini_moves.gd dress() where its middle is and how wide it is
 const FOES := {
 	"boss": {"kind": "boss", "tall": 5.6}, "boss2": {"kind": "boss2", "tall": 5.6},
+	"boss3": {"kind": "boss3", "tall": 5.2}, "king": {"kind": "king", "tall": 7.4},
 	"alpha": {"kind": "hound", "tall": 1.25, "mid": 0.6, "wide": 0.9},
 	"brute": {"kind": "grunt", "tall": 1.85}, "thorn": {"kind": "grunt", "tall": 1.85, "size": 0.92},
 	"matron": {"kind": "spitter", "tall": 1.5, "size": 0.85},
@@ -312,12 +313,12 @@ func _make_foe() -> void:
 	if F.is_empty():
 		foe = {}
 		return
-	var big: bool = id.begins_with("boss")
+	var big: bool = Enemy.BOSSES.has(id)
 	var M: Dictionary = Enemy.Moves.MINIS.get(id, {})
-	foe["name"] = M["name"] if not big else (Enemy.boss2_name() if id == "boss2" else DungeonTheme.s("boss"))
-	foe["col"] = {"boss": Color(0.3, 0.88, 0.78), "boss2": Color(0.45, 0.75, 1.0)}[id] if big else (M["color"] as Color).lightened(0.12)
+	foe["name"] = M["name"] if not big else Enemy.boss_name(id)
+	foe["col"] = Enemy.BOSSES[id]["col"] if big else (M["color"] as Color).lightened(0.12)
 	var count: int = foe.get("count", 1)
-	foe["tag"] = "BOSS" if big else ("MINI BOSS" if count < 2 else "%d MINI BOSSES" % count)
+	foe["tag"] = "FINAL BOSS" if id == "king" else "BOSS" if big else ("MINI BOSS" if count < 2 else "%d MINI BOSSES" % count)
 	_body = EnemySkins.build(F["kind"]) if big else EnemySkins.take(F["kind"])
 	if _body == null:   # (its model is missing: the sign alone)
 		return

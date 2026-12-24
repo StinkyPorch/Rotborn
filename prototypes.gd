@@ -219,8 +219,8 @@ func _round_started() -> void:
 		if main.round_ev.special():   # (no quakes or darkness on top of rot or rocks)
 			pool = pool.filter(func(n): return main.round_ev.goes_with(n))
 		pool.shuffle()
-		var mine: Array = pool.slice(0, 1 + int(main.round_num >= CURSE_TWO_FROM) + int(big))
-		var all: Dictionary = main.omens.duplicate()
+		var mine: Array = pool.slice(0, mini(2, 1 + int(main.round_num >= CURSE_TWO_FROM) + int(big)))
+		var all := {}   # (instead of the round's own: never more than two things at once)
 		for n in mine:
 			all[n] = 1
 		main.set_omens(all)
@@ -566,7 +566,7 @@ const CURSE_COUNT := [1.4, 1.4, 1.45, 1.5]
 const CURSE_SPEED := 1.15
 const CURSE_POWER := [1.25, 1.3, 1.35, 1.4]
 const CURSE_HP := [1.3, 1.4, 1.5, 1.6]
-const CURSE_TWO_FROM := 8       # two curses at once from this round (and one more with 3+ heroes)
+const CURSE_TWO_FROM := 8       # two curses at once from this round (3+ heroes: always)
 const CURSE_MINIS_FROM := 15    # two mini bosses from this round, or with 3+ heroes
 const SHRINE_COL := Color(0.72, 0.3, 1.0)
 var _shrine: Node3D
@@ -679,9 +679,9 @@ func _drop_shrine() -> void:
 const EVOS := {
 	"Permafrost": {"needs": ["Frost rime", "Long reach"], "desc": "Every 5 s a frost ring chills everything within 10 m", "color": Color(0.55, 0.85, 1.0)},
 	"Thunderhead": {"needs": ["Static field", "Lucky charm"], "desc": "Lightning strikes 3 enemies near you every 1.6 s", "color": Color(1.0, 0.95, 0.45)},
-	"Red harvest": {"needs": ["Leech moss", "Blood moss"], "desc": "Every 10th kill heals 10 and bursts around you", "color": Color(1.0, 0.3, 0.35)},
-	"Comet heels": {"needs": ["Swift boots", "Fleet foot"], "desc": "Your Shift and Ctrl moves leave a blast behind", "color": Color(1.0, 0.6, 0.25)},
-	"Golden rain": {"needs": ["Prospector", "Lodestone"], "desc": "Every 15 coins you pick up burst into a golden shock", "color": Color(1.0, 0.82, 0.25)},
+	"Red harvest": {"needs": ["Leech moss", "Bloodrush"], "desc": "Every 10th kill heals 10 and bursts around you", "color": Color(1.0, 0.3, 0.35)},
+	"Comet heels": {"needs": ["Swift boots", "Feather cloak"], "desc": "Your Shift and Ctrl moves leave a blast behind", "color": Color(1.0, 0.6, 0.25)},
+	"Golden rain": {"needs": ["Scavenger", "Lodestone"], "desc": "Every 15 coins you pick up burst into a golden shock", "color": Color(1.0, 0.82, 0.25)},
 }
 var _states := {}   # hero instance id -> state (the host has everyone's, a joined player their own)
 

@@ -46,7 +46,7 @@ static func finish() -> void:
 	_done = true
 	for path in _asked:
 		_kept.append(ResourceLoader.load_threaded_get(path))
-	for kind in ["boss", "boss2"]:
+	for kind in Enemy.BOSSES:
 		var b := EnemySkins.build(kind)
 		if b != null:
 			b.free()
@@ -115,7 +115,7 @@ static func _fill(main: Node3D, stage: Node3D) -> Array:
 		n[0] += 1
 	var bodies: Array = []
 	for kind in EnemySkins.OPTIONS:
-		var b := EnemySkins.build(kind) if kind.begins_with("boss") else EnemySkins.take(kind)
+		var b := EnemySkins.build(kind) if Enemy.BOSSES.has(kind) else EnemySkins.take(kind)
 		if b != null:
 			place.call(b)
 			CharLight.mark(b)

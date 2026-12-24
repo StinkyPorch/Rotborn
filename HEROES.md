@@ -18,7 +18,7 @@ column counts again.
 ## Movement moves (2026-12-22)
 Shift (controller B) and Ctrl or C (RB): abilities you wait for, each with a slot and countdown
 beside Q. No stamina. They work in mid air and break a fall; pressed just before a hard landing
-they roll (free). Damage is in normal hits. Fleet foot makes them come back at most 35% faster in
+they roll (free). Damage is in normal hits. Swift boots makes them come back at most 35% faster in
 all. hero_moves.gd runs them.
 
 | Hero | Shift | Ctrl |

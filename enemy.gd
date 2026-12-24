@@ -75,16 +75,22 @@ const BUG_DIVE_RANGE := 7.5    # starts a dive when this close (flat distance)
 const BUG_DIVE_SPEED := 1.5    # times its normal speed while diving (2026-12-19: was 1.7)
 
 const Moves := preload("res://mini_moves.gd")   # mini bosses, and what team size adds to boss fights
-const BOSS2_NAME := "The Crystal Warden"
+# Every big boss. hp and speed: main.gd _spawn_enemy (hp: times BOSS_HP_*). Who comes when: main.gd boss_of.
+const BOSSES := {
+	"boss": {"name": "", "hp": 1.5, "speed": 3.4, "col": Color(0.3, 0.88, 0.78)},   # (the Spore Matriarch: her name is DungeonTheme's)
+	"boss2": {"name": "The Crystal Warden", "hp": 1.25, "speed": 3.4, "col": Color(0.45, 0.75, 1.0)},
+	"boss3": {"name": "The Lantern Keeper", "hp": 1.2, "speed": 3.5, "col": Color(0.45, 1.0, 0.72)},   # (boss_tricks.gd)
+	"king": {"name": "The Rot King", "hp": 1.9, "speed": 3.5, "col": Color(1.0, 0.42, 0.24)},
+}
+static func boss_name(id: String) -> String:
+	return DungeonTheme.s("boss") if id == "boss" else str(BOSSES[id]["name"])
 
-static func boss2_name() -> String:
-	return BOSS2_NAME
 
 func flyer() -> bool:
 	return kind == "bug" or kind == "spitfly"
 
 func is_boss() -> bool:
-	return kind == "boss" or kind == "boss2"
+	return BOSSES.has(kind)
 ## Looks come from DungeonTheme; stats and collision are the same in every theme.
 
 var kind: String = "grunt"
@@ -180,6 +186,10 @@ func _ready() -> void:
 			_build_boss()
 		"boss2":
 			_build_boss2()
+		"boss3", "king":
+			_build_trickster()
+		"lantern":
+			_build_lantern()
 		"spitter":
 			_build_spitter()
 		"bloater":
@@ -210,7 +220,7 @@ func _ready() -> void:
 			_hero_skin.set_state("run")
 		if _anim != null and _anim.is_playing():
 			_anim.seek(randf() * _anim.current_animation_length)
-	else:
+	elif kind != "lantern":
 		_bake_visual()
 	if Ranged.KINDS.has(kind):
 		Ranged.dress(self)
@@ -226,6 +236,8 @@ func _ready() -> void:
 		BuffGrowth.dress(self)
 	if not net_puppet and (rank == 2 or is_boss()):
 		moves = Moves.new(self)
+		if kind == "boss3" or kind == "king":
+			tricks = Tricks.new(self)
 	_nav_big = is_boss() or (rank == 2 and kind in ["grunt", "bloater", "burrower"])
 	for c in get_children():
 		if c is CollisionShape3D and c.shape is CapsuleShape3D:
@@ -552,6 +564,42 @@ func _build_bug() -> void:
 			w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			piv.add_child(w)
 
+# The Lantern Keeper and the Rot King (boss_tricks.gd fights for them, boss_look.gd dresses them)
+const Tricks := preload("res://boss_tricks.gd")
+const SOUL_LANTERN := preload("res://soul_lantern.gd")
+var tricks = null
+func _build_trickster() -> void:
+	var king := kind == "king"
+	touch_damage = 26.0 if king else 20.0
+	attack_range = 4.0 if king else 3.3
+	attack_delay = 1.1
+	center_y = 3.4 if king else 3.0
+	hit_r = 2.9 if king else 2.3
+	_make_shape(1.6 if king else 1.4, 6.0 if king else 5.0)
+	if skin == null:
+		visual.add_child(Gfx.actor(Gfx.sphere(2.0), DungeonTheme.c("enemy_dark"), Vector3(0, 2.5, 0)))
+
+func _build_lantern() -> void:
+	touch_damage = 0.0
+	attack_range = 0.0
+	speed = 0.0
+	center_y = 1.25
+	hit_r = 1.0
+	_make_shape(0.6, 2.2)
+	var l = SOUL_LANTERN.new()
+	l.foe = self
+	visual.add_child(l)
+
+## It has hidden its soul (boss_tricks.gd): a ghost of itself, and shots go straight through
+var veiled := false
+func set_veil(on: bool) -> void:
+	if on == veiled:
+		return
+	veiled = on
+	_flash(false)
+	for g in visual.find_children("*", "GeometryInstance3D", true, false):
+		g.transparency = 0.66 if on else 0.0
+
 # Second boss: a hulking crystal-studded golem (scaled up like the first boss)
 func _build_boss2() -> void:
 	touch_damage = 22.0
@@ -647,7 +695,7 @@ var _can_light := false
 var _gaits := false        # its walk is moved by code (_animate): every tick when it's near
 var _was_moving := -1      # the model's state: -1 not told yet
 var _act := 0              # what it does besides walking and swinging
-enum { ACT_NONE, ACT_BOSS, ACT_BOSS2, ACT_SPIT, ACT_BLOAT, ACT_SHAMAN, ACT_RANGED }
+enum { ACT_NONE, ACT_BOSS, ACT_BOSS2, ACT_TRICKS, ACT_SPIT, ACT_BLOAT, ACT_SHAMAN, ACT_RANGED }
 
 func _prep() -> void:
 	_prepped = true
@@ -655,7 +703,7 @@ func _prep() -> void:
 	_is_boss = is_boss()
 	_stands_off = Ranged.KINDS.has(kind) or kind == "shaman"
 	_can_light = not _flies and not _is_boss and rank < 2 and body_r < 0.95
-	_act = {"boss": ACT_BOSS, "boss2": ACT_BOSS2, "spitter": ACT_SPIT, "bloater": ACT_BLOAT, "shaman": ACT_SHAMAN,
+	_act = {"boss": ACT_BOSS, "boss2": ACT_BOSS2, "boss3": ACT_TRICKS, "king": ACT_TRICKS, "spitter": ACT_SPIT, "bloater": ACT_BLOAT, "shaman": ACT_SHAMAN,
 		"sniper": ACT_RANGED, "mortar": ACT_RANGED, "spinner": ACT_RANGED}.get(kind, ACT_NONE)
 	_gaits = _hero_skin == null and (_anim == null or kind == "spitter")
 	if _flies or net_puppet:   # they bump into nothing
@@ -674,6 +722,8 @@ func _prep() -> void:
 
 func _physics_process(delta: float) -> void:
 	if dead:   # killed earlier this same frame (it's only freed at the end of it): no last hit
+		return
+	if kind == "lantern":   # (it stands where it grew)
 		return
 	if _wait > 0:
 		_wait -= 1
@@ -876,11 +926,17 @@ func _think(delta: float) -> void:
 			if d > M_SURGE_FROM:
 				move *= M_SURGE * (1.15 if _phase >= 3 else 1.0)
 			_tick_pools(delta)
+		elif _act == ACT_TRICKS:
+			if veiled:
+				move *= 0.45
+			elif d > M_SURGE_FROM:
+				move *= M_SURGE
+			_tick_pools(delta)
 	if _lunge_t > 0.0:   # Pack Alpha mid-leap (or the Matriarch's charge): straight on, fast
 		_lunge_t -= delta
 		dir = _lunge_dir
-		move = speed * (M_CHARGE_SPEED if kind == "boss" else MINI_LUNGE_SPEED) * chill_k * omen_speed
-		if kind == "boss" and not _charge_hit:
+		move = speed * (M_CHARGE_SPEED if _is_boss else MINI_LUNGE_SPEED) * chill_k * omen_speed
+		if _is_boss and not _charge_hit:
 			for p in Player.living(get_tree()):
 				var off: Vector3 = p.global_position - global_position
 				if Vector2(off.x, off.z).length() < hit_r + 1.0 and absf(off.y) < 2.5:
@@ -945,6 +1001,12 @@ func _think(delta: float) -> void:
 			_boss1_attacks(delta, d)
 		ACT_BOSS2:
 			_boss2_attacks(delta)
+		ACT_TRICKS:
+			if _rain_t > 0.0:
+				_rain_t -= delta
+				if _rain_t <= 0.0:
+					_m_rain_land()
+			tricks.tick(delta, d)
 		ACT_SPIT:
 			shoot_cd -= delta
 			if shoot_cd <= 0.0 and d < SPIT_RANGE + 2.0:
@@ -1211,7 +1273,7 @@ func _climb_look(delta: float) -> void:
 	var st := climb_state()
 	if st == 0 and _tilt == 0.0:
 		return
-	var man := kind in ["grunt", "shaman", "sniper", "spinner", "boss", "boss2"]
+	var man := _is_boss or kind in ["grunt", "shaman", "sniper", "spinner"]
 	var want := 0.0
 	if st == 1:
 		want = TILT_CLIMB_MAN if man else TILT_CLIMB
@@ -1376,7 +1438,7 @@ func _animate(delta: float, moving: bool) -> void:
 			visual.position.y = absf(sin(t * 4.0)) * 0.06
 			visual.rotation.z = sin(t * 4.0) * 0.08
 			visual.rotation.x = cos(t * 4.0) * 0.05
-		"boss", "boss2":   # slow stomp with a lurch on each step
+		"boss", "boss2", "king":   # slow stomp with a lurch on each step
 			var step := absf(sin(t * 3.0))
 			visual.position.y = step * 0.25
 			visual.rotation.z = sin(t * 3.0) * 0.06
@@ -1727,8 +1789,33 @@ func _take_knock() -> void:
 		_swing_t = 0.0
 		attack_cd = maxf(attack_cd, 0.35)
 
+# Damage numbers (2026-12-24: every hit had one, and a crowd was a wall of them): only crits and
+# big hits, and never more than a few at once.
+const BIG_HIT := 2.0           # times what one basic hit of that hero does
+const NUM_GAP := 220           # ms between two numbers on the same enemy...
+const NUM_FEW := 7             # ...and no more than this many on the whole screen in NUM_SPAN ms
+const NUM_SPAN := 450
+var _num_at := -9999
+static var _nums: Array[int] = []
+
+func _show_hit(amount: float, crit: bool) -> void:
+	var by := last_hit_by if last_hit_by != null and is_instance_valid(last_hit_by) else target
+	var big: bool = by != null and is_instance_valid(by) and amount >= by.damage * BIG_HIT
+	if not (crit or big):
+		return
+	var now := Time.get_ticks_msec()
+	while not _nums.is_empty() and now - _nums[0] > NUM_SPAN:
+		_nums.pop_front()
+	if now - _num_at < NUM_GAP or _nums.size() >= NUM_FEW:
+		return
+	_num_at = now
+	_nums.append(now)
+	var top := global_position + Vector3(randf_range(-0.4, 0.4), center_y + hit_r * 0.6, 0)
+	Fx.popup(get_parent(), top, Fx.dmg_text(amount) + ("!" if crit else ""),
+		Color(1.0, 0.85, 0.25) if crit else Color.WHITE, 64 if crit else 56)
+
 func take_damage(amount: float, crit: bool = false) -> void:
-	if dead or burrowed:   # (a burrower under the ground can't be hit)
+	if dead or burrowed or veiled:   # (a burrower under the ground can't be hit, nor a boss hiding in its lanterns)
 		return
 	_take_knock()
 	_wait = 0   # (it feels it now)
@@ -1746,10 +1833,7 @@ func take_damage(amount: float, crit: bool = false) -> void:
 	Sfx.play("hit", -6.0, 1.3 if crit else 1.0)
 	if kind == "spitter":
 		_flinch_t = 0.15
-	var top := global_position + Vector3(randf_range(-0.4, 0.4), center_y + hit_r * 0.6, 0)
-	var num := Fx.dmg_text(amount)
-	Fx.popup(get_parent(), top, num + ("!" if crit else ""),
-		Color(1.0, 0.85, 0.25) if crit else Color.WHITE, 64 if crit else 44)
+	_show_hit(amount, crit)
 	Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), DungeonTheme.c("hit"), 6, 4.0, 0.07)
 	_react()
 	_flash(true)
@@ -1855,7 +1939,7 @@ func _flash(on: bool) -> void:
 			return
 		_flash_next = now + 220
 	set_process(on)   # _process only counts the flash down; idle the rest of the time
-	var rest = outline_mat(is_boss() or rank == 2, false, rank == 1) if outline_strength() > 0.0 else null
+	var rest = outline_mat(is_boss() or rank == 2, false, rank == 1) if outline_strength() > 0.0 and not veiled else null
 	for c in visual.find_children("*", "GeometryInstance3D", true, false):
 		c.material_overlay = flash_mat() if on else (rest if c is MeshInstance3D else null)
 	if on:

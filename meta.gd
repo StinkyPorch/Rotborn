@@ -8,7 +8,14 @@ const PATH := "user://meta.cfg"
 const SAFE_CFG := preload("res://safe_cfg.gd")
 
 ## id: [name, description per level, max level, base cost, cost added per level]
+## (the first six, 2026-12-24, change how a run starts; they are handed out by main.gd _start_gifts)
 const UPGRADES := {
+	"heirloom": ["Heirloom", "Start each run with a relic of your choice", 1, 150, 0],
+	"friend": ["Little friend", "A hired sporeling fights beside you from the start", 1, 90, 0],
+	"stubborn": ["Stubborn heart", "Once a run, get back up from a killing blow", 1, 120, 0],
+	"packed": ["Packed bag", "Start each run with one more upgrade pick", 3, 40, 40],
+	"dice": ["Loaded dice", "One more free reroll each run", 3, 25, 20],
+	"customer": ["Old customer", "The merchant asks 10% less", 3, 25, 20],
 	"vitality": ["Vitality", "+10 max health", 5, 20, 15],
 	"power": ["Power", "+8% damage", 5, 30, 20],
 	"swift": ["Swiftness", "+4% move speed", 5, 20, 15],
@@ -20,6 +27,14 @@ const UPGRADES := {
 ## Spores paid out when a run ends
 static func reward(round_num: int, kills: int) -> int:
 	return round_num * 3 + kills / 10
+
+## The Rot King is dead: spores on the spot, for everyone in the run
+const WIN_SPORES := 100
+static func add_win() -> int:   # -> wins so far
+	var n := int(_cfg_ok().get_value("meta", "wins", 0)) + 1
+	_cfg_ok().set_value("meta", "wins", n)
+	add_spores(WIN_SPORES)
+	return n
 
 static var _cfg: ConfigFile
 

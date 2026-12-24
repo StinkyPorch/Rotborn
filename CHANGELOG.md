@@ -1,6 +1,14 @@
 # Patch notes
 
 ## Next update
+- The run now has an ending: beat the Rot King in round 30 and you win. Then stop there, or keep going for as long as you can
+- New boss, the Lantern Keeper: he hides in his lanterns and nothing can hurt him until you break them. Then he is stunned
+- The first boss is no longer the same one every run
+- Six new upgrades between runs: start with a relic, start with a little friend, get back up once, extra picks, free rerolls, a cheaper merchant
+- Damage numbers only show for critical and big hits
+- Rounds have two special effects at most
+- Fewer enemies with a buff, about one in four at the very most
+- Fewer, better upgrades: the six dullest ones are now part of others
 - Sellsword and Bulwark are now big-bellied strongmen, wobble and waddle included. Arms and weapons go round the belly
 - Fixed Delver's bow facing backwards while shooting
 - New look for enemies with a buff: instead of glowing all over, something grows on their head that shows what they do. Wings are fast, a blue cap is a shield, a bomb blows up, a green cross heals, horns steal health, two heads split in two, an ice crown slows you

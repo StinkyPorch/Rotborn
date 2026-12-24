@@ -29,6 +29,7 @@ const EXTRA_SOLO := 14.0
 
 # Dragging the fight out: past these seconds it gets angrier in steps
 const ENRAGE_BOSS := 110.0
+const ENRAGE_LONG := {"boss3": 130.0, "king": 190.0}   # (their fights are longer)
 const ENRAGE_MINI := 75.0
 const ENRAGE_STEP := 15.0      # seconds between steps
 const ENRAGE_MAX := 6
@@ -74,7 +75,7 @@ func _hurt(base: float) -> float:
 
 func tick(delta: float) -> void:
 	var R = _main().get("rounds")
-	if R == null or e.target == null:
+	if R == null or e.target == null or e.veiled:   # (hiding in its lanterns: boss_tricks.gd)
 		return
 	age += delta
 	_enrage()
@@ -187,7 +188,7 @@ func _col() -> Color:
 	return MINIS[id]["color"] if MINIS.has(id) else DungeonTheme.c("boss_trim")
 
 func _enrage() -> void:
-	var from := ENRAGE_BOSS if e.is_boss() else ENRAGE_MINI
+	var from: float = ENRAGE_LONG.get(e.kind, ENRAGE_BOSS) if e.is_boss() else ENRAGE_MINI
 	if anger >= ENRAGE_MAX or age < from + anger * ENRAGE_STEP:
 		return
 	anger += 1

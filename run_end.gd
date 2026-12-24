@@ -35,7 +35,8 @@ func show_run(d: Dictionary) -> void:
 	var head := VBoxContainer.new()
 	head.add_theme_constant_override("separation", 2)
 	col.add_child(head)
-	head.add_child(_text("RUN OVER", 15, accent, true, 6))
+	var won: bool = d.get("won", false)   # the King just fell: this run can go on
+	head.add_child(_text("VICTORY" if won else ("RUN OVER" if not d.get("won_before", false) else "RUN OVER   ·   THE KING FELL"), 15, accent, true, 6))
 	head.add_child(_text(d.get("lose", "You fell."), 40, Color(0.96, 0.95, 0.92), true, 2))
 	head.add_child(_text("%s   ·   %s" % [str(d.get("hero", "")).to_upper(), str(d.get("map", "")).to_upper()], 14, Color(0.62, 0.66, 0.72), false, 3))
 	var place: int = d.get("place", -1)
@@ -55,6 +56,12 @@ func show_run(d: Dictionary) -> void:
 		["TIME", t, "time"]]
 	if int(d.get("bosses", 0)) > 0:
 		stats.append(["BOSSES", d.get("bosses", 0), ""])
+	if won:
+		var n: int = d.get("wins", 1)
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_child(_pill("YOUR FIRST WIN" if n <= 1 else "WIN NUMBER %d" % n, gold))
+		head.add_child(row)
 	for s in stats:
 		tiles.add_child(_tile(s[0], int(s[1]), s[2] == "time"))
 
@@ -72,17 +79,21 @@ func show_run(d: Dictionary) -> void:
 	if not board.is_empty():
 		col.add_child(_board(board, place))
 
+	if won:
+		col.add_child(_text("The cave does not stop. Go on for as long as you can last, or take your win home.", 15, Color(0.8, 0.82, 0.86), false))
+		if Net.is_host():
+			col.add_child(_text("The next round waits for you. Ending the run ends it for your friends too.", 13, Color(0.62, 0.66, 0.72), false))
 	# buttons
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 14)
 	col.add_child(buttons)
-	var joined: bool = Net.is_client()   # (the host starts the next run: R / Start do nothing here)
-	_play = _button("PLAY AGAIN", "" if joined else ("START" if get_tree().current_scene.get("using_pad") else "R"), true)
+	var joined: bool = Net.is_client() and not won   # (the host starts the next run: R / Start do nothing here)
+	_play = _button("KEEP GOING", "", true) if won else _button("PLAY AGAIN", "" if joined else ("START" if get_tree().current_scene.get("using_pad") else "R"), true)
 	# (not before the screen has faded in: jumping as you fell pressed Play again unseen)
 	_play.pressed.connect(func(): if modulate.a > 0.6: play_again.emit())
 	buttons.add_child(_play)
-	var title := _button("TITLE SCREEN", "", false)
+	var title := _button("END THE RUN" if won else "TITLE SCREEN", "", false)
 	title.pressed.connect(func(): if modulate.a > 0.6: to_title.emit())
 	buttons.add_child(title)
 	if joined:   # say so on the button: main.gd's "Waiting for the host" banner is hidden behind this screen
@@ -201,8 +212,8 @@ func _board(list: Array, place: int) -> Control:
 		row.add_child(h)
 		var t := int(e.get("time", 0))
 		var cells := ["%d" % (i + 1), "Round %d" % int(e.get("round", 0)), "%d kills" % int(e.get("kills", 0)),
-			"Lv %d" % int(e.get("level", 1)), "%d:%02d" % [t / 60, t % 60], str(e.get("date", ""))]   # (was the map's name: there is one map now)
-		var widths := [36, 110, 110, 70, 70, 0]
+			"Lv %d" % int(e.get("level", 1)) + ("   WON" if e.get("won", false) else ""), "%d:%02d" % [t / 60, t % 60], str(e.get("date", ""))]   # (was the map's name: there is one map now)
+		var widths := [36, 110, 110, 118, 70, 0]
 		for c in cells.size():
 			var l := _text(cells[c], 15, (Color(0.97, 0.96, 0.92) if mine else Color(0.8, 0.82, 0.86)) if c > 0 else Color(0.5, 0.54, 0.6), mine)
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT

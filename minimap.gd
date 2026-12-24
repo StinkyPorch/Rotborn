@@ -9,6 +9,7 @@ extends Control
 ## hud.gd builds it; main is set by hud.refresh().
 
 const RANGE := 38.0          # metres from the middle to the rim
+const LANTERN := Color(0.45, 1.0, 0.72)
 const R := 78.0              # radius in pixels (at HUD scale 1)
 const MOSS := Color(0.56, 0.8, 0.36)
 const ENEMY := Color(1.0, 0.32, 0.28)
@@ -75,12 +76,12 @@ func _draw() -> void:
 		if not is_instance_valid(e) or e.dead or e.burrowed:
 			continue
 		var v := _to_map(me, e.global_position)
-		var big: bool = e.is_boss() or e.rank == 2
+		var big: bool = e.is_boss() or e.rank == 2 or e.kind == "lantern"
 		if v.length() > R - 3.0:
 			if not big:
 				continue
 			v = v.normalized() * (R - 3.0)   # bosses stay on the rim so you know where they are
-		var col := BOSS if big else (ELITE if e.rank == 1 else ENEMY)
+		var col := LANTERN if e.kind == "lantern" else BOSS if big else (ELITE if e.rank == 1 else ENEMY)
 		draw_circle(c + v, 5.5 if big else (3.2 if e.rank == 1 else 2.4), col)
 	# landmarks (pinned to the rim when out of range)
 	_mark_diamond(c + _pin(_to_map(me, main.ALTAR_POS)), 6.0, ALTAR)

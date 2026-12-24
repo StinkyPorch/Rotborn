@@ -49,7 +49,7 @@ func _think() -> void:
 	for e in H.foes:
 		if not is_instance_valid(e) or e.dead: continue
 		var d: float = e.global_position.distance_to(me)
-		if d < best_d: best_d = d; best = e
+		if d < best_d and e.get("veiled") != true: best_d = d; best = e
 		if d < 13.0: near.append(e)
 	if near.size() > 30: near = near.slice(0, 30)
 	var shots := []
@@ -59,7 +59,7 @@ func _think() -> void:
 	var gw := 0.0
 	var big = null      # a boss or mini boss near enough to fight: stay in reach of it
 	for e in H.foes:
-		if is_instance_valid(e) and not e.dead and (e.is_boss() or e.rank == 2) and e.global_position.distance_to(me) < 45.0:
+		if is_instance_valid(e) and not e.dead and (e.is_boss() and e.get("veiled") != true or e.rank == 2 or e.kind == "lantern") and e.global_position.distance_to(me) < 45.0:
 			if big == null or e.global_position.distance_to(me) < big.global_position.distance_to(me): big = e
 	for m in main.players:
 		if m != p and m.is_dead and (H.reviver.get(m) == p or H.reviver.get(m) == null or not is_instance_valid(H.reviver.get(m)) or H.reviver[m].is_dead) and frac > 0.3:
@@ -153,7 +153,7 @@ func _chase(delta: float) -> bool:
 	var me: Vector3 = p.global_position
 	var best = null
 	for e in H.foes:
-		if is_instance_valid(e) and not e.dead and (best == null or e.global_position.distance_to(me) < best.global_position.distance_to(me)): best = e
+		if is_instance_valid(e) and not e.dead and e.get("veiled") != true and (best == null or e.global_position.distance_to(me) < best.global_position.distance_to(me)): best = e
 	if best == null: return false
 	if nav == null:
 		nav = load(get_script().resource_path.get_base_dir() + "/nav.gd").new()

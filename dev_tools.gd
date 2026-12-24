@@ -12,7 +12,7 @@ extends CanvasLayer
 ## and a "--"), for example:
 ##   Godot --path . -- --round=20 --level=10 --god --night
 ## --round=N --level=N --night --day --god --coins=N --spores=N
-## --next=normal|hounds|swarm|boss|boss2 (first round's kind) --dev (open the panel at start)
+## --next=normal|hounds|swarm|boss|boss2|boss3|king (first round's kind) --dev (open the panel at start)
 ## --title (show the title screen anyway). --bots=N is still read by main.gd.
 ##
 ## Online co-op: only the host can use it. Joined players get a "host only" note. Adding
@@ -24,8 +24,8 @@ extends CanvasLayer
 
 var main: Node   # main.gd
 
-const KINDS := ["normal", "hounds", "swarm", "boss", "boss2"]
-const SPAWNS := ["grunt", "spitter", "bloater", "bug", "hound", "burrower", "shaman", "sniper", "mortar", "spinner", "spitfly", "boss", "boss2"]
+const KINDS := ["normal", "hounds", "swarm", "boss", "boss2", "boss3", "king"]
+const SPAWNS := ["grunt", "spitter", "bloater", "bug", "hound", "burrower", "shaman", "sniper", "mortar", "spinner", "spitfly", "boss", "boss2", "boss3", "king"]
 
 var god := false
 var _open := false
@@ -265,9 +265,9 @@ func spawn(kind: String, count: int) -> void:
 		if e == null:
 			continue
 		made += 1
-		if kind == "boss" or kind == "boss2":   # the boss bar follows it
+		if Enemy.BOSSES.has(kind):   # the boss bar follows it
 			main.boss = e
-			main.boss_title = Enemy.boss2_name() if kind == "boss2" else DungeonTheme.s("boss")
+			main.boss_title = Enemy.boss_name(kind)
 	_say("Spawned %d %s" % [made, kind])
 
 ## Level your hero up to lv. random: each level takes one of its three picks at random

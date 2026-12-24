@@ -65,7 +65,7 @@ func roll_stock() -> Array:
 	return ids.slice(0, STOCK_SIZE)
 
 func price(id: String) -> int:
-	return roundi(float(WARES[id]["price"]) * (1.0 + PRICE_PER_ROUND * main.round_num))
+	return roundi(float(WARES[id]["price"]) * (1.0 + PRICE_PER_ROUND * main.round_num) * float(main.get_meta("ware_price", 1.0)))
 
 func _team_bought(id: String) -> int:
 	var n := 0

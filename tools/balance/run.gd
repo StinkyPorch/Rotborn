@@ -41,7 +41,7 @@ var start_ms := 0
 const HEROES := ["delver", "sellsword", "emily", "witch", "huntress", "bulwark", "reaper"]
 const GOOD := {"Whetstone": 5, "Quick hands": 5, "Twin": 6, "Lucky charm": 4, "Bloodrush": 4.5, "Static field": 4, "Long reach": 3, "Stout heart": 3, "Thick hide": 3, "Leech moss": 3.5,
 	"Death blossom": 6, "Spore nova": 5, "Glass cannon": 5, "Orbiting": 5, "Chain spark": 5, "Second heart": 4.5, "Runeforged": 6, "Berserker": 7, "Hydra": 5, "Assassin": 5.5, "Heart of the mountain": 4, "Troll": 3,
-	"Lodestone": 0.5, "Feather": 0.5, "Swift": 2, "Spore lungs": 2.5, "Blood moss": 3, "Iron skin": 2.5, "Executioner": 3}
+	"Lodestone": 0.5, "Feather": 0.5, "Swift": 2, "Executioner": 3}
 func grid(): return Nav.current
 func _initialize():
 	start_ms = Time.get_ticks_msec()
@@ -130,12 +130,13 @@ func _physics_process(delta):
 	return false
 func _step(delta):
 	frame += 1
+	if m.menus.get("win_panel") != null: m.menus.resume()   # (the Rot King fell: on with it)
 	if frame % 6 == 0:
 		foes = get_nodes_in_group("enemies"); loot = get_nodes_in_group("pickups") + get_nodes_in_group("pouches")
 		shots = m.get_children().filter(func(c): return c.get("hostile") == true and "pierce" in c)
 		circles = []
 		for e in foes:
-			if e.kind == "boss":
+			if e.kind in ["boss", "king"]:
 				for c in e.get("_rain_at"): circles.append(Vector3(c.x, 2.3, c.z))
 				for c in e.get("_pools"): circles.append(Vector3(c[0].x, 1.9, c[0].z))
 		for z in m.rounds._zones:

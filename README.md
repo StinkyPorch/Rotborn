@@ -80,8 +80,8 @@ high scores (scores.gd) and the coin uses (altar shop). The title screen shows t
   Spend them on the title screen > Upgrades: Vitality, Power, Swiftness, Greed, Magnet, Haste.
 - New enemies: Spitter (from round 3, stops 13 m away and spits spores) and Bloater (from round 6,
   slow and tough, bursts for 18 damage within 3.2 m when it reaches you or dies).
-- Second boss every 20th round (The Crystal Warden in Caverns): rings of 10 shots every 4 s and
-  summons 2 spitters every 9 s. Rounds 10, 30, 50 keep the first boss.
+- Second boss (The Crystal Warden): rings of 10 shots every 4 s and summons 2 spitters every 9 s.
+  (Which boss comes when: see "The end of a run".)
 - All new numbers are constants at the top of main.gd, enemy.gd and meta.gd. See PLAYTEST.md.
 
 ## Overhaul (2026-12-15)
@@ -287,6 +287,13 @@ Update 2026-12-20 (later):
 - Whatever comes on top of the round's count (swarm packs, helpers, heart guards, the risen, extra mini bosses) has `pays = false`: no loot, no experience. The ones a swarm round counts pay like any others (main.gd _set_loot).
 - Enemies in snapshots are 17 bytes each, in parts that fit a packet (net_world.gd _pack_enemies); in crowds of 60+ the far ones think every 2nd or 3rd tick (enemy.gd _glide).
 
+## The end of a run (2026-12-24)
+- Round 30 is the Rot King (main.gd FINAL_ROUND). Beat him and `win()` shows the win screen (run_end.gd): keep going, with him back every 30 rounds, or stop there. In co-op nothing is paused and the next round waits for the host, at most WIN_WAITS seconds. A win pays meta.gd WIN_SPORES.
+- Rounds 10 and 20 draw from three main bosses in an order set by the run's seed (main.gd BOSS_ORDERS, `boss_of`): the Matriarch ("boss"), the Warden ("boss2"), the Lantern Keeper ("boss3").
+- boss_tricks.gd is the brain of the Keeper and the King. At two points of their health they hide (enemy.gd `veiled`, sent to co-op friends as a bit) and nothing hurts them until their lanterns (soul_lantern.gd) are broken; then they are stunned. Looks: boss_look.gd and bosses.glb (tools/blender/boss_kit.py).
+- Calmer screen: numbers only for critical and big hits (enemy.gd BIG_HIT), two omens at most (STACK_FROM), a quarter of the enemies with a buff at most (BUFFED_MAX), 20 upgrades instead of 26.
+- New between runs (meta.gd, main.gd `_start_gifts`): Heirloom, Little friend, Stubborn heart, Packed bag, Loaded dice, Old customer. Solo only, like the rest.
+
 ## Team board, merchant and heights (2026-12-22)
 - Hold Tab (controller: Back) for the team board (tab_board.gd): everyone's hero, level, kills, coins, main numbers and every upgrade taken. Give a teammate 10, 50 or all your coins: click, or R picks who and 1 / 2 / 3 gives (controller: RB, then A / X / Y). The host checks every gift (main.give_for).
 - The merchant comes only after boss and mini boss rounds (every 5th) and sells no healing: 4 of the 10 wares in wares.gd per visit, the same four for everyone, each with a limit per run. The hired sporeling is hireling.gd.
@@ -294,7 +301,7 @@ Update 2026-12-20 (later):
 - The Gloweye spores are gone; nights are a little brighter instead (prototypes.gd NIGHT_AMB, NIGHT_KEY).
 
 ## Heroes: Shift and Ctrl moves, Emily's wand (2026-12-22)
-- Shift (B) and Ctrl or C (RB) are two different moves per hero (they replaced the slide and the air dash): names, texts and cooldowns in heroes.gd ROSTER, the rest in hero_moves.gd, list in HEROES.md. Real cooldowns (5-8 s and 9-12 s, Fleet foot at most -35%), no stamina; Q, Shift and Ctrl have the same kind of HUD slot (ability_slot.gd: icon, countdown, flash when ready, shake when pressed too early). The hero's own screen moves it; damage, shoves and "can't be hurt" run on the host.
+- Shift (B) and Ctrl or C (RB) are two different moves per hero (they replaced the slide and the air dash): names, texts and cooldowns in heroes.gd ROSTER, the rest in hero_moves.gd, list in HEROES.md. Real cooldowns (5-8 s and 9-12 s, Swift boots at most -35%), no stamina; Q, Shift and Ctrl have the same kind of HUD slot (ability_slot.gd: icon, countdown, flash when ready, shake when pressed too early). The hero's own screen moves it; damage, shoves and "can't be hurt" run on the host.
 - Emily's arm points her wand at the target (arm_aim.gd) and her bolts, Starfall and Moon ward leave from its tip, on every screen. The first bolt waits about a tenth of a second for the arm.
 
 ## Map models: altar tower and tunnels (2026-12-22)

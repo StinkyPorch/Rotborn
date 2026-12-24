@@ -56,7 +56,7 @@ static func format(e: Dictionary) -> String:
 	var t := int(e.get("time", 0))
 	return "Round %d   %d kills   Lv %d   %d:%02d" % [
 		int(e.get("round", 0)), int(e.get("kills", 0)), int(e.get("level", 1)),
-		floori(t / 60.0), t % 60]
+		floori(t / 60.0), t % 60] + ("   King slain" if e.get("won", false) else "")
 
 static func _better(a: Dictionary, b: Dictionary) -> bool:
 	if int(a["round"]) != int(b["round"]):

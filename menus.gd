@@ -92,7 +92,7 @@ func open_pause() -> void:
 	if on_title or is_open() or main.game_over:
 		return
 	var p = main.player
-	pause_stats.text = "Round %d    Level %d    Kills %d    Coins %d" % [main.round_num, p.level, p.kills, p.coins]
+	pause_stats.text = "Round %d%s    Level %d    Kills %d    Coins %d" % [main.round_num, " of %d" % main.FINAL_ROUND if main.round_num <= main.FINAL_ROUND and not main.won else "", p.level, p.kills, p.coins]
 	if Net.is_host():   # where friends connect (net.gd, with the UPnP result)
 		pause_stats.text += "\n\n" + Net.status
 	if main.can_pause():   # alone: the game stops. With teammates it goes on (your hero stands still).
@@ -106,7 +106,33 @@ func open_pause() -> void:
 	_show(pause_panel)
 	Sfx.play("pick", -6.0)
 
+## The Rot King is dead (main.gd _show_win): the end screen as a win, over the fight. Keep going, or call it a run
+var win_panel: RunEnd
+func open_win(d: Dictionary) -> void:
+	if win_panel != null or on_title:
+		return
+	if is_open():
+		resume()
+	win_panel = RunEnd.new()
+	win_panel.accent = Color(1.0, 0.72, 0.28)
+	win_panel.gold = DungeonTheme.c("coin")
+	win_panel.bold = main.hud.bold
+	root.add_child(win_panel)
+	win_panel.play_again.connect(resume)
+	win_panel.to_title.connect(func():
+		main.quit_payout()
+		_reload(true))
+	if main.can_pause():
+		get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	stack = [win_panel]
+	_hide_all()
+	win_panel.show_run(d)
+
 func resume() -> void:
+	if win_panel != null:
+		win_panel.queue_free()
+		win_panel = null
 	stack.clear()
 	_hide_all()
 	dim.hide()
@@ -405,7 +431,7 @@ func _build_title() -> void:
 	col.add_child(t)
 	_title_logo = null
 	var sub := Label.new()
-	sub.text = "Survive the rounds. %s awaits." % DungeonTheme.s("boss")
+	sub.text = "Survive %d rounds. The Rot King awaits." % main.FINAL_ROUND
 	sub.add_theme_font_size_override("font_size", 22)
 	sub.add_theme_color_override("font_color", Color(0.85, 0.82, 0.78))
 	sub.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
@@ -987,12 +1013,13 @@ func _refresh_upgrades() -> void:
 		upgrades_list.remove_child(c)
 		c.queue_free()
 	var have := Label.new()
-	have.text = "Spores: %d   (earned when a run ends, about 3 per round reached)\nUpgrades count in solo runs only: in co-op every hero starts equal." % Meta.spores()
+	have.text = "Spores: %d   (about 3 for each round you reach, %d for the Rot King)\nUpgrades count in solo runs only: in co-op every hero starts equal." % [Meta.spores(), Meta.WIN_SPORES]
 	have.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	have.add_theme_color_override("font_color", DungeonTheme.c("coin"))
 	upgrades_list.add_child(have)
 	var cards := GridContainer.new()
-	cards.columns = 3
+	cards.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	cards.columns = 4
 	cards.add_theme_constant_override("h_separation", 12)
 	cards.add_theme_constant_override("v_separation", 12)
 	upgrades_list.add_child(cards)

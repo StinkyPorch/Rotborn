@@ -9,9 +9,9 @@ var STACKS := (OS.get_environment("STACKS") if OS.get_environment("STACKS") != "
 const BUILDS := {
 	"B:crit": ["l:Lucky charm*5", "r:Assassin's eye"], "B:multi": ["l:Twin*2", "r:@multi"], "B:rate": ["l:Quick hands*3", "r:Berserker", "l:Bloodrush"],
 	"B:chain": ["m:Chain*2", "m:Death blossom", "l:Quick hands*2"], "B:aura": ["l:Static*3", "m:Spore nova*2", "m:Orbiting"],
-	"B:tank": ["l:Thick hide*3", "l:Iron skin*3", "l:Spore lungs*3", "r:Heart of", "m:Thornhide*2"], "B:leech": ["l:Leech*3", "l:Blood moss*3"],
+	"B:tank": ["l:Thick hide*3", "l:Stout*3", "r:Heart of", "m:Thornhide*2"], "B:leech": ["l:Leech*3", "l:Bloodrush*3"],
 	"B:god": ["l:Whetstone*3", "l:Quick hands*3", "l:Twin*2", "r:Berserker", "r:Runeforged", "m:Death blossom", "m:Orbiting", "l:Lucky charm*3"],
-	"B:thunder": ["l:Static", "l:Lucky charm"], "B:redharvest": ["l:Leech", "l:Blood moss"]}
+	"B:thunder": ["l:Static", "l:Lucky charm"], "B:redharvest": ["l:Leech", "l:Bloodrush"]}
 var m
 var p
 var foes := []

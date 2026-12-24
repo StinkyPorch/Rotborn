@@ -18,6 +18,8 @@ const BARS := 66.0
 const LINES := {
 	"boss": "Mother of the rot. Watch for her charge",
 	"boss2": "It never stops shooting. Keep moving",
+	"boss3": "He hides in his lanterns. Break them",
+	"king": "He has learned from all of them. End this",
 	"alpha": "It leaps at you. Step aside",
 	"brute": "Slow and heavy. Stay out of its slam",
 	"matron": "She spits in fans. Get close",
@@ -76,8 +78,8 @@ func begin(list: Array, small: bool) -> void:
 			e.set_burrowed(false)
 			e._surface_t = 2.5
 		var at: Vector3 = e.global_position
-		var look: Vector3 = at + Vector3(0, clampf(e.center_y * 1.25, 1.0, 3.2), 0)
-		var far := clampf(3.4 + e.hit_r * 2.4 + e.center_y * 1.2, 6.0, 10.5)
+		var look: Vector3 = at + Vector3(0, clampf(e.center_y * 1.25, 1.0, 4.0 if e.kind == "king" else 3.2), 0)
+		var far := clampf(3.4 + e.hit_r * 2.4 + e.center_y * 1.2, 6.0, 13.5 if e.kind == "king" else 10.5)
 		var want: Vector3 = (hero.global_position - at) * Vector3(1, 0, 1)
 		want = want.normalized() if want.length() > 0.1 else Vector3.BACK
 		var dir := _open_side(at, want, far, e)
