@@ -57,10 +57,11 @@ const OPTIONS := {
 		["mushroom_king", "Mushroom King (cartoon)", "Mushroom_King", 5.6],
 		["classic", "Spore Matriarch (classic shapes)", "", 0.0],
 		["yeti", "Cave yeti (cartoon)", "Yeti", 5.2]],
-	"boss2": [["orc", "Warden brute (cartoon)", "Orc", 5.6],
+	"boss2": [["warden", "Crystal Warden", "@meshy:crystal_warden", 5.9],   # (tools/blender/boss_bodies.py; the cartoons stand in without a GPU)
+		["orc", "Warden brute (cartoon)", "Orc", 5.6],
 		["classic", "Crystal golem (classic shapes)", "", 0.0]],
-	"boss3": [["keeper", "Lantern Keeper", "Ghost_Skull", 4.6]],   # (boss_look.gd dresses both)
-	"king": [["king", "Rot King", "Mushroom_King", 6.8]],
+	"boss3": [["keeper", "Lantern Keeper", "@meshy:lantern_keeper", 5.4], ["skull", "Ghost skull", "Ghost_Skull", 4.6]],
+	"king": [["king", "Rot King", "@meshy:rot_king", 6.3], ["mushroom", "Mushroom King (cartoon)", "Mushroom_King", 6.8]],
 }
 
 ## Animation names to look for, in order (the files name them differently)
@@ -226,10 +227,7 @@ static func build(kind: String, id: String = "") -> Node3D:
 	var s := height / maxf(aabb.size.y, 0.01)
 	m.scale = Vector3.ONE * s
 	m.position.y = -aabb.position.y * s
-	if file == "Orc":
-		ItemKit.overgrow(m)
-	if kind == "boss3" or kind == "king":
-		BossLook.dress(file, m)
+
 	if worn:   # (after measuring: mushrooms on top don't shrink the body)
 		_wear(m, ps)
 	var aps := m.find_children("*", "AnimationPlayer", true, false)

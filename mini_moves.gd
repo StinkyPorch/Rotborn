@@ -28,8 +28,8 @@ const EXTRA_SOLO_FROM := 20                # ...alone only from this round, ever
 const EXTRA_SOLO := 14.0
 
 # Dragging the fight out: past these seconds it gets angrier in steps
-const ENRAGE_BOSS := 110.0
-const ENRAGE_LONG := {"boss3": 130.0, "king": 190.0}   # (their fights are longer)
+const ENRAGE_BOSS := 140.0
+const ENRAGE_LONG := {"boss3": 170.0, "king": 230.0}   # (their fights are longer)
 const ENRAGE_MINI := 75.0
 const ENRAGE_STEP := 15.0      # seconds between steps
 const ENRAGE_MAX := 6

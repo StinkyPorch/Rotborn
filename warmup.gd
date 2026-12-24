@@ -120,6 +120,10 @@ static func _fill(main: Node3D, stage: Node3D) -> Array:
 			place.call(b)
 			CharLight.mark(b)
 			bodies.append(b)
+	var beam := preload("res://boss_beam.gd").new()   # (its light, before a boss needs it)
+	beam.main = main
+	beam.o = {"at": Vector3.ZERO, "y": 0.5, "yaw": 0.0, "sweep": 0.0, "n": 2, "delay": 0.01, "secs": 9.0, "len": 3.0, "w": 0.3, "col": Color(1, 0.4, 0.2)}
+	place.call(beam)
 	for item in ItemKit.names():
 		place.call(ItemKit.make(item))
 	for glow in [false, true]:

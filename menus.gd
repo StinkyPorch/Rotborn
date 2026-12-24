@@ -15,6 +15,7 @@ var settings_panel: Control
 var controls_panel: Control
 var upgrades_panel: Control
 var upgrades_list: VBoxContainer
+var upgrades_back: Button
 var upgrades_title_btn: Button
 var heroes_panel: Control
 var coop_panel: Control      # Play together: host or join an online game (net.gd)
@@ -106,33 +107,7 @@ func open_pause() -> void:
 	_show(pause_panel)
 	Sfx.play("pick", -6.0)
 
-## The Rot King is dead (main.gd _show_win): the end screen as a win, over the fight. Keep going, or call it a run
-var win_panel: RunEnd
-func open_win(d: Dictionary) -> void:
-	if win_panel != null or on_title:
-		return
-	if is_open():
-		resume()
-	win_panel = RunEnd.new()
-	win_panel.accent = Color(1.0, 0.72, 0.28)
-	win_panel.gold = DungeonTheme.c("coin")
-	win_panel.bold = main.hud.bold
-	root.add_child(win_panel)
-	win_panel.play_again.connect(resume)
-	win_panel.to_title.connect(func():
-		main.quit_payout()
-		_reload(true))
-	if main.can_pause():
-		get_tree().paused = true
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	stack = [win_panel]
-	_hide_all()
-	win_panel.show_run(d)
-
 func resume() -> void:
-	if win_panel != null:
-		win_panel.queue_free()
-		win_panel = null
 	stack.clear()
 	_hide_all()
 	dim.hide()
@@ -1004,26 +979,24 @@ func _build_upgrades() -> void:
 	upgrades_panel = s[0]
 	var col: VBoxContainer = s[1]
 	upgrades_list = VBoxContainer.new()
-	upgrades_list.add_theme_constant_override("separation", 6)
+	upgrades_list.add_theme_constant_override("separation", 18)
 	col.add_child(upgrades_list)
-	_button(col, "Back", _back, upgrades_panel)
+	upgrades_back = _button(col, "Back", _back, upgrades_panel)
 
 func _refresh_upgrades() -> void:
 	for c in upgrades_list.get_children():
 		upgrades_list.remove_child(c)
 		c.queue_free()
 	var have := Label.new()
-	have.text = "Spores: %d   (about 3 for each round you reach, %d for the Rot King)\nUpgrades count in solo runs only: in co-op every hero starts equal." % [Meta.spores(), Meta.WIN_SPORES]
+	have.text = "Spores: %d\nPick one of three. After that, or after a run, three new ones." % Meta.spores()
 	have.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	have.add_theme_color_override("font_color", DungeonTheme.c("coin"))
 	upgrades_list.add_child(have)
-	var cards := GridContainer.new()
-	cards.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	cards.columns = 4
-	cards.add_theme_constant_override("h_separation", 12)
-	cards.add_theme_constant_override("v_separation", 12)
+	var cards := HBoxContainer.new()
+	cards.alignment = BoxContainer.ALIGNMENT_CENTER
+	cards.add_theme_constant_override("separation", 18)
 	upgrades_list.add_child(cards)
-	for id in Meta.UPGRADES:
+	for id in Meta.offer():
 		var b = META_CARD.new()
 		b.setup_meta(id, main.hud.bold)
 		b.picked.connect(func():
@@ -1031,11 +1004,21 @@ func _refresh_upgrades() -> void:
 				Sfx.play("powerup")
 				var at: int = b.get_index()   # (stay on this upgrade)
 				_refresh_upgrades()
-				upgrades_list.get_child(1).get_child(at).grab_focus())
+				(upgrades_list.get_child(1).get_child(at) if at < upgrades_list.get_child(1).get_child_count() else first_focus[upgrades_panel]).grab_focus())
 		cards.add_child(b)
+	var owned: Array = Meta.UPGRADES.keys().filter(func(id): return Meta.level(id) > 0).map(func(id): return Meta.UPGRADES[id][0] + (" %d" % Meta.level(id) if int(Meta.UPGRADES[id][2]) > 1 else ""))
+	var mine := Label.new()
+	mine.text = ("You have them all." if cards.get_child_count() == 0 else "") if owned.is_empty() or cards.get_child_count() == 0 else "Yours:  " + ",  ".join(owned)
+	mine.text += "\nThey count in solo runs only: in co-op every hero starts equal."
+	mine.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mine.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mine.custom_minimum_size.x = 860
+	mine.add_theme_font_size_override("font_size", 15)
+	mine.add_theme_color_override("font_color", Color(0.78, 0.84, 0.74))
+	upgrades_list.add_child(mine)
 	if upgrades_title_btn != null:
 		upgrades_title_btn.text = "Upgrades (%d spores)" % Meta.spores()
-	first_focus[upgrades_panel] = cards.get_child(0)
+	first_focus[upgrades_panel] = cards.get_child(0) if cards.get_child_count() > 0 else upgrades_back
 
 func _build_controls() -> void:
 	var s := _screen("Controls", true, 16)

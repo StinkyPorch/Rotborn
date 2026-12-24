@@ -22,6 +22,23 @@ const SPECS := {
 		"shoulder": Vector3(0.45, 0.3, -0.03), "elbow": Vector3(0.56, -0.05, 0.04), "hand": Vector3(0.55, -0.35, 0.06), "tip": Vector3(0.51, -0.47, 0.07),
 		"hip": Vector3(0.2, -0.42, -0.03), "knee": Vector3(0.28, -0.68, -0.04), "ankle": Vector3(0.33, -0.88, -0.01),
 		"r_torso": 0.35, "r_head": 0.25, "r_arm": 0.12, "r_leg": 0.13, "lean": 0.1, "arm_fwd": 0.2},
+	# (2026-12-24) the other bosses, sculpted in Blender (tools/blender/boss_bodies.py). "grown": colour and glow
+	# in the vertices, seen in this light; UV2.x says which bone a stiff part hangs on.
+	"rot_king": {"file": "res://models/enemies/rot_king.glb", "grown": Color(1.0, 0.75, 0.6),
+		"pelvis": Vector3(0, -0.32, 0), "chest": Vector3(0, 0.12, 0), "neck": Vector3(0, 0.42, 0.05), "top": Vector3(0, 0.75, 0.1),
+		"shoulder": Vector3(0.42, 0.32, -0.03), "elbow": Vector3(0.62, -0.05, 0.0), "hand": Vector3(0.66, -0.42, 0.06), "tip": Vector3(0.67, -0.6, 0.08),
+		"hip": Vector3(0.19, -0.36, 0.0), "knee": Vector3(0.25, -0.62, 0.0), "ankle": Vector3(0.28, -0.88, 0.0),
+		"r_torso": 0.36, "r_head": 0.2, "r_arm": 0.13, "r_leg": 0.16, "lean": 0.14, "arm_fwd": 0.12, "step": 0.8},
+	"lantern_keeper": {"file": "res://models/enemies/lantern_keeper.glb", "grown": Color(0.55, 1.0, 0.8),
+		"pelvis": Vector3(0, -0.2, 0), "chest": Vector3(0, 0.1, 0), "neck": Vector3(0, 0.46, 0.03), "top": Vector3(0, 0.9, 0.05),
+		"shoulder": Vector3(0.28, 0.36, -0.02), "elbow": Vector3(0.5, 0.0, 0.0), "hand": Vector3(0.56, -0.36, 0.1), "tip": Vector3(0.56, -0.6, 0.12),
+		"hip": Vector3(0.12, -0.3, 0.0), "knee": Vector3(0.17, -0.58, 0.0), "ankle": Vector3(0.2, -0.9, 0.0),
+		"r_torso": 0.26, "r_head": 0.2, "r_arm": 0.1, "r_leg": 0.18, "lean": 0.24, "arm_fwd": 0.75, "glide": 0.09},
+	"crystal_warden": {"file": "res://models/enemies/crystal_warden.glb", "grown": Color(0.6, 0.85, 1.0),
+		"pelvis": Vector3(0, -0.3, 0), "chest": Vector3(0, 0.05, 0), "neck": Vector3(0, 0.46, 0.08), "top": Vector3(0, 0.75, 0.16),
+		"shoulder": Vector3(0.48, 0.34, 0.0), "elbow": Vector3(0.63, -0.05, 0.0), "hand": Vector3(0.68, -0.44, 0.06), "tip": Vector3(0.68, -0.62, 0.08),
+		"hip": Vector3(0.19, -0.42, 0.0), "knee": Vector3(0.245, -0.64, 0.0), "ankle": Vector3(0.27, -0.87, 0.0),
+		"r_torso": 0.36, "r_head": 0.2, "r_arm": 0.13, "r_leg": 0.14, "lean": 0.1, "arm_fwd": 0.12, "step": 0.85},
 }
 
 static var _cache: Dictionary = {}   # id -> [ArrayMesh, Skin, rests(Array of Vector3 global)]
@@ -48,6 +65,7 @@ var _hit_at := 0.22          # the swing lands this long after it starts (enemy.
 var _swipe := 0.0            # 0 both arms, 1 left, -1 right
 var _kick := Vector2.ZERO
 var _kick_v := Vector2.ZERO
+var _float := 0.0
 
 ## Builds a model's skinned mesh ahead of time (the giant takes a moment), so the first
 ## spawn doesn't stutter. Safe to call more than once.
@@ -113,6 +131,11 @@ static func _build(s: Dictionary) -> Array:
 	var mesh: Mesh = src.mesh
 	var arrays := mesh.surface_get_arrays(0)
 	var mat: Material = src.get_active_material(0)
+	if s.has("grown"):
+		var gm := ShaderMaterial.new()
+		gm.shader = load("res://shaders/hero_grown.gdshader")
+		gm.set_shader_parameter("hero", s["grown"])
+		mat = gm
 	inst.free()
 	# a headless run (no GPU) can't read mesh data back: fall back to the next model option
 	if arrays.size() < Mesh.ARRAY_MAX or arrays[Mesh.ARRAY_VERTEX] == null:
@@ -136,7 +159,7 @@ static func _build(s: Dictionary) -> Array:
 		arrays[Mesh.ARRAY_TANGENT] = tan
 	# The normal map needs tangents; the import doesn't always keep them, so make them here
 	var tan0 = arrays[Mesh.ARRAY_TANGENT]
-	if (tan0 == null or (tan0 as PackedFloat32Array).size() != verts.size() * 4) and arrays[Mesh.ARRAY_TEX_UV] != null:
+	if not s.has("grown") and (tan0 == null or (tan0 as PackedFloat32Array).size() != verts.size() * 4) and arrays[Mesh.ARRAY_TEX_UV] != null:
 		var st := SurfaceTool.new()
 		st.create_from_arrays(arrays)
 		if norms.size() != verts.size():
@@ -155,9 +178,14 @@ static func _build(s: Dictionary) -> Array:
 		s["r_leg"], s["r_leg"], s["r_leg"], s["r_leg"]]
 	var side := [0, 0, 0, 1, 1, -1, -1, 1, 1, -1, -1]
 	var crotch: float = s["hip"].y + 0.04
+	var pins: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2] if s.has("grown") and arrays[Mesh.ARRAY_TEX_UV2] != null else PackedVector2Array()
 	var bones := PackedInt32Array(); bones.resize(verts.size() * 4)
 	var weights := PackedFloat32Array(); weights.resize(verts.size() * 4)
 	for i in verts.size():
+		if not pins.is_empty() and pins[i].x > 0.03:   # stiff: all on one bone
+			bones[i * 4] = roundi(pins[i].x * 16.0) - 1
+			weights[i * 4] = 1.0
+			continue
 		var p := verts[i]
 		var d0 := 1e9; var d1 := 1e9; var d2 := 1e9
 		var b0 := 0; var b1 := 0; var b2 := 0
@@ -247,10 +275,64 @@ func reuse() -> void:
 	_attack_t = 0.0
 	_attack_len = 0.6
 	_dead_t = -1.0
+	_pose = ""
+	_add.clear()
+	_low = 0.0
 	_acc = 0.0
 	_kick = Vector2.ZERO
 	_kick_v = Vector2.ZERO
 	_own_way()
+
+# ---- Poses for the bosses' big moves (enemy.gd art_pose): [bone, turn] on top of how it stands ----
+const POSES := {
+	"cast": [[0, Vector3(-0.06, 0, 0)], [1, Vector3(-0.22, 0, 0)], [2, Vector3(-0.3, 0, 0)], [3, Vector3(-2.3, 0, 0.55)], [5, Vector3(-2.3, 0, -0.55)], [4, Vector3(0.1, 0, 0)], [6, Vector3(0.1, 0, 0)]],
+	"point": [[1, Vector3(0.12, 0.3, 0)], [5, Vector3(-1.45, 0, -0.1)], [6, Vector3(0.3, 0, 0)], [3, Vector3(0.45, 0, 0.3)], [2, Vector3(0.05, -0.25, 0)]],
+	"beam": [[0, Vector3(0.05, 0, 0)], [1, Vector3(-0.12, 0, 0)], [2, Vector3(0.12, 0, 0)], [3, Vector3(-0.75, 0, 0.75)], [5, Vector3(-0.75, 0, -0.75)], [4, Vector3(-0.35, 0, 0)], [6, Vector3(-0.35, 0, 0)], [7, Vector3(-0.25, 0, 0.12)], [8, Vector3(0.3, 0, 0)], [9, Vector3(0.15, 0, -0.12)], [10, Vector3(0.2, 0, 0)]],
+	"brace": [[0, Vector3(0.12, 0, 0)], [1, Vector3(0.45, 0, 0)], [2, Vector3(-0.4, 0, 0)], [3, Vector3(0.7, 0, 0.35)], [5, Vector3(0.7, 0, -0.35)], [7, Vector3(-0.5, 0, 0)], [8, Vector3(0.7, 0, 0)]],
+	"spent": [[1, Vector3(0.42, 0, 0)], [2, Vector3(0.35, 0, 0)], [3, Vector3(-0.35, 0, 0)], [5, Vector3(-0.35, 0, 0)], [7, Vector3(-0.28, 0, 0)], [8, Vector3(0.5, 0, 0)], [9, Vector3(-0.2, 0, 0)], [10, Vector3(0.4, 0, 0)]],
+	"kneel": [[0, Vector3(0.12, 0, 0)], [1, Vector3(0.55, 0, 0.08)], [2, Vector3(0.55, 0, 0.1)], [3, Vector3(-0.75, 0, 0)], [5, Vector3(-0.4, 0, 0)], [7, Vector3(-1.25, 0, 0)], [8, Vector3(1.35, 0, 0)], [9, Vector3(-0.1, 0, 0)], [10, Vector3(1.55, 0, 0)]],
+	"crouch": [[0, Vector3(0.2, 0, 0)], [1, Vector3(0.35, 0, 0)], [2, Vector3(-0.45, 0, 0)], [3, Vector3(0.9, 0, 0.3)], [5, Vector3(0.9, 0, -0.3)], [7, Vector3(-0.95, 0, 0)], [8, Vector3(1.5, 0, 0)], [9, Vector3(-0.95, 0, 0)], [10, Vector3(1.5, 0, 0)]],
+	"air": [[1, Vector3(-0.3, 0, 0)], [2, Vector3(0.3, 0, 0)], [3, Vector3(-2.7, 0, 0.2)], [5, Vector3(-2.7, 0, -0.2)], [7, Vector3(-0.7, 0, 0)], [8, Vector3(1.0, 0, 0)], [9, Vector3(-0.2, 0, 0)], [10, Vector3(0.9, 0, 0)]],
+}
+const LOW := {"spent": 0.02, "kneel": 0.15, "crouch": 0.12, "brace": 0.03, "beam": 0.01}   # how far it sinks (of its height)
+var _pose := ""
+var _pose_t := 0.0
+var _pose_len := 1.0
+var _add: Array = []        # each bone's turn from the pose, eased from one to the next
+var _low := 0.0
+
+func pose(id: String, secs: float) -> void:
+	if id.begins_with("swing"):
+		_attack_len = secs + 0.45
+		_attack_t = _attack_len
+		_hit_at = secs
+		_swipe = {"swing_l": 1.0, "swing_r": -1.0}.get(id, 0.0)
+		_pose = ""
+		return
+	_pose = id
+	_pose_t = 0.0
+	_pose_len = secs
+
+func _strike(delta: float) -> void:
+	if _add.is_empty():
+		_add.resize(BONES.size())
+		_add.fill(Vector3.ZERO)
+	var id := _pose
+	if id != "":
+		_pose_t += delta
+		if _pose_t >= _pose_len:
+			_pose = ""
+			id = ""
+		elif id == "leap":   # down, up, and down with both arms
+			id = "crouch" if _pose_t < 0.5 else ("air" if _pose_t < _pose_len - 0.2 else "crouch")
+	var want := {}
+	if id != "":
+		for q: Array in POSES[id]:
+			want[q[0]] = q[1]
+	var k := 1.0 - exp(-delta * (16.0 if _pose == "leap" else 9.0))
+	for i in _add.size():
+		_add[i] = (_add[i] as Vector3).lerp(want.get(i, Vector3.ZERO), k)
+	_low = lerpf(_low, LOW.get(id, 0.0), k)
 
 func attack(period: float = 0.6, hit_at: float = 0.22) -> void:
 	_hit_at = hit_at
@@ -286,8 +368,10 @@ func _process(delta: float) -> void:
 		return
 	var moving := _state == "run" and _speed > 0.3
 	# one stride ~1.1 body heights; legs cycle with ground speed so feet don't skate as much
-	_phase += delta * (TAU * _speed / maxf(h * 1.1, 0.5) if moving else 1.6)
+	_phase += delta * (TAU * _speed / maxf(h * 1.1 * float(spec.get("step", 1.0)), 0.5) if moving else 1.6)
 	var ph := _phase + _limp * 0.45 * sin(_phase)   # a limp: one step quicker than the other
+	if spec.get("r_torso", 0.0) > 0.25:
+		_strike(delta)
 	var s := sin(ph)
 	var c := cos(ph)
 	var amt := clampf(_speed / 3.0, 0.0, 1.0) if moving else 0.0
@@ -323,7 +407,18 @@ func _process(delta: float) -> void:
 	_rot(4, Vector3(-0.35 - 0.3 * amt - 0.7 * ul + 0.3 * dl, 0, 0))
 	_rot(5, Vector3(-arm_fwd * _reach_r * amt - sin(ph - 0.3) * 0.45 * amt - ur * 2.5 - dr * 0.75, 0, in_z + 0.3 * dr * absf(_swipe) + _kick.x * 0.5))
 	_rot(6, Vector3(-0.35 - 0.3 * amt - 0.7 * ur + 0.3 * dr, 0, 0))
-	_root.position.y = 0.95 * h / 1.9 + (absf(s) * 0.025 - maxf(0.0, -s) * 0.02 * _limp) * h * amt
+	if spec.has("glide"):   # it floats: the robe trails behind and sways, the arms reach
+		var w := _phase if not moving else Time.get_ticks_msec() * 0.0021
+		_float = lerpf(_float, amt, minf(1.0, delta * 3.0))
+		_rot(0, Vector3(lean * 0.5 + 0.1 * slam, sin(w * 0.7) * 0.06, sin(w) * 0.035))
+		for k in 2:
+			_rot(7 + k * 2, Vector3(0.22 * _float + 0.07 * sin(w + k * 1.3), 0, 0.05 * sin(w * 0.8 + k)))
+			_rot(8 + k * 2, Vector3(0.42 * _float + 0.13 * sin(w - 0.9 + k * 1.3), 0, 0.06 * sin(w * 0.8 - 0.7 + k)))
+		_rot(3, Vector3(-0.25 - arm_fwd * _float + 0.07 * sin(w * 0.9) - ul * 2.3 - dl * 0.75, 0, -in_z * 0.4))
+		_rot(5, Vector3(-0.35 - arm_fwd * _float + 0.07 * sin(w * 0.9 + 1.7) - ur * 2.3 - dr * 0.75, 0, in_z * 0.4))
+		_root.position.y = 0.95 * h / 1.9 + (float(spec["glide"]) + 0.018 * sin(w * 1.3) - _low) * h
+		return
+	_root.position.y = 0.95 * h / 1.9 + (absf(s) * 0.025 - maxf(0.0, -s) * 0.02 * _limp) * h * amt - _low * h
 
 ## How this one carries itself: no two in a crowd walk the same
 func _own_way() -> void:
@@ -341,4 +436,6 @@ func rock(k: Vector2) -> void:
 	_kick_v += k * 11.0
 
 func _rot(i: int, e: Vector3) -> void:
+	if not _add.is_empty():
+		e += _add[i]
 	skeleton.set_bone_pose_rotation(i, Quaternion.from_euler(e))

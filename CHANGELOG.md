@@ -1,7 +1,13 @@
 # Patch notes
 
 ## Next update
-- The run now has an ending: beat the Rot King in round 30 and you win. Then stop there, or keep going for as long as you can
+- The run now has a final boss: beat the Rot King in round 30 and you win. The game goes on from there, for as long as you can last
+- Every big boss is a harder, longer fight with new moves: sweeping lasers, quick beams, turning crosses of light, a leap onto your head and a three-hit combo. Watch for the wind-up, roll through or hide behind a rock, then hit back while the boss catches its breath
+- Hurt a boss enough and its stance breaks: it drops to its knees and takes far more damage
+- No build can one-shot a boss anymore
+- New bodies for the Rot King, the Lantern Keeper and the Crystal Warden, and the King runs like a king
+- Harder all round, alone and with friends
+- The Upgrades screen now deals you three to pick from
 - New boss, the Lantern Keeper: he hides in his lanterns and nothing can hurt him until you break them. Then he is stunned
 - The first boss is no longer the same one every run
 - Six new upgrades between runs: start with a relic, start with a little friend, get back up once, extra picks, free rerolls, a cheaper merchant

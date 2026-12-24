@@ -56,8 +56,29 @@ static func cost(id: String) -> int:
 static func is_maxed(id: String) -> bool:
 	return level(id) >= int(UPGRADES[id][2])
 
+## The Upgrades screen shows three of them at a time (2026-12-24). They stay until you take one or finish a run
+const OFFERED := 3
+static func offer() -> Array:
+	var ids: Array = (_cfg_ok().get_value("meta", "offer", []) as Array).filter(func(id): return UPGRADES.has(id) and not is_maxed(id))
+	var rest: Array = UPGRADES.keys().filter(func(id): return not is_maxed(id) and not ids.has(id))
+	if ids.size() >= mini(OFFERED, ids.size() + rest.size()):
+		return ids
+	rest.shuffle()
+	if not ids.any(func(id): return cost(id) <= spores()):   # one you can pay for, if there is one
+		rest.sort_custom(func(a, b): return int(cost(a) <= spores()) > int(cost(b) <= spores()))
+	while ids.size() < OFFERED and not rest.is_empty():
+		ids.append(rest.pop_front())
+	ids.shuffle()
+	_cfg.set_value("meta", "offer", ids)
+	SAFE_CFG.save_file(_cfg, PATH)
+	return ids
+
+static func new_offer() -> void:
+	_cfg_ok().set_value("meta", "offer", [])
+
 static func add_spores(n: int) -> void:
 	_cfg_ok().set_value("meta", "spores", spores() + n)
+	new_offer()   # (a run paid: three others next time)
 	SAFE_CFG.save_file(_cfg, PATH)
 
 static func buy(id: String) -> bool:
@@ -66,6 +87,7 @@ static func buy(id: String) -> bool:
 	var c := cost(id)
 	_cfg.set_value("meta", "spores", spores() - c)
 	_cfg.set_value("levels", id, level(id) + 1)
+	new_offer()
 	SAFE_CFG.save_file(_cfg, PATH)
 	return true
 

@@ -18,6 +18,14 @@ func on_net(what: String, a: Array) -> void:
 	match what:
 		"wave":
 			_show_wave(a[0], a[1], a[2], a[3], a[4])
+		"beam":
+			_show_beam(a[0])
+		"beams_off":
+			beams_off()
+		"pose":
+			for e in get_tree().get_nodes_in_group("enemies"):
+				if e.net_id == a[0]:
+					e.art_pose(a[1], a[2])
 		"marks":
 			_swarm_marks(a[0])
 		"warn":
@@ -56,6 +64,32 @@ func ahead(p, secs: float) -> Vector3:
 ## The floor at pos, on the level y is on: the ground, or y itself in the tunnels and up on the ring
 func floor_at(pos: Vector3, y: float) -> Vector3:
 	return Vector3(pos.x, main.scenery.ground_y(pos.x, pos.z) if y > -1.0 and y < 5.0 else y, pos.z)
+
+# ---------------- The bosses' beams (boss_beam.gd, fired by boss_arts.gd) ----------------
+const BEAM := preload("res://boss_beam.gd")
+var _beams: Array = []
+
+func beam(o: Dictionary, dmg: float, by) -> void:
+	_tell("beam", [o])
+	var b = _show_beam(o)
+	b.dmg = dmg
+	b.by = by
+
+func _show_beam(o: Dictionary):
+	var b := BEAM.new()
+	b.o = o
+	b.main = main
+	main.add_child(b)
+	_beams = _beams.filter(func(x): return is_instance_valid(x))
+	_beams.append(b)
+	return b
+
+func beams_off() -> void:
+	_tell("beams_off", [])
+	for b in _beams:
+		if is_instance_valid(b):
+			b.queue_free()
+	_beams.clear()
 
 # ---------------- Warning circles and waves ----------------
 var _zones: Array = []

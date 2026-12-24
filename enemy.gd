@@ -236,6 +236,8 @@ func _ready() -> void:
 		BuffGrowth.dress(self)
 	if not net_puppet and (rank == 2 or is_boss()):
 		moves = Moves.new(self)
+		if is_boss():
+			arts = Arts.new(self)
 		if kind == "boss3" or kind == "king":
 			tricks = Tricks.new(self)
 	_nav_big = is_boss() or (rank == 2 and kind in ["grunt", "bloater", "burrower"])
@@ -564,10 +566,43 @@ func _build_bug() -> void:
 			w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			piv.add_child(w)
 
-# The Lantern Keeper and the Rot King (boss_tricks.gd fights for them, boss_look.gd dresses them)
+# The Lantern Keeper and the Rot King (boss_tricks.gd fights for them)
 const Tricks := preload("res://boss_tricks.gd")
 const SOUL_LANTERN := preload("res://soul_lantern.gd")
 var tricks = null
+const Arts := preload("res://boss_arts.gd")
+var arts = null                 # the big bosses' heavy attacks
+## A pose for one of those (meshy_rig.gd), on every screen
+func art_pose(id: String, secs: float) -> void:
+	if _hero_skin is MeshyRig:
+		_hero_skin.pose(id, secs)
+	if Net.is_host():
+		get_parent().rounds._tell("pose", [net_id, id, secs])
+
+# No build melts a boss (2026-12-24): only so much of its health can go in a second, however hard you hit. Up to
+# PACE it all counts; past that a quarter, up to half as much again. While it is spent, on its knees or stunned
+# (boss_arts.gd, boss_tricks.gd) more gets through.
+const PACE := {"boss": 1.0 / 88.0, "boss2": 1.0 / 88.0, "boss3": 1.0 / 95.0, "king": 1.0 / 150.0}   # share of its health a second: a big boss...
+const PACE_MINI := 1.0 / 22.0    # ...a mini boss
+const PACE_OPEN := 2.2
+const PACE_HELD := 2.5           # this many seconds' worth can go in one blow
+var _give := 1.0                 # how full both are (1 = full)
+var _give2 := 1.0
+var _give_at := 0
+func _armour(amount: float) -> float:
+	var k := float(PACE.get(kind, PACE_MINI) if is_boss() else PACE_MINI) * max_hp
+	var f := Engine.get_physics_frames()
+	var secs := (f - _give_at) / float(Engine.physics_ticks_per_second)
+	_give_at = f
+	var wide: bool = arts != null and arts.open or tricks != null and _tell_t > 0.0 and _tell_act == ""
+	_give = minf(1.0, _give + secs * (PACE_OPEN if wide else 1.0) / PACE_HELD)
+	_give2 = minf(1.0, _give2 + secs * (PACE_OPEN if wide else 1.0) / PACE_HELD)
+	var full := k * PACE_HELD
+	var a := minf(amount, _give * full)
+	_give -= a / full
+	var b := minf((amount - a) * 0.25, _give2 * full * 0.5)
+	_give2 -= b / (full * 0.5)
+	return a + b
 func _build_trickster() -> void:
 	var king := kind == "king"
 	touch_damage = 26.0 if king else 20.0
@@ -853,6 +888,8 @@ func _think(delta: float) -> void:
 		rage_t -= delta
 	if moves != null:
 		moves.tick(delta)
+	if arts != null and arts.tick(delta):
+		return
 	var here := global_position
 	var hero := target.global_position
 	if _flies:
@@ -1177,9 +1214,12 @@ var _aim_cd := 1.5
 var _ring2_t := 0.0
 var _ring_off := 0.0
 
+const TELL_POSE := {"ring": "cast", "aim": "point", "m_fan": "point", "m_rain": "cast", "m_brood": "cast", "moves": "cast", "m_charge": "brace", "m_slam": "swing_both"}
 func _tell(act: String, secs: float) -> void:
 	_tell_t = secs
 	_tell_act = act
+	if _is_boss and TELL_POSE.has(act):
+		art_pose(TELL_POSE[act], secs)
 	var col := DungeonTheme.c("boss_trim").lightened(0.3)
 	Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), col, 14, 3.0, 0.12)
 	Sfx.play("boss_shoot", -9.0, 0.55)
@@ -1829,6 +1869,10 @@ func take_damage(amount: float, crit: bool = false) -> void:
 			BuffGrowth.pop(self)
 			Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), AFFIXES["shielded"][0], 22, 6.0, 0.1)
 			Sfx.play("hit", 0.0, 0.6)
+	if _is_boss or rank == 2:
+		amount = minf(_armour(amount), hp)
+		if arts != null and hp > amount:
+			arts.hurt(amount / max_hp)
 	hp -= amount
 	Sfx.play("hit", -6.0, 1.3 if crit else 1.0)
 	if kind == "spitter":
@@ -1922,7 +1966,13 @@ static func set_outlines(main: Node, on: bool) -> void:
 	for p in Player.all_heroes(main.get_tree()):
 		p.apply_outline(on)
 
-static func flash_mat() -> StandardMaterial3D:
+static var _flash_big: StandardMaterial3D
+static func flash_mat(big := false) -> StandardMaterial3D:
+	if big:   # (a boss is under fire all the time: it stays itself)
+		if _flash_big == null:
+			_flash_big = flash_mat().duplicate()
+			_flash_big.albedo_color = Color(1.0, 0.85, 0.7, 0.13)
+		return _flash_big
 	if _flash_mat == null:
 		_flash_mat = StandardMaterial3D.new()
 		_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1941,7 +1991,7 @@ func _flash(on: bool) -> void:
 	set_process(on)   # _process only counts the flash down; idle the rest of the time
 	var rest = outline_mat(is_boss() or rank == 2, false, rank == 1) if outline_strength() > 0.0 and not veiled else null
 	for c in visual.find_children("*", "GeometryInstance3D", true, false):
-		c.material_overlay = flash_mat() if on else (rest if c is MeshInstance3D else null)
+		c.material_overlay = flash_mat(_is_boss or is_boss()) if on else (rest if c is MeshInstance3D else null)
 	if on:
 		_flash_t = 0.07
 

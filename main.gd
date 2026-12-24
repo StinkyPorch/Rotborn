@@ -79,9 +79,9 @@ var day_num := 1
 
 # Difficulty: enemies grow every round from round 1.
 # First guesses, meant to roughly keep pace with level-ups.
-const HP_PER_ROUND := 0.04         # +4% health per round, on top of each type's own growth
+const HP_PER_ROUND := 0.046        # health per round, on top of each type's own growth
 const DMG_START := 0.62             # there are more of them now, so the first rounds hit softer (2026-12-22)
-const DMG_PER_ROUND := 0.032       # +4.5% damage per round
+const DMG_PER_ROUND := 0.04        # damage per round (2026-12-24: was 0.032: it should be hard)
 const SPEED_PER_ROUND := 0.015     # +1.5% speed per round...
 const SPEED_ROUND_CAP := 1.35      # ...up to +35%
 const MAP_EVERY := 20              # only for tests that start late (dev_tools.gd): another layout of the map. The map never changes during a run
@@ -89,9 +89,9 @@ var map_tier := 0                  # set before the map is built, never after
 
 # Late game (2026-12-20): past LATE_FROM the old caps stopped mattering and you could circle
 # and wait. Now it keeps climbing. Rounds up to LATE_FROM play as before. First guesses.
-const LATE_FROM := 15
-const LATE_HP := 0.12              # +12% health per round past LATE_FROM (on top of HP_PER_ROUND)
-const LATE_DMG := 0.05             # +5% damage per round past LATE_FROM
+const LATE_FROM := 13
+const LATE_HP := 0.14              # health per round past LATE_FROM (on top of HP_PER_ROUND)
+const LATE_DMG := 0.06             # damage per round past LATE_FROM
 const LATE_BOSS_HP := 0.12         # bosses and mini bosses: +12% health per round past LATE_FROM
 const LATE_SPEED := 0.005          # the SPEED_ROUND_CAP rises 0.5% a round past LATE_FROM...
 const LATE_SPEED_MAX := 1.5        # ...up to +50%
@@ -194,7 +194,7 @@ func _ready() -> void:
 		dev.before_build()   # test setup: starting round and map (dev_tools.gd)
 	WARMUP.begin()
 	for id in MeshyRig.SPECS:   # rig the Meshy enemy models now rather than mid-fight (only if one is in use)
-		if id in [EnemySkins.choice("grunt"), EnemySkins.choice("boss")]:
+		if id in [EnemySkins.choice("grunt"), EnemySkins.choice("boss")] or MeshyRig.SPECS[id].has("grown"):
 			MeshyRig.prewarm(id)
 	WARMUP.finish()
 	randomize()
@@ -627,8 +627,7 @@ func _process(delta: float) -> void:
 			_update_round(delta)
 		else:
 			_tick_win(delta)
-			if not _win_holds(delta):
-				intermission -= delta
+			intermission -= delta
 			_start_hold = _start_hold + delta if Input.is_action_pressed("start_now") and not menus.is_open() and not menu.visible else 0.0
 			if _start_hold > 0.6 and intermission > 0.5:   # (held, so a bumped stick doesn't end the break)
 				intermission = 0.5
@@ -718,13 +717,10 @@ func _start_gifts() -> void:
 		_offer(player, "relic")
 
 # ---- Winning (2026-12-24) ----
-# The Rot King fell: a moment to pick up what he dropped, then the win screen (menus.gd open_win).
-# The host's break waits until they close theirs; then rounds go on as before, without end.
-const WIN_AFTER := 3.5
-const WIN_WAITS := 90.0      # co-op: the next round waits for the host no longer than this
+# The Rot King fell: the sign between rounds says so and the spores are paid. Nothing stops: rounds go on, without end.
+const WIN_AFTER := 1.0
 var won := false
 var _win_in := -1.0
-var _win_held := 0.0
 
 ## On every screen, once per run
 func win() -> void:
@@ -741,23 +737,10 @@ func _tick_win(delta: float) -> void:
 		_win_in -= delta
 		if _win_in < 0.0:
 			_show_win()
-	if menus.win_panel != null and round_active:   # (the host went on)
-		menus.resume()
-
-## The break stands still while the host reads the win screen
-func _win_holds(delta: float) -> bool:
-	if _win_in < 0.0 and menus.win_panel == null:
-		return false
-	_win_held += delta
-	intermission = maxf(intermission, BREAK_TIME)
-	return _win_held < WIN_WAITS
 
 func _show_win() -> void:
-	_banner_local("", 0.0)
 	Sfx.play("powerup")
-	menus.open_win({"won": true, "wins": Meta.add_win(), "lose": "The Rot King is dead.", "hero": player.hero_name, "map": DungeonTheme.s("title"),
-		"round": round_num, "kills": player.kills, "level": player.level, "time": int(elapsed), "bosses": player.bosses_killed,
-		"spores": Meta.WIN_SPORES, "spores_total": Meta.spores()})
+	Meta.add_win()
 
 func _start_round() -> void:
 	_merchant_leave()
@@ -794,7 +777,6 @@ func _start_round() -> void:
 			var who: String = forced if Enemy.BOSSES.has(forced) else boss_of(round_num)
 			var bname := Enemy.boss_name(who)
 			boss_title = bname
-			_banner(("Round %d: %s!\nDefeat it for a relic." if who != "king" else "Round %d: %s!\nBeat him and you win the run.") % [round_num, bname.to_upper()], 4.0)
 			boss = _spawn_enemy(who)
 			Sfx.set_mood("boss")
 		"swarm":
@@ -1191,7 +1173,7 @@ func _round_clear() -> void:
 	if round_kind == "boss":
 		for e in get_tree().get_nodes_in_group("enemies"):
 			e.vanish()   # leftover grunts vanish with their boss
-		warn.cleared("%s DEFEATED" % boss_title.to_upper())
+		warn.cleared("%s DEFEATED" % boss_title.to_upper() if won or round_num % FINAL_ROUND != 0 else "YOU WON! +%d SPORES" % Meta.WIN_SPORES)
 		if round_num == FINAL_ROUND:
 			win()
 	elif round_kind == "hounds":
@@ -1242,13 +1224,13 @@ func _difficulty(boss_kind: bool) -> Vector3:
 # now shrinks as fast as the count grows (a round takes as long as alone), and health is back.
 const TEAM_COUNT := [1.0, 1.7, 2.3, 2.8]   # enemies per round and alive at once
 const TEAM_GAP := [1.0, 0.6, 0.45, 0.37]   # gap between spawns, smaller = faster
-const TEAM_DMG := [1.0, 1.05, 1.1, 1.15]    # enemy damage (bosses too), as they hit (enemy.gd team_dmg)
-const TEAM_HP := [1.0, 1.1, 1.2, 1.3]      # health of ordinary enemies and elites
+const TEAM_DMG := [1.0, 1.08, 1.15, 1.22]   # enemy damage (bosses too), as they hit (enemy.gd team_dmg)
+const TEAM_HP := [1.0, 1.2, 1.35, 1.5]     # health of ordinary enemies and elites
 # Bosses and mini bosses follow the team during the fight too, when someone joins or leaves
 # (_fit_team_hp). What they do differently with more heroes: mini_moves.gd.
 const BOSS_ADDS_TEAM := 1.8                # ordinary enemies with a boss: never more than this for a team (they soak up the shots)
-const BOSS_TEAM_HP := [1.0, 1.5, 1.95, 2.3] # health of bosses...
-const MINI_TEAM_HP := [1.0, 1.4, 1.7, 2.0] # ...and mini bosses
+const BOSS_TEAM_HP := [1.0, 1.7, 2.35, 3.0] # health of bosses...
+const MINI_TEAM_HP := [1.0, 1.55, 2.05, 2.5] # ...and mini bosses
 var _hp_team := 1
 func _fit_team_hp() -> void:
 	var n := players.size()

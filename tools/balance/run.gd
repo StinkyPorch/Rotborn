@@ -130,7 +130,6 @@ func _physics_process(delta):
 	return false
 func _step(delta):
 	frame += 1
-	if m.menus.get("win_panel") != null: m.menus.resume()   # (the Rot King fell: on with it)
 	if frame % 6 == 0:
 		foes = get_nodes_in_group("enemies"); loot = get_nodes_in_group("pickups") + get_nodes_in_group("pouches")
 		shots = m.get_children().filter(func(c): return c.get("hostile") == true and "pierce" in c)
@@ -139,6 +138,16 @@ func _step(delta):
 			if e.kind in ["boss", "king"]:
 				for c in e.get("_rain_at"): circles.append(Vector3(c.x, 2.3, c.z))
 				for c in e.get("_pools"): circles.append(Vector3(c[0].x, 1.9, c[0].z))
+			var art = e.get("arts")
+			if art != null and art.now == "leap" and art._to != Vector3.INF: circles.append(Vector3(art._to.x, 5.2, art._to.z))
+			elif art != null and art.now == "combo" and art._t < 2.35: circles.append(Vector3(e.global_position.x, 5.8, e.global_position.z))
+		if m.rounds.get("_beams") != null:   # the bosses' beams: where they are and where they are going
+			for b in m.rounds._beams:
+				if not is_instance_valid(b) or b.is_queued_for_deletion(): continue
+				var on: float = clampf((b._t + 0.25 - b.o["delay"]) / b.o["secs"], 0.0, 1.0)
+				for i in int(b.o["n"]):
+					var way := Vector3.BACK.rotated(Vector3.UP, b._yaw(on) + i * TAU / int(b.o["n"]))
+					for k in range(2, 26, 2): circles.append(Vector3(b.global_position.x + way.x * k, 1.9, b.global_position.z + way.z * k))
 		for z in m.rounds._zones:
 			if z["pool"] or z["t"] < 1.0: circles.append(Vector3(z["at"].x, z["r"], z["at"].z))
 		for c in m.get_children():   # mortars, blasts (enemy_ranged.gd Hazard)

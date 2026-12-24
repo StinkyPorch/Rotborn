@@ -77,7 +77,7 @@ high scores (scores.gd) and the coin uses (altar shop). The title screen shows t
   looping cave ambience. Needs Python 3 + numpy. Re-run it after editing.
 - Game feel: enemies flash white when hit, and topple and sink when they die instead of vanishing.
 - Upgrades kept between runs (meta.gd): each run pays Spores (3 per round reached + 1 per 10 kills).
-  Spend them on the title screen > Upgrades: Vitality, Power, Swiftness, Greed, Magnet, Haste.
+  Spend them on the title screen > Upgrades: three on offer at a time, a new three after you take one.
 - New enemies: Spitter (from round 3, stops 13 m away and spits spores) and Bloater (from round 6,
   slow and tough, bursts for 18 damage within 3.2 m when it reaches you or dies).
 - Second boss (The Crystal Warden): rings of 10 shots every 4 s and summons 2 spitters every 9 s.
@@ -288,9 +288,11 @@ Update 2026-12-20 (later):
 - Enemies in snapshots are 17 bytes each, in parts that fit a packet (net_world.gd _pack_enemies); in crowds of 60+ the far ones think every 2nd or 3rd tick (enemy.gd _glide).
 
 ## The end of a run (2026-12-24)
-- Round 30 is the Rot King (main.gd FINAL_ROUND). Beat him and `win()` shows the win screen (run_end.gd): keep going, with him back every 30 rounds, or stop there. In co-op nothing is paused and the next round waits for the host, at most WIN_WAITS seconds. A win pays meta.gd WIN_SPORES.
+- Round 30 is the Rot King (main.gd FINAL_ROUND). Beat him and `win()` counts the win, pays the spores and the sign between rounds says so; nothing stops, and he is back every 30 rounds. A win pays meta.gd WIN_SPORES.
 - Rounds 10 and 20 draw from three main bosses in an order set by the run's seed (main.gd BOSS_ORDERS, `boss_of`): the Matriarch ("boss"), the Warden ("boss2"), the Lantern Keeper ("boss3").
-- boss_tricks.gd is the brain of the Keeper and the King. At two points of their health they hide (enemy.gd `veiled`, sent to co-op friends as a bit) and nothing hurts them until their lanterns (soul_lantern.gd) are broken; then they are stunned. Looks: boss_look.gd and bosses.glb (tools/blender/boss_kit.py).
+- boss_tricks.gd is the brain of the Keeper and the King. At two points of their health they hide (enemy.gd `veiled`, sent to co-op friends as a bit) and nothing hurts them until their lanterns (soul_lantern.gd) are broken; then they are stunned.
+- boss_arts.gd: the heavy attacks of all four (sweep, lances, cross, leap, combo) and the stance break. The host decides; beams (boss_beam.gd) and poses (meshy_rig.gd POSES) are "rounds" events that every screen plays itself.
+- enemy.gd `_armour`: only so much of a boss's health can go in a second (PACE), more while it is spent or on its knees. Bodies: tools/blender/boss_bodies.py, walked by meshy_rig.gd.
 - Calmer screen: numbers only for critical and big hits (enemy.gd BIG_HIT), two omens at most (STACK_FROM), a quarter of the enemies with a buff at most (BUFFED_MAX), 20 upgrades instead of 26.
 - New between runs (meta.gd, main.gd `_start_gifts`): Heirloom, Little friend, Stubborn heart, Packed bag, Loaded dice, Old customer. Solo only, like the rest.
 
