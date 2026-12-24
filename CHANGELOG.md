@@ -5,6 +5,7 @@
 - Easy to tell good from bad: green BONUS, red DANGER, purple CURSE
 - Rounds start with matching signs that count down, and the list under the minimap is easier to read
 - New look for the altar cards
+- Removed the glowing strings on the floor
 
 ## 0.3.3 (December 23, 2026)
 - New sky: teal in the morning, pink and gold at sunset, a galaxy with the aurora at night

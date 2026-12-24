@@ -2137,9 +2137,8 @@ func _build_undergrowth() -> Node3D:
 # - puffball mounds: little heaps of glowing spheres
 # - coral fungus: clumps of glowing fingers reaching up
 # - fairy rings: a circle of tiny glowing caps
-# - mycelium threads: glowing veins branching across the floor
 # None of it blocks movement. It all merges into the map chunks (Gfx.bake) except the halos.
-const GLOW_SPOTS := 110
+const GLOW_SPOTS := 88
 const GLOW_LIGHTS := 18
 func _build_glow_floor() -> void:
 	var pal: Array = T.get("palette", [T["light"]])
@@ -2154,7 +2153,7 @@ func _build_glow_floor() -> void:
 		pos.y = ground_y(pos.x, pos.z)
 		placed += 1
 		var col: Color = pal[randi() % pal.size()]
-		var kind := randi() % 5
+		var kind := randi() % 4
 		match kind:
 			0:   # tall glowing mushroom cluster
 				for k in randi_range(3, 6):
@@ -2192,7 +2191,7 @@ func _build_glow_floor() -> void:
 					_seg(self, p, tip, fr, col.darkened(0.35))
 					add_child(Gfx.part(Gfx.sphere(0.07), col.lightened(0.3), tip, true))
 				_halo(self, pos + Vector3(0, 0.5, 0), 1.4, col, 0.28)
-			3:   # fairy ring of tiny glowing caps
+			_:   # fairy ring of tiny glowing caps
 				var rad := randf_range(1.0, 1.8)
 				var n := int(rad * 9.0)
 				for k in n:
@@ -2209,20 +2208,6 @@ func _build_glow_floor() -> void:
 					var cap := Gfx.part(Gfx.sphere(cr), col, p + Vector3(0, h, 0), true)
 					cap.scale.y = 0.5
 					add_child(cap)
-			_:   # mycelium threads branching over the floor, a glowing knot in the middle
-				for k in randi_range(5, 8):
-					var dir := randf() * TAU
-					var p := pos + Vector3(0, 0.03, 0)
-					for st in 4:
-						dir += randf_range(-0.5, 0.5)
-						var q := p + Vector3(cos(dir), 0, sin(dir)) * randf_range(0.4, 0.8)
-						q.y = ground_y(q.x, q.z) + 0.03
-						_seg(self, p, q, 0.02, col.darkened(0.45), true)   # (dimmer: they outshone everything)
-						p = q
-				var knot := Gfx.part(Gfx.sphere(0.16), col.lightened(0.3), pos + Vector3(0, 0.08, 0), true)
-				knot.scale.y = 0.5
-				_swap_part(knot, "Puffball", Vector3(0.2, 0.13, 0.2))
-				add_child(knot)
 
 ## Shows a kit model in place of a glowing ball (same place, own size)
 func _swap_part(part: MeshInstance3D, model: String, size: Vector3) -> void:
