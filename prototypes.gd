@@ -164,7 +164,8 @@ func _tick_look() -> void:
 		if _look_was != 0:   # put the map's own look back
 			_look_was = 0
 			var T: Dictionary = sc.T
-			sc.env.volumetric_fog_albedo = T["vol_fog"]
+			sc.look_fog = null
+			sc.look_haze = null
 			sc.env.adjustment_saturation = T.get("saturation", 1.1)
 			sc.env.adjustment_contrast = 1.18
 			sc.env.tonemap_exposure = 0.95
@@ -192,9 +193,9 @@ func _tick_look() -> void:
 	env.ambient_light_energy = b["amb"] * lerpf(NIGHT_AMB, 1.3 * L["amb"], d)   # (nights stay readable in every look)
 	sc.weather.fog_base = b["fog"] * lerpf(1.6, 0.85, d) * L["fog"]
 	env.fog_density = sc.weather.fog_base * sc.weather.fog_mult()
-	var fc: Color = LOOK_FOG[i]
-	env.fog_light_color = fc.lerp(Color(0.05, 0.07, 0.16), (1.0 - d) * 0.5)
-	env.volumetric_fog_albedo = LOOK_HAZE[i]
+	sc.look_fog = LOOK_FOG[i]
+	sc.look_haze = LOOK_HAZE[i]
+	sc._tint()   # (with the evening's warmth on top)
 	env.volumetric_fog_density = b["vol"] * lerpf(1.8, 0.9, d) * L["vol"]
 	sc.key_light.light_energy = b["key"] * lerpf(NIGHT_KEY, 1.5, d) * L["key"]
 	env.glow_intensity = b["glow"] * lerpf(1.45, 0.9, d) * L["glow"]

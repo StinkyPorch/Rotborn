@@ -501,6 +501,8 @@ func _tick_dark(delta: float) -> void:
 	var sc = main.scenery
 	if sc.env == null or sc._base.is_empty():
 		return
+	if sc.sky_mat != null:
+		sc.sky_mat.set_shader_parameter("dim", _dark * 0.93)
 	if main.proto.look() == 0 or was > 0.0 and _dark <= 0.0:   # (the looks set the light afresh every frame, the plain one doesn't)
 		var d: float = sc.daylight
 		sc.daylight = -1.0

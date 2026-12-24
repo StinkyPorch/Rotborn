@@ -882,6 +882,9 @@ var _aim_yaw := 0.0
 # Keep the camera on the player's side of walls, pillars and the ceiling. Without this it slid
 # behind them at the edge of the map and a wall filled the view as a big black slab.
 const CAM_DIST := 8.0
+const CAM_LIFT := 0.6        # metres higher while the crosshair dot is on
+var _lift := 0.0
+var _lift_was := 0.0
 var _cam_d := CAM_DIST
 var _cam_was := CAM_DIST   # last tick's: the camera glides between the two (_update_cam)
 var _roll := 0.0   # camera shake tilt
@@ -900,9 +903,11 @@ func _update_cam() -> void:
 	else:
 		origin = get_global_transform_interpolated() * pivot.position
 	var look := Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0.0)), origin)
-	cam.global_transform = look * Transform3D(Basis.from_euler(Vector3(0.0, 0.0, _roll)), Vector3(0, 0, lerpf(_cam_was, _cam_d, Engine.get_physics_interpolation_fraction())))
+	var f := Engine.get_physics_interpolation_fraction()
+	cam.global_transform = look * Transform3D(Basis.from_euler(Vector3(0.0, 0.0, _roll)), Vector3(0, lerpf(_lift_was, _lift, f), lerpf(_cam_was, _cam_d, f)))
 func _place_camera(delta: float) -> void:
 	_cam_was = _cam_d
+	_lift_was = _lift
 	var from := pivot.global_position
 	var back := pivot.global_transform.basis.z.normalized()
 	var want := CAM_DIST
@@ -921,6 +926,16 @@ func _place_camera(delta: float) -> void:
 		want = maxf(from.distance_to(hit.position) - 0.4, 0.8)
 	# pull in fast, ease back out
 	_cam_d = want if want < _cam_d else lerpf(_cam_d, want, minf(1.0, delta * 4.0))
+	# with the crosshair dot on, the camera rides a little higher, so the dot is over the hero's head and not on it
+	var up := 0.0
+	if Settings.crosshair_on:
+		up = CAM_LIFT * _cam_d / CAM_DIST
+		var cam_at := from + back * _cam_d
+		var over := PhysicsRayQueryParameters3D.create(cam_at, cam_at + pivot.global_transform.basis.y.normalized() * (up + 0.4), 1, [get_rid()])
+		var roof := get_world_3d().direct_space_state.intersect_ray(over)
+		if not roof.is_empty():
+			up = clampf(cam_at.distance_to(roof.position) - 0.4, 0.0, up)
+	_lift = up if up < _lift else lerpf(_lift, up, minf(1.0, delta * 4.0))
 	# (the camera itself is placed every frame in _update_cam)
 
 # Fall damage: dropping more than FALL_SAFE metres (say off the upper ring) hurts,

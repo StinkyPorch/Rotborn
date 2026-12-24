@@ -46,6 +46,7 @@ var _cards_title: Label
 var _cards_sub: Label
 var _cards_extra: HBoxContainer
 var _card_actions: Array = []   # callables for keys 1..4
+const CROSSHAIR := preload("res://crosshair.gd")
 const MINIMAP := preload("res://minimap.gd")
 var minimap: Control   # top-right radar (minimap.gd)
 
@@ -56,6 +57,9 @@ func build() -> void:
 	bold.base_font = ThemeDB.fallback_font
 	bold.variation_embolden = 0.7
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	var dot := CROSSHAIR.new()   # (not in root: the HUD size setting leaves it alone)
+	dot.main = get_parent()
+	add_child(dot)
 	root = Control.new()
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)

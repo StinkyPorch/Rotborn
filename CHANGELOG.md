@@ -1,0 +1,32 @@
+# Patch notes
+
+## Next update (not out yet)
+- New sky: teal in the morning, pink and gold at sunset, a galaxy with the aurora at night
+- The light in the cave changes with the sky
+- Crosshair dot in the middle of the screen. Change its color and size in Settings > Crosshair
+
+## 0.3.2 (December 23, 2026)
+- Runs much smoother, especially with lots of enemies on screen
+- Fewer freezes and stutters
+- The camera moves more smoothly near walls
+- Fixed floating rocks, holes in logs and black patches of moss
+
+## 0.3.1 (December 23, 2026)
+- Fixed the hero standing inside a mushroom on the title screen
+
+## 0.3.0: The Big Update (December 23, 2026)
+- One bigger, better-looking map for the whole run
+- New high ground: giant mushrooms, springs, vines and ledges with rewards
+- New rounds: rising rot, falling rocks and huge swarms, with a warning before each one
+- 5 new mini bosses and 4 new ranged enemies
+- Enemies can climb up after you
+- Two new moves for every hero, on Shift and Ctrl
+- A healing pool that refills every round
+- The merchant comes every 5th round, with new items
+- Co-op: hold Tab to see your team and share coins, and everyone sees the boss intros
+- Better controller support
+
+## 0.2.2 (December 22, 2026)
+- Co-op now has Rot Hearts, the Cursed Shrine, upgrade evolutions and boss intros
+- Survive a cursed round and everyone gets a relic
+- Fixed enemy shots sometimes not showing up in co-op

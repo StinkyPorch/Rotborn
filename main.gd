@@ -74,6 +74,7 @@ const ELITE_DMG := 1.3
 const DAY_LEN := 150.0
 const NIGHT_LEN := 75.0
 const DUSK_LEN := 12.0             # fade time at each end of the night
+const SUNSET_FROM := 40.0          # when in the day the sky starts to turn pink
 const NIGHT_SPAWN_MULT := 0.75     # spawn gap at night (smaller = faster)
 const NIGHT_BUG_MULT := 2.0
 var clock := 20.0                  # seconds into the current day (runs start in the morning)
@@ -652,7 +653,7 @@ func _update_day(delta: float) -> void:
 		var line: String = {"Mist": "A mist rolls in.", "Dripping rain": "Water drips from the ceiling.",
 			"Spore drift": "Spores drift up from the moss.", "Glowfall": "Glowing spores drift down."}.get(w, "")
 		if night:
-			line = ("An aurora ripples overhead. " + line).strip_edges()
+			line = ("An aurora ripples across the galaxy. " + line).strip_edges()
 		if not (round_active and round_kind == "boss"):
 			_banner(("Night falls. The spores wake: more enemies, double coins." if night else "Dawn. Light seeps back through the cracks.")
 				+ ("\n" + line if line != "" else ""), 3.0)
@@ -667,6 +668,11 @@ func _apply_daylight() -> void:
 		var into := clock - DAY_LEN
 		d = 0.0 if into < NIGHT_LEN - DUSK_LEN else (into - (NIGHT_LEN - DUSK_LEN)) / DUSK_LEN
 	d = smoothstep(0.0, 1.0, d)
+	# the sky turns from teal to pink and gold through the afternoon, and starts teal again at dawn
+	var eve := clampf((clock - SUNSET_FROM) / (DAY_LEN - DUSK_LEN - 10.0 - SUNSET_FROM), 0.0, 1.0)
+	if clock >= DAY_LEN + NIGHT_LEN * 0.5:
+		eve = 0.0
+	scenery.set_sunset(eve)
 	scenery.set_daylight(d)
 
 ## "DAY 1:20" / "NIGHT 0:45": time left in the current phase, for the HUD

@@ -1163,6 +1163,16 @@ func _build_settings() -> void:
 	_color(grid, "Enemy outline color", "outline_enemy")
 	_color(grid, "Hero outline color", "outline_hero")
 
+	grid = _settings_page(holder, tabs, "Crosshair")
+	_check(grid, "Show the dot", "crosshair")
+	_color(grid, "Color", "crosshair_color", CROSSHAIR_PRESETS)
+	_slider(grid, "Size", "crosshair_size", 2.0, 24.0, 1.0,
+		func(v: float) -> String: return "%d px" % roundi(v))
+	_row_label(grid, "Preview")
+	var sample := preload("res://crosshair.gd").new()
+	sample.preview = true
+	grid.add_child(sample)
+
 	grid = _settings_page(holder, tabs, "Audio")
 	_slider(grid, "Master volume", "master_volume")
 	_check(grid, "Music", "music_on")
@@ -1316,7 +1326,8 @@ func _slider(grid: GridContainer, text: String, key: String, lo: float = 0.0, hi
 ## Outline colors: a swatch button that opens a picker with a row of ready-made colors
 const OUTLINE_PRESETS := [Color(1.0, 0.55, 0.2), Color(1.0, 0.2, 0.15), Color(1.0, 0.9, 0.25), Color(0.4, 1.0, 0.35),
 	Color(0.55, 0.95, 1.0), Color(0.35, 0.55, 1.0), Color(0.75, 0.4, 1.0), Color(1.0, 0.45, 0.8), Color(1, 1, 1)]
-func _color(grid: GridContainer, text: String, key: String) -> void:
+const CROSSHAIR_PRESETS := [Color(0, 0, 0), Color(1, 1, 1), Color(1.0, 0.2, 0.15), Color(1.0, 0.9, 0.25), Color(0.4, 1.0, 0.35), Color(0.3, 0.95, 1.0), Color(1.0, 0.45, 0.8)]
+func _color(grid: GridContainer, text: String, key: String, presets: Array = OUTLINE_PRESETS) -> void:
 	_row_label(grid, text)
 	var b := ColorPickerButton.new()
 	b.edit_alpha = false
@@ -1324,7 +1335,7 @@ func _color(grid: GridContainer, text: String, key: String) -> void:
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var picker := b.get_picker()
 	picker.presets_visible = true
-	for c in OUTLINE_PRESETS:
+	for c in presets:
 		picker.add_preset(c)
 	picker.sampler_visible = false
 	picker.color_modes_visible = false

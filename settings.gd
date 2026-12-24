@@ -17,6 +17,7 @@ const MOUSE_SENS_MAX := 3.0
 static var shake := 1.0
 static var pad_sens := 1.0
 static var invert_y := false
+static var crosshair_on := true   # cached for player.gd (_place_camera)
 static var mouse_sens := 1.0   # cached for player.gd, which reads it on every mouse move
 
 ## The monitor's refresh rate in Hz (60 if the system doesn't say)
@@ -84,6 +85,9 @@ const DEFAULTS := {
 	"draw_thread": false,    # drawing on its own processor core: faster in swarms, but Godot calls it experimental. Takes a restart
 	"ui_scale": 2,           # index into UI_SCALES (2 = 100%)
 	"hud_scale": 3,          # index into HUD_SCALES (3 = 100%)
+	"crosshair": true,       # the dot in the middle of the screen (crosshair.gd)
+	"crosshair_color": Color(0, 0, 0),
+	"crosshair_size": 6.0,   # across, in pixels at 1280x720
 	"outline_strength": 0.5, # colored rims on enemies and the hero: 0 = off, 1 = the old full rim
 	"outline_enemy": Color(1.0, 0.55, 0.2),   # rim color on enemies (bosses stay red)
 	"outline_hero": Color(0.55, 0.95, 1.0),   # rim color on your hero
@@ -181,6 +185,11 @@ static func apply(key: String) -> void:
 				var mode := clampi(get_value("antialias"), 0, AA_MODES.size() - 1)
 				tree.root.msaa_3d = [Viewport.MSAA_4X, Viewport.MSAA_2X, Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_4X][mode]
 				tree.root.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if mode == 0 or mode == 2 else Viewport.SCREEN_SPACE_AA_DISABLED
+		"crosshair", "crosshair_color", "crosshair_size":
+			crosshair_on = bool(get_value("crosshair"))
+			var t4 := Engine.get_main_loop() as SceneTree
+			if t4 != null:
+				t4.call_group("crosshair", "queue_redraw")
 		"outline_enemy", "outline_hero":
 			Enemy.refresh_outline_colors()
 		"outline_strength":

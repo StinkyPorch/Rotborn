@@ -389,6 +389,7 @@ func fog_mult() -> float:
 	return lerpf(1.0, MIST_FOG, _mix.get("Mist", 0.0))
 
 var _painted := Vector3.INF
+var sky: ShaderMaterial       # the sky through the broken roof (Scenery.weather_sky)
 func _process(delta: float) -> void:
 	for w in _mix:
 		_mix[w] = move_toward(_mix[w], 1.0 if w == current else 0.0, delta / FADE)
@@ -406,10 +407,14 @@ func _process(delta: float) -> void:
 	var day_tint: Color = Color(0.68, 0.64, 0.58)
 	var night_tint: Color = Color(0.16, 0.2, 0.34)
 	var tint := day_tint.lerp(night_tint, night)
-	var cloud_op: float = lerpf(0.75, 0.4, night) + 0.25 * (_mix["Mist"] + _mix["Dripping rain"])
+	var wet: float = _mix["Mist"] + _mix["Dripping rain"]
+	var cloud_op: float = 0.5 * wet   # (the sky has clouds of its own; these are the low ones that come with bad weather)
 	var now := Vector3(night, _mix["Mist"], _mix["Dripping rain"])
 	var recolour := now != _painted   # (the colours only move at dusk, dawn and when the weather turns)
 	_painted = now
+	if recolour and sky != null:
+		sky.set_shader_parameter("daylight", daylight)
+		sky.set_shader_parameter("overcast", clampf(wet, 0.0, 1.0))
 	for c in _clouds:
 		var mi: MeshInstance3D = c[0]
 		mi.position += (c[2] as Vector3) * delta

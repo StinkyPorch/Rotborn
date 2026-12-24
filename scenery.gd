@@ -172,6 +172,9 @@ func _sees_deep(p: Vector3) -> bool:
 	return false
 
 func _process(_delta: float) -> void:
+	if _tint_due:
+		_tint_due = false
+		_tint()
 	update_view()
 
 func update_view() -> void:
@@ -301,6 +304,7 @@ func _capture_base() -> void:
 	for l in find_children("*", "OmniLight3D", true, false):
 		if not l.has_meta("own"):   # (switched by its owner)
 			_lights.append([l, l.light_energy])
+	weather.sky = sky_mat
 	daylight = -1.0
 	set_daylight(1.0)
 
@@ -314,22 +318,46 @@ func set_daylight(d: float) -> void:
 		return
 	daylight = d
 	env.ambient_light_energy = _base["amb"] * lerpf(0.5, 1.3, d)
-	env.ambient_light_color = (_base["amb_c"] as Color).lerp(NIGHT_TINT, (1.0 - d) * 0.6)
 	weather.fog_base = _base["fog"] * lerpf(1.6, 0.85, d)   # the weather applies it (mist thickens it)
 	weather.daylight = d
-	env.fog_light_color = (_base["fog_c"] as Color).lerp(NIGHT_TINT * 0.25, (1.0 - d) * 0.5)
 	env.volumetric_fog_density = _base["vol"] * lerpf(1.8, 0.9, d)
 	key_light.light_energy = _base["key"] * lerpf(0.2, 1.5, d)
 	fill_light.light_energy = lerpf(0.10, FILL_DAY, d)
-	key_light.light_color = (_base["key_c"] as Color).lerp(SUN_TINT, d * 0.35).lerp(NIGHT_TINT, (1.0 - d) * 0.5)
 	env.glow_intensity = _base["glow"] * lerpf(1.45, 0.9, d)
 	for e in _lights:
 		if is_instance_valid(e[0]):
 			e[0].light_energy = e[1] * lerpf(1.5, 0.85, d)
+	_tint()
 	if floor_mat != null:
 		var g := lerpf(1.6, 0.85, d)
 		floor_mat.set_shader_parameter("glow_color", (_base["floor_glow"] as Color) * g)
 		floor_mat.set_shader_parameter("glow_color_b", (_base["floor_glow_b"] as Color) * g)
+
+const EVENING := Color(1.0, 0.55, 0.3)     # the low sun on everything before dark (2026-12-23)
+var sunset := 0.0        # 0 through the day, 1 just before night (main.gd _apply_daylight)
+var _tint_due := false
+var look_fog = null      # a lighting look's own fog and haze (prototypes.gd _tick_look), or null
+var look_haze = null
+func set_sunset(s: float) -> void:
+	if _base.is_empty() or absf(s - sunset) < 0.004:
+		return
+	sunset = s
+	_tint_due = true   # (in _process, before the looks and the dark add theirs)
+
+## The colour of the light, for the time of day
+func _tint() -> void:
+	var d := daylight
+	var eve := sunset * d
+	env.ambient_light_color = (_base["amb_c"] as Color).lerp(NIGHT_TINT, (1.0 - d) * 0.6).lerp(EVENING, eve * 0.14)
+	var fog_c: Color = _base["fog_c"] if look_fog == null else look_fog
+	var fog_night: Color = NIGHT_TINT * 0.25 if look_fog == null else Color(0.05, 0.07, 0.16)
+	var haze: Color = T["vol_fog"] if look_haze == null else look_haze
+	env.fog_light_color = fog_c.lerp(fog_night, (1.0 - d) * 0.5).lerp(Color(0.13, 0.07, 0.06), eve * 0.6)
+	env.volumetric_fog_albedo = haze.lerp(Color(1.0, 0.78, 0.66), eve * 0.7)
+	key_light.light_color = (_base["key_c"] as Color).lerp(SUN_TINT, d * 0.35).lerp(NIGHT_TINT, (1.0 - d) * 0.5).lerp(EVENING, eve * 0.55)
+	fill_light.light_color = Color(0.62, 0.78, 0.85).lerp(Color(0.95, 0.6, 0.62), eve * 0.7)
+	if sky_mat != null:
+		sky_mat.set_shader_parameter("sunset", sunset)
 
 ## 0 High (4 cascades, the original look), 1 Medium (2 cascades), 2 Off
 func apply_shadows(level: int) -> void:
@@ -377,6 +405,7 @@ func _build_ground() -> void:
 		_wall_parts.append(_visual(Gfx.box(Vector3(ARENA * 2.0 + 2.0, CEILING_Y, 1)), wall, Vector3(0, CEILING_Y * 0.5, s * (ARENA + 0.5))))
 	var ceil := _visual(Gfx.box(Vector3(ARENA * 2.0 + 2.0, 1.0, ARENA * 2.0 + 2.0)), T["ceiling"], Vector3(0, CEILING_Y, 0))
 	ceil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ceil.material_override = weather_sky()
 
 ## Holes in the ground floor (the tunnels' ramps, tunnels.gd): the one big ground slab is
 ## replaced by pieces that leave these rectangles (x/z, world space) open. Same body, same
@@ -2454,3 +2483,22 @@ func _model_name(n: Node, root: Node) -> String:
 			return str(n.get_meta("model_name"))
 		n = n.get_parent()
 	return ""
+
+var sky_mat: ShaderMaterial   # the sky through the broken roof (shaders/sky.gdshader)
+func weather_sky() -> ShaderMaterial:
+	var n := NoiseTexture2D.new()
+	n.width = 512
+	n.height = 512
+	n.seamless = true
+	n.normalize = true
+	var fn := FastNoiseLite.new()
+	fn.seed = 7
+	fn.frequency = 0.012
+	fn.fractal_octaves = 5
+	n.noise = fn
+	sky_mat = ShaderMaterial.new()
+	sky_mat.shader = load("res://shaders/sky.gdshader")
+	sky_mat.set_shader_parameter("noise_tex", n)
+	sky_mat.set_shader_parameter("half_size", ARENA)
+	sky_mat.set_shader_parameter("sun_dir", Basis.from_euler(Vector3(deg_to_rad(-62), deg_to_rad(-35), 0)).z)
+	return sky_mat
