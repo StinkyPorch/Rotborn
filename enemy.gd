@@ -222,6 +222,8 @@ func _ready() -> void:
 		_resize(SWARM_SCALE)
 	if rank == 2:
 		Moves.dress(self)
+	if AFFIXES.has(affix):
+		BuffGrowth.dress(self)
 	if not net_puppet and (rank == 2 or is_boss()):
 		moves = Moves.new(self)
 	_nav_big = is_boss() or (rank == 2 and kind in ["grunt", "bloater", "burrower"])
@@ -233,10 +235,10 @@ func _ready() -> void:
 	_flash.call_deferred(false)   # puts the outline on once the model is in place
 
 ## Elites and mini bosses: the same model and moves, scaled up (body, reach and hit box).
-## Elites always carry a modifier; mini bosses get the bosses' red outline and a glow.
+## Elites always carry a modifier and a gold outline; mini bosses get the bosses' red outline and a glow.
 # Modifiers (2026-12-22; were elites only, with a ring, a bubble and a word): any enemy can carry
-# one (main.gd MOD_*), and an elite always does. It shows as a glow in the modifier's colour on
-# the enemy's own body (glow_mat). What each does:
+# one (main.gd MOD_*), and an elite always does. It shows as something grown on the enemy's head
+# (buff_growth.gd). What each does:
 #   fast      quicker, attacks sooner              shielded  soaks up half its health first
 #   volatile  a circle where it dies, then a burst regen     heals until it's hit, and again soon after
 #   vampiric  hits harder, its hits heal it        splitting two small ones when it dies
@@ -258,6 +260,8 @@ const SPLIT_SCALE := 0.68
 const FROST_SECS := 1.6         # (player.gd FROST_SLOW)
 const VOLATILE_DELAY := 0.7
 var affix := ""
+var buff_growth: MeshInstance3D = null
+var shield_broke := false
 var shield := 0.0
 var _regen_wait := 0.0
 # ranged attacks (enemy_ranged.gd): the wind-up now running
@@ -316,29 +320,6 @@ func _split() -> void:
 		var a := TAU * i / SPLIT_INTO + rotation.y
 		e.global_position = global_position + Vector3(cos(a), 0.0, sin(a)) * 0.5 + Vector3(0, 0.1, 0)
 		e._knock = Vector3(cos(a), 0, sin(a)) * 3.5
-
-## The glow: the enemy's outline in its modifier's colour, and the same light over its body.
-## One material per modifier, shared by every enemy that carries it.
-static var _glows := {}
-static func glow_mat(id: String) -> ShaderMaterial:
-	if not _glows.has(id):
-		var col: Color = AFFIXES[id][0]
-		var glow := ShaderMaterial.new()
-		glow.shader = load("res://shaders/mod_glow.gdshader")
-		glow.render_priority = 2
-		glow.set_shader_parameter("color", col)
-		var rim := ShaderMaterial.new()
-		rim.shader = _stencil_shader("res://shaders/outline.gdshader", 1)
-		rim.render_priority = 1
-		rim.set_shader_parameter("color", col)
-		rim.set_shader_parameter("width", 0.055)
-		rim.set_shader_parameter("brightness", 1.0)
-		rim.next_pass = glow
-		var mask := ShaderMaterial.new()
-		mask.shader = _stencil_shader("res://shaders/outline_mask.gdshader", 1)
-		mask.next_pass = rim
-		_glows[id] = mask
-	return _glows[id]
 
 func _apply_rank() -> void:
 	_resize(MINI_SCALE if rank == 2 else ELITE_SCALE)
@@ -1757,6 +1738,8 @@ func take_damage(amount: float, crit: bool = false) -> void:
 		shield -= soak
 		amount -= soak
 		if shield <= 0.0:
+			shield_broke = true
+			BuffGrowth.pop(self)
 			Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), AFFIXES["shielded"][0], 22, 6.0, 0.1)
 			Sfx.play("hit", 0.0, 0.6)
 	hp -= amount
@@ -1873,8 +1856,6 @@ func _flash(on: bool) -> void:
 		_flash_next = now + 220
 	set_process(on)   # _process only counts the flash down; idle the rest of the time
 	var rest = outline_mat(is_boss() or rank == 2, false, rank == 1) if outline_strength() > 0.0 else null
-	if AFFIXES.has(affix):   # its modifier's glow (whatever the outline setting: it tells you what it does)
-		rest = glow_mat(affix)
 	for c in visual.find_children("*", "GeometryInstance3D", true, false):
 		c.material_overlay = flash_mat() if on else (rest if c is MeshInstance3D else null)
 	if on:

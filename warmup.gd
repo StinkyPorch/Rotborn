@@ -93,7 +93,7 @@ static func draw_all(main: Node3D) -> void:
 	Net.quiet = true
 	var bodies := _fill(main, stage)
 	Net.quiet = quiet
-	var looks := [Enemy.outline_mat(), Enemy.glow_mat("fast"), Enemy.flash_mat(), null]
+	var looks := [Enemy.outline_mat(), Enemy.outline_mat(false, false, true), Enemy.flash_mat(), null]
 	for i in FRAMES:
 		for b in bodies:
 			for g in b.find_children("*", "GeometryInstance3D", true, false):

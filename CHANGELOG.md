@@ -1,8 +1,10 @@
 # Patch notes
 
 ## Next update
-- Sellsword and Bulwark are now big-bellied strongmen, wobble and waddle included
+- Sellsword and Bulwark are now big-bellied strongmen, wobble and waddle included. Arms and weapons go round the belly
 - Fixed Delver's bow facing backwards while shooting
+- New look for enemies with a buff: instead of glowing all over, something grows on their head that shows what they do. Wings are fast, a blue cap is a shield, a bomb blows up, a green cross heals, horns steal health, two heads split in two, an ice crown slows you
+- A shielded enemy's cap flies off when its shield breaks
 - New hero looks: every hero has their own build and one thing the cavern has grown on their back
 - Heroes move better: legs follow where you really run, knees bend when you land, and hits rock you
 - Delver draws and fires real arrows, Reaper spins with the scythe, Sellsword and Bulwark have their own stance

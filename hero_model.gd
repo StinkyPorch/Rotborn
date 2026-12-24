@@ -49,6 +49,7 @@ const LOOK_ORDER := ["ranger_m", "ranger_f", "peasant_m", "peasant_f", "hero_m",
 ## Weapons: model file, length in meters, grip point along the model's Y axis, hand.
 ## The grip frame is worked out from the hand bones (index and pinky knuckles), so the
 ## handle runs through the fist. If a weapon sits wrong in game, tweak "grip" or "roll" here.
+const SHIELD_OFF := 0.07   # metres, so the fist stays behind it
 const WEAPONS := {
 	"bow": [{"file": "Bow_Wooden", "len": 1.35, "grip": 0.0, "hand": "r", "roll": PI}],   # right hand: the shoot clip raises the right arm. roll PI: it pointed backwards (2026-12-17)
 	"knives": [{"file": "Dagger", "len": 0.42, "grip": -0.1, "hand": "r", "roll": 0.0}],
@@ -81,6 +82,7 @@ static var _mannequin_mats: Array = []
 
 var look_id := "ranger_m"
 var weapon := "bow"
+var held := {"l": [], "r": []}   # points along what is in each hand, in the hand bone's space
 var skeleton: Skeleton3D
 var player: AnimationPlayer
 var tree: AnimationTree
@@ -1233,6 +1235,16 @@ func _attach_weapons() -> void:
 		var grip := m_l * 0.55
 		inst.transform = Transform3D(basis.scaled(Vector3.ONE * s), grip - basis.scaled(Vector3.ONE * s) * Vector3(0, w["grip"], 0))
 		att.add_child(inst)
+		# (hero_heavy.gd keeps these points out of the belly)
+		if w.get("shield", false):
+			inst.position += basis.z * SHIELD_OFF / maxf(to_m, 0.0001)
+			var mid_l := aabb.get_center()
+			for q in 8:
+				var a := TAU * q / 8.0
+				held[side].append(inst.transform * (mid_l + Vector3(cos(a) * aabb.size.x, sin(a) * aabb.size.y, 0.0) * 0.5))
+		else:
+			for q in 9:
+				held[side].append(inst.transform * Vector3(0, lerpf(aabb.position.y, aabb.end.y, q / 8.0), 0))
 		if motion != null and weapon == "bow":
 			motion.bow_grip = basis.y.normalized()
 			motion.bow_front = -basis.x.normalized()   # the curve towards the target, the string towards Delver (was backwards)

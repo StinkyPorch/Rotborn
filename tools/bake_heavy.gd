@@ -11,7 +11,7 @@ const ARM := 0.095
 const FOREARM := 0.07
 const CHEEK := 0.01
 const CHIN := 0.03
-const OVER := 0.014        # armour sits this much further out on the bulge than the cloth under it
+const OVER := 0.022        # armour sits this much further out on the bulge than the cloth under it
 
 const SPINE := [["pelvis", 1.0], ["spine_01", 1.12], ["spine_02", 1.25], ["spine_03", 1.37]]   # bone, height where it rules
 var _bind := {}
@@ -73,8 +73,8 @@ static func move(p: Vector3, arm: float, leg: float, head: float, over: float, p
 	var g := _belly(y)
 	var k: float = g * (BELLY.front * front + BELLY.side * side + BELLY.back * back)
 	var c := _g(p.y, 1.36, 0.11) * (CHEST.front * front + CHEST.side * side + CHEST.back * back)
-	k += (c + _g(p.y, 1.53, 0.05) * CHIN * 0.8) * body / maxf(body + leg, 0.001)
-	k += (0.0 if _cloth(p) else over) * clampf(g + c * 6.0, 0.0, 1.0)
+	k += (c + _g(p.y, 1.53, 0.05) * CHIN * 0.8 * front) * body / maxf(body + leg, 0.001)
+	k += (0.0 if _cloth(p) else over * smoothstep(1.08, 1.16, p.y)) * clampf(g + c * 6.0, 0.0, 1.0)
 	out += Vector3(d.x, 0, d.y) * k * near * (body + leg)
 	out.y -= BELLY.sag * g * front * near * (body + leg)
 	if arm > 0.0:
@@ -92,13 +92,13 @@ static func move(p: Vector3, arm: float, leg: float, head: float, over: float, p
 
 ## The strip of cloth down the front and the back, hem and all
 static func _cloth(p: Vector3) -> bool:
-	return p.y < 0.98 and absf(p.x) < 0.09 and absf(p.z) > 0.14
+	return p.y < 0.98 and p.y > 0.4 and absf(p.x) < 0.09 and absf(p.z) > 0.14
 
 ## Cloth hangs from the belly, everything else curves back in under it
 static func _drape(p: Vector3, body: float) -> float:
-	if body < 0.97 and not _cloth(p):
+	if p.y >= 0.98 or p.y < 0.4 or body < 0.97 and not _cloth(p):
 		return p.y
-	return lerpf(p.y, maxf(p.y, 0.95 + (p.y - 0.95) * 0.1), smoothstep(0.11, 0.145, absf(p.z)))
+	return lerpf(p.y, 0.98 + (p.y - 0.98) * 0.1, smoothstep(0.11, 0.145, absf(p.z)))
 
 ## How much of this spot hangs on the belly bone: by direction, so every layer goes along alike
 static func _hang(p: Vector3, body: float) -> float:
@@ -128,7 +128,12 @@ func _round(src: Mesh, kind: PackedByteArray, belly_bind: int) -> ArrayMesh:
 			var p := v[j]
 			var nn := n[j]
 			var plate: bool = mat.resource_name.contains("fungus") and s[1] > 0.95 and absf(p.x) < 0.45 and p.y > 1.3
+			var buckle := over > 0.0 and absf(p.x) < 0.06 and p.z > 0.185 and p.y > 1.0 and p.y < 1.11
 			var at := move(p, s[1], s[2], s[3], over, plate)
+			if buckle:   # stiff
+				var mid := Vector3(0, 1.055, 0.195)
+				at = p + move(mid, 0.0, 0.0, 0.0, over) - mid + Vector3(0, 0.03, -0.05)
+				p.y = mid.y
 			# the normal, from two steps along the surface
 			var t1 := nn.cross(Vector3.UP if absf(nn.y) < 0.9 else Vector3.RIGHT).normalized() * 0.002
 			var t2 := nn.cross(t1).normalized() * 0.002
@@ -153,6 +158,10 @@ func _round(src: Mesh, kind: PackedByteArray, belly_bind: int) -> ArrayMesh:
 					bo[j * 4 + q] = _bind[SPINE[mini(k + q, k + 1)][0]]
 					we[j * 4 + q] = [1.0 - f, f, 0.0, 0.0][q]
 				low = 3
+			if over > 0.0 and not plate and s[0] > 0.25 and s[1] > 0.0 and absf(p.x) < 0.26:   # the breastplate doesn't stretch with the arms
+				for q in 4:
+					if kind[bo[j * 4 + q]] == 1:
+						bo[j * 4 + q] = _bind["spine_03"]
 			var h := _hang(p, 1.0 if _cloth(p) else s[0])
 			if h > 0.02:
 				var rest := maxf(1.0 - we[j * 4 + low], 0.001)

@@ -236,7 +236,7 @@ func _pack_enemies() -> void:
 			b.encode_half(o + 12, clampf(e.max_hp, 0.0, 60000.0))
 			b.encode_u8(o + 14, clampi(int(e.speed * 8.0), 0, 255))
 			b.encode_u8(o + 15, e.net_attacks & 255)
-			b.encode_u8(o + 16, int(e.burrowed) | (e.climb_state() << 1))   # (climb state: 1 climbing, 2 sliding down)
+			b.encode_u8(o + 16, int(e.burrowed) | (e.climb_state() << 1) | (int(e.shield_broke) << 3))   # (climb state: 1 climbing, 2 sliding down)
 			o += E_SIZE
 		_parts.append([_snap_n, k, n, kinds, b])
 
@@ -442,7 +442,10 @@ func _apply_enemies(a: Array) -> void:
 			e.set_burrowed(under)
 		e.net_pos = at
 		e.net_yaw = yaw
-		e.net_climb = b.decode_u8(o + 16) >> 1
+		e.net_climb = (b.decode_u8(o + 16) >> 1) & 3
+		if b.decode_u8(o + 16) & 8 and not e.shield_broke:
+			e.shield_broke = true
+			BuffGrowth.pop(e)
 		e.net_missing = 0
 		if atk != e.net_attacks & 255:
 			if e.kind == "spitter":

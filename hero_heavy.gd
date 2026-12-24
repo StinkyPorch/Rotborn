@@ -13,6 +13,9 @@ const DROP := 0.8         # how much of that the hips come down
 const LYING := 0.09       # metres
 const ARMS_OUT := 0.5      # radians, for an arm hanging down
 const SHIELD_OUT := 0.75   # the shield is held in front of the belly
+# the bulk that arms and weapons go round (rest pose, metres): middle and half sizes
+const BULK_AT := Vector3(0, 1.17, 0.09)
+const BULK := Vector3(0.42, 0.36, 0.39)
 const WADDLE := 0.6
 const WOBBLE := 0.6
 const WOBBLE_MAX := 0.085  # metres
@@ -48,7 +51,7 @@ static func feed(hm: HeroModel) -> void:
 		sk.set_bone_pose_scale(sk.find_bone("thigh" + s), Vector3(1.0, LEGS, 1.0))
 	var me = load("res://hero_heavy.gd").new()
 	me.model = hm
-	for n in ["pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "belly", "foot_l", "foot_r", "upperarm_l", "lowerarm_l", "upperarm_r", "lowerarm_r"]:
+	for n in ["pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "belly", "foot_l", "foot_r", "upperarm_l", "lowerarm_l", "upperarm_r", "lowerarm_r", "hand_l", "hand_r"]:
 		me._b[n] = sk.find_bone(n)
 	sk.add_child(me)
 	sk.move_child(me, 0)   # before hero_motion.gd and the aiming arm, which build on it
@@ -79,9 +82,6 @@ func _process_modification() -> void:
 	pv.basis = Basis(fwd, _roll * 0.5) * pv.basis
 	sk.set_bone_global_pose(_b["pelvis"], pv)
 	_barrel(sk, Basis(fwd, _roll * 0.6))
-	if model._state != "dead":
-		_arm(sk, "l", up, fwd, side, 1.0)
-		_arm(sk, "r", up, fwd, side, -1.0)
 	# the belly
 	var home := sk.get_bone_global_pose(_b["spine_02"]) * (sk.get_bone_global_rest(_b["spine_02"]).affine_inverse() * sk.get_bone_global_rest(_b["belly"]))
 	var goal := world * home.origin
@@ -100,6 +100,11 @@ func _process_modification() -> void:
 	home.origin += inv * off / maxf(world.basis.get_scale().x, 0.001)
 	home.basis = Basis(side, -off.y * 2.2) * home.basis
 	sk.set_bone_global_pose(_b["belly"], home)
+	if model._state != "dead":
+		var body := home * sk.get_bone_global_rest(_b["belly"]).affine_inverse()   # from the rest pose to now
+		for s in ["l", "r"]:
+			_arm(sk, s, up, fwd, side, 1.0 if s == "l" else -1.0)
+			_clear(sk, s, body)
 
 ## A barrel doesn't fold in the middle: the trunk bends as one piece, from the hips. The neck and the arms
 ## keep where they point.
@@ -125,3 +130,63 @@ func _arm(sk: Skeleton3D, s: String, up: Vector3, fwd: Vector3, side: Vector3, k
 	if s == "l" and model.weapon == "slam":
 		a.basis = Basis(side, -SHIELD_OUT) * a.basis
 	sk.set_bone_global_pose(_b["upperarm_" + s], a)
+
+## How far (and which way) a spot has to go to be out of the bulk, with r to spare. Rest pose, metres.
+static func out_of_bulk(p: Vector3, r: float) -> Vector3:
+	var size := BULK + Vector3.ONE * r
+	var q := (p - BULK_AT) / size
+	var h := 1.0 - q.y * q.y * q.y * q.y
+	if h <= 0.0:
+		return Vector3.ZERO
+	var flat := Vector2(q.x, q.z)
+	var l := flat.length()
+	var rim := sqrt(h)
+	if l >= rim:
+		return Vector3.ZERO
+	flat = flat / l if l > 0.01 else Vector2(0, 1)
+	return Vector3(flat.x * size.x, 0, flat.y * size.z) * (rim - l)
+
+## The arm, then what the hand holds, go round the belly and not through it
+func _clear(sk: Skeleton3D, s: String, body: Transform3D) -> void:
+	var inv := body.affine_inverse()
+	var ua: int = _b["upperarm_" + s]
+	var la: int = _b["lowerarm_" + s]
+	var ha: int = _b["hand_" + s]
+	var held: Array = model.held[s]
+	var shield: bool = s == "l" and model.weapon == "slam"
+	for i in 4:
+		var hp := sk.get_bone_global_pose(ha)
+		var el := sk.get_bone_global_pose(la).origin
+		var pts := [[el, 0.08], [el.lerp(hp.origin, 0.5), 0.08], [hp.origin, 0.08]]
+		if shield:
+			for h in held:
+				pts.append([hp * (h as Vector3), 0.03])
+		if not _push(sk, ua, pts, body, inv):
+			break
+	if shield or held.is_empty():
+		return
+	for i in 4:
+		var hp := sk.get_bone_global_pose(ha)
+		var pts := []
+		for k in held.size():
+			pts.append([hp * (held[k] as Vector3), 0.14 if model.weapon == "slam" and k > 5 else 0.05])
+		if not _push(sk, ha, pts, body, inv):
+			break
+
+## Turns a bone so that the deepest of the points comes out
+func _push(sk: Skeleton3D, bone: int, pts: Array, body: Transform3D, inv: Transform3D) -> bool:
+	var a := sk.get_bone_global_pose(bone)
+	var deep := 0.004
+	var from := Vector3.ZERO
+	var to := Vector3.ZERO
+	for p in pts:
+		var o := out_of_bulk(inv * (p[0] as Vector3), p[1])
+		if o.length() > deep and (p[0] - a.origin).length() > 0.12:
+			deep = o.length()
+			from = p[0] - a.origin
+			to = from + body.basis * o
+	if from == Vector3.ZERO:
+		return false
+	a.basis = Basis(Quaternion(from.normalized(), to.normalized())) * a.basis
+	sk.set_bone_global_pose(bone, a)
+	return true
