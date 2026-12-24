@@ -1,6 +1,7 @@
 # Patch notes
 
 ## Next update
+- New hero looks: every hero has their own build and one thing the cavern has grown on their back
 - Heroes move better: legs follow where you really run, knees bend when you land, and hits rock you
 - Delver draws and fires real arrows, Reaper spins with the scythe, Sellsword and Bulwark have their own stance
 - Enemies wind up before they swing, flinch when hit, walk in their own way and fall in different ways

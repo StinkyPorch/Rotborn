@@ -98,6 +98,7 @@ var hat_color := Color(0, 0, 0, 0)
 ## So every hero reads at a glance: a cape, shoulder plates, horns... in the hero's colour.
 var gear: Dictionary = {}
 
+const GROWTH := preload("res://hero_growth.gd")
 static func _scene(file: String) -> PackedScene:
 	var path := DIR + file + ".glb"
 	if not _scenes.has(path):
@@ -151,12 +152,14 @@ func setup(p_look: String, p_weapon: String, p_map: Dictionary = {}, p_attack: S
 		_tint_outfit(L["tint"], L["outfit"])
 	if L.has("robe"):
 		_add_robe(L["robe"])
-	_fit_and_face()
+	_fit_and_face(HEIGHT * (GROWTH.height(look_id) if _custom_map.is_empty() else 1.0))
 	var hat: Color = hat_color if hat_color.a > 0.0 else L.get("hat", hat_color)
 	if hat.a > 0.0:
 		_add_hat(hat)
 	_add_gear(gear, L)
 	_build_anim(_ual_lib(), UAL if _custom_map.is_empty() else _custom_map)
+	if _custom_map.is_empty():
+		GROWTH.dress(self)
 	CharLight.mark(self)
 	return true
 

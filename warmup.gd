@@ -174,6 +174,9 @@ static func _fill(main: Node3D, stage: Node3D) -> Array:
 				var g := MeshInstance3D.new()
 				g.mesh = mi.mesh
 				g.material_override = mat if mat != null else mi.material_override
+				if g.material_override == null:   # (the heroes wear their own shader: hero_growth.gd)
+					for i in mi.mesh.get_surface_count():
+						g.set_surface_override_material(i, mi.get_active_material(i))
 				g.transparency = 0.0 if mat != null else 0.6
 				stage.add_child(g)
 	# effects: they need a place in the world
