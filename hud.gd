@@ -810,85 +810,116 @@ func _flat(bg: Color, border: Color, bw: int) -> StyleBoxFlat:
 # With teammates the game can't pause, and the full card overlay left you standing still
 # taking hits. Upgrade picks there show as this strip along the bottom instead: you keep
 # moving and fighting, and press 1, 2 or 3 (main.gd handles the keys).
+
 var quick: Control
 var _quick_title: Label
+var _quick_coins: Label
+var _quick_coin_icon: Control
 var _quick_row: HBoxContainer
 var _quick_hint: Label
-var _quick_slots: Array = []   # [PanelContainer, color]
+var _quick_slots: Array = []   # QuickCards
 func _build_quick() -> void:
 	var box := VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_theme_constant_override("separation", 4)
+	box.add_theme_constant_override("separation", 6)
+	box.alignment = BoxContainer.ALIGNMENT_END
 	box.visible = false
 	root.add_child(box)
 	box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	box.offset_left = -390.0
-	box.offset_right = 390.0
+	box.offset_left = -430.0
+	box.offset_right = 430.0
 	box.offset_top = -232.0
-	box.offset_bottom = -126.0
+	box.offset_bottom = -122.0
 	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	box.grow_horizontal = Control.GROW_DIRECTION_BOTH   # (2026-12-21: four cards overflowed to the right only)
 	quick = box
-	_quick_title = _label(19, gold, 6, true)
-	_quick_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_quick_title)
+	# one bar over the cards: what it is, your coins (at the altar), and the keys
+	var bar := PanelContainer.new()
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var pad := StyleBoxEmpty.new()
+	pad.content_margin_left = 22
+	pad.content_margin_right = 22
+	pad.content_margin_top = 3
+	pad.content_margin_bottom = 3
+	bar.add_theme_stylebox_override("panel", pad)
+	bar.draw.connect(func():
+		var s := bar.size
+		var cut := 10.0
+		var pts := PackedVector2Array([Vector2(cut, 0), Vector2(s.x, 0), Vector2(s.x, s.y - cut), Vector2(s.x - cut, s.y), Vector2(0, s.y), Vector2(0, cut)])
+		bar.draw_colored_polygon(pts, Color(0.025, 0.05, 0.025, 0.92))
+		pts.append(pts[0])
+		bar.draw_polyline(pts, Color(accent, 0.7), 1.5, true))
+	box.add_child(bar)
+	var line := HBoxContainer.new()
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_theme_constant_override("separation", 10)
+	bar.add_child(line)
+	_quick_title = _label(20, accent.lightened(0.5), 5, true)
+	line.add_child(_quick_title)
+	_quick_coin_icon = Control.new()
+	_quick_coin_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_quick_coin_icon.custom_minimum_size = Vector2(20, 20)
+	_quick_coin_icon.draw.connect(func():
+		var c := _quick_coin_icon.size * 0.5
+		_quick_coin_icon.draw_circle(c + Vector2(0, 1), 9.0, gold.darkened(0.35))
+		_quick_coin_icon.draw_circle(c + Vector2(0, 1), 6.5, gold))
+	line.add_child(_quick_coin_icon)
+	_quick_coins = _label(20, gold, 5, true)
+	line.add_child(_quick_coins)
+	_quick_hint = _label(15, Color(0.86, 0.9, 0.8), 4)
+	_quick_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(_quick_hint)
 	_quick_row = HBoxContainer.new()
 	_quick_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_quick_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_quick_row.add_theme_constant_override("separation", 10)
 	box.add_child(_quick_row)
-	_quick_hint = _label(15, Color(0.9, 0.94, 0.84), 5)
-	_quick_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_quick_hint)
 
-## items: [{name, desc, color}]
+## items: [{name, desc, color, icon}], and at the altar price, disabled, note
 func show_quick(title: String, items: Array, hint: String) -> void:
+	var again := quick.visible and _quick_title.text == title.to_upper() and _quick_slots.size() == items.size()   # (after buying: no new deal-in)
 	for c in _quick_row.get_children():
 		_quick_row.remove_child(c)
 		c.queue_free()
 	_quick_slots.clear()
-	_quick_title.text = title
-	_quick_hint.text = hint
+	_quick_title.text = title.to_upper()
+	var shop: bool = not items.is_empty() and items[0].has("price")
+	_quick_coin_icon.visible = shop
+	_quick_coins.visible = shop
+	set_quick_hint(hint)
+	var n := maxi(items.size(), 1)
+	var wide := minf(278.0 if n < 4 else 226.0, (root.size.x - 48.0 - 10.0 * (n - 1)) / n)   # (a big HUD leaves less room)
+	var tall := 0.0
 	for i in items.size():
-		var d: Dictionary = items[i]
-		var col: Color = d.get("color", accent)
-		var pc := PanelContainer.new()
-		pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pc.custom_minimum_size = Vector2(240 if items.size() < 4 else 215, 0)
-		pc.add_theme_stylebox_override("panel", _flat(Color(0.03, 0.055, 0.03, 0.9), col, 2))
-		var v := VBoxContainer.new()
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.add_theme_constant_override("separation", 0)
-		pc.add_child(v)
-		var name_l := _label(18, col.lightened(0.45), 5, true)
-		name_l.text = "%d   %s" % [i + 1, d["name"]]
-		v.add_child(name_l)
-		var desc := _label(14, Color(0.95, 0.95, 0.92), 4)
-		desc.text = d["desc"]
-		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc.custom_minimum_size = Vector2(216 if items.size() < 4 else 191, 0)
-		v.add_child(desc)
-		_quick_row.add_child(pc)
-		_quick_slots.append([pc, col])
-		pc.modulate.a = 0.0
-		pc.create_tween().tween_property(pc, "modulate:a", 1.0, 0.15).set_delay(0.05 * i)
+		var card := QuickCard.new()
+		card.setup(items[i], i + 1, bold)
+		tall = maxf(tall, card.fit(wide))
+		_quick_row.add_child(card)
+		_quick_slots.append(card)
+		if not again:
+			card.modulate.a = 0.0
+			card.create_tween().tween_property(card, "modulate:a", 1.0, 0.15).set_delay(0.05 * i)
+	for card in _quick_slots:
+		card.custom_minimum_size.y = tall
 	quick.show()
 
 ## Controller: outline the choice LT will take
 func quick_highlight(idx: int) -> void:
 	for i in _quick_slots.size():
-		var pc: PanelContainer = _quick_slots[i][0]
-		var col: Color = _quick_slots[i][1]
-		pc.add_theme_stylebox_override("panel", _flat(Color(0.05, 0.09, 0.045, 0.92), col.lightened(0.4), 3) if i == idx
-			else _flat(Color(0.03, 0.055, 0.03, 0.84), col.darkened(0.25), 2))
+		_quick_slots[i].chosen = i == idx
+		_quick_slots[i].queue_redraw()
 
 func hide_quick() -> void:
 	quick.hide()
 
-## The strip's bottom line only (the altar strip's coin count, without redrawing the choices)
+## The bar's keys (and your coins at the altar), without redrawing the choices
 func set_quick_hint(hint: String) -> void:
 	if _quick_hint.text != hint:
 		_quick_hint.text = hint
+	var p = get_parent().get("player")
+	if _quick_coins.visible and p != null and _quick_coins.text != str(p.coins):
+		_quick_coins.text = str(p.coins)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not menu.visible or not (event is InputEventKey) or not event.pressed or event.echo:
@@ -1069,6 +1100,79 @@ class HudIcon extends Control:
 				draw_polyline(inner, Color(color, 0.45), 1.0, true)
 
 ## One upgrade / shop card. Coloured header band, vector icon, name, text, price.
+## The strip's small card: the upgrade card lying down. Icon panel on the left, name and text
+## beside it, the price on a tag (2026-12-23; they were plain slanted boxes). Only drawn: the keys do the picking.
+class QuickCard extends UpgradeCard:
+	const SIDE := 58.0
+	var chosen := false
+	var _lines: Array = []
+	func setup(data: Dictionary, n: int, f: Font) -> void:
+		d = data
+		num = n
+		col = data.get("color", Color(0.4, 0.9, 0.9))
+		bold_font = f
+		disabled = data.get("disabled", false)
+		flat = true
+		focus_mode = Control.FOCUS_NONE
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for st in ["normal", "hover", "pressed", "focus", "disabled", "hover_pressed"]:
+			add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	## Wraps the text for this width; the height it needs
+	func fit(wide: float) -> float:
+		_lines = _wrap(ThemeDB.fallback_font, d["desc"], wide - SIDE - 24.0, 15)
+		custom_minimum_size.x = wide
+		return maxf(76.0, 34.0 + _lines.size() * 18.0 + (26.0 if d.has("price") else 6.0))
+	func _process(_delta: float) -> void:
+		pass
+	func _draw() -> void:
+		var s := size
+		var cut := 12.0
+		var dim := 0.5 if disabled else 1.0
+		var c := Color(col.r * dim, col.g * dim, col.b * dim)
+		var body := PackedVector2Array([Vector2(cut, 0), Vector2(s.x, 0), Vector2(s.x, s.y - cut), Vector2(s.x - cut, s.y), Vector2(0, s.y), Vector2(0, cut)])
+		if chosen:
+			var glow := PackedVector2Array()
+			for p in body:
+				glow.append(p + (p - s * 0.5).sign() * 5.0)
+			draw_colored_polygon(glow, Color(c.lightened(0.2), 0.4))
+		draw_colored_polygon(body, Color(0.03, 0.055, 0.03, 0.94))
+		# icon panel with the big cards' stripes
+		draw_colored_polygon(PackedVector2Array([Vector2(cut, 0), Vector2(SIDE, 0), Vector2(SIDE, s.y), Vector2(0, s.y), Vector2(0, cut)]), Color(c.darkened(0.55), 0.95))
+		var y := SIDE
+		while y < s.y:
+			draw_line(Vector2(0, y), Vector2(SIDE, y - SIDE), Color(c, 0.08), 6.0)
+			y += 20.0
+		draw_line(Vector2(SIDE, 0), Vector2(SIDE, s.y), Color(c, 0.9), 2.0)
+		_icon(Vector2(SIDE * 0.5, (s.y - 24.0) * 0.5 + 1.0), 18.0, c.lightened(0.25))
+		# its key
+		var key := Rect2(SIDE * 0.5 - 11, s.y - 27, 22, 20)
+		draw_rect(key, Color(0.02, 0.04, 0.02, 0.9))
+		draw_rect(key, Color(c.lightened(0.2), 0.8), false, 1.5)
+		draw_string(bold_font, key.position + Vector2(0, 15.5), str(num), HORIZONTAL_ALIGNMENT_CENTER, 22, 15, Color(1, 1, 1, dim + 0.2))
+		var outline := body.duplicate()
+		outline.append(body[0])
+		draw_polyline(outline, Color(c.lightened(0.3 if chosen else 0.0), 1.0 if chosen else 0.75), 3.0 if chosen else 2.0, true)
+		var x := SIDE + 12.0
+		var font := ThemeDB.fallback_font
+		var room := s.x - x - 8.0
+		var fs := 18
+		while fs > 13 and bold_font.get_string_size(d["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
+			fs -= 1
+		draw_string(bold_font, Vector2(x, 23), d["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1) if not disabled else Color(0.72, 0.74, 0.7))
+		for i in _lines.size():
+			draw_string(font, Vector2(x, 43 + i * 18), _lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.88, 0.92, 0.83) if not disabled else Color(0.66, 0.69, 0.63))
+		var price: int = d.get("price", -1)
+		if price < 0:
+			return
+		var g := Color(1.0, 0.82, 0.3) if not disabled else Color(0.62, 0.56, 0.42)
+		var py := s.y - 17.0
+		draw_circle(Vector2(x + 8, py), 8.0, g.darkened(0.35))
+		draw_circle(Vector2(x + 8, py), 5.5, g)
+		draw_string(bold_font, Vector2(x + 22, py + 6), str(price), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, g)
+		var note: String = d.get("note", "")
+		if note != "":
+			draw_string(bold_font, Vector2(x, py + 5), note, HORIZONTAL_ALIGNMENT_RIGHT, s.x - x - 14.0, 14, Color(1.0, 0.55, 0.45))
+
 class UpgradeCard extends Button:
 	signal picked
 	var d: Dictionary

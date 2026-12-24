@@ -1618,16 +1618,14 @@ func _show_shop_strip() -> void:
 	var items: Array = []
 	for it in choices:
 		var short: int = it["price"] - player.coins
-		items.append({"name": "%s  (%d)" % [it["name"], it["price"]],
-			"desc": it["desc"].replace("\n", " ") + ("" if short <= 0 else "\nNeed %d more coins" % short),
-			"color": it["color"] if not it["disabled"] else it["color"].darkened(0.55)})
+		items.append({"name": it["name"], "desc": it["desc"].replace("\n", " "), "color": it["color"], "icon": it["icon"],
+			"price": it["price"], "disabled": it["disabled"], "note": "" if short <= 0 else "need %d more" % short})
 	hud.show_quick("ALTAR OFFERINGS", items, _shop_hint())
 	if using_pad:
 		hud.quick_highlight(_quick_sel)
 
 func _shop_hint() -> String:
-	return ("LB to choose, LT to buy, X to leave" if using_pad else "Press 1, 2 or 3 to buy      4 or E: leave") + \
-		"      You have %d coins. The fight goes on!" % player.coins
+	return "LB to choose, LT to buy, X to leave" if using_pad else "1, 2, 3 to buy     E to leave"
 
 func _shop_signature() -> String:
 	var sig := ""
@@ -2062,7 +2060,7 @@ func _show_quick() -> void:
 		col = hd[2]
 	var items: Array = []
 	for ch in choices:
-		items.append({"name": ch["name"], "desc": ch["desc"], "color": ch.get("color", col)})
+		items.append({"name": ch["name"], "desc": ch["desc"], "color": ch.get("color", col), "icon": ch.get("icon", "star")})
 	hud.show_quick(title, items, _quick_line())
 	if using_pad:
 		hud.quick_highlight(_quick_sel)
@@ -2072,7 +2070,7 @@ func _quick_line() -> String:
 	var cost := reroll_cost(player)
 	var can: bool = player.coins >= cost
 	if not using_pad:
-		return "Press 1, 2 or 3" + ("      4: reroll (%d coins)" % cost if can else "")
+		return "1, 2, 3 to pick" + ("     4 to reroll (%d coins)" % cost if can else "")
 	if _quick_sel >= choices.size():
 		return "LT to reroll for %d coins, LB back to the cards" % cost
 	return "LB to choose%s, LT to take" % (" (last: reroll)" if can else "")
