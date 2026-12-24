@@ -1,11 +1,11 @@
 # Patch notes
 
-## Next update
+## 0.4.0 (December 23, 2026)
 - New neon mushroom screen between rounds: see what the next round brings, and watch its boss move
 - Easy to tell good from bad: green BONUS, red DANGER, purple CURSE
 - Rounds start with matching signs that count down, and the list under the minimap is easier to read
 - New look for the altar cards
-- Removed the glowing strings on the floor
+- Removed the glowing strings on the floor and the map name at the start of a run
 - The ice pool is now a mushroom fountain, and you no longer slip there. You can jump up on it
 - The slide vines are gone. In their place, cannon flowers: stand in one and it fires you across the map
 - New bounce caps: land on another one without touching the floor and you go higher. You come down with a slam
