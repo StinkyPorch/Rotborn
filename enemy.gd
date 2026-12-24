@@ -1812,7 +1812,13 @@ static func flash_mat() -> StandardMaterial3D:
 	return _flash_mat
 
 # Hit flash: a white overlay on the body for a few frames (visual only)
+var _flash_next := 0
 func _flash(on: bool) -> void:
+	if on:   # under steady fire it blinks, not one white shape you can't make out
+		var now := Time.get_ticks_msec()
+		if now < _flash_next:
+			return
+		_flash_next = now + 220
 	set_process(on)   # _process only counts the flash down; idle the rest of the time
 	var rest = outline_mat(is_boss() or rank == 2, false, rank == 1) if outline_strength() > 0.0 else null
 	if AFFIXES.has(affix):   # its modifier's glow (whatever the outline setting: it tells you what it does)

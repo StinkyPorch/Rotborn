@@ -320,7 +320,7 @@ func set_daylight(d: float) -> void:
 	env.ambient_light_energy = _base["amb"] * lerpf(0.5, 1.3, d)
 	weather.fog_base = _base["fog"] * lerpf(1.6, 0.85, d)   # the weather applies it (mist thickens it)
 	weather.daylight = d
-	env.volumetric_fog_density = _base["vol"] * lerpf(1.8, 0.9, d)
+	env.volumetric_fog_density = _base["vol"] * lerpf(1.15, 0.9, d)
 	key_light.light_energy = _base["key"] * lerpf(0.2, 1.5, d)
 	fill_light.light_energy = lerpf(0.10, FILL_DAY, d)
 	env.glow_intensity = _base["glow"] * lerpf(1.45, 0.9, d)
@@ -353,7 +353,7 @@ func _tint() -> void:
 	var fog_night: Color = NIGHT_TINT * 0.25 if look_fog == null else Color(0.05, 0.07, 0.16)
 	var haze: Color = T["vol_fog"] if look_haze == null else look_haze
 	env.fog_light_color = fog_c.lerp(fog_night, (1.0 - d) * 0.5).lerp(Color(0.13, 0.07, 0.06), eve * 0.6)
-	env.volumetric_fog_albedo = haze.lerp(Color(1.0, 0.78, 0.66), eve * 0.7)
+	env.volumetric_fog_albedo = haze.lerp(NIGHT_TINT * 0.7, (1.0 - d) * 0.6).lerp(Color(1.0, 0.78, 0.66), eve * 0.7)
 	key_light.light_color = (_base["key_c"] as Color).lerp(SUN_TINT, d * 0.35).lerp(NIGHT_TINT, (1.0 - d) * 0.5).lerp(EVENING, eve * 0.55)
 	fill_light.light_color = Color(0.62, 0.78, 0.85).lerp(Color(0.95, 0.6, 0.62), eve * 0.7)
 	if sky_mat != null:

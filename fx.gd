@@ -100,7 +100,7 @@ static func popup(parent: Node, pos: Vector3, text: String, color: Color, font_s
 		Net.fx_all("popup", [pos, text, color, font_size, hold])
 	var l := Label3D.new()
 	l.text = text
-	l.font_size = font_size
+	l.font_size = roundi(font_size * 0.78) if text.is_valid_int() else font_size   # (plain hits: there are lots of them)
 	l.pixel_size = 0.01
 	l.modulate = color
 	l.outline_size = 12

@@ -343,12 +343,23 @@ func _tick_card(delta: float) -> void:
 # ---------------- The list under the minimap ----------------
 var _list: VBoxContainer
 var _list_sig := "-"
+const LINE_MS := 12000   # what a round's rule means stays up this long, then only its name
+var _live_at := {}
 func _tick_list() -> void:
 	if main.hud.minimap == null:
 		return
+	var now := Time.get_ticks_msec()
 	var sig := ""
 	for id in items:
-		sig += "%s%s%d|" % [id, items[id]["state"], ceili(items[id]["left"])]
+		if items[id]["state"] == "coming":
+			continue   # (it's on the card in the middle)
+		if items[id]["state"] == "live" and not _live_at.has(id):
+			_live_at[id] = now
+		sig += "%s%s%s|" % [id, items[id]["state"], now - int(_live_at.get(id, 0)) < LINE_MS]
+	for id in _live_at.keys():
+		if not items.has(id) or items[id]["state"] != "live":
+			_live_at.erase(id)
+	sig += str(_card != null and _card.visible)
 	if sig == _list_sig:
 		return
 	_list_sig = sig
@@ -359,22 +370,25 @@ func _tick_list() -> void:
 		main.hud.root.add_child(_list)
 		main.hud.root.move_child(_list, main.hud._banner_box.get_index())
 		_list.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-		_list.offset_left = -300.0
+		_list.offset_left = -340.0
 		_list.offset_right = -20.0
 		_list.offset_top = main.hud.minimap.offset_bottom + 34.0
+	_list.visible = _card == null or not _card.visible   # (the card says it all while it's up)
 	for c in _list.get_children():
 		_list.remove_child(c)
 		c.queue_free()
 	for id in items:
 		var it: Dictionary = items[id]
+		if it["state"] == "coming":
+			continue
 		var live: bool = it["state"] == "live"
-		var tail := "" if live else ("   in %d" % ceili(it["left"]) if it["state"] == "coming" else "   next round")
+		var tail := "" if live else "   next round"
 		var more := int(main.omens.get(str(id).trim_prefix("omen:"), 1)) if live else 1
 		if more > 1:
 			tail = "   %d rounds" % more
 		var col: Color = it["col"]
 		_line(str(it["name"]).to_upper() + tail, 17, col if live else col.lerp(Color(0.75, 0.75, 0.72), 0.45))
-		if live:   # (coming ones have it on the card)
+		if live and now - int(_live_at.get(id, 0)) < LINE_MS:
 			_line(it["line"], 13, Color(0.88, 0.88, 0.82))
 
 func _line(text: String, size: int, col: Color) -> void:

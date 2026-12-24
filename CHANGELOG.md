@@ -1,9 +1,12 @@
 # Patch notes
 
-## Next update (not out yet)
+## 0.3.3 (December 23, 2026)
 - New sky: teal in the morning, pink and gold at sunset, a galaxy with the aurora at night
 - The light in the cave changes with the sky
 - Crosshair dot in the middle of the screen. Change its color and size in Settings > Crosshair
+- Nights are darker and easier to see in, even in rain
+- Less text on screen during fights, and warnings no longer show twice
+- Enemies no longer turn solid white while you hit them
 
 ## 0.3.2 (December 23, 2026)
 - Runs much smoother, especially with lots of enemies on screen

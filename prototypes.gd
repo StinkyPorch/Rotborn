@@ -419,7 +419,9 @@ func _show_heart(delta: float) -> void:
 		elif k > 0.01:
 			H["tag"].text = "ROT HEART  %d%%\ngrowing back!" % int(k * 100.0)
 		else:
-			H["tag"].text = "ROT HEART\nstand in the circle"
+			var me: Node3D = main.player
+			var close: bool = me != null and me.global_position.distance_to(H["tag"].global_position) < 24.0
+			H["tag"].text = "ROT HEART\nstand in the circle" if close else "ROT HEART"
 		H["disc"].scale = Vector3(maxf(k, 0.01), 1, maxf(k, 0.01))
 
 func _heart_count() -> int:
@@ -438,8 +440,7 @@ func _spawn_hearts() -> void:
 		n += int(_spawn_heart())
 	if n == 0:
 		return
-	Sfx.play("boss_roar", -8.0, 1.5)
-	main._banner("%s beating\nThe horde is faster until you choke %s. Stand in the circle, jump the rings." % ["A ROT HEART is" if n == 1 else "%d ROT HEARTS are" % n, "it" if n == 1 else "them"], 3.5)
+	Sfx.play("boss_roar", -8.0, 1.5)   # (the words are on the warning card)
 
 func _spawn_heart() -> bool:
 	var at := Vector3.INF

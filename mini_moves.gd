@@ -241,10 +241,10 @@ static func dress(enemy) -> void:
 				enemy.visual.add_child(_unscaled(enemy, Gfx.part(Gfx.sphere(0.09 * s), col, Vector3(randf_range(-0.6, 0.6) * s, randf_range(-0.2, 0.3) * s, randf_range(-0.6, 0.6) * s), true)))
 	var tag := Label3D.new()
 	tag.text = str(M["name"]).to_upper()
-	tag.font_size = 34
+	tag.font_size = 22   # (the bar at the top has it big)
 	tag.pixel_size = 0.012
 	tag.modulate = col.lightened(0.35)
-	tag.outline_size = 10
+	tag.outline_size = 7
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.position.y = top + 1.0
 	enemy.add_child(tag)
