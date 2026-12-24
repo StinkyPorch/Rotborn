@@ -1235,7 +1235,7 @@ func _attach_weapons() -> void:
 		att.add_child(inst)
 		if motion != null and weapon == "bow":
 			motion.bow_grip = basis.y.normalized()
-			motion.bow_front = basis.x.normalized()
+			motion.bow_front = -basis.x.normalized()   # the curve towards the target, the string towards Delver (was backwards)
 			motion.bow_at = grip
 		if inst.has_node("Tip"):
 			_tip = inst.get_node("Tip")

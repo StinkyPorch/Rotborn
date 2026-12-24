@@ -8,9 +8,12 @@ extends RefCounted
 const DIR := "res://models/heroes/growth/"
 ## look id -> [height, chest, arms, head, hands, calves], 1 = as modelled
 const BUILD := {"delver": [1.0, 1.0, 1.0, 1.02, 1.05, 1.03], "huntress": [0.98, 0.96, 0.98, 1.02, 1.0, 1.0],
-	"sellsword": [1.03, 1.08, 1.08, 1.0, 1.06, 1.05], "witch": [0.97, 0.96, 0.96, 1.05, 1.02, 1.0],
-	"bulwark": [1.08, 1.17, 1.17, 0.99, 1.12, 1.15], "emily": [0.93, 0.95, 0.95, 1.07, 1.02, 1.0], "reaper": [1.05, 0.98, 0.98, 1.0, 1.05, 0.98]}
+	"sellsword": [1.06, 1.12, 1.12, 0.92, 1.3, 1.0], "witch": [0.97, 0.96, 0.96, 1.05, 1.02, 1.0],
+	"bulwark": [1.06, 1.12, 1.12, 0.92, 1.3, 1.0], "emily": [0.93, 0.95, 0.95, 1.07, 1.02, 1.0], "reaper": [1.05, 0.98, 0.98, 1.0, 1.05, 0.98]}
 
+const HEAVY := preload("res://hero_heavy.gd")   # Sellsword and Bulwark, the strongmen
+## how far out a strongman's back is
+const GROWN := {"sellsword": Vector3(0, -0.02, -0.06), "bulwark": Vector3(0, 0, -0.085)}
 static var _mats := {}
 
 static func height(id: String) -> float:
@@ -24,6 +27,9 @@ static func dress(hm: HeroModel) -> void:
 	var col: Color = Heroes.data(id).get("color", Color.WHITE)
 	var sk: Skeleton3D = hm.skeleton
 	var b: Array = BUILD[id]
+	var heavy: bool = HEAVY.has(id)
+	if heavy:
+		HEAVY.feed(hm)
 	_size(sk, "spine_02", Vector3.ONE * b[1])   # (all above grows with it: the next ones undo that)
 	_size(sk, "neck_01", Vector3.ONE * (b[3] / b[1]))
 	for s in ["_l", "_r"]:
@@ -49,7 +55,8 @@ static func dress(hm: HeroModel) -> void:
 		var n := MeshInstance3D.new()
 		n.mesh = mi.mesh
 		n.material_override = _growth(id, col)
-		n.transform = sk.get_bone_global_rest(bone).affine_inverse() * to_root.affine_inverse()
+		var moved := Transform3D(Basis(), GROWN.get(id, Vector3.ZERO) if heavy and mi.name == "spine_03" else (Vector3(0.03, -0.025, 0) if heavy else Vector3.ZERO))
+		n.transform = sk.get_bone_global_rest(bone).affine_inverse() * moved * to_root.affine_inverse()
 		att.add_child(n)
 	g.free()
 
@@ -81,8 +88,7 @@ static func _paint(src: StandardMaterial3D, id: String, col: Color) -> ShaderMat
 static func _growth(id: String, col: Color) -> ShaderMaterial:
 	if not _mats.has(id):
 		var m := ShaderMaterial.new()
-		m.shader = load("res://shaders/hero_two.gdshader")
-		m.set_shader_parameter("growth", true)
+		m.shader = load("res://shaders/hero_grown.gdshader")
 		m.set_shader_parameter("hero", col)
 		_mats[id] = m
 	return _mats[id]
