@@ -33,7 +33,7 @@ const BOOM_DMG := 0.85
 const BOOM_FUSE := 0.9
 const BOOM_REST := 25.0
 const BOOM_COL := Color(1.0, 0.45, 0.15)
-const BOOM_RING := Color(1.0, 0.8, 0.2)   # (gold: red rings are for what hurts you)
+const BOOM_RING := Color(1.0, 0.8, 0.2)   # (gold: Fx.warn is red, for what hurts you)
 const SNAPS := 6
 const SNAP_R := 3.2
 const SNAP_REST := 6.0
@@ -157,7 +157,11 @@ func _cannon(p: Vector3, to: Vector3) -> void:
 func _boom(p: Vector3) -> void:
 	var n := _node(p, randf() * TAU)
 	_part(n, "Boom", Models._lit(BOOM_COL, 1.5))
-	booms.append({"pos": p, "node": n, "fuse": -1.0, "rest": 0.0})
+	var ring := ItemKit.zone(BOOM_R, BOOM_RING, true)
+	ring.position = p + Vector3(0, 0.08, 0)
+	ring.visible = false
+	add_child(ring)
+	booms.append({"ring": ring, "pos": p, "node": n, "fuse": -1.0, "rest": 0.0})
 
 func _snap(p: Vector3) -> void:
 	var n := _node(p, randf() * TAU)
@@ -360,7 +364,6 @@ func _tick_booms(main, rot: float) -> void:   # (the clock itself runs in _proce
 		if b["fuse"] < 0.0:
 			if b["rest"] <= 0.0 and rot <= 0.0 and not main.game_over and _touching(main, b["pos"], BOOM_TOUCH) != null:
 				_light(i, BOOM_FUSE)
-				Fx.warn(main, b["pos"], BOOM_R, BOOM_RING, BOOM_FUSE)
 				_sound(main, b["pos"], "slide", -4.0, 1.8)
 			continue
 		if b["fuse"] > 0.0:
@@ -380,7 +383,6 @@ func _tick_booms(main, rot: float) -> void:   # (the clock itself runs in _proce
 		for k in booms.size():   # it sets off the next
 			if booms[k]["fuse"] < 0.0 and booms[k]["rest"] <= 0.0 and booms[k]["pos"].distance_to(at) < 13.0 and k != i:
 				_light(k, 0.35)
-				Fx.warn(main, booms[k]["pos"], BOOM_R, BOOM_RING, 0.35)
 
 func _tick_snaps(main, rot: float) -> void:
 	if rot > 0.0 or snaps.is_empty() or Engine.get_physics_frames() % 6 != 0:
@@ -545,6 +547,11 @@ func _process(delta: float) -> void:
 			b["fuse"] = maxf(0.0, b["fuse"] - delta)
 			var f: float = 1.0 - b["fuse"] / BOOM_FUSE
 			size = 1.0 + f * 0.55 + 0.1 * sin(f * f * 40.0)
+		var lit: bool = b["fuse"] >= 0.0 and b["rest"] <= 0.0
+		b["ring"].visible = lit
+		if lit:
+			var w: float = BOOM_R * minf(1.0, 0.3 + 3.0 * (1.0 - b["fuse"] / BOOM_FUSE))
+			b["ring"].scale = Vector3(w, 1.0, w)
 		b["node"].visible = size > 0.01
 		b["node"].scale = Vector3.ONE * maxf(size, 0.01)
 	_slow = (_slow + 1) % 12
