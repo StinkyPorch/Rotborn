@@ -56,7 +56,6 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 ## Polish pass (2026-12-16) - nobody has played these yet
 - Outlines: too thick or thin? Width is in enemy.gd outline_mat (0.045 enemies, 0.09 bosses, 0.06 hero).
 - Do shots stopping at pillars feel fair, or does it feel like the weapon misfires?
-- Ice: is 7.0 grip (player.ICE_ACCEL) fun or annoying? Lower = slipperier.
 - Music: I picked the tracks by name, length and a rough tempo check, without hearing them. Swap any file in music/ if one doesn't fit.
 - Title camera: does it clip through anything near spawn?
 

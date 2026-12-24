@@ -522,9 +522,8 @@ func _physics_process(delta: float) -> void:
 		target *= 0.6
 	if spore_buffs.has("haste"):   # Quickening spores
 		target *= 1.35
-	var icy := on_ice()
 	if sliding:   # (a landing roll, or Huntress's Shadow dash)
-		slide_time -= delta * (0.45 if icy else 1.0)   # slides last about twice as long on ice
+		slide_time -= delta
 		target = slide_dir * speed * omen_speed * (1.0 + 1.2 * (slide_time / SLIDE_LEN))
 		if slide_time <= 0.0:
 			sliding = false
@@ -541,7 +540,7 @@ func _physics_process(delta: float) -> void:
 		body.rotation.x = lerpf(body.rotation.x, 0.7 if sliding else 0.0, 12.0 * delta)
 
 	# Less air control than ground control, so slide-jumps keep their speed
-	var accel := (ICE_ACCEL if icy else 80.0) if is_on_floor() else 25.0
+	var accel := 80.0 if is_on_floor() else 25.0
 	velocity.x = move_toward(velocity.x, target.x, accel * delta)
 	velocity.z = move_toward(velocity.z, target.z, accel * delta)
 	moves.drive(dir, delta)
@@ -1074,16 +1073,6 @@ func _spend_stamina(cost: float) -> bool:
 	stamina -= cost
 	_stamina_wait = STAMINA_DELAY
 	return true
-
-## On a frozen pool? Then you barely grip: slow to start, slow to stop.
-const ICE_ACCEL := 7.0
-func on_ice() -> bool:
-	if global_position.y > 1.0 or global_position.y < -0.5:   # (below ground: the tunnels under a pool)
-		return false
-	for z in Scenery.ice:
-		if Vector2(global_position.x - z.x, global_position.z - z.y).length() < z.z:
-			return true
-	return false
 
 ## Enemies in range. With sight on, ones behind a wall, pillar or rock are left out,
 ## so nothing hits through solid scenery. (Orbs and blades are physical, they skip it.)

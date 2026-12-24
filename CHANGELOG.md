@@ -6,6 +6,7 @@
 - Rounds start with matching signs that count down, and the list under the minimap is easier to read
 - New look for the altar cards
 - Removed the glowing strings on the floor
+- The ice pool is now a mushroom fountain, and you no longer slip there. You can jump up on it
 - The slide vines are gone. In their place, cannon flowers: stand in one and it fires you across the map
 - New bounce caps: land on another one without touching the floor and you go higher. You come down with a slam
 - New boom shrooms: touch one, run, and it blows up whatever is chasing you

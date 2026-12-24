@@ -127,7 +127,7 @@ Ultimate Monsters, Animated Animals and Stylized Nature MegaKit. License notes a
 - No hitting through walls: shots stop on anything solid (projectile.gd raycast, layer 1). Auto-aim and melee ignore enemies you can't see (player._can_see). Spitters only stop to shoot when they can see you.
 - Collision added to the cavern wall bulges, the big boulders at the walls and the crystal clusters there.
 - Enemy pathing: when blocked they slide along the obstacle, and if they barely moved for 0.6 s they switch sides and detour, backing off first when really wedged (enemy._check_stuck).
-- Icy pool: shaders/ice.gdshader. On it you get about 1/11 of the normal grip and slides last twice as long (player.ICE_ACCEL, Scenery.ice).
+- Mushroom fountain: fountain.gd, shaders/fountain.gdshader; `tools/blender/cavern_fountain.py` makes `fountain.glb`. Its caps are solid, its pool is normal ground.
 - Title screen: slow orbiting camera around your hero, menu on the left over a dark gradient, letterbox bars, drifting spores, breathing logo glow, fade-in.
 - Music: 5 CC0 tracks from OpenGameArt in music/ (credits in music/CREDITS.txt). Title track, a 3-track playlist during runs, a boss track. Crossfades between them (sfx.gd set_mood).
 

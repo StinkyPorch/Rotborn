@@ -29,6 +29,7 @@ var ledge: Ledge       # what's above the floor: ledges, caps, springs (ledge.gd
 var healing: Node3D    # the healing pool (healing_pool.gd)
 var finds: Node3D      # puff caps, ore and blooms (map_finds.gd)
 var toys: Node3D       # bounce caps, cannon flowers, boom shrooms... (playthings.gd)
+var fountain: Node3D   # fountain.gd
 var weather: Weather   # clouds, aurora, rain, mist and spores (weather.gd)
 const CavernKit := preload("res://cavern_kit.gd")   # Blender-made models for the caverns (2026-12-22)
 const Regions := preload("res://cavern_regions.gd")   # four areas with their own colours (2026-12-22)
@@ -46,12 +47,10 @@ var floor_mat: ShaderMaterial
 var daylight := -1.0     # 1 = day, 0 = night (see set_daylight)
 var _base := {}          # the look's own values, which day and night scale from
 var _lights: Array = []  # [OmniLight3D, base energy]
-static var ice: Array = []   # Vector3(x, z, radius): frozen pools, slippery for the player
 
 const CHUNK := 36.0   # size of the merged pieces (m)
 func build() -> void:
 	var t_build := Time.get_ticks_msec()
-	ice = []
 	T = DungeonTheme.get_data()
 	_build_environment()
 	weather = Weather.new()
@@ -76,11 +75,11 @@ func build() -> void:
 	_build_grass_moss()
 	var skin := _skin()
 	_texture_rock(self)
-	Regions.paint(self, T.get("palette", []), [ground_body, ledge, weather, tunnels, healing, finds, toys])
+	Regions.paint(self, T.get("palette", []), [ground_body, ledge, weather, tunnels, healing, finds, toys, fountain])
 	weather.build_vents(_spore_spots())   # (before the merge below: it looks for the mushrooms)
 	# ~600-900 separate static parts -> a few merged meshes per 50 m square of the map
 	# (one per material; plain colors share one vertex-color material, see Gfx.bake).
-	var keep: Array = [ground_body, ledge, weather, under, healing, finds, toys]
+	var keep: Array = [ground_body, ledge, weather, under, healing, finds, toys, fountain]
 	ledge.finish()
 	if tunnels != null and not tunnels.ramps.is_empty():
 		add_to_group("has_tunnels")   # (Gfx.bake keeps what's below ground apart)
@@ -625,11 +624,13 @@ func _omni(parent: Node3D, pos: Vector3, color: Color, energy: float, rng: float
 	return l
 
 # ---------------- Landmarks ----------------
-# A big centerpiece north of spawn, a pool to the south-east and 8 light posts in a ring.
+# A big centerpiece north of spawn, the mushroom fountain to the south-east and 8 light posts in a ring.
 func _build_landmarks() -> void:
 	_reserve(Vector3.ZERO, 6.0, false)   # keep the player's start area open
 	_watchtower(Vector3(0, 0, -20))   # (2026-12-21; the ruined dais was _ruin_altar)
-	_pool(Vector3(20, 0, 14), 8.0)
+	fountain = load("res://fountain.gd").new()
+	add_child(fountain)
+	fountain.build(self, Vector3(20, 0, 14), 8.0)
 	ledge = Ledge.new()
 	add_child(ledge)
 	ledge.build(T, floor_mat)
@@ -1792,42 +1793,6 @@ func _ruin_pillar(t: Node3D, pp: Vector3, h: float, a: float, broken: bool) -> v
 		if f != null:
 			CavernFlora.glow_model(f, CavernFlora.palette(T), 0.6)
 			t.add_child(f)
-
-func _pool(pos: Vector3, radius: float) -> void:
-	# The water sits clearly above its stone rim. (They used to share the same top height, so
-	# the two surfaces fought over every pixel and the pool flashed cyan as the camera moved.)
-	# Its own water shader keeps the glow soft and moving instead of one flat emissive disc.
-	var disc := CylinderMesh.new()
-	disc.top_radius = radius
-	disc.bottom_radius = radius
-	disc.height = 0.04
-	disc.radial_segments = 48
-	disc.rings = 1
-	var wm := ShaderMaterial.new()
-	wm.shader = load("res://shaders/ice.gdshader")   # frozen over: slippery (player.gd reads Scenery.ice)
-	wm.set_shader_parameter("deep_color", T["pool"])
-	wm.set_shader_parameter("edge_radius", radius)
-	ice.append(Vector3(pos.x, pos.z, radius))
-	var p := MeshInstance3D.new()
-	p.mesh = disc
-	p.material_override = wm
-	p.position = pos + Vector3(0, 0.1, 0)        # top at 0.12
-	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(p)
-	var rim_mesh := CylinderMesh.new()
-	rim_mesh.top_radius = radius + 0.6
-	rim_mesh.bottom_radius = radius + 0.75
-	rim_mesh.height = 0.1
-	rim_mesh.radial_segments = 48
-	var rim := Gfx.part(rim_mesh, T["floor_b"], pos + Vector3(0, 0.03, 0))   # top at 0.08
-	add_child(rim)
-	var l := OmniLight3D.new()
-	l.light_color = T["pool"]
-	l.light_energy = 2.0
-	l.omni_range = radius * 1.8
-	l.position = pos + Vector3(0, 1.5, 0)
-	add_child(l)
-	_reserve(pos, radius + 1.0, false)
 
 # ---------------- Spore vents (2026-12-20) ----------------
 # Where little plumes of spores rise from the ground (weather.gd build_vents): round the big
