@@ -70,6 +70,9 @@ const UAL := {"idle": "Idle", "run": "Jog_Fwd", "jump": "Jump", "slide": "Slide"
 ## Poses of the Shift and Ctrl moves (hero_moves.gd ANIMS): [clip, speed]
 const MOVE_POSES := {"roll": ["Roll", 2.8], "step": ["Sprint", 1.6], "charge": ["Sprint", 1.7], "mist": ["Sprint", 0.8],
 	"hook": ["Jump", 1.0], "leap": ["Jump", 1.6], "vault": ["Jump", 1.6], "float": ["Jump", 0.5]}
+## The stance a hero takes with their weapon (others: Idle), and swings that take turns
+const STANCES := {"cleave": "Sword_Idle", "slam": "Idle_Shield"}
+const SWINGS := {"cleave": ["Sword_Regular_A", "Sword_Regular_B"], "knives": ["OverhandThrow", "OverhandThrow", "Melee_Hook"]}
 const KAYKIT := {"idle": "Idle", "run": "Running_A", "jump": "Jump_Idle", "slide": "Dodge_Forward", "dead": "Death_A"}
 
 static var _scenes: Dictionary = {}
@@ -277,7 +280,13 @@ func _build_anim(lib: AnimationLibrary, map: Dictionary, existing: AnimationPlay
 			bt.add_node(states[i], AnimationNodeTimeScale.new(), Vector2(0, i * 120))
 			bt.connect_node(states[i], 0, states[i] + "_clip")
 			continue
+		if map == UAL and states[i] == "run":   # jog into sprint with the speed (hero_motion.gd)
+			_paced_run(bt)
+			continue
 		an.animation = map[states[i]]
+		if map == UAL and states[i] == "idle" and STANCES.has(weapon):
+			an.animation = STANCES[weapon]
+			player.get_animation(STANCES[weapon]).loop_mode = Animation.LOOP_LINEAR
 		bt.add_node(states[i], an, Vector2(0, i * 120))
 	bt.add_node("loco", loco, Vector2(300, 200))
 	for i in states.size():
@@ -320,7 +329,36 @@ func _build_anim(lib: AnimationLibrary, map: Dictionary, existing: AnimationPlay
 		if MOVE_POSES.has(s):
 			tree.set("parameters/%s/scale" % s, MOVE_POSES[s][1])
 	set_state("idle")
+	if map == UAL:
+		motion = MOTION.new()
+		if motion.setup(self, skeleton):
+			skeleton.add_child(motion)
+		else:
+			motion.free()
+			motion = null
 	_attach_weapons()
+
+const MOTION := preload("res://hero_motion.gd")
+var motion = null            # leans, turning legs, landings, the bow (null: enemies)
+var paced := false
+var jog_len := 1.0
+var sprint_len := 1.0
+var _swing_n := 0
+func _paced_run(bt: AnimationNodeBlendTree) -> void:
+	paced = true
+	jog_len = player.get_animation("Jog_Fwd").length
+	sprint_len = player.get_animation("Sprint").length
+	for c in [["run_jog", "Jog_Fwd"], ["run_sprint", "Sprint"]]:
+		var an := AnimationNodeAnimation.new()
+		an.animation = c[1]
+		bt.add_node(c[0] + "_clip", an)
+		bt.add_node(c[0], AnimationNodeTimeScale.new())
+		bt.connect_node(c[0], 0, c[0] + "_clip")
+	var mix := AnimationNodeBlend2.new()
+	mix.sync = true   # (both keep time, so the feet match)
+	bt.add_node("run", mix)
+	bt.connect_node("run", 0, "run_jog")
+	bt.connect_node("run", 1, "run_sprint")
 
 ## Spine and everything above it, as animation track paths
 func _upper_body_paths() -> Array:
@@ -430,6 +468,15 @@ func flare(k: float) -> void:
 func attack(period: float = 1.0) -> void:
 	if tree == null:
 		return
+	if motion != null:
+		motion.shot(period)
+		if weapon == "bow":   # (drawn by hero_motion.gd)
+			return
+		if weapon == "spin":
+			motion.whirl(period)
+		if SWINGS.has(weapon):
+			_swing_n += 1
+			(tree.tree_root as AnimationNodeBlendTree).get_node("atk_anim").animation = SWINGS[weapon][_swing_n % SWINGS[weapon].size()]
 	var anim_name: String = (tree.tree_root as AnimationNodeBlendTree).get_node("atk_anim").animation
 	var len := 0.6
 	if player.has_animation(anim_name):
@@ -1183,6 +1230,10 @@ func _attach_weapons() -> void:
 		var grip := m_l * 0.55
 		inst.transform = Transform3D(basis.scaled(Vector3.ONE * s), grip - basis.scaled(Vector3.ONE * s) * Vector3(0, w["grip"], 0))
 		att.add_child(inst)
+		if motion != null and weapon == "bow":
+			motion.bow_grip = basis.y.normalized()
+			motion.bow_front = basis.x.normalized()
+			motion.bow_at = grip
 		if inst.has_node("Tip"):
 			_tip = inst.get_node("Tip")
 		if w.get("aims", false) and _custom_map.is_empty():

@@ -1,5 +1,10 @@
 # Patch notes
 
+## Next update
+- Heroes move better: legs follow where you really run, knees bend when you land, and hits rock you
+- Delver draws and fires real arrows, Reaper spins with the scythe, Sellsword and Bulwark have their own stance
+- Enemies wind up before they swing, flinch when hit, walk in their own way and fall in different ways
+
 ## 0.4.0 (December 23, 2026)
 - New neon mushroom screen between rounds: see what the next round brings, and watch its boss move
 - Easy to tell good from bad: green BONUS, red DANGER, purple CURSE

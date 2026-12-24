@@ -37,6 +37,17 @@ var _attack_t := 0.0
 var _attack_len := 0.6
 var _dead_t := -1.0
 var _root: Node3D
+# its own way of moving (_own_way), a swing under way and the last hit it took (2026-12-24)
+var _limp := 0.0
+var _hunch := 1.0
+var _loll := 0.0
+var _reach_l := 1.0
+var _reach_r := 1.0
+var _falls := 0
+var _hit_at := 0.22          # the swing lands this long after it starts (enemy.gd SWING_TIME)
+var _swipe := 0.0            # 0 both arms, 1 left, -1 right
+var _kick := Vector2.ZERO
+var _kick_v := Vector2.ZERO
 
 ## Builds a model's skinned mesh ahead of time (the giant takes a moment), so the first
 ## spawn doesn't stutter. Safe to call more than once.
@@ -80,6 +91,7 @@ func setup(id: String, height: float) -> bool:
 	mi.skin = c[1]
 	skeleton.add_child(mi)
 	mi.skeleton = mi.get_path_to(skeleton)
+	_own_way()
 	return true
 
 ## Builds the skinned mesh once per model: weights from distance to each bone's segment.
@@ -195,6 +207,30 @@ static func _build(s: Dictionary) -> Array:
 		skin.add_named_bind(BONES[b], Transform3D(Basis(), rests[b]).affine_inverse())
 	return [out, skin, rests]
 
+## Down it goes: the knees give first, then it drops backwards, on its face or on its side
+func _fall(h: float) -> void:
+	var b := smoothstep(0.0, 0.25, _dead_t)
+	var k := clampf((_dead_t - 0.08) / 0.5, 0.0, 1.0)
+	k = k * k
+	var rest := clampf((_dead_t - 0.58) / 0.25, 0.0, 1.0)
+	var bump := sin(rest * PI) * 0.06   # it bounces once
+	var a := (k - bump) * 1.45
+	match _falls:
+		0: _root.rotation = Vector3(a, 0, 0.2 * k)
+		1: _root.rotation = Vector3(-0.5 * a, 0, 0.85 * a)
+		2: _root.rotation = Vector3(-0.5 * a, 0, -0.85 * a)
+		_: _root.rotation = Vector3(-a, 0, 0)
+	_root.position.y = 0.95 * h / 1.9 * (1.0 - 0.14 * b * (1.0 - k) - 0.75 * k)
+	var limp := b * (1.0 - 0.5 * k)
+	_rot(7, Vector3(-0.7 * limp, 0, 0.12 * k))
+	_rot(8, Vector3(1.3 * limp, 0, 0))
+	_rot(9, Vector3(-0.45 * limp, 0, -0.12 * k))
+	_rot(10, Vector3(1.0 * limp, 0, 0))
+	_rot(1, Vector3((0.35 if _falls == 0 else -0.3) * b * (1.0 - k), 0, 0))
+	_rot(2, Vector3((0.5 if _falls == 0 else -0.5) * b * (1.0 - 0.6 * k), 0, _loll))
+	_rot(3, Vector3(-1.1 * b * (1.0 - 0.9 * k), 0, 0.7 * k))
+	_rot(5, Vector3(-0.9 * b * (1.0 - 0.9 * k), 0, -0.7 * k))
+
 func set_state(st: String) -> void:
 	if st == _state:
 		return
@@ -212,8 +248,13 @@ func reuse() -> void:
 	_attack_len = 0.6
 	_dead_t = -1.0
 	_acc = 0.0
+	_kick = Vector2.ZERO
+	_kick_v = Vector2.ZERO
+	_own_way()
 
-func attack(period: float = 0.6) -> void:
+func attack(period: float = 0.6, hit_at: float = 0.22) -> void:
+	_hit_at = hit_at
+	_swipe = [0.0, 1.0, -1.0][randi() % 3]
 	_attack_len = clampf(period, 0.3, 1.2)
 	_attack_t = _attack_len
 
@@ -241,40 +282,63 @@ func _process(delta: float) -> void:
 	var h: float = _root.scale.y * 1.9
 	if _dead_t >= 0.0:
 		_dead_t += delta
-		var k := clampf(_dead_t / 0.6, 0.0, 1.0)
-		_root.rotation.x = -k * k * 1.45   # falls back
-		_root.position.y = 0.95 * h / 1.9 * (1.0 - 0.75 * k)
+		_fall(h)
 		return
 	var moving := _state == "run" and _speed > 0.3
 	# one stride ~1.1 body heights; legs cycle with ground speed so feet don't skate as much
 	_phase += delta * (TAU * _speed / maxf(h * 1.1, 0.5) if moving else 1.6)
-	var s := sin(_phase)
-	var c := cos(_phase)
+	var ph := _phase + _limp * 0.45 * sin(_phase)   # a limp: one step quicker than the other
+	var s := sin(ph)
+	var c := cos(ph)
 	var amt := clampf(_speed / 3.0, 0.0, 1.0) if moving else 0.0
-	var lean: float = spec["lean"] * amt
+	_kick_v += (-_kick * 210.0 - _kick_v * 16.0) * minf(delta, 0.04)
+	_kick = (_kick + _kick_v * minf(delta, 0.04)).limit_length(0.6)
+	var lean: float = spec["lean"] * amt * _hunch
 	var arm_fwd: float = spec["arm_fwd"]
-	_rot(0, Vector3(lean * 0.4, s * 0.12 * amt, 0))
-	_rot(1, Vector3(lean + 0.03 * sin(_phase * 2.0), -s * 0.15 * amt, 0))
-	_rot(2, Vector3(-lean * 0.5 + 0.05 * sin(_phase * 0.7), 0, 0.05 * c * amt))
-	# legs: thigh swings, shin folds on the back swing (negative x angle = forward)
-	_rot(7, Vector3(-s * 0.6 * amt, 0, 0))
-	_rot(8, Vector3(maxf(0.0, c) * 0.9 * amt, 0, 0))
-	_rot(9, Vector3(s * 0.6 * amt, 0, 0))
-	_rot(10, Vector3(maxf(0.0, -c) * 0.9 * amt, 0, 0))
-	# arms: reach forward a bit (shambling) and swing against the legs, swung in towards the body
-	var atk := 0.0
+	# a swing: the arms go up and back, come down hard as the hit lands, hang there, and drop
+	var up := 0.0
+	var slam := 0.0
 	if _attack_t > 0.0:
 		_attack_t -= delta
-		var k := 1.0 - _attack_t / _attack_len
-		atk = sin(k * PI)   # raise then slam down
+		var t := _attack_len - _attack_t
+		up = smoothstep(0.0, _hit_at * 0.75, t) * (1.0 - smoothstep(_hit_at * 0.8, _hit_at * 1.12, t))
+		slam = smoothstep(_hit_at * 0.8, _hit_at * 1.12, t) * (1.0 - smoothstep(_hit_at * 1.12 + 0.1, _attack_len, t))
+	_rot(0, Vector3(lean * 0.4 + 0.1 * slam, s * 0.14 * amt, c * 0.07 * amt + _limp * 0.05 * s * amt))
+	_rot(1, Vector3(lean + 0.03 * sin(_phase * 2.0) - 0.28 * up + 0.5 * slam + _kick.y, -sin(ph - 0.4) * 0.2 * amt + (0.35 * up - 0.45 * slam) * _swipe, -c * 0.05 * amt + _kick.x))
+	# the head follows late and lolls to one side
+	_rot(2, Vector3(-lean * 0.5 + 0.06 * sin(_phase * 0.7) + 0.09 * amt * sin(2.0 * ph - 1.2) - 0.25 * slam + _kick.y * 0.8, 0.1 * sin(ph - 1.0) * amt, _loll + 0.08 * cos(ph - 0.8) * amt + _kick.x * 0.8))
+	# legs: thigh swings, shin folds on the back swing (negative x angle = forward)
+	var weak := 1.0 - 0.45 * _limp
+	_rot(7, Vector3(-s * 0.62 * amt, 0, 0))
+	_rot(8, Vector3(maxf(0.0, c) * 0.95 * amt + 0.12 * slam, 0, 0))
+	_rot(9, Vector3(s * 0.62 * amt * weak, 0, 0))
+	_rot(10, Vector3(maxf(0.0, -c) * 0.95 * amt * weak + 0.12 * slam, 0, 0))
+	# arms: reach forward a bit (shambling), each in its own way, and swing against the legs
 	var in_z := 0.25   # left arm hangs out to +x: a negative z turn brings it in
-	_rot(3, Vector3(-arm_fwd * amt + s * 0.45 * amt - atk * 1.7, 0, -in_z))
-	_rot(4, Vector3(-0.35 - 0.3 * amt + atk * 0.6, 0, 0))
-	_rot(5, Vector3(-arm_fwd * amt - s * 0.45 * amt - atk * 1.7, 0, in_z))
-	_rot(6, Vector3(-0.35 - 0.3 * amt + atk * 0.6, 0, 0))
-	_root.position.y = 0.95 * h / 1.9 + absf(s) * 0.025 * h * amt
-	if atk > 0.0:
-		_rot(1, Vector3(lean + 0.35 * atk, 0, 0))
+	var ul := up * (1.0 if _swipe >= 0.0 else 0.25)
+	var ur := up * (1.0 if _swipe <= 0.0 else 0.25)
+	var dl := slam * (1.0 if _swipe >= 0.0 else 0.25)
+	var dr := slam * (1.0 if _swipe <= 0.0 else 0.25)
+	_rot(3, Vector3(-arm_fwd * _reach_l * amt + sin(ph - 0.3) * 0.45 * amt - ul * 2.5 - dl * 0.75, 0, -in_z - 0.3 * dl * absf(_swipe) + _kick.x * 0.5))
+	_rot(4, Vector3(-0.35 - 0.3 * amt - 0.7 * ul + 0.3 * dl, 0, 0))
+	_rot(5, Vector3(-arm_fwd * _reach_r * amt - sin(ph - 0.3) * 0.45 * amt - ur * 2.5 - dr * 0.75, 0, in_z + 0.3 * dr * absf(_swipe) + _kick.x * 0.5))
+	_rot(6, Vector3(-0.35 - 0.3 * amt - 0.7 * ur + 0.3 * dr, 0, 0))
+	_root.position.y = 0.95 * h / 1.9 + (absf(s) * 0.025 - maxf(0.0, -s) * 0.02 * _limp) * h * amt
+
+## How this one carries itself: no two in a crowd walk the same
+func _own_way() -> void:
+	var big: bool = spec.get("r_torso", 0.0) > 0.3
+	_limp = 0.0 if big else maxf(0.0, randf_range(-0.6, 1.0))
+	_hunch = randf_range(0.8, 1.7) if not big else 1.0
+	_loll = randf_range(-0.28, 0.28) if not big else 0.0
+	_reach_l = randf_range(0.2, 2.2) if not big else 1.0
+	_reach_r = randf_range(0.2, 2.2) if not big else 1.0
+	_phase = randf() * TAU
+	_falls = randi() % 4
+
+## Rocked by a hit: x = to its side, y = backwards or forwards (radians, about)
+func rock(k: Vector2) -> void:
+	_kick_v += k * 11.0
 
 func _rot(i: int, e: Vector3) -> void:
 	skeleton.set_bone_pose_rotation(i, Quaternion.from_euler(e))

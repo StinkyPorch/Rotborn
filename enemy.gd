@@ -128,6 +128,7 @@ var _anim: AnimationPlayer
 var _wings: Array = []       # the moth's wing pivots (_animate flaps them)
 var _hero_skin = null        # HeroModel or MeshyRig (both have set_state / attack)
 var _gait_t := 0.0
+var _own_pace := randf_range(0.92, 1.08)   # no two in step
 var _attack_anim_t := 0.0
 # bug state
 var _dive := 0.0      # >0 while diving
@@ -207,6 +208,8 @@ func _ready() -> void:
 			_hero_skin.snap_state("run")
 		elif _hero_skin != null:
 			_hero_skin.set_state("run")
+		if _anim != null and _anim.is_playing():
+			_anim.seek(randf() * _anim.current_animation_length)
 	else:
 		_bake_visual()
 	if Ranged.KINDS.has(kind):
@@ -621,8 +624,7 @@ func _net_follow(delta: float) -> void:
 
 ## Joined screens: the host says it took a hit (numbers and sparks come from the host)
 func net_hit_flash() -> void:
-	var tw := create_tween()
-	tw.tween_property(visual, "scale", base_scale, 0.12).from(base_scale * 1.15)
+	_react()
 	_flash(true)
 
 ## Joined screens: the host says it died (its sound, sparks and drops come from the host)
@@ -1372,7 +1374,7 @@ func _animate(delta: float, moving: bool) -> void:
 			want = skin.get_meta("run", "")
 		if want != "" and _anim.current_animation != want:
 			_anim.play(want, 0.2)
-		_anim.speed_scale = clampf(speed / 3.5, 0.8, 2.2) if moving else 1.0
+		_anim.speed_scale = (clampf(speed / 3.5, 0.8, 2.2) if moving else 1.0) * _own_pace
 		return
 	_gait_t += delta * (speed / 3.5 if moving else 0.4)
 	var t := _gait_t
@@ -1466,14 +1468,65 @@ func _hop_speed() -> float:
 	var ph := fposmod(_hop, 1.0)
 	return 1.45 if ph < 0.62 else 0.25
 
+## It feels a hit: squashed for a moment and rocked away from whoever dealt it (2026-12-24)
+var _react_tw: Tween
+var _react_next := 0
+var _skin_at := Vector3.INF     # where the model stands in us
+func _react() -> void:
+	var now := Time.get_ticks_msec()
+	if now < _react_next:   # (a crowd under fire: not more often than you can see)
+		return
+	_react_next = now + 90
+	if _react_tw != null:
+		_react_tw.kill()
+	_react_tw = create_tween().set_parallel(true)
+	_react_tw.tween_property(visual, "scale", base_scale, 0.16).from(base_scale * Vector3(1.13, 0.93, 1.13))
+	if skin == null:
+		return
+	var away := -_away().rotated(Vector3.UP, -rotation.y)   # towards the hitter, as it stands
+	var k := 0.25 if _is_boss else (0.5 if rank > 0 else 1.0)
+	if _hero_skin is MeshyRig:
+		_hero_skin.rock(Vector2(away.x, -away.z) * 0.55 * k)
+		return
+	_react_tw.tween_property(skin, "rotation", Vector3.ZERO, 0.3).from(Vector3(-away.z, 0, away.x) * 0.2 * k).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+## The way a hit pushes it: from the one who dealt it, or backwards
+func _away() -> Vector3:
+	var d := Vector3.ZERO
+	if last_hit_by != null and is_instance_valid(last_hit_by):
+		d = global_position - last_hit_by.global_position
+		d.y = 0.0
+	return d.normalized() if d.length() > 0.05 else -global_basis.z.normalized()
+
+## A bite or a butt: it draws back while the swing winds up, and throws itself forward as it lands
+var _lunge_tw: Tween
+func _lunge_anim() -> void:
+	if skin == null or _hero_skin is MeshyRig or _stands_off or kind in ["spitter", "burrower", "shaman"] or burrowed:
+		return
+	if _skin_at == Vector3.INF:
+		_skin_at = skin.position
+	if _lunge_tw != null:
+		_lunge_tw.kill()
+	var hit := SWING_BIG if hit_r >= 1.5 else SWING_TIME
+	var far := clampf(hit_r * 0.6, 0.25, 0.8)
+	_lunge_tw = create_tween()
+	_lunge_tw.tween_property(skin, "position", _skin_at - Vector3(0, 0.12, 0.6) * far, hit * 0.7).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	_lunge_tw.tween_property(skin, "position", _skin_at + Vector3(0, 0.1, 1.0) * far, hit * 0.35).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	_lunge_tw.tween_property(skin, "position", _skin_at, 0.25).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
+
 func _play_attack() -> void:
+	_lunge_anim()
 	net_attacks += 1   # (joined screens play it when the count goes up)
 	if kind == "burrower":
 		_erupt_fx()
 	elif kind == "shaman":
 		_pulse_fx()
 	if _hero_skin != null:
-		_hero_skin.attack(0.6)
+		if _hero_skin is MeshyRig:
+			var hit := SWING_BIG if hit_r >= 1.5 else SWING_TIME
+			_hero_skin.attack(hit + 0.4, hit)
+		else:
+			_hero_skin.attack(0.6)
 	elif _anim != null and skin.get_meta("attack", "") != "":
 		_anim.speed_scale = 1.3
 		_anim.play(skin.get_meta("attack", ""), 0.1)
@@ -1715,8 +1768,7 @@ func take_damage(amount: float, crit: bool = false) -> void:
 	Fx.popup(get_parent(), top, num + ("!" if crit else ""),
 		Color(1.0, 0.85, 0.25) if crit else Color.WHITE, 64 if crit else 44)
 	Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), DungeonTheme.c("hit"), 6, 4.0, 0.07)
-	var tw := create_tween()
-	tw.tween_property(visual, "scale", base_scale, 0.12).from(base_scale * 1.15)
+	_react()
 	_flash(true)
 	if hp <= 0.0:
 		die()
@@ -1940,6 +1992,14 @@ func _leave_corpse() -> void:
 		remove_child(visual)
 		parent0.add_child(visual)
 		visual.global_transform = xf0
+		var slide := _away() * (0.0 if _is_boss else (0.35 if rank > 0 else 0.7))
+		var tws := visual.create_tween().set_parallel(true)   # knocked over by the last hit
+		tws.tween_property(visual, "global_position:x", xf0.origin.x + slide.x, 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		tws.tween_property(visual, "global_position:z", xf0.origin.z + slide.z, 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		tws.tween_property(visual, "scale", base_scale, 0.12)
+		tws.tween_property(skin, "rotation", Vector3(0, randf_range(-0.5, 0.5), 0), 0.3)
+		if _skin_at != Vector3.INF:
+			tws.tween_property(skin, "position", _skin_at, 0.2)
 		var tw0 := visual.create_tween()
 		tw0.tween_interval(0.8)
 		tw0.tween_property(visual, "position:y", visual.position.y - 1.5 * maxf(1.0, hit_r), 0.7)
