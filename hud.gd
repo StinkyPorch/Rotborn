@@ -27,16 +27,7 @@ var _frame: Control
 var _hp: HudBar
 var _stam: HudBar   # thin stamina strip under the health bar; fades out when full
 var _xp: HudBar
-var _boss: HudBar
 var _boss_box: Control
-var _boss_name: Label
-var _round: Label
-var _round_sub: Label
-var _coins: Label
-var _kills: Label
-var _hero_name: Label
-var _level: Label
-var _hp_text: Label
 var _chips: HBoxContainer
 const ABILITY_SLOT := preload("res://ability_slot.gd")
 var _slots: Array = []   # Q, Shift, Ctrl (ability_slot.gd)
@@ -48,14 +39,16 @@ var _cards_extra: HBoxContainer
 var _card_actions: Array = []   # callables for keys 1..4
 const CROSSHAIR := preload("res://crosshair.gd")
 const MINIMAP := preload("res://minimap.gd")
+const UI := preload("res://mush_ui.gd")
+const HUD_TOP := preload("res://hud_top.gd")
+const HUD_PLATE := preload("res://hud_plate.gd")
+const HUD_BOSS := preload("res://hud_boss.gd")
 var minimap: Control   # top-right radar (minimap.gd)
 
 func build() -> void:
 	accent = MOSS   # (2026-12-21: every theme's HUD is mossy green now; was DungeonTheme.c("light"))
 	gold = DungeonTheme.c("coin")
-	bold = FontVariation.new()
-	bold.base_font = ThemeDB.fallback_font
-	bold.variation_embolden = 0.7
+	bold = UI.font()   # (2026-12-24: the chunky letters of the signs, everywhere)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var dot := CROSSHAIR.new()   # (not in root: the HUD size setting leaves it alone)
 	dot.main = get_parent()
@@ -91,21 +84,6 @@ func build() -> void:
 	_build_hero_plate()
 	_build_boss()
 	_build_ability()
-
-	_xp = HudBar.new()
-	_xp.fill = DungeonTheme.c("xp")
-	_xp.segments = 0
-	_xp.slant = 0.0
-	_xp.ghost_enabled = false
-	root.add_child(_xp)
-	_xp.anchor_left = 0.0
-	_xp.anchor_right = 1.0
-	_xp.anchor_top = 1.0
-	_xp.anchor_bottom = 1.0
-	_xp.offset_left = 0
-	_xp.offset_right = 0
-	_xp.offset_top = -7
-	_xp.offset_bottom = 0
 
 	# Banner (round starts, boss names, night falls...): upper third of the screen so it never
 	# sits on the hero. First line is the headline, the rest a smaller line under it.
@@ -156,8 +134,8 @@ func build() -> void:
 	minimap.anchor_right = 1.0
 	minimap.offset_left = -mw - 20.0
 	minimap.offset_right = -20.0
-	minimap.offset_top = 48.0   # (under the FPS counter)
-	minimap.offset_bottom = 48.0 + mw
+	minimap.offset_top = 40.0   # (under the FPS counter)
+	minimap.offset_bottom = 40.0 + mw
 
 	_build_cards()   # (over everything above: the minimap used to shine through the cards)
 	set_hud_scale(Settings.hud_scale())
@@ -228,15 +206,7 @@ func _fit_root() -> void:
 	var room := root.size.x - 2.0 * (264.0 if not _party_rows.is_empty() else 184.0)
 	_center_width(_banner_box, minf(1120.0, room))
 	_center_width(_boss_box, minf(600.0, room))
-	_boss.custom_minimum_size.x = minf(600.0, room)
-	_fit_tracker()
 	_fit_bottom()
-
-## The strip grows with what it says (weather, an omen): shrink it rather than run off both edges
-func _fit_tracker() -> void:
-	var k := minf(1.0, (root.size.x - 28.0) / maxf(_tracker.size.x, 1.0))
-	_tracker.pivot_offset = Vector2(_tracker.size.x * 0.5, 0)
-	_tracker.scale = Vector2(k, k)
 
 func _center_width(c: Control, w: float) -> void:
 	c.offset_left = -w * 0.5
@@ -260,74 +230,13 @@ static func keep_inside(c: CenterContainer) -> void:
 	(c.get_parent() as Control).resized.connect(fit)
 	fit.call()
 
-# ---------------- Run tracker strip (HUD G1, 2026-12-20) ----------------
-# One strip across the top middle: the round, how the round stands (enemies left, or the
-# countdown to the next one) with the run's time, a little arc with the sun or moon moving
-# across it for how far into the day or night you are, the day/night clock and weather, then
-# your coins and kills. It replaces the two top corners.
-var _day: Label
-var _arc: DayArc
-var _tracker: PanelContainer
+# ---------------- The top of the screen (hud_top.gd) ----------------
+var _tracker: Control
 func _build_tracker() -> void:
-	var panel := PanelContainer.new()
-	_tracker = panel
-	panel.resized.connect(_fit_tracker)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := _flat(Color(0.03, 0.06, 0.03, 0.78), accent.darkened(0.35), 1)
-	sb.skew = Vector2.ZERO
-	sb.content_margin_left = 16
-	sb.content_margin_right = 16
-	sb.content_margin_top = 4
-	sb.content_margin_bottom = 4
-	sb.set_corner_radius_all(6)
-	panel.add_theme_stylebox_override("panel", sb)
-	root.add_child(panel)
-	panel.anchor_left = 0.5
-	panel.anchor_right = 0.5
-	panel.offset_top = 12
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", 14)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	panel.add_child(row)
-	_round = _label(26, accent.lightened(0.45), 7, true)
-	row.add_child(_round)
-	_round_sub = _label(15, Color(0.86, 0.9, 0.8), 5)
-	_round_sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(_round_sub)
-	row.add_child(_sep())
-	_arc = DayArc.new()
-	_arc.custom_minimum_size = Vector2(54, 30)
-	row.add_child(_arc)
-	_day = _label(15, Color(0.86, 0.9, 0.8), 5)
-	row.add_child(_day)
-	row.add_child(_sep())
-	var ci := HudIcon.new()
-	ci.kind = "coin"
-	ci.color = gold
-	ci.custom_minimum_size = Vector2(26, 26)
-	row.add_child(ci)
-	_coins = _label(22, gold.lightened(0.2), 6, true)
-	row.add_child(_coins)
-	var ki := HudIcon.new()
-	ki.kind = "skull"
-	ki.color = Color(0.9, 0.88, 0.82)
-	ki.custom_minimum_size = Vector2(26, 26)
-	row.add_child(ki)
-	_kills = _label(22, Color(0.93, 0.9, 0.85), 6, true)
-	row.add_child(_kills)
-	for c in [_round, _round_sub, _day, _coins, _kills]:
-		(c as Label).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		(c as Label).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-
-func _sep() -> Control:
-	var r := ColorRect.new()
-	r.color = Color(accent, 0.35)
-	r.custom_minimum_size = Vector2(1, 26)
-	r.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return r
+	_tracker = HUD_TOP.new()
+	root.add_child(_tracker)
+	_tracker.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_tracker.offset_bottom = 80.0
 
 # ---------------- Party list (HUD G1, co-op) ----------------
 # Your teammates down the left, like an MMO party frame: a dot in their hero's colour, their
@@ -367,16 +276,13 @@ func _party_row() -> Array:
 	top.add_child(lv)
 	var hp := HudBar.new()
 	hp.fill = Color(0.9, 0.16, 0.22)
-	hp.fill_hi = Color(1.0, 0.45, 0.4)
 	hp.segments = 0
-	hp.slant = 2.0
 	hp.custom_minimum_size = Vector2(214, 9)
 	v.add_child(hp)
 	var rv := HudBar.new()
 	rv.fill = Color(0.45, 1.0, 0.55)
 	rv.ghost_enabled = false
 	rv.segments = 0
-	rv.slant = 0.0
 	rv.max_value = 1.0
 	rv.custom_minimum_size = Vector2(214, 3)
 	v.add_child(rv)
@@ -404,8 +310,7 @@ func _refresh_party(m: Node) -> void:
 		var key := "%s|%s|%s" % [col.to_html(), down, watched]
 		if pc.get_meta("style", "") != key:   # restyle only when something changed
 			pc.set_meta("style", key)
-			var sb := _flat(Color(0.025, 0.05, 0.025, 0.8), accent.lightened(0.3) if watched else (Color(0.4, 0.4, 0.42) if down else col.darkened(0.3)), 2 if watched else 1)
-			sb.skew = Vector2.ZERO
+			var sb := UI.skin(accent.lightened(0.3) if watched else (Color(0.4, 0.4, 0.42) if down else col.darkened(0.3)), 12, 2, 5).duplicate()
 			sb.content_margin_left = 8
 			sb.content_margin_right = 8
 			sb.content_margin_top = 4
@@ -425,86 +330,61 @@ func _refresh_party(m: Node) -> void:
 		if down:
 			rv.value = clampf(p.revive_progress / maxf(p.revive_need(), 0.01), 0.0, 1.0)
 
+const PLATE_W := 420.0
 func _build_hero_plate() -> void:
-	var plate := HudPlate.new()
-	plate.accent = accent
-	_plate = plate
-	root.add_child(plate)
-	plate.anchor_top = 1.0   # bottom centre, the ability just right of it (HUD G1)
-	plate.anchor_bottom = 1.0
-	plate.anchor_left = 0.5
-	plate.anchor_right = 0.5
-	plate.offset_left = -257
-	plate.offset_right = -257 + 420
-	plate.offset_top = -112
-	plate.offset_bottom = -18
-	# level badge (diamond) on the left
-	var badge := HudIcon.new()
-	badge.kind = "badge"
-	badge.color = accent
-	badge.position = Vector2(12, 18)
-	badge.size = Vector2(58, 58)
-	plate.add_child(badge)
-	_level = _label(24, Color.WHITE, 6, true)
-	_level.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_level.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_level.position = Vector2(12, 18)
-	_level.size = Vector2(58, 58)
-	plate.add_child(_level)
-	_hero_name = _label(18, accent.lightened(0.5), 5, true)
-	_hero_name.position = Vector2(84, 8)
-	_hero_name.size = Vector2(226, 26)   # (up to the health number: a long "WATCHING ..." ran under it)
-	_hero_name.clip_text = true
-	_hero_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	plate.add_child(_hero_name)
-	_hp_text = _label(16, Color(1, 0.92, 0.92), 5, true)
-	_hp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_hp_text.position = Vector2(260, 10)
-	_hp_text.size = Vector2(140, 22)
-	plate.add_child(_hp_text)
+	_plate = HUD_PLATE.new()
+	root.add_child(_plate)
+	_plate.anchor_top = 1.0   # bottom centre, the abilities just right of it
+	_plate.anchor_bottom = 1.0
+	_plate.anchor_left = 0.5
+	_plate.anchor_right = 0.5
+	_plate.offset_left = -257
+	_plate.offset_right = -257 + PLATE_W
+	_plate.offset_top = -106
+	_plate.offset_bottom = -20
 	_hp = HudBar.new()
-	_hp.fill = Color(0.9, 0.16, 0.22)
-	_hp.fill_hi = Color(1.0, 0.45, 0.4)
+	_hp.fill = Color(0.93, 0.17, 0.24)
 	_hp.segments_every = 25.0
-	_hp.position = Vector2(84, 36)
-	_hp.size = Vector2(318, 24)
-	plate.add_child(_hp)
+	_hp.position = Vector2(90, 34)
+	_hp.size = Vector2(314, 25)
+	_plate.add_child(_hp)
+	var num := Control.new()   # (the number, over the bar)
+	num.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	num.position = _hp.position
+	num.size = _hp.size
+	_plate.add_child(num)
+	num.draw.connect(func(): _plate.number(num, num.size * 0.5))
+	_plate.draw.connect(num.queue_redraw)
+	_xp = HudBar.new()
+	_xp.fill = DungeonTheme.c("xp")
+	_xp.ghost_enabled = false
+	_xp.position = Vector2(90, 64)
+	_xp.size = Vector2(314, 9)
+	_plate.add_child(_xp)
 	_stam = HudBar.new()
-	_stam.fill = Color(0.95, 0.78, 0.3)
-	_stam.fill_hi = Color(1.0, 0.93, 0.6)
+	_stam.fill = Color(1.0, 0.8, 0.3)
 	_stam.ghost_enabled = false
-	_stam.slant = 3.0
-	_stam.position = Vector2(84, 61)
-	_stam.size = Vector2(300, 4)
+	_stam.position = Vector2(96, 75)
+	_stam.size = Vector2(302, 5)
 	_stam.max_value = Player.STAMINA_MAX
 	_stam.value = Player.STAMINA_MAX
 	_stam.modulate.a = 0.0
-	plate.add_child(_stam)
-	_chips = HBoxContainer.new()
-	_chips.add_theme_constant_override("separation", 8)
-	_chips.position = Vector2(84, 66)
-	plate.add_child(_chips)
+	_plate.add_child(_stam)
+	_chips = HBoxContainer.new()   # buffs, over the plate
+	_chips.add_theme_constant_override("separation", 6)
+	_chips.position = Vector2(92, -22)
+	_plate.add_child(_chips)
 
 func _build_boss() -> void:
-	_boss_box = VBoxContainer.new()
+	_boss_box = HUD_BOSS.new()
 	_boss_box.visible = false
-	_boss_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	_boss_box.anchor_left = 0.5
 	_boss_box.anchor_right = 0.5
 	_boss_box.offset_left = -300
 	_boss_box.offset_right = 300
-	_boss_box.offset_top = 66   # (under the tracker strip)
-	_boss_box.offset_bottom = 122
+	_boss_box.offset_top = 84   # (under the round's cap)
+	_boss_box.offset_bottom = 136
 	root.add_child(_boss_box)
-	_boss_name = _label(22, DungeonTheme.c("boss_trim").lightened(0.4), 7, true)
-	_boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_boss_box.add_child(_boss_name)
-	_boss = HudBar.new()
-	_boss.fill = DungeonTheme.c("boss_trim")
-	_boss.fill_hi = DungeonTheme.c("boss_trim").lightened(0.5)
-	_boss.custom_minimum_size = Vector2(600, 18)
-	_boss.segments = 10
-	_boss_box.add_child(_boss)
 
 func _build_ability() -> void:
 	for i in 3:   # Q, Shift, Ctrl
@@ -575,8 +455,8 @@ func show_spectate(text: String) -> void:
 ## Called every frame by main.gd. The hero plate, experience bar and ability slot show
 ## main.hud_hero(): your hero, or the teammate you're watching while you're down (their
 ## health, level and buffs). Coins and kills stay your own.
-var _arc_drawn := Vector2(-1, -1)
-var _night_shown := -1   # 0 day, 1 night, as last styled
+var _round_most := 1   # the most enemies this round had at once, waiting ones included: the bar under the round
+var _round_was := -1
 func refresh(m: Node) -> void:
 	minimap.main = m
 	var me: Player = m.player
@@ -585,33 +465,32 @@ func refresh(m: Node) -> void:
 	var t := int(m.elapsed)
 	var left: int = (m.to_spawn + m.rounds.coming()) + m.get_tree().get_nodes_in_group("enemies").size()
 	var wait := ceili(maxf(0.0, m.intermission))
-	if m.round_num == 0 and not m.round_active:   # before the first round: no "ROUND 0"
-		_round.text = "GET READY"
-		_round_sub.text = "first round in %d" % wait
+	_tracker.small = "GET" if m.round_num == 0 and not m.round_active else "ROUND"
+	_tracker.big = "READY" if m.round_num == 0 and not m.round_active else str(m.round_num)
+	if m.round_active:
+		_round_most = maxi(_round_most, left) if _round_was == m.round_num else left
+		_round_was = m.round_num
+		_tracker.under = "%d left" % left
+		_tracker.frac = 1.0 - float(left) / maxf(1.0, _round_most)
+		_tracker.alarm = false
 	else:
-		_round.text = "ROUND %d" % m.round_num
-		_round_sub.text = ("%d left" % left if m.round_active else "next in %d" % wait) + "   %d:%02d" % [floori(t / 60.0), t % 60]
-	var dt: String = m.day_text()
-	if _day.text != dt:
-		_day.text = dt
-	var cyc: float = m.clock
-	_arc.night = m.is_night
-	_arc.frac = clampf(cyc / m.DAY_LEN if not m.is_night else (cyc - m.DAY_LEN) / m.NIGHT_LEN, 0.0, 1.0)
-	var arc_now := Vector2(roundf(_arc.frac * 400.0), float(m.is_night))   # (it creeps: redrawn only when it has moved)
-	if arc_now != _arc_drawn:
-		_arc_drawn = arc_now
-		_arc.queue_redraw()
-	if int(m.is_night) != _night_shown:   # theme overrides re-layout the label: only on change
-		_night_shown = int(m.is_night)
-		_day.add_theme_color_override("font_color", Color(0.62, 0.7, 1.0) if m.is_night else Color(0.95, 0.88, 0.62))
+		_tracker.under = "next in %d" % wait if m.round_num > 0 else "starts in %d" % wait
+		_tracker.frac = 0.0
+		_tracker.alarm = wait <= 3 and wait > 0
+	_tracker.time = "%d:%02d" % [t / 60, t % 60]
+	_tracker.sky = m.sky_text()
+	_tracker.night = m.is_night
+	_tracker.arc = clampf(m.clock / m.DAY_LEN if not m.is_night else (m.clock - m.DAY_LEN) / m.NIGHT_LEN, 0.0, 1.0)
+	_tracker.coins = me.coins
+	_tracker.kills = me.kills
 	_refresh_party(m)
-	_coins.text = str(me.coins)
-	_kills.text = str(me.kills)
-	_level.text = str(p.level)
-	_hero_name.text = ("WATCHING  " + p.display_name() + ("  (%s)" % p.hero_name if p.display_name() != p.hero_name else "")).to_upper() if watching else p.hero_name.to_upper()
+	_plate.who = ("WATCHING  " + p.display_name() + ("  (%s)" % p.hero_name if p.display_name() != p.hero_name else "")).to_upper() if watching else p.hero_name.to_upper()
+	_plate.level = p.level
+	_plate.col = p.hero.get("color", accent) if not p.hero.is_empty() else accent
+	_plate.hp = maxf(0.0, p.hp)
+	_plate.hp_max = p.max_hp
 	_hp.max_value = p.max_hp
 	_hp.value = maxf(0.0, p.hp)
-	_hp_text.text = "%d / %d" % [ceili(maxf(0.0, p.hp)), int(p.max_hp)]
 	# stamina: shows while it's being used, fades out once full again, flashes red when it ran out
 	_stam.max_value = Player.STAMINA_MAX
 	_stam.value = p.stamina
@@ -640,9 +519,7 @@ func refresh(m: Node) -> void:
 	var show_boss: bool = m.round_active and b != null and is_instance_valid(b) and not b.dead   # (a mini boss off a boss round has it too)
 	_boss_box.visible = show_boss
 	if show_boss:
-		_boss_name.text = m.boss_title.to_upper()
-		_boss.max_value = b.max_hp
-		_boss.value = maxf(0.0, b.hp)
+		_boss_box.follow(b, m.boss_title)
 	# ability
 	var ab: Dictionary = p.ability_info()
 	for i in 3:
@@ -665,9 +542,9 @@ func _set_chips(chips: Array) -> void:
 		else:
 			chip = _label(13, Color.WHITE, 4, true)
 			var sb := StyleBoxFlat.new()
-			sb.set_corner_radius_all(3)
-			sb.content_margin_left = 8
-			sb.content_margin_right = 8
+			sb.set_corner_radius_all(10)
+			sb.content_margin_left = 9
+			sb.content_margin_right = 9
 			sb.content_margin_top = 1
 			sb.content_margin_bottom = 1
 			sb.set_border_width_all(1)
@@ -800,8 +677,7 @@ func _flat(bg: Color, border: Color, bw: int) -> StyleBoxFlat:
 	s.bg_color = bg
 	s.border_color = border
 	s.set_border_width_all(bw)
-	s.set_corner_radius_all(3)
-	s.skew = Vector2(0.12, 0)
+	s.set_corner_radius_all(14)
 	s.content_margin_left = 14
 	s.content_margin_right = 14
 	return s
@@ -843,13 +719,7 @@ func _build_quick() -> void:
 	pad.content_margin_top = 3
 	pad.content_margin_bottom = 3
 	bar.add_theme_stylebox_override("panel", pad)
-	bar.draw.connect(func():
-		var s := bar.size
-		var cut := 10.0
-		var pts := PackedVector2Array([Vector2(cut, 0), Vector2(s.x, 0), Vector2(s.x, s.y - cut), Vector2(s.x - cut, s.y), Vector2(0, s.y), Vector2(0, cut)])
-		bar.draw_colored_polygon(pts, Color(0.025, 0.05, 0.025, 0.92))
-		pts.append(pts[0])
-		bar.draw_polyline(pts, Color(accent, 0.7), 1.5, true))
+	bar.draw.connect(func(): UI.box(bar, Rect2(Vector2.ZERO, bar.size), Color(accent, 0.7), 14, 2, 6, 0.92))
 	box.add_child(bar)
 	var line := HBoxContainer.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -860,10 +730,7 @@ func _build_quick() -> void:
 	_quick_coin_icon = Control.new()
 	_quick_coin_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_quick_coin_icon.custom_minimum_size = Vector2(20, 20)
-	_quick_coin_icon.draw.connect(func():
-		var c := _quick_coin_icon.size * 0.5
-		_quick_coin_icon.draw_circle(c + Vector2(0, 1), 9.0, gold.darkened(0.35))
-		_quick_coin_icon.draw_circle(c + Vector2(0, 1), 6.5, gold))
+	_quick_coin_icon.draw.connect(func(): UI.coin(_quick_coin_icon, _quick_coin_icon.size * 0.5 + Vector2(0, 1), 9.0))
 	line.add_child(_quick_coin_icon)
 	_quick_coins = _label(20, gold, 5, true)
 	line.add_child(_quick_coins)
@@ -948,31 +815,7 @@ func _input(event: InputEvent) -> void:
 # Small drawing helpers (inner classes, so the HUD stays in one file)
 # =====================================================================
 
-## Corner brackets plus dark bands along the top and bottom edges
-## The tracker strip's day/night arc: a sun (or moon) moving along a little arch
-class DayArc extends Control:
-	var frac := 0.0
-	var night := false
-	func _draw() -> void:
-		var c := Vector2(size.x * 0.5, size.y - 3.0)
-		var r := Vector2(size.x * 0.5 - 4.0, size.y - 8.0)
-		var pts := PackedVector2Array()
-		for i in 25:
-			var a := PI + PI * i / 24.0
-			pts.append(c + Vector2(cos(a) * r.x, sin(a) * r.y))
-		draw_polyline(pts, Color(0.45, 0.6, 0.38, 0.6), 1.5, true)
-		var done := PackedVector2Array()
-		for i in int(frac * 24.0) + 1:
-			done.append(pts[i])
-		var col := Color(0.7, 0.8, 1.0) if night else Color(1.0, 0.82, 0.3)
-		if done.size() > 1:
-			draw_polyline(done, col, 2.0, true)
-		var a2 := PI + PI * frac
-		var at := c + Vector2(cos(a2) * r.x, sin(a2) * r.y)
-		draw_circle(at, 4.5, col)
-		if night:   # a crescent: bite out of the moon
-			draw_circle(at + Vector2(2.0, -1.5), 3.6, Color(0.03, 0.06, 0.03, 0.95))
-
+## Soft dark bands along the top and bottom edges
 class HudFrame extends Control:
 	var accent: Color
 	func _draw() -> void:
@@ -983,40 +826,14 @@ class HudFrame extends Control:
 			PackedColorArray([Color(0, 0, 0, 0.55), Color(0, 0, 0, 0.55), band, band]))
 		draw_polygon(PackedVector2Array([Vector2(0, s.y - 130), Vector2(s.x, s.y - 130), Vector2(s.x, s.y), Vector2(0, s.y)]),
 			PackedColorArray([band, band, Color(0, 0, 0, 0.6), Color(0, 0, 0, 0.6)]))
-		var c := Color(accent, 0.75)
-		var L := 46.0
-		var m := 12.0
-		for corner in [Vector2(0, 0), Vector2(1, 0), Vector2(0, 1), Vector2(1, 1)]:
-			var o := Vector2(m + corner.x * (s.x - 2.0 * m), m + corner.y * (s.y - 2.0 * m))
-			var dx := -1.0 if corner.x > 0.5 else 1.0
-			var dy := -1.0 if corner.y > 0.5 else 1.0
-			draw_polyline(PackedVector2Array([o + Vector2(0, dy * L), o, o + Vector2(dx * L, 0)]), c, 2.0, true)
-			draw_rect(Rect2(o + Vector2(dx * 5.0 - 2.0, dy * 5.0 - 2.0), Vector2(4, 4)), c)
 
-## Angled backing plate for the hero panel
-class HudPlate extends Control:
-	var accent: Color
-	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-	func _draw() -> void:
-		var s := size
-		var cut := 18.0
-		var pts := PackedVector2Array([Vector2(0, 0), Vector2(s.x - cut, 0), Vector2(s.x, cut), Vector2(s.x, s.y), Vector2(cut, s.y), Vector2(0, s.y - cut)])
-		draw_colored_polygon(pts, Color(0.025, 0.05, 0.025, 0.78))
-		var outline := pts.duplicate()
-		outline.append(pts[0])
-		draw_polyline(outline, Color(accent, 0.55), 1.5, true)
-		draw_line(Vector2(cut, 3), Vector2(s.x * 0.55, 3), Color(accent, 0.9), 2.0)
-
-## Bar with a bevel, slanted ends, segment ticks and a delayed "ghost" when it drops
+## A round bar with ticks and a "ghost" that follows when it drops
 class HudBar extends Control:
 	var fill := Color(0.9, 0.2, 0.2)
-	var fill_hi := Color(-1, 0, 0)   # top highlight; default = fill lightened
 	var max_value := 1.0
 	var value := 1.0
 	var segments := 0          # fixed number of ticks, or...
 	var segments_every := 0.0  # ...one tick per this much value
-	var slant := 8.0
 	var ghost_enabled := true
 	var _ghost := 1.0
 	func _ready() -> void:
@@ -1034,70 +851,16 @@ class HudBar extends Control:
 			_drawn_size = size
 			queue_redraw()
 	var _drawn_size := Vector2.ZERO
-	func _shape(x0: float, x1: float) -> PackedVector2Array:
-		var h := size.y
-		return PackedVector2Array([Vector2(x0 + slant, 0), Vector2(x1 + slant, 0), Vector2(x1, h), Vector2(x0, h)])
 	func _draw() -> void:
-		var w := size.x - slant
-		var h := size.y
 		var f := clampf(value / maxf(max_value, 0.001), 0.0, 1.0)
-		draw_colored_polygon(_shape(0, w), Color(0.0, 0.0, 0.0, 0.7))
-		if ghost_enabled and _ghost > f:
-			draw_colored_polygon(_shape(w * f, w * _ghost), Color(1.0, 0.95, 0.85, 0.55))
-		if f > 0.0:
-			draw_colored_polygon(_shape(0, w * f), fill)
-			var hi := fill.lightened(0.35) if fill_hi.r < 0.0 else fill_hi
-			var top := PackedVector2Array([Vector2(slant, 0), Vector2(w * f + slant, 0), Vector2(w * f + slant * 0.65, h * 0.35), Vector2(slant * 0.65, h * 0.35)])
-			draw_colored_polygon(top, Color(hi, 0.55))
 		var n := segments
 		if segments_every > 0.0:
-			# one tick per segments_every, but never more than about one per 6 px: with a big
-			# health pool (or a billion in a test) it used to draw thousands of lines
+			# one tick per segments_every, but never more than about one per 12 px (a billion health in a test)
 			var step := segments_every
-			while max_value / step > maxf(w / 6.0, 4.0):
+			while max_value / step > maxf(size.x / 12.0, 4.0):
 				step *= 2.0
 			n = int(max_value / step)
-		if n > 1:
-			for i in range(1, n):
-				var x := w * float(i) / n
-				draw_line(Vector2(x + slant, 0), Vector2(x, h), Color(0, 0, 0, 0.55), 2.0)
-		var border := _shape(0, w)
-		border.append(border[0])
-		draw_polyline(border, Color(1, 1, 1, 0.35), 1.5, true)
-
-## Little vector icons: coin, skull, level badge
-class HudIcon extends Control:
-	var kind := "coin"
-	var color := Color.WHITE
-	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if custom_minimum_size == Vector2.ZERO:
-			custom_minimum_size = Vector2(30, 30)
-	func _draw() -> void:
-		var c := size * 0.5
-		var r := minf(size.x, size.y) * 0.5
-		match kind:
-			"coin":
-				draw_circle(c, r * 0.8, color.darkened(0.25))
-				draw_circle(c, r * 0.62, color)
-				draw_arc(c, r * 0.8, 0, TAU, 24, Color(0, 0, 0, 0.6), 2.0, true)
-				draw_rect(Rect2(c - Vector2(r * 0.12, r * 0.35), Vector2(r * 0.24, r * 0.7)), color.darkened(0.4))
-			"skull":
-				draw_circle(c + Vector2(0, -r * 0.12), r * 0.62, color)
-				draw_rect(Rect2(c + Vector2(-r * 0.35, r * 0.2), Vector2(r * 0.7, r * 0.45)), color)
-				draw_circle(c + Vector2(-r * 0.25, -r * 0.1), r * 0.17, Color(0.05, 0.05, 0.08))
-				draw_circle(c + Vector2(r * 0.25, -r * 0.1), r * 0.17, Color(0.05, 0.05, 0.08))
-			"badge":
-				var pts := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)])
-				draw_colored_polygon(pts, Color(color.darkened(0.55), 0.95))
-				var o := pts.duplicate()
-				o.append(pts[0])
-				draw_polyline(o, color, 2.5, true)
-				var inner := PackedVector2Array()
-				for p in pts:
-					inner.append(c + (p - c) * 0.78)
-				inner.append(inner[0])
-				draw_polyline(inner, Color(color, 0.45), 1.0, true)
+		UI.bar(self, Rect2(Vector2.ZERO, size), f, _ghost if ghost_enabled else 0.0, fill, n)
 
 ## One upgrade / shop card. Coloured header band, vector icon, name, text, price.
 ## The strip's small card: the upgrade card lying down. Icon panel on the left, name and text
@@ -1126,52 +889,35 @@ class QuickCard extends UpgradeCard:
 		pass
 	func _draw() -> void:
 		var s := size
-		var cut := 12.0
-		var dim := 0.5 if disabled else 1.0
-		var c := Color(col.r * dim, col.g * dim, col.b * dim)
-		var body := PackedVector2Array([Vector2(cut, 0), Vector2(s.x, 0), Vector2(s.x, s.y - cut), Vector2(s.x - cut, s.y), Vector2(0, s.y), Vector2(0, cut)])
-		if chosen:
-			var glow := PackedVector2Array()
-			for p in body:
-				glow.append(p + (p - s * 0.5).sign() * 5.0)
-			draw_colored_polygon(glow, Color(c.lightened(0.2), 0.4))
-		draw_colored_polygon(body, Color(0.03, 0.055, 0.03, 0.94))
-		# icon panel with the big cards' stripes
-		draw_colored_polygon(PackedVector2Array([Vector2(cut, 0), Vector2(SIDE, 0), Vector2(SIDE, s.y), Vector2(0, s.y), Vector2(0, cut)]), Color(c.darkened(0.55), 0.95))
-		var y := SIDE
-		while y < s.y:
-			draw_line(Vector2(0, y), Vector2(SIDE, y - SIDE), Color(c, 0.08), 6.0)
-			y += 20.0
-		draw_line(Vector2(SIDE, 0), Vector2(SIDE, s.y), Color(c, 0.9), 2.0)
-		_icon(Vector2(SIDE * 0.5, (s.y - 24.0) * 0.5 + 1.0), 18.0, c.lightened(0.25))
-		# its key
-		var key := Rect2(SIDE * 0.5 - 11, s.y - 27, 22, 20)
-		draw_rect(key, Color(0.02, 0.04, 0.02, 0.9))
-		draw_rect(key, Color(c.lightened(0.2), 0.8), false, 1.5)
-		draw_string(bold_font, key.position + Vector2(0, 15.5), str(num), HORIZONTAL_ALIGNMENT_CENTER, 22, 15, Color(1, 1, 1, dim + 0.2))
-		var outline := body.duplicate()
-		outline.append(body[0])
-		draw_polyline(outline, Color(c.lightened(0.3 if chosen else 0.0), 1.0 if chosen else 0.75), 3.0 if chosen else 2.0, true)
+		var c := col.lerp(Color(0.35, 0.36, 0.38), 0.65) if disabled else col
+		UI.box(self, Rect2(Vector2.ZERO, s), Color(c.lightened(0.3 if chosen else 0.0), 1.0 if chosen else 0.7), 14, 3 if chosen else 2, 14 if chosen else 6, 0.93)
+		# its mushroom, the icon on the cap, its key under it
+		var at := Vector2(SIDE * 0.5 + 3, 43)
+		UI.shroom(self, at, Vector2(27, 29), c.lerp(c.darkened(0.4), 0.55), 0.0, 4, 0.0, 9)
+		draw_polyline(_rim_at(at, Vector2(27, 29)), Color(c.lightened(0.25), 0.9), 2.0, true)
+		_icon(at - Vector2(0, 13), 11.0, UI.CREAM if not disabled else Color(0.7, 0.7, 0.68))
+		UI.key(self, Vector2(at.x, minf(s.y - 14.0, 62.0)), str(num), 14, c.lightened(0.2))
 		var x := SIDE + 12.0
+		var nm: String = d["name"]
+		UI.text(self, nm, Vector2(x, 19), UI.fit(nm, 17, s.x - x - 10.0), Color(1, 1, 1) if not disabled else Color(0.72, 0.74, 0.7), -1, 4)
 		var font := ThemeDB.fallback_font
-		var room := s.x - x - 8.0
-		var fs := 18
-		while fs > 13 and bold_font.get_string_size(d["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
-			fs -= 1
-		draw_string(bold_font, Vector2(x, 23), d["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1) if not disabled else Color(0.72, 0.74, 0.7))
 		for i in _lines.size():
-			draw_string(font, Vector2(x, 43 + i * 18), _lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.88, 0.92, 0.83) if not disabled else Color(0.66, 0.69, 0.63))
+			draw_string(font, Vector2(x, 43 + i * 18), _lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.9, 0.92, 0.88) if not disabled else Color(0.66, 0.69, 0.63))
 		var price: int = d.get("price", -1)
 		if price < 0:
 			return
-		var g := Color(1.0, 0.82, 0.3) if not disabled else Color(0.62, 0.56, 0.42)
-		var py := s.y - 17.0
-		draw_circle(Vector2(x + 8, py), 8.0, g.darkened(0.35))
-		draw_circle(Vector2(x + 8, py), 5.5, g)
-		draw_string(bold_font, Vector2(x + 22, py + 6), str(price), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, g)
+		var g := UI.GOLD if not disabled else Color(0.62, 0.56, 0.42)
+		var py := s.y - 16.0
+		UI.coin(self, Vector2(x + 8, py), 8.0, g)
+		UI.text(self, str(price), Vector2(x + 22, py), 18, g, -1, 4)
 		var note: String = d.get("note", "")
 		if note != "":
-			draw_string(bold_font, Vector2(x, py + 5), note, HORIZONTAL_ALIGNMENT_RIGHT, s.x - x - 14.0, 14, Color(1.0, 0.55, 0.45))
+			UI.text(self, note, Vector2(s.x - 14.0, py), 13, Color(1.0, 0.55, 0.45), 1, 4)
+	func _rim_at(at: Vector2, r: Vector2) -> PackedVector2Array:
+		var p := PackedVector2Array()
+		for i in 25:
+			p.append(at + Vector2(cos(PI + PI * i / 24.0) * r.x, sin(PI + PI * i / 24.0) * r.y))
+		return p
 
 class UpgradeCard extends Button:
 	signal picked
@@ -1202,63 +948,47 @@ class UpgradeCard extends Button:
 		queue_redraw()
 	func _draw() -> void:
 		var s := size
-		var cut := 16.0
-		var dim := 0.45 if disabled else 1.0
-		var c := Color(col.r * dim, col.g * dim, col.b * dim)
-		var body := PackedVector2Array([Vector2(cut, 0), Vector2(s.x, 0), Vector2(s.x, s.y - cut), Vector2(s.x - cut, s.y), Vector2(0, s.y), Vector2(0, cut)])
-		# glow behind when hovered
-		if _hover > 0.01:
-			var glow := PackedVector2Array()
-			for p in body:
-				glow.append((p - s * 0.5) * (1.0 + 0.05 * _hover) + s * 0.5)
-			draw_colored_polygon(glow, Color(c, 0.18 * _hover))
-		draw_colored_polygon(body, Color(0.03, 0.055, 0.03, 0.96))
-		# header band with diagonal stripes
-		var band_h := 104.0
-		var band := PackedVector2Array([Vector2(cut, 0), Vector2(s.x, 0), Vector2(s.x, band_h), Vector2(0, band_h), Vector2(0, cut)])
-		draw_colored_polygon(band, Color(c.darkened(0.55), 0.95))
-		var x := -band_h
-		while x < s.x:
-			draw_line(Vector2(maxf(x, 0.0), band_h - maxf(0.0, -x) * 0.0), Vector2(x + band_h, 0), Color(c, 0.07), 6.0)
-			x += 22.0
-		draw_line(Vector2(0, band_h), Vector2(s.x, band_h), Color(c, 0.9), 2.0)
-		# icon
-		_icon(Vector2(s.x * 0.5, band_h * 0.52), 30.0, c.lightened(0.25))
-		var outline := body.duplicate()
-		outline.append(body[0])
-		draw_polyline(outline, Color(c, 0.55 + 0.45 * _hover), 2.0 + _hover, true)
-		# corner key number
-		var font := ThemeDB.fallback_font
-		draw_string(bold_font, Vector2(10, s.y - 10), str(num), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(c, 0.8))
-		# text
+		var dim := 0.5 if disabled else 1.0
+		var c := col.lerp(Color(0.35, 0.36, 0.38), 0.65) if disabled else col
+		var mid := s.x * 0.5
+		UI.box(self, Rect2(Vector2.ZERO, s), Color(c, 0.6 + 0.4 * _hover), 20, 2 + int(_hover > 0.5), 6 + int(16.0 * _hover), 0.96, UI.PANEL.lerp(c.darkened(0.78), 0.35 + 0.5 * _hover))
+		# its mushroom, the icon on the cap
+		var bob := -3.0 * _hover
+		var at := Vector2(mid, 98 + bob)
+		for i in 4:
+			draw_circle(at - Vector2(0, 26), 92.0 - i * 16.0, Color(c, (0.025 + 0.035 * _hover) * dim), true, -1.0, true)
+		UI.shroom(self, at, Vector2(80, 70), c.lerp(c.darkened(0.4), 0.55), 0.0, 6, 0.0, 9)
+		UI.glow_rim(self, at, Vector2(80, 70), c.lightened(0.25), 0.45 + 0.55 * _hover)
+		_icon(at - Vector2(0, 33), 22.0, Color(0, 0, 0, 0.35))
+		_icon(at - Vector2(0, 35), 21.0, UI.CREAM if not disabled else Color(0.7, 0.7, 0.68))
 		var tag: String = d.get("tag", "")
-		draw_string(bold_font, Vector2(0, band_h + 26), tag.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, s.x, 12, Color(c.lightened(0.2), 0.9))
-		var name_y := band_h + 58
-		draw_string_outline(bold_font, Vector2(0, name_y), d["name"], HORIZONTAL_ALIGNMENT_CENTER, s.x, 22, 5, Color(0, 0, 0, 0.9))
-		draw_string(bold_font, Vector2(0, name_y), d["name"], HORIZONTAL_ALIGNMENT_CENTER, s.x, 22, Color(1, 1, 1, dim + 0.3))
-		draw_line(Vector2(s.x * 0.3, name_y + 14), Vector2(s.x * 0.7, name_y + 14), Color(c, 0.5), 1.0)
+		if tag != "":
+			UI.pill(self, Vector2(mid, 126), tag.to_upper(), 11, c.lightened(0.15), 0)
+		var nm: String = d["name"]
+		UI.text(self, nm, Vector2(mid, 158), UI.fit(nm, 23, s.x - 28), Color(1, 1, 1, 0.55 + 0.45 * dim), 0, 6)
+		var font := ThemeDB.fallback_font
 		var lines := _wrap(font, d["desc"], s.x - 36, 16)
 		for i in lines.size():
-			draw_string(font, Vector2(0, name_y + 42 + i * 22), lines[i], HORIZONTAL_ALIGNMENT_CENTER, s.x, 16, Color(0.85, 0.9, 0.8, dim + 0.2))
+			draw_string(font, Vector2(0, 192 + i * 22), lines[i], HORIZONTAL_ALIGNMENT_CENTER, s.x, 16, Color(0.9, 0.92, 0.88, 0.45 + 0.55 * dim))
 		var price: int = d.get("price", -1)
-		if price >= 0:
-			var note: String = d.get("note", "")   # "SOLD" or how many coins you're short
-			var ptxt := "%d coins" % price
-			var gold_c := Color(1.0, 0.82, 0.3) if not disabled else Color(0.6, 0.55, 0.45)
-			if note != "SOLD":
-				var w := bold_font.get_string_size(ptxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
-				var y := s.y - (18 if note == "" else 40)
-				draw_circle(Vector2(s.x * 0.5 - w * 0.5 - 6, y - 7), 9.0, gold_c.darkened(0.3))
-				draw_circle(Vector2(s.x * 0.5 - w * 0.5 - 6, y - 7), 6.5, gold_c)
-				draw_string(bold_font, Vector2(10, y), ptxt, HORIZONTAL_ALIGNMENT_CENTER, s.x, 20, gold_c)
-				if note != "":
-					draw_string(bold_font, Vector2(0, s.y - 16), note, HORIZONTAL_ALIGNMENT_CENTER, s.x, 15, Color(1.0, 0.5, 0.42))
-			else:   # stamped across the card
-				draw_set_transform(Vector2(s.x * 0.5, s.y * 0.74), -0.16)
-				draw_rect(Rect2(-72, -27, 144, 48), Color(0.05, 0.02, 0.02, 0.85))
-				draw_rect(Rect2(-72, -27, 144, 48), Color(1.0, 0.42, 0.34), false, 3.0)
-				draw_string(bold_font, Vector2(-72, 9), "SOLD", HORIZONTAL_ALIGNMENT_CENTER, 144, 32, Color(1.0, 0.42, 0.34))
-				draw_set_transform(Vector2.ZERO)
+		if price < 0:
+			UI.key(self, Vector2(mid, s.y - 24), str(num), 16, c.lightened(0.2))
+			return
+		var note: String = d.get("note", "")   # "SOLD" or how many coins you're short
+		if note != "SOLD":
+			UI.key(self, Vector2(26, s.y - 26), str(num), 14, c.lightened(0.2))
+			var g := UI.GOLD if not disabled else Color(0.62, 0.57, 0.46)
+			var y := s.y - (26 if note == "" else 42)
+			var w := UI.wide(str(price), 23)
+			UI.coin(self, Vector2(mid - w * 0.5 - 6, y), 10.0, g)
+			UI.text(self, str(price), Vector2(mid + 10, y), 23, g, 0, 5)
+			if note != "":
+				UI.text(self, note, Vector2(mid, s.y - 18), 13, Color(1.0, 0.5, 0.42), 0, 4)
+		else:   # stamped across the card
+			draw_set_transform(Vector2(mid, s.y * 0.74), -0.16)
+			UI.box(self, Rect2(-76, -27, 152, 52), Color(1.0, 0.42, 0.34), 10, 3, 0, 0.92, Color(0.08, 0.02, 0.03))
+			UI.text(self, "SOLD", Vector2.ZERO, 32, Color(1.0, 0.42, 0.34), 0, 0)
+			draw_set_transform(Vector2.ZERO)
 	func _wrap(font: Font, text: String, width: float, fs: int) -> Array:
 		var out: Array = []
 		for para in text.split("\n"):

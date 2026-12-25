@@ -92,10 +92,11 @@ Done in five phases; a copy of the build after each phase is in dungeon-reskin/o
    your feet; they are now Decals that paint only the floor. The shiny blue circles came from those
    spheres' bent normals, the mirror-smooth pool and a glowing disc that touched the edge of the big
    mushroom's cap; all three are fixed.
-2. HUD (hud.gd). Built into the screen edges: corner brackets, hero plate bottom left (level
-   badge, segmented health bar with a damage trail, buff chips), experience bar along the bottom
-   edge, round and time top left, coins and kills top right, boss bar top centre, ability slot (Q)
-   bottom right. Upgrade, chest, relic and altar menus are now cards: coloured header, icon, keys 1-3.
+2. HUD (hud.gd; mush_ui.gd has the shared mushroom look). The round on a mushroom cap top centre with a
+   bar for how much is left (hud_top.gd), day, weather, coins and kills beside it, the boss bar with its
+   stance bar under it (hud_boss.gd), your hero bottom centre with level, health and experience
+   (hud_plate.gd), abilities next to it, and a minimap drawn from the walking grid (minimap.gd).
+   Upgrade, chest, relic and altar menus are cards: a mushroom with an icon, keys 1-3.
 3. Map (cavern_flora.gd). Eight kinds of cavern "tree" mixed at random: stalagmites, giant umbrella
    mushrooms, mushroom clusters, dead trees with shelf fungus, twisted trees with glowing fronds,
    crystal spires, tube fungus, fungus-wrapped columns. Six glow colours (theme "palette"), two-tone

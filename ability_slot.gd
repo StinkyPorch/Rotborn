@@ -4,6 +4,7 @@ extends Control
 ## clockwise and the seconds left. Ready again: a flash, a ring that bursts out and a soft chime.
 ## Pressed too early: it shakes its head in red with a dull click.
 
+const UI := preload("res://mush_ui.gd")
 var accent := Color.WHITE
 var icon := ""            # hero id + slot: "delver0" (Shift), "delver1" (Ctrl), "delver2" (Q)
 var key := "Q"            # (the controller's button after controller input, like the prompts)
@@ -99,7 +100,7 @@ func _draw() -> void:
 	if _deny > 0.0:
 		draw_arc(c, r - 2.0, 0, TAU, 48, Color(red, _deny), 4.0, true)
 	# the key, on a cap over the bottom edge
-	var font := ThemeDB.fallback_font
+	var font := UI.font()
 	var kw := maxf(20.0, font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 10.0)
 	var cap := Rect2(Vector2(c.x - kw * 0.5, c.y + r - 12.0), Vector2(kw, 18.0))
 	var sb := StyleBoxFlat.new()
@@ -116,7 +117,7 @@ func _draw() -> void:
 	_text(Vector2(size.x * 0.5, size.y + 21.0), _name.to_upper(), fs, Color(0.9, 0.94, 0.84, 1.0 if ready else 0.7), 4)
 
 func _text(at: Vector2, s: String, fs: int, col: Color, outline: int) -> void:
-	var font := ThemeDB.fallback_font
+	var font := UI.font()
 	var p := at - Vector2(100, 0)
 	draw_string_outline(font, p, s, HORIZONTAL_ALIGNMENT_CENTER, 200, fs, outline, Color(0, 0, 0, 0.9 * col.a))
 	draw_string(font, p, s, HORIZONTAL_ALIGNMENT_CENTER, 200, fs, col)

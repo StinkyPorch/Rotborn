@@ -6,12 +6,13 @@ extends RefCounted
 ## hurt him and he slowly heals, until every lantern is broken (soul_lantern.gd). Then he stands
 ## stunned for a moment. In between: grave light that follows you, slow wisps, and stepping out of
 ## the dark behind you.
-## The King has learned from all of them: first he fights with crowns of rot of his own, then with the
-## Warden's storms, last with the Matriarch's rage, and between those he hides like the Keeper.
+## The King never hides. Twice in the fight he gives a decree: the whole floor burns and only the light is
+## safe (boss_arts.gd _decree). After each he has more: crowns and spears, then rot that comes up in lines
+## from both sides, then all of it faster. Nothing any other boss does (2026-12-24).
 
 const SOUL := Color(0.45, 1.0, 0.72)
 const ROT := Color(1.0, 0.3, 0.16)
-const HIDES_AT := {"boss3": [0.7, 0.35], "king": [0.66, 0.33]}   # shares of its health
+const HIDES_AT := {"boss3": [0.7, 0.35], "king": [0.66, 0.33]}   # shares of its health (the King: his decrees)
 const LANTERNS := [3, 3, 4, 4]     # by heroes in the run
 const LANTERN_HP := 0.04           # of the boss's health, each
 const HEAL := 0.004                # of its health a second while it hides...
@@ -29,9 +30,8 @@ var lamps: Array = []
 var _hide_t := 0.0
 var _heal_to := 0.0
 var _turn := 0.0
-var _ring_t := 0.0
 var _soon: Array = []   # [seconds, what to do]
-var cd := {"hands": 2.5, "wisps": 5.0, "step": 7.0, "fan": 2.0, "slam": 2.5, "rain": 5.0, "charge": 4.0, "ring": 3.0, "aim": 4.5, "crown": 4.0, "wave": 6.0}
+var cd := {"hands": 2.5, "wisps": 5.0, "step": 7.0, "fan": 2.0, "near": 2.5, "crown": 4.0, "lines": 5.0}
 
 func _init(enemy) -> void:
 	e = enemy
@@ -59,7 +59,10 @@ func tick(delta: float, d: float) -> void:
 		_hiding(delta, d)
 		return
 	if stage < HIDES_AT[e.kind].size() and e.hp < e.max_hp * HIDES_AT[e.kind][stage]:
-		_hide()
+		if e.kind == "king":
+			_decree()
+		else:
+			_hide()
 		return
 	if e._tell_t > 0.0 or e._lunge_t > 0.0:
 		return
@@ -73,9 +76,9 @@ func _keeper(R, d: float) -> void:
 	if cd["step"] <= 0.0 and d > STEP_FROM:
 		cd["step"] = 9.0
 		_step_out()
-	elif cd["slam"] <= 0.0 and d < e.M_SLAM_RADIUS - 0.5:
-		cd["slam"] = 5.0
-		_slam(0.85)
+	elif cd["near"] <= 0.0 and d < 6.5:
+		cd["near"] = 5.0
+		_ward(R)
 	elif cd["hands"] <= 0.0 and d < 28.0:
 		cd["hands"] = 5.0
 		e._tell("moves", 0.5)
@@ -88,10 +91,13 @@ func _keeper(R, d: float) -> void:
 ## Grave light comes up where each hero stands, again and again: keep walking
 func _hands(R, times: int) -> void:
 	for p in e.moves.targets():
-		for i in times:
-			_later(0.05 + i * 0.5, func():
-				if is_instance_valid(p) and not p.is_dead:
-					R.zone(R.ahead(p, 0.25), 2.1, 0.85, HAND_DMG * e._hit_power(), {"col": SOUL, "by": e}))
+		_hands_at(R, p, times)
+
+func _hands_at(R, p, times: int) -> void:
+	for i in times:
+		_later(0.05 + i * 0.5, func():
+			if is_instance_valid(p) and not p.is_dead:
+				R.zone(R.ahead(p, 0.25), 2.1, 0.85, HAND_DMG * e._hit_power(), {"col": SOUL, "by": e}))
 
 func _wisps(n: int) -> void:
 	Sfx.play("boss_shoot", -3.0, 1.4)
@@ -103,7 +109,15 @@ func _wisps(n: int) -> void:
 			pr.homing_hero = p
 			pr.turn = 1.1
 
-## Gone in a puff, and out of the dark behind you, winding up a slam
+## Too close: grave light comes up in a ring round him. Right up against him is safe, and so is well away
+func _ward(R) -> void:
+	e._tell("moves", 0.7)
+	var a0 := randf()
+	for k in 11:
+		var a := a0 + k * TAU / 11.0
+		R.zone(e.global_position + Vector3(cos(a), 0, sin(a)) * 5.4, 1.9, 0.85, 20.0 * e._hit_power(), {"col": SOUL, "by": e})
+
+## Gone in a puff, and out of the dark behind you, with a ring of grave light
 func _step_out() -> void:
 	var m = _main()
 	var h = e.target
@@ -121,12 +135,8 @@ func _step_out() -> void:
 			e.reset_physics_interpolation()
 			Fx.burst(m, at + Vector3(0, e.center_y, 0), SOUL, 30, 6.0, 0.16)
 			Sfx.play("howl", -4.0, 0.7)
-			_slam(1.0)
+			_ward(_main().rounds)
 			return
-
-func _slam(secs: float) -> void:
-	Fx.warn(_main(), e.global_position, e.M_SLAM_RADIUS, _col(), secs)
-	e._tell("m_slam", secs)
 
 func _col() -> Color:
 	return ROT if e.kind == "king" else SOUL
@@ -198,56 +208,68 @@ func _come_back(broken: bool) -> void:
 	for k in cd:
 		cd[k] = maxf(cd[k], 1.0)
 	e._phase = stage + 1
-	if e.kind == "king":
-		_later(STUN if broken else 0.5, func():
-			if e.dead or e.veiled:
-				return
-			Sfx.play("boss_roar", 0.0, 0.7)
-			for p in Player.living(e.get_tree()):
-				p.add_trauma(0.5)
-			m._banner(["", "THE KING TAKES UP THE WARDEN'S STORM", "THE KING BURNS WITH THE MATRIARCH'S RAGE"][mini(stage, 2)], 2.5))
 
 # ---------------- The Rot King ----------------
+func _decree() -> void:
+	stage += 1
+	_soon.clear()
+	e._phase = stage + 1
+	e.arts.asked = "decree"
+	for p in Player.living(e.get_tree()):
+		p.add_trauma(0.5)
+	_main()._banner("THE KING'S DECREE: EVERYTHING BURNS\nOnly the light is safe. Follow it!", 3.0)
+
 func _king(R, d: float) -> void:
-	if _ring_t > 0.0:
-		_ring_t -= TICK
-		if _ring_t <= 0.0:
-			e._shoot_ring(e._ring_off + PI / e.BOSS2_RING_SHOTS)
-	if cd["slam"] <= 0.0 and d < e.M_SLAM_RADIUS - 0.5:
-		cd["slam"] = 4.5
-		_slam(0.8)
-	elif stage >= 2 and cd["charge"] <= 0.0 and d > e.M_CHARGE_FROM:
-		cd["charge"] = 8.0
-		e._tell("m_charge", 0.8)
-	elif stage == 1 and cd["ring"] <= 0.0:
-		cd["ring"] = 4.5
-		cd["aim"] = maxf(cd["aim"], 1.6)
-		_ring_t = 0.5
-		e._tell("ring", 0.5)
-	elif stage == 1 and cd["wave"] <= 0.0:
-		cd["wave"] = 9.0
+	if cd["near"] <= 0.0 and d < 5.5:   # stamps: a ring to jump
+		cd["near"] = 5.0
+		e._tell("moves", 0.55)
+		_later(0.55, func():
+			Sfx.play("mega", -6.0, 0.8)
+			R.wave(e.global_position, 10.0, 12.0, 17.0 * e._hit_power(), 0.0, ROT, e))
+	elif stage >= 1 and cd["lines"] <= 0.0 and d < 28.0:
+		cd["lines"] = 8.0
 		e._tell("moves", 0.6)
-		for i in 2:
-			R.wave(e.global_position, 9.0, 22.0, 15.0 * e._hit_power(), 0.7 + i * 0.9, ROT, e)
-	elif stage != 1 and cd["crown"] <= 0.0 and d < 26.0:
+		_lines(R)
+	elif cd["crown"] <= 0.0 and d < 26.0:
 		cd["crown"] = 6.5
 		_crown(R)
-	elif stage >= 2 and cd["rain"] <= 0.0:
-		cd["rain"] = 7.0
-		e._tell("m_rain", 0.4)
-	elif stage == 1 and cd["aim"] <= 0.0:
-		cd["aim"] = 2.8
-		e._tell("aim", 0.4)
-	elif stage != 1 and cd["fan"] <= 0.0 and d < 26.0:
-		cd["fan"] = 3.2
-		e._tell("m_fan", 0.45)
-const TICK := 1.0 / 60.0
+	elif cd["fan"] <= 0.0 and d < 28.0:
+		cd["fan"] = 3.4
+		e._tell("aim_spears", 0.45)
+		e.art_pose("point", 0.6)
+		_later(0.4, _spears.bind(3 + stage))
+
+## One after another, each thrown at where you are running by then
+func _spears(n: int) -> void:
+	for i in n:
+		_later(i * 0.2, func():
+			if e.dead or e.target == null:
+				return
+			Sfx.play("boss_shoot", -4.0, 1.5)
+			for p in e.moves.targets():
+				var keep = e.target
+				e.target = p
+				var from: Vector3 = e.global_position + Vector3(0, e.center_y + 0.4, 0)
+				e._hostile_shot(from, e._aim_at(from, 22.0, 0.55), 13.0, 22.0, 2.2)
+				e.target = keep)
+
+## Rot comes up in two lines that walk in on you from both sides and pass each other
+func _lines(R) -> void:
+	for p in e.moves.targets():
+		var a := randf() * PI
+		var way := Vector3(cos(a), 0, sin(a))
+		var c: Vector3 = p.global_position
+		for s in [-1.0, 1.0]:
+			for i in 6:
+				_later(i * 0.22, func():
+					for k in 4:
+						R.zone(c + way * s * (8.0 - i * 2.4) + way.cross(Vector3.UP) * ((k - 1.5) * 4.2 + s * 1.05), 1.6, 0.95, 14.0 * e._hit_power(), {"col": ROT, "by": e}))
 
 ## His own: a crown of rot opens round him, spokes that turn a step between the first and the second.
 ## Stand between them, then step aside
 func _crown(R) -> void:
 	e._tell("moves", 0.8)
-	var arms := 6
+	var arms := 6 + int(stage >= 2)
 	_turn += 0.4
 	for again in 2:
 		for k in arms:

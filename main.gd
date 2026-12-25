@@ -174,6 +174,7 @@ const WARN := preload("res://round_warn.gd")   # what makes this round different
 var warn: Node
 const ENTRANCE := preload("res://boss_intro.gd")   # bosses' entrance, on every screen
 var entrance: Node
+const UI := preload("res://mush_ui.gd")
 const ROUNDS := preload("res://rounds_extra.gd")   # swarms, omen rules, warning circles, going for a reviver
 var rounds: Node
 const BOARD := preload("res://tab_board.gd")   # hold Tab: everyone's upgrades, kills and coins; giving coins
@@ -476,6 +477,8 @@ func _bot_count() -> int:
 ## A hero went down. The run only ends when every hero is down; anyone still down gets back
 ## up when the round is cleared (_round_clear).
 func _on_hero_down(p: Player) -> void:
+	if Net.is_host() and is_remote(p) and p.net_peer > 1:   # (for their end screen)
+		Net.event_to(p.net_peer, "extra", ["slain", [p.slain_by]])
 	if not Player.living(get_tree()).is_empty():
 		var mine := "You're down!\nA teammate can stand on you for %d s (or pay %d coins) to revive you. Or wait for the round to end." % [roundi(p.revive_need()), revive_cost()]
 		var theirs := "%s is down!" % p.display_name()
@@ -673,11 +676,11 @@ func _apply_daylight() -> void:
 	scenery.set_sunset(eve)
 	scenery.set_daylight(d)
 
-## "DAY 1:20" / "NIGHT 0:45": time left in the current phase, for the HUD
-func day_text() -> String:
-	var left := (DAY_LEN - clock) if not is_night else (DAY_LEN + NIGHT_LEN - clock)
+## The weather, for the HUD ("" when it's clear)
+func sky_text() -> String:
 	var w := scenery.weather.current if scenery != null and scenery.weather != null else "Clear"
-	return "%s %d:%02d%s" % ["NIGHT" if is_night else "DAY", floori(left / 60.0), int(left) % 60, "" if w == "Clear" else "   " + w.to_upper()]   # (omens: the list under the minimap)
+	return "" if w == "Clear" else w.to_upper()
+
 
 func _round_count() -> int:
 	var base := int(ROUND_BASE + round_num * ROUND_GROWTH)
@@ -1472,7 +1475,11 @@ func _on_died() -> void:
 	screen.accent = hud.MOSS
 	screen.gold = DungeonTheme.c("coin")
 	screen.bold = hud.bold
-	hud.root.add_child(screen)
+	var over := CanvasLayer.new()   # (its own layer: the HUD goes away behind it)
+	over.layer = hud.layer + 1
+	add_child(over)
+	over.add_child(screen)
+	create_tween().tween_property(hud.root, "modulate:a", 0.0, 0.4).set_delay(0.5)
 	screen.play_again.connect(func():
 		if Net.is_client():   # the host starts the next run; it loads here on its own
 			_banner_local("Waiting for the host to start the next run...", 600.0)
@@ -1481,7 +1488,13 @@ func _on_died() -> void:
 		Engine.time_scale = 1.0
 		get_tree().reload_current_scene())
 	screen.to_title.connect(func(): menus._reload(true))
-	screen.show_run({"won_before": won, "lose": DungeonTheme.s("lose"), "hero": player.hero_name, "map": DungeonTheme.s("title"),
+	screen.to_upgrades.connect(func():
+		Engine.set_meta("open_upgrades", true)   # (menus.gd show_title)
+		menus._reload(true))
+	var hd := player.hero
+	screen.show_run({"won_before": won, "lose": DungeonTheme.s("lose"), "hero": player.hero_name,
+		"col": hd.get("color", hud.MOSS), "slain": player.slain_by, "picks": proto.picks_list(player), "next": Meta.next_goal(),
+		"look": {"look": Heroes.look(player.hero_id), "weapon": hd["weapon"], "hat": hd.get("hat", Color(0, 0, 0, 0)), "gear": hd.get("gear", {})} if hd.has("weapon") else {},
 		"round": round_num, "kills": player.kills, "level": player.level, "time": t, "bosses": player.bosses_killed,
 		"place": place, "spores": earned, "spores_total": Meta.spores(), "banked": player.coins,
 		"purse": Heroes.coin_purse(), "scores": HighScores.top()})
@@ -2152,7 +2165,7 @@ func _show_quick() -> void:
 		col = hd[2]
 	var items: Array = []
 	for ch in choices:
-		items.append({"name": ch["name"], "desc": ch["desc"], "color": ch.get("color", col), "icon": ch.get("icon", "star")})
+		items.append({"name": ch["name"], "desc": ch["desc"], "color": ch.get("color", UI.ICON_COLS.get(ch.get("icon", ""), col) if kind == "level" else col), "icon": ch.get("icon", "star")})
 	hud.show_quick(title, items, _quick_line())
 	if using_pad:
 		hud.quick_highlight(_quick_sel)
@@ -2278,7 +2291,7 @@ func _rebuild_menu() -> void:
 	var cards: Array = []
 	for ch in choices:
 		cards.append({"name": ch["name"], "desc": ch["desc"], "tag": ch.get("tag", tag), "icon": ch.get("icon", "star"),
-			"color": ch.get("color", col), "action": _on_pick.bind(ch)})
+			"color": ch.get("color", UI.ICON_COLS.get(ch.get("icon", ""), col) if pending[0] == "level" else col), "action": _on_pick.bind(ch)})
 	hud.show_cards(title, sub, cards,
 		[["Reroll (%d coins)" % reroll_cost(player) if reroll_cost(player) > 0 else "Reroll (free)", _on_reroll, player.coins < reroll_cost(player)]])
 

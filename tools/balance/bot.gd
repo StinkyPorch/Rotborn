@@ -73,6 +73,11 @@ func _think() -> void:
 			var hp_: Vector3 = hs[no % hs.size()]["node"].global_position
 			gw = 1.6 if hp_.distance_to(me) > 3.0 else 0.4
 			goal = hp_
+	for hv in main.rounds._havens:   # the King's decree: into the light
+		var to_ = null
+		for s in hv["spots"]:
+			if to_ == null or s.distance_to(me) < to_.distance_to(me): to_ = s
+		goal = to_; gw = 30.0 if to_.distance_to(me) > 1.6 else 6.0
 	if goal == null and big != null and frac > 0.3 and big.global_position.distance_to(me) > reach * 0.85 + big.hit_r:
 		goal = big.global_position; gw = 1.4
 	if goal == null and best_d > 16.0 and best != null:

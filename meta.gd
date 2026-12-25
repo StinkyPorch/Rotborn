@@ -73,6 +73,14 @@ static func offer() -> Array:
 	SAFE_CFG.save_file(_cfg, PATH)
 	return ids
 
+## The cheapest of the three on offer, for the end screen: [name, price], [] when you own everything
+static func next_goal() -> Array:
+	var ids := offer()
+	if ids.is_empty():
+		return []
+	ids.sort_custom(func(a, b): return cost(a) < cost(b))
+	return [UPGRADES[ids[0]][0], cost(ids[0])]
+
 static func new_offer() -> void:
 	_cfg_ok().set_value("meta", "offer", [])
 

@@ -163,23 +163,28 @@ func _moth_run(R, delta: float) -> void:
 		var at: Vector3 = e.global_position + Vector3(e.velocity.x, 0, e.velocity.z) * 0.4
 		R.zone(Vector3(at.x, e.target.global_position.y, at.z), 2.0, 0.95, _hurt(DMG["moth"]), {"col": _col(), "by": e})
 
-## A boss's extra pattern. The Matriarch sends waves along the floor (jump them), the second
-## boss cracks the ground at everyone; from 3 heroes on both bring both in turn.
+## A boss's extra pattern, each its own: the Matriarch's spores fall round everyone and stay, a crystal
+## fires at everyone from the side, the Keeper's hands follow, the King cracks the ground open
 func _boss_extra(R, n: int) -> void:
-	var waves: bool = e.kind == "boss"
-	_turn += 1.0
-	if n >= 3 and int(_turn) % 2 == 0:
-		waves = not waves
 	_wind(0.7)
-	if waves:
-		for i in clampi(n, 1, 3):
-			R.wave(e.global_position, 9.0, 22.0, _hurt(15.0), 0.7 + i * 0.85, _col(), e)
-	else:
-		for p in targets():
-			var to: Vector3 = R.ahead(p, 0.5) - e.global_position
-			to.y = 0.0
-			for i in 10:
-				R.zone(e.global_position + to.normalized() * (4.0 + i * 2.6), 1.9, 0.9 + i * 0.1, _hurt(14.0), {"col": _col(), "by": e})
+	for p in targets():
+		match e.kind:
+			"boss":
+				for k in 3:
+					var a := randf() * TAU
+					R.zone(R.ahead(p, 0.6) + Vector3(cos(a), 0, sin(a)) * (0.0 if k == 0 else randf_range(3.6, 5.5)), 2.3, 1.1 + k * 0.2, _hurt(14.0), {"col": _col(), "by": e, "pool": 3.5, "dps": _hurt(7.0)})
+			"boss2":
+				var a := randf() * TAU
+				var from: Vector3 = p.global_position + Vector3(cos(a), 0, sin(a)) * 9.0
+				var to: Vector3 = R.ahead(p, 0.4)
+				e.arts._prism(from, atan2(to.x - from.x, to.z - from.z), 1.0, 0.4, 16.0)
+			"boss3":
+				e.tricks._hands_at(R, p, 3 + int(n > 2))
+			_:
+				var to: Vector3 = R.ahead(p, 0.5) - e.global_position
+				to.y = 0.0
+				for i in 10:
+					R.zone(e.global_position + to.normalized() * (4.0 + i * 2.6), 1.9, 0.9 + i * 0.1, _hurt(14.0), {"col": _col(), "by": e})
 
 func _wind(secs: float) -> void:
 	e._tell("moves", secs)

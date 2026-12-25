@@ -139,8 +139,7 @@ func _step(delta):
 				for c in e.get("_rain_at"): circles.append(Vector3(c.x, 2.3, c.z))
 				for c in e.get("_pools"): circles.append(Vector3(c[0].x, 1.9, c[0].z))
 			var art = e.get("arts")
-			if art != null and art.now == "leap" and art._to != Vector3.INF: circles.append(Vector3(art._to.x, 5.2, art._to.z))
-			elif art != null and art.now == "combo" and art._t < 2.35: circles.append(Vector3(e.global_position.x, 5.8, e.global_position.z))
+			if art != null: circles.append_array(art.danger)
 		if m.rounds.get("_beams") != null:   # the bosses' beams: where they are and where they are going
 			for b in m.rounds._beams:
 				if not is_instance_valid(b) or b.is_queued_for_deletion(): continue

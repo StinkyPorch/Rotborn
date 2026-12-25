@@ -40,6 +40,7 @@ var show_fps := false
 var w := {}
 
 const META_CARD := preload("res://meta_card.gd")
+const UI := preload("res://mush_ui.gd")
 func setup(m: Node) -> void:
 	main = m
 	layer = 10   # above the HUD and the upgrade menu
@@ -88,6 +89,11 @@ func show_title() -> void:
 	_show(title_panel)
 	_start_title_scene()
 	Sfx.set_mood("title")
+	if Engine.has_meta("open_upgrades"):   # from the end screen's Upgrades button
+		Engine.remove_meta("open_upgrades")
+		_skip_intro()
+		_refresh_upgrades()
+		_push(upgrades_panel)
 
 func open_pause() -> void:
 	if on_title or is_open() or main.game_over:
@@ -252,6 +258,7 @@ func _screen(heading: String, with_panel: bool = true, pad: int = 28) -> Array:
 		var h := Label.new()
 		h.text = heading
 		h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		h.add_theme_font_override("font", UI.font())
 		h.add_theme_font_size_override("font_size", 34)
 		h.add_theme_color_override("font_color", Color(0.56, 0.8, 0.36).lightened(0.3))
 		col.add_child(h)
@@ -272,6 +279,7 @@ func _button(col: Container, text: String, action: Callable, screen: Control = n
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(320, 48)
+	b.add_theme_font_override("font", UI.font())
 	b.pressed.connect(action)
 	col.add_child(b)
 	if screen != null and not first_focus.has(screen):
@@ -987,10 +995,16 @@ func _refresh_upgrades() -> void:
 	for c in upgrades_list.get_children():
 		upgrades_list.remove_child(c)
 		c.queue_free()
-	var have := Label.new()
-	have.text = "Spores: %d\nPick one of three. After that, or after a run, three new ones." % Meta.spores()
-	have.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	have.add_theme_color_override("font_color", DungeonTheme.c("coin"))
+	var have := Control.new()   # your spores, on a plate
+	have.custom_minimum_size = Vector2(860, 74)
+	have.draw.connect(func():
+		var n := str(Meta.spores())
+		var w := UI.wide(n, 30) + 84.0
+		var r := Rect2(430.0 - w * 0.5, 0, w, 42)
+		UI.box(have, r, UI.SPORE, 21, 2, 10, 0.92)
+		UI.spore(have, Vector2(r.position.x + 30, 21), 12.0)
+		UI.text(have, n, Vector2(r.position.x + 54, 21), 30, UI.SPORE.lightened(0.4), -1, 6)
+		have.draw_string(ThemeDB.fallback_font, Vector2(0, 66), "Pick one of three. After that, or after a run, you get three new ones.", HORIZONTAL_ALIGNMENT_CENTER, 860, 16, UI.SOFT))
 	upgrades_list.add_child(have)
 	var cards := HBoxContainer.new()
 	cards.alignment = BoxContainer.ALIGNMENT_CENTER

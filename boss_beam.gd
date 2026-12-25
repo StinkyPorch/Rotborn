@@ -4,9 +4,10 @@ extends Node3D
 ## host's hurts. A roll goes through it, cover stops it, and close to the boss it moves slowest.
 ##
 ## o: at (where the boss stands), y (height it leaves from), yaw, sweep (radians it turns, all in all), n (beams
-## round the circle), delay, secs, len, w (half its width), col, back (true: sweeps back again)
+## round the circle), delay, secs, len, w (half its width), col, back (true: sweeps back again), flip (turns
+## back at this share of the way), from (starts this far from the middle), post (true: out of a crystal)
 
-const FROM := 1.7        # starts this far from the boss's middle
+var _from := 1.7         # starts this far from the middle
 const AGAIN := 0.7       # hits the same hero no more often than this (s)
 const TALL := 2.4        # reaches this high over the ground
 
@@ -20,6 +21,7 @@ var _hit := {}
 var _lamp: OmniLight3D
 var _ball: MeshInstance3D
 var _snd := 0.0
+var _post: MeshInstance3D
 static var _tube: CylinderMesh
 static var _flat: PlaneMesh
 static var _wall: QuadMesh
@@ -57,6 +59,7 @@ func _ready() -> void:
 		_flat.size = Vector2.ONE
 		_wall = QuadMesh.new()
 	global_position = o["at"]
+	_from = o.get("from", 1.7)
 	var col: Color = o["col"]
 	var tube := _mat(0, col, o["len"])
 	var burn := _mat(1, col, o["len"])
@@ -77,11 +80,30 @@ func _ready() -> void:
 	_lamp.light_energy = 0.0
 	_lamp.position.y = o["y"]
 	add_child(_lamp)
+	if o.get("post", false):   # the crystal it comes out of
+		var glass := StandardMaterial3D.new()   # (its own colour, only a little light of its own: it was plain white)
+		glass.albedo_color = col.darkened(0.35)
+		glass.roughness = 0.2
+		glass.emission_enabled = true
+		glass.emission = col.darkened(0.3)
+		glass.emission_energy_multiplier = 0.55
+		var six := CylinderMesh.new()
+		six.top_radius = 0.0
+		six.bottom_radius = 0.5
+		six.height = 2.3
+		six.radial_segments = 6
+		six.rings = 0
+		_post = _part(six, glass, self)
+		_post.position.y = 0.0
+		_ball.position.y = o["y"]
 	_place(0.0)
 
 func _yaw(u: float) -> float:
 	if o.get("back", false):
 		u = 1.0 - absf(u * 2.0 - 1.0)
+	elif o.has("flip"):   # slows, stops and turns round
+		var f: float = o["flip"]
+		u = sqrt(f * f + 0.004) - sqrt((u - f) * (u - f) + 0.004)
 	return float(o["yaw"]) + float(o["sweep"]) * (u if int(o["n"]) > 1 else smoothstep(0.0, 1.0, u) * 0.6 + u * 0.4)
 
 func _place(u: float) -> void:
@@ -91,12 +113,12 @@ func _place(u: float) -> void:
 		var a: Array = _arms[i]
 		a[0].rotation.y = yaw + i * TAU / _arms.size()
 		var dir: Vector3 = a[0].global_basis.z
-		var from: Vector3 = global_position + Vector3(0, 1.5, 0) + dir * FROM
+		var from: Vector3 = global_position + Vector3(0, 1.5, 0) + dir * _from
 		var far: float = o["len"]
 		var q := PhysicsRayQueryParameters3D.create(from, global_position + Vector3(0, 1.5, 0) + dir * far, 1)
 		var hit := space.intersect_ray(q)
 		if not hit.is_empty():
-			far = maxf(from.distance_to(hit["position"]) + FROM, FROM + 0.5)
+			far = maxf(from.distance_to(hit["position"]) + _from, _from + 0.5)
 		a[5] = far
 
 func _process(delta: float) -> void:
@@ -113,17 +135,19 @@ func _process(delta: float) -> void:
 		queue_free()
 		return
 	_place(u)
+	if _post != null:
+		_post.position.y = lerpf(-1.1, 0.95, minf(1.0, _t / 0.25)) - 2.0 * end
 	var w: float = o["w"]
 	var col_k := 1.0 - end
-	_ball.scale = Vector3.ONE * maxf(0.02, (0.25 + 0.55 * clampf(_t / delay, 0.0, 1.0) + (0.25 if live else 0.0)) * col_k)
+	_ball.scale = Vector3.ONE * (0.5 if _post != null else 1.0) * maxf(0.02, (0.25 + 0.55 * clampf(_t / delay, 0.0, 1.0) + (0.25 if live else 0.0)) * col_k)
 	_lamp.light_energy = (3.5 if live else 1.2 * clampf(_t / delay, 0.0, 1.0)) * col_k
 	for a: Array in _arms:
 		var far: float = a[5]
-		var mid := (FROM + far) * 0.5
+		var mid := (_from + far) * 0.5
 		a[4].visible = _t < delay
 		if _t < delay:
 			a[4].position = Vector3(0, 0.07, mid)
-			a[4].scale = Vector3(w * 2.0, 1.0, far - FROM)
+			a[4].scale = Vector3(w * 2.0, 1.0, far - _from)
 			a[4].material_override.set_shader_parameter("fill", _t / delay)
 			continue
 		for k in [1, 2, 3]:
@@ -134,9 +158,9 @@ func _process(delta: float) -> void:
 		var d := p1 - p0
 		a[1].transform = Transform3D(Basis(Vector3.RIGHT * fat, d, d.normalized().cross(Vector3.RIGHT).normalized() * -fat), (p0 + p1) * 0.5)
 		a[2].position = Vector3(0, 0.08, mid)
-		a[2].scale = Vector3(w * 2.2 * col_k, 1.0, far - FROM)
+		a[2].scale = Vector3(w * 2.2 * col_k, 1.0, far - _from)
 		a[3].position = Vector3(0, 0.8, mid)
-		a[3].scale = Vector3(far - FROM, 1.6, 1.0)
+		a[3].scale = Vector3(far - _from, 1.6, 1.0)
 	if live:
 		_snd -= delta
 		if _snd <= 0.0:
@@ -162,7 +186,7 @@ func _burn(delta: float) -> void:
 		for a: Array in _arms:
 			var dir: Vector3 = a[0].global_basis.z
 			var along := off.x * dir.x + off.z * dir.z
-			if along > FROM and along < float(a[5]) + 0.3 and absf(off.x * dir.z - off.z * dir.x) < float(o["w"]) + 0.3:
+			if along > _from and along < float(a[5]) + 0.3 and absf(off.x * dir.z - off.z * dir.x) < float(o["w"]) + 0.3:
 				_hit[p] = AGAIN
 				p.add_trauma(0.4)
 				p.hurt(dmg, by)

@@ -1759,6 +1759,7 @@ func on_kill(pos: Vector3 = Vector3.INF, pays: bool = true) -> void:
 		Fx.shockwave(get_parent(), pos + Vector3(0, 0.1, 0), 3.5, Color(0.9, 0.5, 1.0))
 		_blossoming = false
 
+var slain_by := ""   # what took you down, for the end screen ("" = no one in particular)
 func hurt(amount: float, from = null) -> void:
 	if is_dead or invuln > 0.0 or entrance_safe > 0.0:
 		return
@@ -1793,6 +1794,7 @@ func hurt(amount: float, from = null) -> void:
 	if hp <= 0.0:
 		hp = 0.0   # (a downed teammate's health bar stays on screen in co-op)
 		is_dead = true
+		slain_by = from.called() if from is Enemy and is_instance_valid(from) else ""
 		died.emit()
 
 ## Blood bond (main.gd OMENS): the others feel part of it, but it can't take anyone down

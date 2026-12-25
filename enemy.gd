@@ -110,6 +110,16 @@ var moves = null                # bosses and mini bosses, where they think: mini
 var rage_t := 0.0               # >0: running down whoever is reviving a teammate (rounds_extra.gd)
 const RAGE_SPEED := 1.4
 const SWARM_SCALE := 0.7
+const KIND_NAMES := {"grunt": "a Fungal Miner", "hound": "a Hound", "spitter": "a Spitter", "bloater": "a Bloater", "burrower": "a Burrower",
+	"shaman": "a Shaman", "bug": "a Bug", "lantern": "a Lantern"}
+## What it is called when it gets you ("Felled by ...")
+func called() -> String:
+	if is_boss():
+		return boss_name(kind)
+	if title != "":
+		return title
+	return KIND_NAMES.get(kind, "a " + kind.capitalize()).replace("a ", "an Elite " if rank == 1 else "a ")
+
 var title := ""                 # a mini boss's name
 var lead := 0.0                 # spitters: share of your movement they aim ahead for (main.gd)
 var attack_range: float = 1.7
@@ -572,6 +582,8 @@ const SOUL_LANTERN := preload("res://soul_lantern.gd")
 var tricks = null
 const Arts := preload("res://boss_arts.gd")
 var arts = null                 # the big bosses' heavy attacks
+var stance := 0.0               # how close it is to breaking (0..1), and whether it is down or spent now: the boss bar
+var stance_open := false
 ## A pose for one of those (meshy_rig.gd), on every screen
 func art_pose(id: String, secs: float) -> void:
 	if _hero_skin is MeshyRig:

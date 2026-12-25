@@ -22,6 +22,13 @@ func on_net(what: String, a: Array) -> void:
 			_show_beam(a[0])
 		"beams_off":
 			beams_off()
+		"haven":
+			_show_haven(a[0], a[1], a[2], a[3], a[4], a[5])
+		"stance":
+			for e in get_tree().get_nodes_in_group("enemies"):
+				if e.net_id == a[0]:
+					e.stance = a[1]
+					e.stance_open = a[2]
 		"pose":
 			for e in get_tree().get_nodes_in_group("enemies"):
 				if e.net_id == a[0]:
@@ -45,6 +52,7 @@ func _process(delta: float) -> void:
 	if Net.is_client() or main.game_over:
 		return
 	_tick_zones(delta)
+	_tick_havens(delta)
 	_tick_waves(delta)
 	_tick_rage(delta)
 	if main.round_active:
@@ -90,6 +98,77 @@ func beams_off() -> void:
 		if is_instance_valid(b):
 			b.queue_free()
 	_beams.clear()
+
+# ---------------- Only the light is safe (the Rot King's decree) ----------------
+var _havens: Array = []
+
+## After `secs`, everyone within `far` of c who isn't in one of the lights is hurt
+func haven(spots: Array, r: float, c: Vector3, far: float, secs: float, dmg: float, col: Color, by) -> void:
+	_havens.append({"spots": spots, "r": r, "c": c, "far": far, "t": secs, "dmg": dmg, "col": col, "by": by})
+	_show_haven(spots, r, floor_at(c, c.y), far, secs, col)
+	_tell("haven", [spots, r, floor_at(c, c.y), far, secs, col])
+
+func _tick_havens(delta: float) -> void:
+	for i in range(_havens.size() - 1, -1, -1):
+		var h: Dictionary = _havens[i]
+		h["t"] -= delta
+		if not is_instance_valid(h["by"]) or h["by"].dead:
+			_havens.remove_at(i)
+			continue
+		if h["t"] > 0.0:
+			continue
+		_havens.remove_at(i)
+		Sfx.play("mega", 0.0, 0.5)
+		Fx.shockwave(main, h["c"] + Vector3(0, 0.2, 0), h["far"], h["col"])
+		for p in Player.living(get_tree()):
+			p.add_trauma(0.5)
+			var at: Vector3 = p.global_position
+			if at.y < -1.0 or at.y > 4.0 or Vector2(at.x - h["c"].x, at.z - h["c"].z).length() > h["far"]:
+				continue
+			Fx.burst(main, at + Vector3(0, 0.4, 0), h["col"], 20, 7.0, 0.16)
+			if not h["spots"].any(func(s): return Vector2(at.x - s.x, at.z - s.z).length() < h["r"] + 0.4):
+				p.hurt(h["dmg"], h["by"])
+
+const LOOKS := preload("res://ring_looks.gd")
+const HAVEN_COL := Color(1.0, 0.86, 0.42)
+func _show_haven(spots: Array, r: float, c: Vector3, far: float, secs: float, col: Color) -> void:
+	var q: bool = Net.quiet   # (each screen draws its own)
+	Net.quiet = true
+	var burn: MeshInstance3D = ItemKit.zone(far, col, false)   # the whole floor heats up
+	main.add_child(burn)
+	burn.global_position = c + Vector3(0, 0.05, 0)
+	var m: ShaderMaterial = burn.material_override
+	var tw := burn.create_tween()
+	tw.tween_method(func(k: float): m.set_shader_parameter("grow", k), 0.05, 0.99, secs)
+	tw.tween_method(func(k: float): m.set_shader_parameter("fade", k), 1.0, 0.0, 0.2)
+	tw.tween_callback(burn.queue_free)
+	for s: Vector3 in spots:
+		var n := Node3D.new()
+		main.add_child(n)
+		n.global_position = s
+		n.set_meta("map_mark", HAVEN_COL)
+		n.add_to_group("proto_marks")   # (minimap.gd)
+		LOOKS.beam(n, HAVEN_COL, 16.0)
+		var disc := Node3D.new()
+		n.add_child(disc)
+		for part: Array in [[Gfx.cyl(r, 0.05), 0.22, 0.12], [Gfx.cyl(r, 3.2), 0.07, 1.6]]:   # a lit floor, and light standing on it
+			var mi := MeshInstance3D.new()
+			mi.mesh = part[0]
+			var lit := StandardMaterial3D.new()
+			lit.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			lit.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			lit.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			lit.cull_mode = BaseMaterial3D.CULL_DISABLED
+			lit.albedo_color = Color(HAVEN_COL, part[1])
+			mi.material_override = lit
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.position.y = part[2]
+			disc.add_child(mi)
+		var t2 := n.create_tween()
+		t2.tween_property(disc, "scale", Vector3.ONE, 0.25).from(Vector3(0.1, 1, 0.1))
+		t2.tween_interval(maxf(secs - 0.05, 0.1))
+		t2.tween_callback(n.queue_free)
+	Net.quiet = q
 
 # ---------------- Warning circles and waves ----------------
 var _zones: Array = []

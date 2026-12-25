@@ -16,10 +16,10 @@ const LIMIT := 2.5
 const FLY := 0.55            # camera there, and back
 const BARS := 66.0
 const LINES := {
-	"boss": "Mother of the rot. Watch for her charge",
-	"boss2": "It never stops shooting. Keep moving",
+	"boss": "Mother of the rot. Let her run into a rock",
+	"boss2": "Light from every side. Look for the gaps",
 	"boss3": "He hides in his lanterns. Break them",
-	"king": "He has learned from all of them. End this",
+	"king": "No two of his blows are the same. End this",
 	"alpha": "It leaps at you. Step aside",
 	"brute": "Slow and heavy. Stay out of its slam",
 	"matron": "She spits in fans. Get close",

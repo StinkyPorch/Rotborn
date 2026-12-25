@@ -1,8 +1,18 @@
 # Patch notes
 
 ## Next update
+- Every boss now has its own attacks that no other boss uses, and mixes them up: how many, how fast, from which side, and what comes next. Some start one move and go into another
+- Spore Matriarch: leaps after you and tramples across the map. Make her run into a rock and she is dizzy
+- Crystal Warden: grows crystals round you that fire beams, and shuts you in a cage of light
+- Lantern Keeper: hands out of the ground, wraiths that hunt you, and a scythe that comes back
+- Rot King: at two marks on his health bar the whole floor burns. Get into the light
+- New HUD: the round sits on a mushroom with a bar for how much is left, and your hero has their own plate at the bottom
+- Bosses have a bar in their own colour, and a thin gold one that shows how close they are to going down
+- The minimap is a real map now: rocks, logs and ruins, a skull for bosses, and arrows to the last few enemies
+- Upgrade cards in new colours, so you can tell them apart at a glance
+- New end screen: your hero, what got you, your upgrades, and how close you are to the next one
 - The run now has a final boss: beat the Rot King in round 30 and you win. The game goes on from there, for as long as you can last
-- Every big boss is a harder, longer fight with new moves: sweeping lasers, quick beams, turning crosses of light, a leap onto your head and a three-hit combo. Watch for the wind-up, roll through or hide behind a rock, then hit back while the boss catches its breath
+- Every big boss is a harder, longer fight with new moves. Watch for the wind-up, roll through or hide behind a rock, then hit back while the boss catches its breath
 - Hurt a boss enough and its stance breaks: it drops to its knees and takes far more damage
 - No build can one-shot a boss anymore
 - New bodies for the Rot King, the Lantern Keeper and the Crystal Warden, and the King runs like a king

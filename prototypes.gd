@@ -89,6 +89,8 @@ func on_net(what: String, a: Array) -> void:
 			set_state(main.player, a[0])
 		"board":   # a teammate's, for the Tab board
 			_boards[a[0]] = a[1]
+		"slain":   # what took you down
+			main.player.slain_by = a[0]
 
 ## Host: someone just came in: what is standing on the map now
 func catch_up(id: int) -> void:
@@ -699,6 +701,20 @@ func board_state(p) -> Dictionary:
 	if Net.is_client() and p != main.player:
 		return _boards.get(p.net_peer, {"picked": {}, "evolved": {}})
 	return state(p)
+
+## Everything hero p took this run, for the end screen: [name, times, colour], the rare ones first
+func picks_list(p) -> Array:
+	var s := board_state(p)
+	var kinds: Dictionary = s.get("kinds", {})
+	var out: Array = []
+	for n in s["evolved"]:
+		out.append([n, 1, Color(1.0, 0.62, 0.3)])
+	for k: Array in [["relic", Color(1.0, 0.8, 0.35)], ["milestone", Color(0.8, 0.58, 1.0)], ["", Color(0.6, 0.86, 0.45)]]:
+		var some: Array = s["picked"].keys().filter(func(n): return kinds.get(n, "") == k[0])
+		some.sort_custom(func(a, b): return s["picked"][a] > s["picked"][b] or (s["picked"][a] == s["picked"][b] and str(a) < str(b)))
+		for n in some:
+			out.append([n, int(s["picked"][n]), k[1]])
+	return out
 
 ## Host: hero p's upgrades changed: tell them and everyone else
 func tell_board(p) -> void:
