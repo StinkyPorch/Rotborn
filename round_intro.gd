@@ -318,7 +318,7 @@ func _make_foe() -> void:
 	foe["name"] = M["name"] if not big else Enemy.boss_name(id)
 	foe["col"] = Enemy.BOSSES[id]["col"] if big else (M["color"] as Color).lightened(0.12)
 	var count: int = foe.get("count", 1)
-	foe["tag"] = "FINAL BOSS" if id == "king" else "BOSS" if big else ("MINI BOSS" if count < 2 else "%d MINI BOSSES" % count)
+	foe["tag"] = "BOSS" if big else ("MINI BOSS" if count < 2 else "%d MINI BOSSES" % count)
 	_body = EnemySkins.build(F["kind"]) if big else EnemySkins.take(F["kind"])
 	if _body == null:   # (its model is missing: the sign alone)
 		return

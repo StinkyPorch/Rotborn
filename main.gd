@@ -13,7 +13,7 @@ const BOSS_EVERY := 10          # every 10th round is a boss round (wins over ho
 const BOSS_HP_BASE := 50.0      # (2026-12-22: was 80 + 12 a round: bosses died in 3-10 seconds)
 const BOSS_HP_PER_ROUND := 10.0
 const BOSS_POWER := 0.48         # bosses hit this much softer now that they last ten times longer (2026-12-22)
-const FINAL_ROUND := 30         # the Rot King: beat him and the run is won (boss_tricks.gd, _win). You can go on after
+const KING_EVERY := 30          # the Rot King: the hardest boss. He comes back, and a run never ends by winning
 const SPITTER_FROM := 3         # spitters join normal rounds from this round...
 const SPITTER_CHANCE := 0.2     # ...as this share of spawns
 const BURROWER_FROM := 7       # (2026-12-21) burrowers: tunnel under the floor and erupt by you
@@ -612,7 +612,6 @@ func _process(delta: float) -> void:
 			_banner_on = false
 			hud.show_banner("")
 		_update_menu_hold(delta)
-		_tick_win(delta)
 		_update_hud()
 		return
 	if not game_over:
@@ -629,7 +628,6 @@ func _process(delta: float) -> void:
 		if round_active:
 			_update_round(delta)
 		else:
-			_tick_win(delta)
 			intermission -= delta
 			_start_hold = _start_hold + delta if Input.is_action_pressed("start_now") and not menus.is_open() and not menu.visible else 0.0
 			if _start_hold > 0.6 and intermission > 0.5:   # (held, so a bumped stick doesn't end the break)
@@ -719,35 +717,21 @@ func _start_gifts() -> void:
 	if int(lv.get("heirloom", 0)) > 0:
 		_offer(player, "relic")
 
-# ---- Winning (2026-12-24) ----
-# The Rot King fell: the sign between rounds says so and the spores are paid. Nothing stops: rounds go on, without end.
-const WIN_AFTER := 1.0
-var won := false
-var _win_in := -1.0
-
-## On every screen, once per run
-func win() -> void:
-	if won:
+## The Rot King fell (on every screen). There is nothing to win: he pays spores, once a run, and it goes on
+var king_slain := false
+func king_fell() -> void:
+	if king_slain:
 		return
-	won = true
-	_win_in = WIN_AFTER
+	king_slain = true
 	if Net.is_host():
 		Net.event_all("won")
 	Sfx.play("mega")
-
-func _tick_win(delta: float) -> void:
-	if _win_in >= 0.0 and not menu.visible and not menus.is_open() and not game_over:   # (cards first)
-		_win_in -= delta
-		if _win_in < 0.0:
-			_show_win()
-
-func _show_win() -> void:
-	Sfx.play("powerup")
-	Meta.add_win()
+	Meta.add_spores(Meta.KING_SPORES)
 
 func _start_round() -> void:
 	_merchant_leave()
 	round_num += 1
+	Player.THREAT.round_num = round_num
 	if round_num == 1:
 		_start_gifts()
 	warn.round_starts()
@@ -758,6 +742,8 @@ func _start_round() -> void:
 		round_kind = "boss" if Enemy.BOSSES.has(forced) else forced
 	if not Net.is_client() and (plan.get("round") != round_num or plan.get("kind") != round_kind):   # (round 1, or changed by hand)
 		plan = _plan_round(round_num, round_kind)
+	if not Net.is_client():
+		rounds._tell("grown", [Player.THREAT.hp_scale(players)])
 	to_spawn = _round_count()
 	_set_loot()
 	_round_team = _team(TEAM_COUNT)
@@ -866,7 +852,7 @@ func _roll_omens() -> void:
 ## New omens for round n: name -> rounds they last
 func _pick_omens(n: int, kind: String) -> Dictionary:
 	var got := {}
-	if n < OMEN_FROM or (kind == "boss" and (n < OMEN_BOSS_FROM or n % FINAL_ROUND == 0)):   # (the King is enough)
+	if n < OMEN_FROM or (kind == "boss" and (n < OMEN_BOSS_FROM or n % KING_EVERY == 0)):   # (the King is enough)
 		return got
 	for k in STACK_FROM.size():
 		if omens.size() + got.size() > k:   # (one still running counts)
@@ -900,9 +886,9 @@ func _kind_of(n: int) -> String:
 ## (never the Warden first), so a run always meets two of the three before him
 const BOSS_ORDERS := [["boss", "boss3", "boss2"], ["boss3", "boss2", "boss"], ["boss", "boss2", "boss3"], ["boss3", "boss", "boss2"]]
 func boss_of(n: int) -> String:
-	if n % FINAL_ROUND == 0:
+	if n % KING_EVERY == 0:
 		return "king"
-	var nth := n / BOSS_EVERY - n / FINAL_ROUND - 1   # how many came before (not counting Kings)
+	var nth := n / BOSS_EVERY - n / KING_EVERY - 1   # how many came before (not counting Kings)
 	return BOSS_ORDERS[absi(map_seed) % BOSS_ORDERS.size()][nth % 3]
 
 func _plan_round(n: int, kind: String) -> Dictionary:
@@ -1176,9 +1162,10 @@ func _round_clear() -> void:
 	if round_kind == "boss":
 		for e in get_tree().get_nodes_in_group("enemies"):
 			e.vanish()   # leftover grunts vanish with their boss
-		warn.cleared("%s DEFEATED" % boss_title.to_upper() if won or round_num % FINAL_ROUND != 0 else "YOU WON! +%d SPORES" % Meta.WIN_SPORES)
-		if round_num == FINAL_ROUND:
-			win()
+		var king := round_num % KING_EVERY == 0
+		warn.cleared("%s DEFEATED%s" % [boss_title.to_upper(), "  +%d SPORES" % Meta.KING_SPORES if king and not king_slain else ""])
+		if king:
+			king_fell()
 	elif round_kind == "hounds":
 		var lead := _lead_hero()
 		_spawn_pickup("chest", lead.global_position + Basis(Vector3.UP, lead.yaw) * Vector3(0, 1.2, -3.0))
@@ -1345,12 +1332,13 @@ func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, varian
 			e.hp = 3.0 + round_num * 0.5
 			e.speed = minf(3.0 + round_num * 0.12, _speed_cap(6.0))
 	var dif := _difficulty(big)
-	e.hp *= dif.x * (1.0 if rank == 2 else _team(BOSS_TEAM_HP if big else TEAM_HP))
+	var answer: float = Player.THREAT.hp_scale(players)   # (threat.gd: they grow with a build that runs away)
+	e.hp *= answer * dif.x * (1.0 if rank == 2 else _team(BOSS_TEAM_HP if big else TEAM_HP))
 	e.speed *= dif.y
 	e.power = dif.z * (BOSS_POWER if big and rank != 2 else 1.0)
 	if rank == 2:   # mini boss: its own health, a little faster or slower, harder hits
 		e.rank = 2
-		e.hp = (MINI_HP_BASE + MINI_HP_PER_ROUND * round_num) * dif.x * _team(MINI_TEAM_HP) * float(Enemy.Moves.MINIS.get(variant, {}).get("hp", 1.0))
+		e.hp = (MINI_HP_BASE + MINI_HP_PER_ROUND * round_num) * answer * dif.x * _team(MINI_TEAM_HP) * float(Enemy.Moves.MINIS.get(variant, {}).get("hp", 1.0))
 		e.speed *= float(MINI_SPEED.get(kind, 1.0))
 		e.power *= MINI_DMG
 	elif variant == "swarm":
@@ -1443,7 +1431,7 @@ func quit_payout() -> void:
 		Engine.set_meta("coop_paid", {"seed": map_seed, "spores": earned + int(was.get("spores", 0)),
 			"kills": player.kills, "bosses": player.bosses_killed, "coins": player.coins})
 	var run := {"round": round_num, "kills": player.kills, "level": player.level,
-		"time": int(elapsed), "look": DungeonTheme.s("title"), "won": won}
+		"time": int(elapsed), "look": DungeonTheme.s("title"), "won": king_slain}
 	HighScores.submit(run)
 	Heroes.record_best(player.hero_id, run)
 
@@ -1461,12 +1449,12 @@ func _on_died() -> void:
 	_run_paid = true
 	var t := int(elapsed)
 	var place := HighScores.submit({"round": round_num, "kills": player.kills, "level": player.level,
-		"time": t, "look": DungeonTheme.s("title"), "won": won})
+		"time": t, "look": DungeonTheme.s("title"), "won": king_slain})
 	var was := _paid_before()
 	Heroes.record_run(round_num, maxi(0, player.kills - int(was.get("kills", 0))),
 		maxi(0, player.bosses_killed - int(was.get("bosses", 0))), maxi(0, player.coins - int(was.get("coins", 0))))
 	Heroes.record_best(player.hero_id, {"round": round_num, "kills": player.kills, "level": player.level,
-		"time": t, "look": DungeonTheme.s("title"), "won": won})   # this hero's best (shown on the Play solo screen)
+		"time": t, "look": DungeonTheme.s("title"), "won": king_slain})   # this hero's best (shown on the Play solo screen)
 	var earned := maxi(0, Meta.reward(round_num, player.kills) - int(was.get("spores", 0)))
 	Meta.add_spores(earned)
 	_banner_local("", 0.0)
@@ -1492,7 +1480,7 @@ func _on_died() -> void:
 		Engine.set_meta("open_upgrades", true)   # (menus.gd show_title)
 		menus._reload(true))
 	var hd := player.hero
-	screen.show_run({"won_before": won, "lose": DungeonTheme.s("lose"), "hero": player.hero_name,
+	screen.show_run({"lose": DungeonTheme.s("lose"), "hero": player.hero_name,
 		"col": hd.get("color", hud.MOSS), "slain": player.slain_by, "picks": proto.picks_list(player), "next": Meta.next_goal(),
 		"look": {"look": Heroes.look(player.hero_id), "weapon": hd["weapon"], "hat": hd.get("hat", Color(0, 0, 0, 0)), "gear": hd.get("gear", {})} if hd.has("weapon") else {},
 		"round": round_num, "kills": player.kills, "level": player.level, "time": t, "bosses": player.bosses_killed,

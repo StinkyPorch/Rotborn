@@ -7,7 +7,7 @@ extends RefCounted
 ## stands (a hash), never from the map's dice: joined players must roll exactly the same dice.
 
 const DIR := "res://models/caverns/"
-const FILES := ["shrooms", "rocks", "ruins", "props", "trees", "ground", "landmarks", "ring", "toys", "fountain"]
+const FILES := ["shrooms", "rocks", "ruins", "props", "trees", "ground", "landmarks", "ring", "toys", "fountain", "extra"]   # (extra: newer versions of a few, so last)
 
 static var _meshes: Dictionary = {}     # name -> Mesh
 static var _variants: Dictionary = {}   # base name -> [names]

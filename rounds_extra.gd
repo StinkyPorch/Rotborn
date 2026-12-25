@@ -22,6 +22,8 @@ func on_net(what: String, a: Array) -> void:
 			_show_beam(a[0])
 		"beams_off":
 			beams_off()
+		"grown":   # (threat.gd, for the Tab board)
+			Player.THREAT.hp_now = a[0]
 		"haven":
 			_show_haven(a[0], a[1], a[2], a[3], a[4], a[5])
 		"stance":

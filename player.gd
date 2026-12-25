@@ -1125,7 +1125,7 @@ func _nearest(list: Array) -> Array:
 func _hit(e, amount: float) -> void:
 	var crit := randf() < crit_chance
 	e.last_hit_by = self
-	e.take_damage(amount * dmg_mult * hit_scale(e) * (crit_mult if crit else 1.0), crit)
+	e.take_damage(THREAT.blow(self, e, amount * dmg_mult * hit_scale(e) * (crit_mult if crit else 1.0)), crit)
 	after_hit(e)
 
 ## Damage multiplier from upgrades that depend on the target (shots ask too, projectile.gd)
@@ -1759,13 +1759,15 @@ func on_kill(pos: Vector3 = Vector3.INF, pays: bool = true) -> void:
 		Fx.shockwave(get_parent(), pos + Vector3(0, 0.1, 0), 3.5, Color(0.9, 0.5, 1.0))
 		_blossoming = false
 
-var slain_by := ""   # what took you down, for the end screen ("" = no one in particular)
+const THREAT := preload("res://threat.gd")
+var slain_by := ""
+var lend := 1.0   # threat.gd: more damage while friends are far ahead (host-side)   # what took you down, for the end screen ("" = no one in particular)
 func hurt(amount: float, from = null) -> void:
 	if is_dead or invuln > 0.0 or entrance_safe > 0.0:
 		return
 	if thorns > 0.0 and from != null and is_instance_valid(from) and not from.dead:
 		from.last_hit_by = self
-		from.take_damage(damage * thorns)
+		from.take_damage(THREAT.blow(self, from, damage * thorns))
 	if moves.guard_t > 0.0:   # Shield rush
 		amount *= moves.RUSH_GUARD
 	if flat_armor > 0.0:
@@ -1777,6 +1779,7 @@ func hurt(amount: float, from = null) -> void:
 		_sfx("hit", -2.0, 0.5)
 		return
 	invuln = 0.25
+	amount *= THREAT.bite(self)   # (the tougher you are for this round, the harder they hit)
 	hp -= amount * dmg_taken * omen_frail
 	if omen_bond > 0.0:
 		_share_wound(amount * dmg_taken * omen_bond)

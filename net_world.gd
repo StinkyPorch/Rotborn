@@ -635,7 +635,7 @@ func on_event(kind: String, a: Array) -> void:
 		"toy":   # playthings.gd
 			m.scenery.toys.on_net(a)
 		"won":
-			m.win()
+			m.king_fell()
 		"over":
 			if not m.game_over:
 				m._on_died()

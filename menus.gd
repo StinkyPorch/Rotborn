@@ -99,7 +99,7 @@ func open_pause() -> void:
 	if on_title or is_open() or main.game_over:
 		return
 	var p = main.player
-	pause_stats.text = "Round %d%s    Level %d    Kills %d    Coins %d" % [main.round_num, " of %d" % main.FINAL_ROUND if main.round_num <= main.FINAL_ROUND and not main.won else "", p.level, p.kills, p.coins]
+	pause_stats.text = "Round %d    Level %d    Kills %d    Coins %d" % [main.round_num, p.level, p.kills, p.coins]
 	if Net.is_host():   # where friends connect (net.gd, with the UPnP result)
 		pause_stats.text += "\n\n" + Net.status
 	if main.can_pause():   # alone: the game stops. With teammates it goes on (your hero stands still).
@@ -414,7 +414,7 @@ func _build_title() -> void:
 	col.add_child(t)
 	_title_logo = null
 	var sub := Label.new()
-	sub.text = "Survive %d rounds. The Rot King awaits." % main.FINAL_ROUND
+	sub.text = "How many rounds can you last?"
 	sub.add_theme_font_size_override("font_size", 22)
 	sub.add_theme_color_override("font_color", Color(0.85, 0.82, 0.78))
 	sub.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))

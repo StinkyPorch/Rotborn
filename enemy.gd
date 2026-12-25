@@ -1507,6 +1507,16 @@ func _animate(delta: float, moving: bool) -> void:
 			visual.position.y = absf(sin(t * 5.0)) * 0.10 * bs
 			visual.rotation.x = sin(t * 5.0) * 0.09
 			visual.rotation.y = sin(t * 2.5) * 0.10
+		"sniper":   # stalks along on two legs; stands still, breathing, while it aims
+			if _legs.is_empty() and skin != null:
+				_legs = [skin.get_node_or_null("leg_l"), skin.get_node_or_null("leg_r")]
+			var swing := sin(t * 6.0) * 0.62 if moving else 0.0
+			if _legs.size() == 2 and _legs[0] != null and _legs[1] != null:
+				_legs[0].rotation.x = lerpf(_legs[0].rotation.x, swing, minf(1.0, delta * 14.0))
+				_legs[1].rotation.x = lerpf(_legs[1].rotation.x, -swing, minf(1.0, delta * 14.0))
+			visual.position.y = (-0.07 * absf(sin(t * 6.0)) if moving else 0.012 * sin(t * 2.0)) * bs
+			visual.rotation.z = sin(t * 6.0) * 0.035 if moving else 0.0
+			visual.rotation.x = 0.07 if moving else 0.0
 		"shaman", "spinner":   # sways along, leaning on the staff
 			visual.position.y = absf(sin(t * 3.5)) * 0.07 * bs
 			visual.rotation.z = sin(t * 3.5) * 0.07
@@ -1515,6 +1525,7 @@ func _animate(delta: float, moving: bool) -> void:
 ## Spitter frog: hops instead of running (a jump clip plus a real arc), squashes on landing,
 ## puffs up before spitting, flinches when hit. Its average speed is unchanged (_hop_speed).
 var _hop := 0.0
+var _legs: Array = []   # the marksman's
 var _flinch_t := 0.0
 var _recoil_t := 0.0
 func _animate_frog(delta: float, moving: bool) -> void:

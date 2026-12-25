@@ -196,6 +196,18 @@ static func shrine(base: Node3D, flame: Node3D) -> bool:
 	return true
 
 # ---------------- Enemies ----------------
+## The thorn marksman's body: two legs that enemy.gd _animate swings. Its rifle is put in by enemy_ranged.gd dress()
+static func marksman() -> Node3D:
+	if not has("marksman") or not has("marksman_leg"):
+		return null
+	var root := Node3D.new()
+	add(root, "marksman", Vector3.ZERO, Color.WHITE, 1.0, 0.08, true)
+	for s in [-1.0, 1.0]:
+		var leg := add(root, "marksman_leg", Vector3(s * 0.12, 0.88, -0.01), Color.WHITE, 1.0, 0.08, true)
+		leg.name = "leg_l" if s < 0.0 else "leg_r"
+		leg.rotation.y = s * 0.18
+	return root
+
 ## The spore dervish's body; its skirt never stops turning
 static func dervish() -> Node3D:
 	if not has("dervish") or not has("dervish_skirt"):

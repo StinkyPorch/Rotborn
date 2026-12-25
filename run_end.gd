@@ -110,7 +110,6 @@ func _button(label: String, c: Color) -> Button:
 # ---------------- what is drawn ----------------
 func _draw_page() -> void:
 	var p := _page
-	var won: bool = _d.get("won_before", false)
 	var place: int = _d.get("place", -1)
 	# the round, on the cap
 	var pop := 1.0 + 0.12 * sin(PI * clampf((_t - 0.8) / 0.5, 0.0, 1.0))
@@ -118,7 +117,7 @@ func _draw_page() -> void:
 		p.draw_circle(CAP - Vector2(0, 40), 250.0 - i * 34.0, Color(UI.GLOW, 0.022), true, -1.0, true)
 	UI.shroom(p, CAP, CAP_R, UI.PURPLE, 0.0, 9, 0.0, 4)
 	UI.glow_rim(p, CAP, CAP_R, UI.GLOW)
-	UI.text(p, "THE KING FELL" if won else "YOU REACHED", CAP + Vector2(0, -84), 14, UI.GOLD if won else UI.CREAM, 0, 5)
+	UI.text(p, "YOU REACHED", CAP + Vector2(0, -84), 14, UI.CREAM, 0, 5)
 	var r := "ROUND %d" % int(_d.get("round", 0))
 	UI.text(p, r, CAP + Vector2(0, -42), int(UI.fit(r, 54, 290.0) * pop), Color(0.72, 1.0, 1.0), 0, 14)
 	if place >= 0:
@@ -218,7 +217,7 @@ func _draw_page() -> void:
 		var secs2 := int(e.get("time", 0))
 		UI.text(p, "Round %d" % int(e.get("round", 0)), line.position + Vector2(50, 16), 18, Color.WHITE if mine else UI.CREAM.darkened(0.08), -1, 4)
 		if e.get("won", false):
-			UI.pill(p, line.position + Vector2(58 + UI.wide("Round %d" % int(e.get("round", 0)), 18), 16), "WON", 10, gold, -1)
+			UI.pill(p, line.position + Vector2(58 + UI.wide("Round %d" % int(e.get("round", 0)), 18), 16), "KING SLAIN", 9, gold, -1)
 		p.draw_string(ThemeDB.fallback_font, line.position + Vector2(50, 40), "%d kills, level %d, %d:%02d" % [int(e.get("kills", 0)), int(e.get("level", 1)), secs2 / 60, secs2 % 60],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UI.SOFT)
 		if mine:

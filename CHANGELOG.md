@@ -1,5 +1,15 @@
 # Patch notes
 
+## Next update
+- There is no round 30 win anymore: rounds go on until you fall. The Rot King still comes every 30 rounds, and the first time you beat him in a run pays 100 spores
+- Enemies grow with you: if your build runs ahead of what's normal for the round, they get more health. A strong build still feels strong, it just can't end the game
+- In co-op the whole team counts. If one of you is far ahead, everyone who is behind hits harder, so nobody is useless
+- The harder you are to kill, the harder enemies hit you. Only you, not your friends
+- No more one-shots: from round 4 it gets harder to take down a proper enemy in one or two hits. Bugs and swarms still pop
+- Hold Tab to see how much the cavern has grown
+- New bodies for the Thorn marksman (a bramble hunter in a red cap hat) and the Spore dervish
+- New skulls and coral
+
 ## 0.5.0 (December 24, 2026)
 - Every boss now has its own attacks that no other boss uses, and mixes them up: how many, how fast, from which side, and what comes next. Some start one move and go into another
 - Spore Matriarch: leaps after you and tramples across the map. Make her run into a rock and she is dizzy

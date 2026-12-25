@@ -28,14 +28,8 @@ const UPGRADES := {
 static func reward(round_num: int, kills: int) -> int:
 	return round_num * 3 + kills / 10
 
-## The Rot King is dead: spores on the spot, for everyone in the run
-const WIN_SPORES := 100
-static func add_win() -> int:   # -> wins so far
-	var n := int(_cfg_ok().get_value("meta", "wins", 0)) + 1
-	_cfg_ok().set_value("meta", "wins", n)
-	add_spores(WIN_SPORES)
-	return n
-
+## The Rot King is dead: spores on the spot, once a run, for everyone in it
+const KING_SPORES := 100
 static var _cfg: ConfigFile
 
 static func _cfg_ok() -> ConfigFile:

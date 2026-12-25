@@ -44,7 +44,8 @@ const OPTIONS := {
 	"shaman": [["rot_shaman", "Moss shaman", "@fixed:RotShaman", 0.0],
 		["classic", "Shaman (classic shapes)", "", 0.0]],
 	# (2026-12-22) the ranged ones: tinted, with their own parts added in enemy_ranged.gd dress()
-	"sniper": [["marksman", "Thorn marksman", "@sporebound", 2.05],
+	"sniper": [["marksman", "Thorn marksman", "@marksman", 0.0],
+		["human", "Thorn marksman (fungus-eaten human)", "@sporebound", 2.05],
 		["classic", "Marksman (classic shapes)", "", 0.0]],
 	"mortar": [["mortar", "Spore mortar", "RotPuffball", 1.6, "Green_Spiky_Blob"],
 		["classic", "Mortar (classic shapes)", "", 0.0]],
@@ -203,8 +204,8 @@ static func build(kind: String, id: String = "") -> Node3D:
 		h.set_meta("anim", null)
 		h.set_meta("hero", rig)
 		return h
-	if file == "@dervish":   # (item_kit.gd)
-		var dv := ItemKit.dervish()
+	if file == "@dervish" or file == "@marksman":   # (item_kit.gd)
+		var dv := ItemKit.dervish() if file == "@dervish" else ItemKit.marksman()
 		if dv == null:
 			return build(kind, OPTIONS[kind][1][0])
 		dv.set_meta("anim", null)

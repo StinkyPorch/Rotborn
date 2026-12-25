@@ -19,6 +19,7 @@ var _pick: Player             # who the keys give to
 var _center: CenterContainer
 var _row: HBoxContainer
 var _hint: Label
+var _grown: Label
 var _cols: Array = []         # one per hero: {"p", "box", "color", labels...}
 var _sig := ""
 var _due := 0.0
@@ -62,6 +63,9 @@ func _ready() -> void:
 	_row.add_theme_constant_override("separation", 10)
 	_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(_row)
+	_grown = _text("", 15, Color(1.0, 0.62, 0.5), true)   # (threat.gd: the cavern's answer to your builds)
+	_grown.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_grown)
 	_hint = _text("", 14, DIM)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_hint)
@@ -154,6 +158,9 @@ func _refresh() -> void:
 		_build(heroes)
 	for c in _cols:
 		_update(c)
+	var more := roundi((Player.THREAT.hp_now - 1.0) * 100.0)
+	_grown.visible = more >= 5
+	_grown.text = "The cavern grows with you:  enemies have %d%% more health" % more
 	_hint.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45) if main._banner_on else DIM)
 	if main._banner_on:   # (news, like "You gave Ana 50 coins": the banner itself is behind the board)
 		_hint.text = main.hud.center_label.text

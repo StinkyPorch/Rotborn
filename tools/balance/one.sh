@@ -9,4 +9,4 @@ for i in $(seq 1 30); do
   [ -f "$STATE.done" ] && break
   tail -5 "$O.log" | grep -qE "^R\|[^|]*\|$SEED\|$TEAM\|$TO\|[^|]*\|ok\|" && break
 done
-grep -aE "^(R|B|P|S)\||SCRIPT ERROR" "$O.log" | tr -d "\r" > "$O"; rm -f "$O.log"
+grep -aE "^(R|B|P|S|T)\||SCRIPT ERROR" "$O.log" | tr -d "\r" > "$O"; rm -f "$O.log"

@@ -288,8 +288,9 @@ Update 2026-12-20 (later):
 - Whatever comes on top of the round's count (swarm packs, helpers, heart guards, the risen, extra mini bosses) has `pays = false`: no loot, no experience. The ones a swarm round counts pay like any others (main.gd _set_loot).
 - Enemies in snapshots are 17 bytes each, in parts that fit a packet (net_world.gd _pack_enemies); in crowds of 60+ the far ones think every 2nd or 3rd tick (enemy.gd _glide).
 
-## The end of a run (2026-12-24)
-- Round 30 is the Rot King (main.gd FINAL_ROUND). Beat him and `win()` counts the win, pays the spores and the sign between rounds says so; nothing stops, and he is back every 30 rounds. A win pays meta.gd WIN_SPORES.
+## No end, and enemies that grow with you (2026-12-24)
+- There is no win: rounds go on without end. The Rot King comes every 30 rounds (main.gd KING_EVERY); `king_fell` pays meta.gd KING_SPORES the first time in a run.
+- threat.gd is the answer to strong builds. `power` and `tough` sum up what a hero has gained, `normal_power` and `normal_tough` say what is usual by that round (from whole bot runs, tools/balance). Enemy health follows the team average (`hp_scale`), damage taken follows the hero's own toughness (`bite`), heroes behind the team hit harder (`lend`), and `blow` caps what one hit can take from an ordinary enemy or elite. A new upgrade that adds damage or toughness must be counted in there.
 - Rounds 10 and 20 draw from three main bosses in an order set by the run's seed (main.gd BOSS_ORDERS, `boss_of`): the Matriarch ("boss"), the Warden ("boss2"), the Lantern Keeper ("boss3").
 - boss_tricks.gd is the brain of the Keeper and the King. At two points of their health they hide (enemy.gd `veiled`, sent to co-op friends as a bit) and nothing hurts them until their lanterns (soul_lantern.gd) are broken; then they are stunned.
 - boss_arts.gd: the heavy attacks of all four (sweep, lances, cross, leap, combo) and the stance break. The host decides; beams (boss_beam.gd) and poses (meshy_rig.gd POSES) are "rounds" events that every screen plays itself.
