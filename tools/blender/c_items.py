@@ -318,53 +318,76 @@ def sac():
     m.fin(ao=.2)
 
 # ---------------- Spore dervish: its own body, nothing of the shaman's ----------------
-IND, ICE, PALE = (.17, .20, .48), (.40, .80, 1.0), (.80, .86, .95)
-def dervish():   # floor at 0: a stalk on a point, arms flung wide in bell sleeves, a tall felt hat with a hanging tip
-    m = I(K, "dervish"); FELT, DEEP = (.20, .23, .56), (.11, .13, .34)
-    m.lathe([(0, 0), (.06, .10), (.105, .30), (.09, .50), (.12, .72)], (0, 0, 0), PALE, n=10)
-    for k in range(5): a = k * math.tau / 5 + .4; m.tube([(math.cos(a) * .05, math.sin(a) * .05, .24), (math.cos(a + .5) * .17, math.sin(a + .5) * .17, .13), (math.cos(a + 1.0) * .30, math.sin(a + 1.0) * .30, .03), (math.cos(a + 1.3) * .37, math.sin(a + 1.3) * .37, .05)], .042, PALE, n=6, mat=MATTE, taper=.25)
-    m.lathe([(.10, .66), (.15, .84), (.145, .95), (.20, 1.12), (.25, 1.32), (.215, 1.45), (.12, 1.54), (.08, 1.58)], (0, 0, 0), FELT, n=14, squash=(1.12, .85))
-    m.ring(.152, .045, (0, 0, .93), DEEP, n=14, k=6, mat=MATTE, sq=1.3); m.ring(.158, .018, (0, 0, .975), ICE, n=14, k=4, mat=SOFT); m.gem(.05, .06, .06, (0, -.17, .93), ICE)
-    for k in range(4): m.blob(.022, (0, -.178 - .017 * k + .004 * k * k, 1.06 + k * .095), ICE, sub=1, mat=GLOW, sc=(1, .6, 1))   # buttons
-    m.lathe([(.10, -.02), (.21, .05), (.23, .13), (.20, .11), (.09, .03)], (0, 0, 1.48), DEEP, n=14, squash=(1.05, .95))   # collar
-    m.blob(.165, (0, -.015, 1.70), PALE, sub=3, bump=.03, sc=(.94, 1.0, 1.08))
-    for s in (-1, 1):
-        m.blob(.052, (s * .066, -.145, 1.715), (.10, .12, .26), sub=2, sc=(1.05, .6, 1.35)); m.blob(.03, (s * .066, -.176, 1.715), ICE, sub=1, mat=GLOW, sc=(1, .5, 1.5))
-        m.tube([(s * .12, -.13, 1.80), (s * .065, -.168, 1.79), (s * .025, -.17, 1.765)], .013, DEEP, n=4, mat=MATTE)
-    m.tube([(-.035, -.168, 1.61), (0, -.176, 1.60), (.035, -.168, 1.61)], .010, DEEP, n=4, mat=MATTE)
-    m.lathe([(.17, 0), (.255, -.015), (.275, .015), (.24, .05), (.175, .09)], (0, .01, 1.79), FELT, n=16, rot=(-.10, 0, 0))
-    hat = [(0, .01, 1.84), (0, .03, 2.02), (.01, .07, 2.20), (.05, .16, 2.36), (.12, .29, 2.42), (.17, .39, 2.33), (.18, .43, 2.20)]
-    m.tube(hat, .178, FELT, n=12, mat=MATTE, taper=.14); m.ring(.183, .026, (0, .012, 1.875), ICE, n=16, k=5, mat=SOFT, rot=(-.10, 0, 0)); m.blob(.055, (.18, .43, 2.16), ICE, sub=2, mat=GLOW)
-    for k in range(6): a = k * 2.4; z = .10 + k * .055; r = .172 - z * .12; m.blob(.022, (math.cos(a) * r, math.sin(a) * r + .02 + z * .16, 1.86 + z), (.70, .92, 1.0), sub=1, mat=SOFT)
-    for s, up in ((-1, .34), (1, -.06)):   # one palm up, one down
-        p = [Vector((s * .17, 0, 1.40)), Vector((s * .40, .01, 1.42 + up * .30)), Vector((s * .62, -.02, 1.43 + up * .72)), Vector((s * .84, -.06, 1.44 + up * 1.2))]
-        m.tube([p[0] - Vector((s * .05, 0, .03)), p[0] + (p[1] - p[0]) * .5, p[1]], .092, FELT, n=9, mat=MATTE, taper=.95)
-        d = (p[2] - p[1]).normalized(); e = d.to_track_quat("Z", "Y").to_euler("XYZ")   # the sleeve opens along the arm
-        m.lathe([(.085, -.06), (.10, .05), (.145, .17), (.21, .28), (.20, .285), (.12, .17), (.05, .10)], p[1], FELT, n=14, rot=tuple(e)); m.ring(.207, .016, p[1] + d * .282, ICE, n=14, k=4, mat=SOFT, rot=tuple(e))
-        m.tube([p[1] + d * .08, p[2], p[3]], .05, PALE, n=8, mat=MATTE, taper=.75); h = p[3]
-        for f in range(4): m.tube([h, h + Vector((s * .07, (f - 1.5) * .05, .05)), h + Vector((s * .11, (f - 1.5) * .075, .14))], .02, PALE, n=5, mat=MATTE, taper=.4)
-        m.blob(.075, h + Vector((s * .10, 0, .16)), ICE, sub=2, bump=.2, mat=GLOW)
-    m.fin(ao=.45, ao_dist=.4)
-def dervish_skirt():   # turns on its own; hung at the waist (0)
-    m = I(K, "dervish_skirt"); n = 40
-    for R, z0, dz, col, lip, pl, ph in ((.88, -.08, -.40, (.13, .15, .40), ICE, 10, 0), (.68, -.02, -.27, (.22, .27, .62), (.55, .85, 1.0), 10, .3), (.44, .04, -.15, (.34, .42, .78), (.75, .93, 1.0), 10, .6)):
+NAVY, ROYAL, SKY, ICE, BRASS = (.09, .11, .30), (.15, .20, .52), (.34, .50, .86), (.45, .84, 1.0), (.90, .68, .30)
+def _loft(m, rings, col, mat=MATTE, inner=None, closed=True):   # rings of points -> a skin; inner: the colour of its other side
+    for flip in ((0, 1) if inner else (0,)):
         b = bmesh.new(); rs = []
-        for i in range(5):
-            t = i / 4; r0 = .13 + (R - .13) * t ** .9; row = []
-            for k in range(n):
-                a = k * math.tau / n; w = math.cos(a * pl + ph)
-                row.append(b.verts.new((math.cos(a + t * .6) * r0 * (1 + .09 * t * w), math.sin(a + t * .6) * r0 * (1 + .09 * t * w), z0 + dz * t ** 1.7 + .05 * R * t * w)))
-            rs.append(row)
+        for i, r in enumerate(rings):
+            c = sum((Vector(p) for p in r), Vector()) / len(r)
+            rs.append([b.verts.new(Vector(p) if not flip else c + (Vector(p) - c) * .965) for p in r])
+        n = len(rs[0])
         for a, c in zip(rs, rs[1:]):
-            for i in range(n): b.faces.new((a[i], c[i], c[(i + 1) % n], a[(i + 1) % n]))
-        c2 = b.copy(); bmesh.ops.reverse_faces(c2, faces=c2.faces)
-        for v in c2.verts: v.co.z -= .02
-        rim = [v.co.copy() for v in rs[-1]]
-        m._finish(b, (0, 0, 0), (0, 0, 0), 0, 0, col, MATTE, 0, True); m._finish(c2, (0, 0, 0), (0, 0, 0), 0, 0, (.40, .52, .82), MATTE, 0, True)
-        m.tube(rim + [rim[0]], .013, lip, n=4, mat=SOFT)
-        if R > .8:
-            for k in range(0, n, 4): m.blob(.045, rim[k] + Vector((0, 0, -.05)), ICE, sub=1, mat=GLOW)
-    m.fin(ao=.3)
+            for i in range(n if closed else n - 1): q = (a[i], c[i], c[(i + 1) % n], a[(i + 1) % n]); b.faces.new(q if not flip else q[::-1])
+        m._finish(b, (0, 0, 0), (0, 0, 0), 0, 0, inner if flip else col, mat, 0, True)
+def _shade(o, f):   # f(where) -> a multiplier for the cloth (not for what glows)
+    me = o.data; at = me.color_attributes[0].data
+    for l in me.loops:
+        c = at[l.index].color
+        if c[3] < .3: k = f(me.vertices[l.vertex_index].co); at[l.index].color = (min(1, c[0] * k), min(1, c[1] * k), min(1, c[2] * k), c[3])
+def dervish():   # chest, shoulder cape, hooded head and hat; the waist is at .98. No legs: it hangs over the floor in its robe
+    m = I(K, "dervish")
+    m.lathe([(.135, .93), (.15, 1.0), (.185, 1.12), (.215, 1.26), (.19, 1.38), (.10, 1.46)], (0, 0, 0), ROYAL, n=18, squash=(1.12, .86))
+    for s in (-1, 1): m.tube([(s * .15, -.115, 1.36), (s * .085, -.178, 1.23), (s * .01, -.163, 1.08)], .024, BRASS, n=6, mat=SHINY)   # crossed collar
+    m.ring(.158, .05, (0, 0, .985), BRASS, n=20, k=6, mat=SHINY, sq=1.25, rot=(0, 0, 0)); m.gem(.055, .065, .065, (0, -.19, .985), ICE, n=6)
+    n = 40   # the shoulder cape: eight soft points
+    ring = lambda r, z, w, d: [(math.cos(k * math.tau / n) * r * (1 + w * math.cos(k * math.tau / n * 8)) * 1.12, math.sin(k * math.tau / n) * r * (1 + w * math.cos(k * math.tau / n * 8)), z - d * (.5 + .5 * math.cos(k * math.tau / n * 8))) for k in range(n)]
+    rings = [ring(.095, 1.47, 0, 0), ring(.17, 1.435, 0, 0), ring(.25, 1.36, .015, .01), ring(.315, 1.25, .03, .04), ring(.35, 1.16, .05, .085)]
+    _loft(m, rings, NAVY, inner=SKY); m.tube([Vector(p) for p in rings[-1]] + [Vector(rings[-1][0])], .012, BRASS, n=4, mat=SHINY)
+    m.lathe([(.10, 1.42), (.15, 1.46), (.165, 1.52), (.15, 1.55), (.11, 1.53)], (0, 0, 0), ROYAL, n=16)   # neck scarf
+    m.blob(.155, (0, .012, 1.655), (.035, .04, .10), sub=3, sc=(1, 1, 1.12))   # a face of shadow
+    hood = [[(math.cos(a) * r, math.sin(a) * r * .98 + .02, z) for a in [math.radians(-52 + (284 * k / 22)) for k in range(23)]] for r, z in ((.165, 1.50), (.188, 1.58), (.196, 1.67), (.188, 1.76), (.165, 1.84))]
+    _loft(m, hood, ROYAL, inner=NAVY, closed=False)
+    for s in (0, -1): m.tube([Vector(r[s]) for r in hood], .017, BRASS, n=5, mat=SHINY)
+    for s in (-1, 1): m.blob(.034, (s * .058, -.138, 1.675), ICE, sub=2, mat=GLOW, sc=(1.15, .5, .85), rot=(0, s * .30, 0))
+    n = 28; q = Euler((-.09, 0, 0)).to_matrix(); O = Vector((0, .01, 1.80))   # the hat: a broad brim that dips and rises
+    br = lambda r, z, w: [O + q @ Vector((math.cos(k * math.tau / n) * r, math.sin(k * math.tau / n) * r, z + w * math.cos(k * math.tau / n * 2 + .5))) for k in range(n)]
+    brim = [br(.15, .02, 0), br(.24, .0, .004), br(.33, -.018, .018), br(.375, -.012, .03)]
+    _loft(m, brim, NAVY, inner=SKY); m.tube([Vector(p) for p in brim[-1]] + [Vector(brim[-1][0])], .014, BRASS, n=5, mat=SHINY)
+    pts = [(0, .01, 1.80), (0, .02, 1.92), (0, .045, 2.05), (.015, .10, 2.18), (.05, .19, 2.27), (.10, .29, 2.27), (.13, .35, 2.19)]; rad = [.185, .158, .125, .092, .062, .038, .018]; rs = []
+    for i, p in enumerate(pts):
+        d = (Vector(pts[min(i + 1, 6)]) - Vector(pts[max(i - 1, 0)])).normalized(); u = Vector((1, 0, 0)); u = (u - d * u.dot(d)).normalized(); v = d.cross(u)
+        rs.append([Vector(p) + (u * math.cos(k * math.tau / 18) + v * math.sin(k * math.tau / 18)) * rad[i] for k in range(18)])
+    _loft(m, [r[::-1] for r in rs][::-1], NAVY); m.ring(.178, .024, (0, .013, 1.845), BRASS, n=20, k=6, mat=SHINY, rot=(-.09, 0, 0)); m.blob(.045, (.135, .365, 2.13), ICE, sub=2, mat=GLOW)
+    m.gem(.036, .05, .05, (0, -.178, 1.862), ICE, n=5)
+    o = m.fin(ao=.45, ao_dist=.3); _shade(o, lambda p: 1.0 + .35 * max(0, (p.z - 1.85) / .4) if p.z > 1.85 else .85 + .3 * max(0, min(1, (p.z - .95) / .5)))
+def dervish_robe():   # hung at the waist (0), hem .86 below; it turns, and flares when it spins
+    m = I(K, "dervish_robe"); n = 60; F = 10
+    def row(r, z, w, tw=0.0, dip=0.0): return [(math.cos(k * math.tau / n + tw) * r * (1 + w * math.cos(k * math.tau / n * F)), math.sin(k * math.tau / n + tw) * r * (1 + w * math.cos(k * math.tau / n * F)), z - dip * math.cos(k * math.tau / n * F)) for k in range(n)]
+    under = [row(.145, .02, 0), row(.20, -.10, .02, .03), row(.29, -.28, .05, .07), row(.39, -.48, .075, .12), row(.49, -.67, .09, .18), row(.56, -.81, .10, .23, .015), row(.60, -.87, .11, .26, .02)]
+    _loft(m, under, ROYAL, inner=(.07, .09, .22)); m.tube([Vector(p) for p in under[-1]] + [Vector(under[-1][0])], .015, ICE, n=4, mat=SOFT)
+    band = [[(p[0] * 1.012, p[1] * 1.012, p[2]) for p in row(.49 + .07 * t, -.67 - .14 * t, .09 + .01 * t, .18 + .05 * t, .015 * t)] for t in (.35, .62)]; _loft(m, band, BRASS, mat=SHINY)
+    P = 10; N = 60   # over it, petals with a gold edge
+    pet = lambda r, z, d, w: [(math.cos(k * math.tau / N + .1) * r * (1 + w * math.cos(k * math.tau / N * P)), math.sin(k * math.tau / N + .1) * r * (1 + w * math.cos(k * math.tau / N * P)), z - d * (abs(math.cos(k * math.tau / N * P / 2)) ** 1.4)) for k in range(N)]
+    over = [pet(.155, .03, 0, 0), pet(.225, -.075, 0, .015), pet(.30, -.18, .05, .03), pet(.365, -.27, .14, .04)]
+    _loft(m, over, NAVY, inner=SKY); m.tube([Vector(p) for p in over[-1]] + [Vector(over[-1][0])], .010, BRASS, n=4, mat=SHINY)
+    q = random.Random(8)
+    for k in range(20):   # a scatter of small stars on the cloth
+        a = q.random() * math.tau; t = q.uniform(.0, .8); i = 3 + min(2, int(t * 3)); j = int(a / math.tau * n) % n; A, B = Vector(under[i][j]), Vector(under[i + 1][j]); p = A.lerp(B, q.random()); m.blob(q.uniform(.009, .017), p + Vector((p.x, p.y, 0)).normalized() * .006, (.80, .94, 1.0), sub=1, mat=SOFT)
+    o = m.fin(ao=.45, ao_dist=.25); _shade(o, lambda p: .72 + .75 * max(0, min(1, -p.z / .87)))
+def dervish_arms():   # each from its shoulder (0) out along X: a wide hanging sleeve and an open hand
+    for s, name in ((-1, "dervish_arm_l"), (1, "dervish_arm_r")):
+        m = I(K, name); n = 20; rings = []
+        for x, r, drop, y in ((-.05, .075, 0, 0), (.06, .095, .0, 0), (.17, .10, .015, -.01), (.28, .115, .05, -.025), (.37, .145, .10, -.045), (.43, .175, .155, -.06)):
+            rings.append([(s * (x + (.05 * max(0, -math.sin(a)) if x > .3 else 0)), y + math.cos(a) * r * .72, -drop * .55 + math.sin(a) * r * (1 + (drop * 3.2 if math.sin(a) < 0 else -drop * .8))) for a in [k * math.tau / n for k in range(n)]])
+        if s > 0: rings = [r[::-1] for r in rings]
+        _loft(m, rings, ROYAL, inner=SKY); m.tube([Vector(p) for p in rings[-1]] + [Vector(rings[-1][0])], .015, BRASS, n=5, mat=SHINY)
+        m.tube([(s * .10, 0, 0), (s * .33, -.03, -.01), (s * .50, -.07, .015)], .046, (.10, .11, .24), n=9, mat=MATTE, taper=.8); m.ring(.043, .013, (s * .475, -.063, .012), BRASS, n=12, k=5, mat=SHINY, rot=(0, R90, 0))
+        h = Vector((s * .54, -.078, .022)); m.blob(.052, h, (.16, .19, .38), sub=2, sc=(1.15, 1.0, .6))
+        for f in range(4): y = (f - 1.5) * .027; m.tube([h + Vector((s * .03, y, 0)), h + Vector((s * .085, y * 1.35, .012)), h + Vector((s * .125, y * 1.5, .05))], .0145, (.16, .19, .38), n=6, mat=MATTE, taper=.6)
+        m.tube([h + Vector((0, -.04, .01)), h + Vector((s * .03, -.075, .035)), h + Vector((s * .055, -.08, .07))], .015, (.16, .19, .38), n=6, mat=MATTE, taper=.6)
+        o = m.fin(ao=.4, ao_dist=.25); _shade(o, lambda p: .9 + .5 * min(1, abs(p.x) / .45))
+def dervish_orb():   # three of these go round it
+    m = I(K, "dervish_orb"); m.blob(.062, (0, 0, 0), ICE, sub=2, mat=GLOW); m.ring(.098, .009, (0, 0, 0), BRASS, n=18, k=5, mat=SHINY, rot=(.5, .3, 0)); m.fin(ao=0)
 
 # ---------------- Thorn marksman: a hunter grown out of bramble, one red eye under a wide cap ----------------
 BRAM, CLOAK, CLOAK2, THORN, EYE = (.29, .19, .14), (.34, .10, .12), (.22, .07, .10), (.82, .69, .50), (1.0, .22, .14)
@@ -472,5 +495,5 @@ def claymore():   # z -.322 .. 6.273, edges along X
     m.tube([(.11, -.09, 1.62), (.16, -.02, 1.9), (0, .09, 2.1), (-.16, 0, 2.3), (-.06, -.08, 2.5)], .035, (.28, .38, .16), n=5, mat=MATTE, taper=.3); m.shroom((-.15, -.03, 1.70), .10, .10, rot=(.3, -.7, 0), n=8, spots=4)
     m.fin(ao=.35, ao_dist=.4)
 
-for f in (hammer, claymore, xp, coin, potion, rush, chest, relic, pouch, shard, arrow, knife, star, orb, blade, glob, spit, thorn, mote, curse, shell, heart, heart_roots, shrine, flame, rifle, mortar, sac, dervish, dervish_skirt, marksman, marksman_leg, cluster): f()
+for f in (hammer, claymore, xp, coin, potion, rush, chest, relic, pouch, shard, arrow, knife, star, orb, blade, glob, spit, thorn, mote, curse, shell, heart, heart_roots, shrine, flame, rifle, mortar, sac, dervish, dervish_robe, dervish_arms, dervish_orb, marksman, marksman_leg, cluster): f()
 K.export(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../models/items/Items.glb"))

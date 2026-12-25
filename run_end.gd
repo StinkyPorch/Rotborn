@@ -8,6 +8,8 @@ extends Control
 signal play_again
 signal to_title
 signal to_upgrades
+signal to_board      # co-op: the scoreboard (tab_board.gd)
+var team := false
 
 const UI := preload("res://mush_ui.gd")
 const W := 1120.0
@@ -69,6 +71,10 @@ func show_run(d: Dictionary) -> void:
 		var up := _button("UPGRADES", UI.SPORE)
 		up.pressed.connect(func(): if modulate.a > 0.6: to_upgrades.emit())
 		row.add_child(up)
+	if team:
+		var tb := _button("SCOREBOARD", UI.GOLD)
+		tb.pressed.connect(func(): if modulate.a > 0.6: to_board.emit())
+		row.add_child(tb)
 	var title := _button("TITLE SCREEN", UI.SOFT.darkened(0.15))
 	title.pressed.connect(func(): if modulate.a > 0.6: to_title.emit())
 	row.add_child(title)

@@ -68,6 +68,7 @@ static func hp_scale(heroes: Array) -> float:
 		return 1.0
 	hp_now = answer(sum / all.size())
 	for a in all:
+		a[0].rating = a[1] / normal_power(round_num)
 		a[0].lend = clampf(pow(hp_now / answer(a[1]), LEND), 1.0, LEND_MOST)
 	return hp_now
 

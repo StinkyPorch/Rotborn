@@ -298,6 +298,11 @@ Update 2026-12-20 (later):
 - Calmer screen: numbers only for critical and big hits (enemy.gd BIG_HIT), two omens at most (STACK_FROM), a quarter of the enemies with a buff at most (BUFFED_MAX), 20 upgrades instead of 26.
 - New between runs (meta.gd, main.gd `_start_gifts`): Heirloom, Little friend, Stubborn heart, Packed bag, Loaded dice, Old customer. Solo only, like the rest.
 
+## Scoreboard and the dervish (2026-12-24)
+- The Tab board is a scoreboard: tab_board.gd sorts the heroes and hands out places, grades and titles (`_judge`, `_titles`), hero_card.gd draws one hero. The numbers live in player.gd ("How they're doing"): the host counts them and sends them with the hero (net_world.gd FAST). Hits by a hero go through `Player.deal`, which counts only health really taken.
+- In co-op the end screen has a SCOREBOARD button (run_end.gd `to_board`, tab_board.gd `pin`).
+- dervish_moves.gd builds and moves the Spore dervish from five parts (tools/blender/c_items.py); its whirl starts from `_play_attack`, so joined screens see it too.
+
 ## Team board, merchant and heights (2026-12-22)
 - Hold Tab (controller: Back) for the team board (tab_board.gd): everyone's hero, level, kills, coins, main numbers and every upgrade taken. Give a teammate 10, 50 or all your coins: click, or R picks who and 1 / 2 / 3 gives (controller: RB, then A / X / Y). The host checks every gift (main.give_for).
 - The merchant comes only after boss and mini boss rounds (every 5th) and sells no healing: 4 of the 10 wares in wares.gd per visit, the same four for everyone, each with a limit per run. The hired sporeling is hireling.gd.

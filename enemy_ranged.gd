@@ -251,6 +251,7 @@ static func tick(e, delta: float, d: float) -> void:
 			if d < SPIN_RANGE and e._sees_player(delta):
 				e.shoot_cd = SPIN_EVERY
 				_wind(e, "spin", SPIN_WIND)
+				e._play_attack()   # (dervish_moves.gd; joined screens see it too)
 				Fx.charge(par, _muzzle(e), 0.9, col, SPIN_WIND)
 				Sfx.play("boss_shoot", -8.0, 1.3)
 		"spitfly":

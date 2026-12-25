@@ -14,6 +14,7 @@ var main   # main.gd
 # Hero stats in snapshots: FAST every time, FULL about once a second (they change rarely)
 const FAST := ["hp", "max_hp", "xp", "xp_needed", "level", "coins", "kills", "bosses_killed", "is_dead",
 	"ability_cd", "ability_time", "rush_time", "shield_cd", "revives", "spore_buffs", "dmg_mult",
+	"dealt", "best_hit", "hurt_sum", "downs", "saves", "rating",   # (the scoreboard)
 	"blessings", "trades", "rerolls"]   # (what your next blessing, ware or reroll costs)
 const FULL := ["speed", "jump_speed", "max_jumps", "damage", "fire_delay", "projectiles", "pickup_range",
 	"attack_range", "crit_chance", "crit_mult", "shield_every", "ability_cd_mult", "blades", "coin_mult",

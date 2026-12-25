@@ -208,16 +208,7 @@ static func marksman() -> Node3D:
 		leg.rotation.y = s * 0.18
 	return root
 
-## The spore dervish's body; its skirt never stops turning
+## The spore dervish's body (dervish_moves.gd moves it)
 static func dervish() -> Node3D:
-	if not has("dervish") or not has("dervish_skirt"):
-		return null
-	var root := Node3D.new()
-	add(root, "dervish", Vector3.ZERO, Color.WHITE, 1.0, 0.08, true)
-	var skirt := add(root, "dervish_skirt", Vector3(0, 0.95, 0), Color.WHITE, 1.0, 0.08, true)
-	skirt.name = "orbit"
-	root.ready.connect(func():
-		var tw := skirt.create_tween().set_loops()
-		tw.tween_property(skirt, "rotation:y", TAU, 1.6).from(0.0))
-	return root
+	return load("res://dervish_moves.gd").build()
 

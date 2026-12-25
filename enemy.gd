@@ -1517,7 +1517,13 @@ func _animate(delta: float, moving: bool) -> void:
 			visual.position.y = (-0.07 * absf(sin(t * 6.0)) if moving else 0.012 * sin(t * 2.0)) * bs
 			visual.rotation.z = sin(t * 6.0) * 0.035 if moving else 0.0
 			visual.rotation.x = 0.07 if moving else 0.0
-		"shaman", "spinner":   # sways along, leaning on the staff
+		"spinner":
+			_dance += delta
+			if skin != null:
+				Dervish.tick(skin, visual, _dance, _dance_clock(delta), delta, moving, bs)
+			else:
+				visual.position.y = absf(sin(t * 3.5)) * 0.07 * bs
+		"shaman":   # sways along, leaning on the staff
 			visual.position.y = absf(sin(t * 3.5)) * 0.07 * bs
 			visual.rotation.z = sin(t * 3.5) * 0.07
 			visual.rotation.x = 0.06 if moving else 0.0
@@ -1525,6 +1531,12 @@ func _animate(delta: float, moving: bool) -> void:
 ## Spitter frog: hops instead of running (a jump clip plus a real arc), squashes on landing,
 ## puffs up before spitting, flinches when hit. Its average speed is unchanged (_hop_speed).
 var _hop := 0.0
+const Dervish := preload("res://dervish_moves.gd")
+var _dance := 99.0      # seconds since the dervish began to wind up its whirl
+var _dance_t := float(get_instance_id() % 89) * 0.1
+func _dance_clock(delta: float) -> float:   # (_gait_t runs with its speed: too jumpy for something that floats)
+	_dance_t += delta
+	return _dance_t
 var _legs: Array = []   # the marksman's
 var _flinch_t := 0.0
 var _recoil_t := 0.0
@@ -1623,6 +1635,8 @@ func _lunge_anim() -> void:
 func _play_attack() -> void:
 	_lunge_anim()
 	net_attacks += 1   # (joined screens play it when the count goes up)
+	if kind == "spinner":
+		_dance = 0.0
 	if kind == "burrower":
 		_erupt_fx()
 	elif kind == "shaman":

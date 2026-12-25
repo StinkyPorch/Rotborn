@@ -6,8 +6,10 @@
 - In co-op the whole team counts. If one of you is far ahead, everyone who is behind hits harder, so nobody is useless
 - The harder you are to kill, the harder enemies hit you. Only you, not your friends
 - No more one-shots: from round 4 it gets harder to take down a proper enemy in one or two hits. Bugs and swarms still pop
-- Hold Tab to see how much the cavern has grown
-- New bodies for the Thorn marksman (a bramble hunter in a red cap hat) and the Spore dervish
+- Hold Tab for the new scoreboard: a card for each hero with damage, kills, damage taken, downs, revives, best hit, a place, a grade and titles like Heavy Hitter, Guardian or Floor Inspector. In co-op it's on the end screen too
+- The scoreboard also shows how strong each build is, and how much the cavern has grown
+- The Spore dervish is a proper floating spore mage now: it draws itself in, then whirls with its robe flying, and is dizzy after
+- New body for the Thorn marksman, a bramble hunter in a red cap hat
 - New skulls and coral
 
 ## 0.5.0 (December 24, 2026)

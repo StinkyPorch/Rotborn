@@ -263,7 +263,10 @@ func _physics_process(delta: float) -> void:
 				mult = shooter.hit_scale(e)
 				e.last_hit_by = shooter
 			var hit: float = damage * mult * (crit_mult if crit else 1.0)
-			e.take_damage(Player.THREAT.blow(shooter, e, hit) if shooter != null and is_instance_valid(shooter) else hit, crit)
+			if shooter != null and is_instance_valid(shooter):
+				shooter.deal(e, Player.THREAT.blow(shooter, e, hit), crit)
+			else:
+				e.take_damage(hit, crit)
 			if shooter != null and is_instance_valid(shooter):
 				shooter.after_hit(e)
 			if on_hit.is_valid():

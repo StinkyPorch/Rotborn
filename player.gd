@@ -1122,10 +1122,26 @@ func _nearest(list: Array) -> Array:
 	list.sort_custom(func(a, b): return a.global_position.distance_squared_to(here) < b.global_position.distance_squared_to(here))
 	return list
 
+# ---- How they're doing (the Tab scoreboard, hero_card.gd). Counted by the host, sent in the snapshots ----
+var dealt := 0.0        # health really taken off enemies (what's left over on a kill doesn't count)
+var best_hit := 0.0
+var hurt_sum := 0.0     # health lost to hits
+var downs := 0
+var saves := 0          # teammates brought back
+var rating := 1.0       # build strength next to what's normal by now (threat.gd)
+
+func deal(e, amount: float, crit := false) -> void:
+	var was: float = maxf(0.0, e.hp) + e.shield
+	e.take_damage(amount, crit)
+	var took: float = was - maxf(0.0, e.hp) - e.shield
+	if took > 0.0:
+		dealt += took
+		best_hit = maxf(best_hit, took)
+
 func _hit(e, amount: float) -> void:
 	var crit := randf() < crit_chance
 	e.last_hit_by = self
-	e.take_damage(THREAT.blow(self, e, amount * dmg_mult * hit_scale(e) * (crit_mult if crit else 1.0)), crit)
+	deal(e, THREAT.blow(self, e, amount * dmg_mult * hit_scale(e) * (crit_mult if crit else 1.0)), crit)
 	after_hit(e)
 
 ## Damage multiplier from upgrades that depend on the target (shots ask too, projectile.gd)
@@ -1767,7 +1783,7 @@ func hurt(amount: float, from = null) -> void:
 		return
 	if thorns > 0.0 and from != null and is_instance_valid(from) and not from.dead:
 		from.last_hit_by = self
-		from.take_damage(THREAT.blow(self, from, damage * thorns))
+		deal(from, THREAT.blow(self, from, damage * thorns))
 	if moves.guard_t > 0.0:   # Shield rush
 		amount *= moves.RUSH_GUARD
 	if flat_armor > 0.0:
@@ -1780,6 +1796,7 @@ func hurt(amount: float, from = null) -> void:
 		return
 	invuln = 0.25
 	amount *= THREAT.bite(self)   # (the tougher you are for this round, the harder they hit)
+	hurt_sum += minf(hp, amount * dmg_taken * omen_frail)
 	hp -= amount * dmg_taken * omen_frail
 	if omen_bond > 0.0:
 		_share_wound(amount * dmg_taken * omen_bond)
@@ -1797,6 +1814,7 @@ func hurt(amount: float, from = null) -> void:
 	if hp <= 0.0:
 		hp = 0.0   # (a downed teammate's health bar stays on screen in co-op)
 		is_dead = true
+		downs += 1
 		slain_by = from.called() if from is Enemy and is_instance_valid(from) else ""
 		died.emit()
 

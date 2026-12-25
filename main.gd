@@ -573,15 +573,16 @@ func _update_revives(delta: float) -> void:
 	for d in players.duplicate():
 		if not is_instance_valid(d) or not d.is_dead:
 			continue
-		var helped := false
+		var helped: Player = null
 		for p in players:
 			if p != d and is_instance_valid(p) and not p.is_dead and _on_body(p, d):
-				helped = true
+				helped = p
 				rounds.reviving(p, delta)   # (everything near runs them down)
 				break
-		if helped:
+		if helped != null:
 			d.revive_progress += delta
 			if d.revive_progress >= d.revive_need():
+				helped.saves += 1
 				_revive_hero(d, null)
 		else:
 			d.revive_progress = maxf(0.0, d.revive_progress - delta * REVIVE_DECAY)
@@ -593,6 +594,7 @@ func _revive_hero(d: Player, paid_by: Player) -> void:
 	d.revive(REVIVE_HP)
 	d.revive_tier += 1
 	if paid_by != null:
+		paid_by.saves += 1
 		_banner("%s paid %d coins: %s is back up!" % [paid_by.display_name(), revive_cost(), d.display_name()], 2.5)
 	else:
 		_banner("%s is back up!" % d.display_name(), 2.5)
@@ -1476,6 +1478,10 @@ func _on_died() -> void:
 		Engine.time_scale = 1.0
 		get_tree().reload_current_scene())
 	screen.to_title.connect(func(): menus._reload(true))
+	screen.team = players.size() > 1
+	if screen.team:   # everyone's cards, over the end screen
+		board.reparent(over, false)
+		screen.to_board.connect(func(): board.pin())
 	screen.to_upgrades.connect(func():
 		Engine.set_meta("open_upgrades", true)   # (menus.gd show_title)
 		menus._reload(true))
