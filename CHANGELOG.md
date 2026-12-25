@@ -1,6 +1,6 @@
 # Patch notes
 
-## Next update
+## 0.6.0 (December 24, 2026)
 - There is no round 30 win anymore: rounds go on until you fall. The Rot King still comes every 30 rounds, and the first time you beat him in a run pays 100 spores
 - Enemies grow with you: if your build runs ahead of what's normal for the round, they get more health. A strong build still feels strong, it just can't end the game
 - In co-op the whole team counts. If one of you is far ahead, everyone who is behind hits harder, so nobody is useless
