@@ -1,6 +1,6 @@
 # Patch notes
 
-## Next update
+## 0.5.0 (December 24, 2026)
 - Every boss now has its own attacks that no other boss uses, and mixes them up: how many, how fast, from which side, and what comes next. Some start one move and go into another
 - Spore Matriarch: leaps after you and tramples across the map. Make her run into a rock and she is dizzy
 - Crystal Warden: grows crystals round you that fire beams, and shuts you in a cage of light
