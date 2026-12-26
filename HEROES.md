@@ -12,7 +12,7 @@ column counts again.
 | Sellsword | 150 coins | Claymore: 150 degree cleave in front | 22 / 1.0 s | 3.6 m | 140 / 7.6 | Takes 15% less damage | Whirlwind: 2.5 s spin, 60% damage 4 times a second within 4.5 m (10 s) |
 | Spore Witch | Reach round 10 | 3 spore orbs circle you and hurt what they touch | 7.5 / 0.5 s per enemy | 2.8 m orbit | 95 / 8.0 | Heals 1 hp per second | Bloom: 60 damage within 7 m, heal 20, orbs swing wider for 3 s (14 s) |
 | Bulwark | 300 coins | Quake hammer: ground slam that pushes enemies back | 15 / 1.4 s | 3.3 m | 170 / 7.0 | Shield blocks one hit every 8 s | Shield wall: can't be hurt for 3 s, moves at 60% speed (18 s) |
-| Emily | Free | Star bolts: homing, every 4th bursts into 3 little stars | 8 / 0.62 s | 14 m | 90 / 8.4 | Moon ward: every 9 s slows and pushes back everything within 6 m | Starfall: 7 stars on the biggest crowd within 16 m, 30 damage each in 2.6 m (11 s) |
+| Starcap | Free | Star bolts: homing, every 4th bursts into 3 little stars | 8 / 0.62 s | 14 m | 90 / 8.4 | Moon ward: every 9 s slows and pushes back everything within 6 m | Starfall: 7 stars on the biggest crowd within 16 m, 30 damage each in 2.6 m (11 s) |
 | Reaper | Defeat a boss | Scythe: full-circle sweep | 16 / 1.1 s | 3.0 m | 80 / 8.4 | Heals 1 hp per kill | Death mark: 6 s of double damage, 30% faster swings (18 s) |
 
 ## Movement moves (2026-12-22)
@@ -28,7 +28,7 @@ all. hero_moves.gd runs them.
 | Sellsword | Charge: 12 m, rams enemies aside for 1 hit (7 s) | Battle leap: slam for 2 hits within 4.5 m (11 s) |
 | Spore Witch | Mist step: 11 m, untouchable 0.8 s (7 s) | Spore glide: 3.5 s, spores hit for 0.5 every 0.6 s and slow within 4 m below (12 s) |
 | Bulwark | Shield rush: 11 m, carries enemies along for 0.7 hits, 65% less damage taken (8 s) | Braced hop: landing hits 1.2 within 5.5 m, shoves and slows (12 s) |
-| Emily | Star blink: 10 m teleport, untouchable 0.4 s, slows who was near (6 s) | Star float: hovers 3.5 s, 30% less time between bolts (12 s) |
+| Starcap | Star blink: 10 m teleport, untouchable 0.4 s, slows who was near (6 s) | Star float: hovers 3.5 s, 30% less time between bolts (12 s) |
 | Reaper | Shadow step: behind the nearest enemy in sight within 15 m, 1.5 hits there, untouchable 0.6 s (7 s) | Scythe vault: flip, 1.5 hits within 4 m at take-off (9 s) |
 
 Bloom and Starfall do a fixed amount of damage: damage upgrades don't raise them (crits and

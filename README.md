@@ -303,6 +303,9 @@ Update 2026-12-20 (later):
 - Card texts are "big line\nsmall line" (hud.gd draws the first one large). combo_look.gd marks combos: the ribbon on a card that finishes one, the hint on one that starts one, and the "you need" row.
 - The sporeling (wares.gd `w_hire`) is an upgrade card with a small chance of its own (main.gd `_three`, FRIEND_CHANCE). meta.gd GONE pays back upgrades that were taken out.
 - Altar prices: main.gd SHOP_PRICES, counted per hero (Player.draughts, vials).
+- The Starcap is the hero with the id "emily" (the name changed, the id stays for saves and co-op).
+- threat.gd `mob_bite`: a swarm's bite takes at least a share of a sturdy hero's health, more with every small one within 4.5 m.
+- round_events.gd: Rising rot and Rockfall from round 7, GAP 3. The rot reaches the ground after about 13.6 s.
 - mini_moves.gd and enemy.gd: a hero who stays within 3 m of one spot is hit there. Swarm numbers: rounds_extra.gd SWARM_*. Pouches: spore_pouch.gd. tools/balance/stand.gd measures what each boss does to a hero who only stands there.
 - shaders/xray_seen.gdshader marks where the hero is in plain sight, so the silhouette behind scenery (xray.gdshader) never shows through the hero's own body.
 - scenery.gd: solid models have a second collision made from their own surface that only heroes touch; walls fade into the live sky colour (shaders/sky_veil.gdshader).

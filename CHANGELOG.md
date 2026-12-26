@@ -6,7 +6,11 @@
 - Cards say how many of that upgrade you have already
 - Every upgrade text is shorter, with the effect first and in big letters
 - Bosses and mini bosses punish standing still, and the Pack Alpha, Rot Brute and Matron have their own attacks
-- Swarms are bigger, faster, hit harder and come from more sides
+- Swarms are bigger, faster, hit harder and come from more sides. They drag down sturdy heroes too: the more of them around you, the harder each bite
+- Rising Rot starts much sooner, and the lights and signs over the ways up are gone
+- One more Rising Rot and one more Rockfall in every 30 rounds
+- Emily is called Starcap now
+- The striped walls at the tunnel entrances are fixed
 - Spore pouches drop less often and are weaker, the healing ones most of all. You heal a bit more after each round
 - Bulwark: less health, damage and push, and his shield blocks less often. He is solid now, no more seeing through his belly, and his shield sits still when he runs
 - The altar's draught and vial cost 3 coins the first time, then 10, 15, 20 and up

@@ -76,7 +76,7 @@ const ROSTER := {
 		"color": Color(0.35, 0.55, 1.0),
 	},
 	"emily": {
-		"name": "Emily", "role": "Starweaver (spells)",
+		"name": "Starcap", "role": "Starweaver (spells)",
 		"look": "emily", "weapon": "stars", "weapon_name": "Star bolts",
 		"weapon_desc": "Homing star bolts that curve onto the nearest enemy. Every 4th bolt bursts into 3 little stars on impact.",
 		"range": 14.0, "damage": 0.68, "delay": 0.62, "hp": 90.0, "speed": 8.4,   # (balance: was 0.7)

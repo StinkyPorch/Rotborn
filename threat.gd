@@ -79,6 +79,26 @@ static func answer(strong: float) -> float:
 static func bite(p) -> float:
 	return clampf(pow(maxf(1.0, tough(p) / normal_tough(round_num)), BITE_ANSWER), 1.0, BITE_MOST)
 
+# A swarm drags a tank down (2026-12-26). Sturdy heroes swept it up standing still: the small ones' bites hardly
+# showed on them. Now a bite takes at least a share of a sturdy hero's full health, more with every small one that
+# is close. Someone frail feels nothing new; the sturdier the hero, or the build, the more of it counts.
+const MOB_R := 4.5
+const MOB_BITE := 0.03           # share of full health for the bite of a lone one...
+const MOB_EACH := 0.006          # ...and for each other one within MOB_R
+const MOB_MOST := 0.09
+const MOB_FRAIL := 105.0         # up to this much health (with armour, for this round) nothing changes...
+const MOB_STURDY := 140.0        # ...from this on it counts in full
+static func mob_bite(p) -> float:
+	var sturdy: float = p.max_hp / p.dmg_taken * (1.0 + 0.04 * p.flat_armor) / normal_tough(round_num)
+	var full := clampf((sturdy - MOB_FRAIL) / (MOB_STURDY - MOB_FRAIL), 0.0, 1.0)
+	if full <= 0.0:
+		return 0.0
+	var near := 0
+	for e in p.get_tree().get_nodes_in_group("enemies"):
+		if e.variant == "swarm" and not e.dead and e.global_position.distance_squared_to(p.global_position) < MOB_R * MOB_R:
+			near += 1
+	return p.max_hp * full * minf(MOB_BITE + MOB_EACH * maxi(0, near - 1), MOB_MOST) * clampf(0.6 + 0.1 * (round_num - 4), 0.6, 1.0)
+
 # No one-shots: the share of its health one blow can take from an enemy, from these rounds on. Bosses and mini
 # bosses have their own (enemy.gd _armour); bugs and the small ones of a swarm are there to be swept away.
 const BLOW_FROM := 4.0

@@ -401,7 +401,8 @@ func _build_ramp(body: StaticBody3D, r: Dictionary, wall: Color, floor_mat: Mate
 	var back := mid - dn * (length * 0.5 + 0.3) + Vector3(0, RAIL_H * 0.5, 0)
 	var bsize := Vector3(0.6, RAIL_H, C + 1.8) if n.x != 0 else Vector3(C + 1.8, RAIL_H, 0.6)
 	_solid(body, back, bsize)
-	body.add_child(Gfx.part(CavernKit.block(bsize), STONE, back))
+	var deep := bsize + Vector3(0, -CEIL + 0.3, 0)   # (its stone goes on down to the corridor's ceiling)
+	body.add_child(Gfx.part(CavernKit.block(deep), STONE, back + Vector3(0, (CEIL - 0.3) * 0.5, 0)))
 	# the way in (2026-12-21, was two big glowing mushrooms): an arched stone gateway over the
 	# top of the ramp, a lantern hanging in it, a glowing rune on the keystone, sconces down the walls
 	var col := _col()

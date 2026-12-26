@@ -36,7 +36,7 @@ const LOOKS := {
 	"sellsword": {"name": "Sellsword", "body": "Superhero_Male", "outfit": "rot/Sellsword", "hair": [], "whole": true},
 	"witch": {"name": "Spore Witch", "body": "Superhero_Female", "outfit": "rot/Witch", "hair": [], "whole": true},
 	"bulwark": {"name": "Bulwark", "body": "Superhero_Male", "outfit": "rot/Bulwark", "hair": [], "whole": true},
-	"emily": {"name": "Emily", "body": "Superhero_Female", "outfit": "rot/Emily", "hair": ["Hair_Long"], "whole": true,
+	"emily": {"name": "Starcap", "body": "Superhero_Female", "outfit": "rot/Emily", "hair": ["Hair_Long"], "whole": true,
 		"hat": Color(0.32, 0.16, 0.5),
 		"robe": {"top": Color(0.4, 0.2, 0.62), "bottom": Color(0.07, 0.06, 0.2),
 			"trim": Color(1.0, 0.78, 0.35), "star": Color(1.0, 0.86, 0.62)}},

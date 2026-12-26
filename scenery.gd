@@ -496,9 +496,11 @@ func _ground_piece(pos: Vector3, size: Vector3, mat: Material) -> void:
 	cs.position = pos - ground_body.position
 	ground_body.add_child(cs)
 	var mi := MeshInstance3D.new()
-	mi.mesh = Gfx.box(size)
+	var top := PlaneMesh.new()   # only its top: the floor's picture smeared down the cut edges showed through the tunnel walls
+	top.size = Vector2(size.x, size.z)
+	mi.mesh = top
 	mi.material_override = mat
-	mi.position = pos - ground_body.position
+	mi.position = pos - ground_body.position + Vector3(0, size.y * 0.5, 0)
 	mi.layers = 1 | FLOOR_DECAL_LAYER
 	ground_body.add_child(mi)
 

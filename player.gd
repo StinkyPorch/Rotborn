@@ -1843,6 +1843,9 @@ func hurt(amount: float, from = null) -> void:
 		return
 	invuln = 0.25
 	amount *= THREAT.bite(self)   # (the tougher you are for this round, the harder they hit)
+	if from is Enemy and is_instance_valid(from) and from.variant == "swarm":
+		var least: float = THREAT.mob_bite(self) * (moves.RUSH_GUARD if moves.guard_t > 0.0 else 1.0)
+		amount = maxf(amount, least / dmg_taken)
 	hurt_sum += minf(hp, amount * dmg_taken * omen_frail)
 	hp -= amount * dmg_taken * omen_frail
 	if omen_bond > 0.0:

@@ -1,5 +1,5 @@
 extends Node
-## Rounds that send the team up or down (2026-12-23). The first is round FIRST, then one every five to seven
+## Rounds that send the team up or down (2026-12-23). The first is round FIRST, then one every three to five
 ## rounds, in turn, always in an ordinary round (event_of). The round before says so when it's cleared.
 ##
 ##   flood  "Rising rot": molten rot fills the tunnels, then climbs over the ground floor, holds, and drains.
@@ -20,7 +20,7 @@ const NavGrid := preload("res://nav_grid.gd")
 const TunnelNet := preload("res://tunnels.gd")
 const IDS := ["flood", "storm"]
 const FIRST := 7
-const GAP := 5                # rounds from one to the next, or the first ordinary round after that
+const GAP := 3                # rounds from one to the next, or the first ordinary round after that
 const DRY := -20.0
 const COL := {"flood": Color(1.0, 0.5, 0.1), "storm": Color(0.4, 1.0, 0.6)}
 # What the warning card says (round_warn.gd): in the round itself, and in the break before it
@@ -49,14 +49,15 @@ func _ready() -> void:
 	cl.layer = 3
 	add_child(cl)
 	_line = Label.new()
-	_line.add_theme_font_size_override("font_size", 26)
+	_line.add_theme_font_override("font", preload("res://mush_ui.gd").font())
+	_line.add_theme_font_size_override("font_size", 24)
 	_line.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_line.add_theme_constant_override("outline_size", 8)
 	_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_line.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_line.offset_left = -400
 	_line.offset_right = 400
-	_line.offset_top = 92
+	_line.offset_top = 196   # (under a banner, which is up at the same time)
 	cl.add_child(_line)
 
 # ---------------- When ----------------
@@ -263,23 +264,17 @@ func from_peer(p) -> void:
 
 # ---------------- The ways out ----------------
 const WARN_PHASES := {"flood": 3, "storm": 1}   # the marks go when this phase begins
-## A light and a minimap mark over every way to safety, while there's time
+## Rockfall: a light and a minimap mark over every tunnel, while there's time
 func _show_marks() -> void:
 	for n in _marks:
 		if is_instance_valid(n):
 			n.queue_free()
 	_marks.clear()
-	if cur == "" or phase >= WARN_PHASES[cur]:
+	if cur != "storm" or phase >= WARN_PHASES[cur]:   # (none for the rot: you know the way up, 2026-12-26)
 		return
 	var spots: Array = []
-	if cur == "flood":
-		for s in main.scenery.ledge.springs:
-			spots.append([s[0], "SPRING"])
-		for s in main.scenery.ledge.stairs:
-			spots.append([s, "STEPS UP"])
-	else:
-		for r in TunnelNet.current.ramps:
-			spots.append([r["top"], "TUNNEL"])
+	for r in TunnelNet.current.ramps:
+		spots.append([r["top"], "TUNNEL"])
 	for s in spots:
 		var n := Node3D.new()
 		main.add_child(n)
@@ -294,9 +289,9 @@ func _show_marks() -> void:
 # ================================ Rising rot ================================
 # [name, seconds, height it ends at, banner, line]
 const FLOOD := [
-	["warn", 14.0, -6.4, "", ""],
-	["tunnels", 6.0, -0.7, "", "The tunnels are filling. It reaches the ground in %d s"],
-	["edge", 5.0, 0.22, "CLIMB!\nA spring, the corner steps, or a yellow puff cap: those float.", "Get off the ground: %d s"],
+	["warn", 7.0, -6.4, "", ""],
+	["tunnels", 3.5, -0.7, "", "It reaches the ground in %d s"],
+	["edge", 4.0, 0.22, "CLIMB!", "Get off the ground: %d s"],
 	["low", 10.0, 1.7, "", "The rot climbs. High in %d s"],
 	["high", 11.0, 4.2, "The puff caps carry treasure. They sink under your feet.", "Still climbing: %d s"],
 	["hold", 22.0, 4.2, "", "It drains in %d s"],
