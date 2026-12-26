@@ -1,6 +1,6 @@
 # Patch notes
 
-## Next update
+## 0.7.0 (December 26, 2026)
 - Ready up: between rounds press R (controller: hold the right stick in) to start the next one. In co-op it starts when everyone is ready
 - Combos are easy to spot: a card that finishes one with an upgrade you own gets a gold COMBO! ribbon and shows what you'll get. A row above the cards lists the halves you own and what they still need
 - Cards say how many of that upgrade you have already
