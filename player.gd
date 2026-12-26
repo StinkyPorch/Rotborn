@@ -1014,6 +1014,12 @@ func _land_roll(dmg: float, mult: float) -> void:
 ## Over low rims, roots and stones without a jump: whatever stops you that is no higher than STEP_UP lifts you
 ## as you walk into it (2026-12-26, when everything you see became solid)
 const STEP_UP := 0.5
+func _ignored() -> Array[RID]:   # (what it passes through may be gone by now: those come back as null)
+	var out: Array[RID] = [get_rid()]
+	for b in get_collision_exceptions():
+		if is_instance_valid(b):
+			out.append(b.get_rid())
+	return out
 var _step_left := 0.0
 func _step_up(delta: float) -> void:
 	_step_left = 0.12 if is_on_floor() else _step_left - delta
@@ -1023,7 +1029,7 @@ func _step_up(delta: float) -> void:
 	var dir := flat.normalized()
 	var top := -1.0
 	for reach: float in [0.5, 0.62]:
-		var q := PhysicsRayQueryParameters3D.create(global_position + dir * reach + Vector3(0, STEP_UP + 0.05, 0), global_position + dir * reach + Vector3(0, 0.03, 0), collision_mask, get_collision_exceptions().map(func(b): return b.get_rid()) + [get_rid()])
+		var q := PhysicsRayQueryParameters3D.create(global_position + dir * reach + Vector3(0, STEP_UP + 0.05, 0), global_position + dir * reach + Vector3(0, 0.03, 0), collision_mask, _ignored())
 		var hit := get_world_3d().direct_space_state.intersect_ray(q)
 		if not hit.is_empty() and hit.normal.y > 0.6:
 			top = maxf(top, hit.position.y - global_position.y)
