@@ -29,7 +29,7 @@ static func monitor_hz() -> int:
 
 ## Frames per second the "refresh" setting allows (0 = no limit)
 static func hud_scale() -> float:
-	return HUD_SCALES[clampi(get_value("hud_scale"), 0, HUD_SCALES.size() - 1)]
+	return HUD_UNIT * HUD_SCALES[clampi(get_value("hud_size"), 0, HUD_SCALES.size() - 1)]
 
 static func refresh_fps() -> int:
 	var r: int = REFRESH_RATES[clampi(get_value("refresh"), 0, REFRESH_RATES.size() - 1)]
@@ -37,7 +37,8 @@ static func refresh_fps() -> int:
 const RENDER_SCALES := [0.5, 0.67, 0.75, 0.85, 1.0]        # 3D resolution, lower = faster
 const SHADOW_LEVELS := ["High", "Medium", "Off"]
 const UI_SCALES := [0.8, 0.9, 1.0, 1.15, 1.3, 1.5]   # on top of the automatic window scaling
-const HUD_SCALES := [0.7, 0.8, 0.9, 1.0, 1.15, 1.3, 1.5]   # the in-game HUD only (2026-12-21)
+const HUD_SCALES := [0.7, 0.8, 0.9, 1.0, 1.15, 1.3, 1.5]   # the in-game HUD only (2026-12-21)...
+const HUD_UNIT := 0.8   # ...times this (2026-12-26: what used to be 80% is 100% now)
 ## Quality presets: one pick sets the heavy graphics options together. On an integrated GPU
 ## (laptop graphics) Medium or Low is where 60 fps lives; see README "Frame rate".
 const QUALITY_NAMES := ["Low", "Medium", "High", "Ultra", "Custom"]
@@ -84,7 +85,7 @@ const DEFAULTS := {
 	"show_fps": false,
 	"draw_thread": false,    # drawing on its own processor core: faster in swarms, but Godot calls it experimental. Takes a restart
 	"ui_scale": 2,           # index into UI_SCALES (2 = 100%)
-	"hud_scale": 3,          # index into HUD_SCALES (3 = 100%)
+	"hud_size": 3,          # index into HUD_SCALES (3 = 100%)
 	"crosshair": true,       # the dot in the middle of the screen (crosshair.gd)
 	"crosshair_color": Color(0, 0, 0),
 	"crosshair_size": 6.0,   # across, in pixels at 1280x720
@@ -152,7 +153,7 @@ static func apply(key: String) -> void:
 	match key:
 		"window_mode", "resolution":
 			_apply_window()
-		"hud_scale":
+		"hud_size":
 			var t2 := Engine.get_main_loop() as SceneTree
 			var m2 = t2.current_scene if t2 != null else null
 			if m2 != null and m2.get("hud") != null:

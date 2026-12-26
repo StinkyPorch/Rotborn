@@ -389,7 +389,7 @@ func fog_mult() -> float:
 	return lerpf(1.0, MIST_FOG, _mix.get("Mist", 0.0))
 
 var _painted := Vector3.INF
-var sky: ShaderMaterial       # the sky through the broken roof (Scenery.weather_sky)
+var set_sky := Callable()     # Scenery.set_sky
 func _process(delta: float) -> void:
 	for w in _mix:
 		_mix[w] = move_toward(_mix[w], 1.0 if w == current else 0.0, delta / FADE)
@@ -412,9 +412,9 @@ func _process(delta: float) -> void:
 	var now := Vector3(night, _mix["Mist"], _mix["Dripping rain"])
 	var recolour := now != _painted   # (the colours only move at dusk, dawn and when the weather turns)
 	_painted = now
-	if recolour and sky != null:
-		sky.set_shader_parameter("daylight", daylight)
-		sky.set_shader_parameter("overcast", clampf(wet, 0.0, 1.0))
+	if recolour and set_sky.is_valid():
+		set_sky.call("daylight", daylight)
+		set_sky.call("overcast", clampf(wet, 0.0, 1.0))
 	for c in _clouds:
 		var mi: MeshInstance3D = c[0]
 		mi.position += (c[2] as Vector3) * delta

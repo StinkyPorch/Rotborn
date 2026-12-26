@@ -38,6 +38,7 @@ var _cards_sub: Label
 var _cards_extra: HBoxContainer
 var _card_actions: Array = []   # callables for keys 1..4
 const CROSSHAIR := preload("res://crosshair.gd")
+const COMBO := preload("res://combo_look.gd")   # what upgrade cards say about combos and repeats
 const MINIMAP := preload("res://minimap.gd")
 const UI := preload("res://mush_ui.gd")
 const HUD_TOP := preload("res://hud_top.gd")
@@ -321,7 +322,7 @@ func _refresh_party(m: Node) -> void:
 			(r[2] as Label).add_theme_color_override("font_color", Color(1.0, 0.45, 0.45) if down else Color(0.95, 0.95, 0.92))
 		var name_text := "%s  (%s)" % [p.display_name(), p.hero_name] if p.display_name() != p.hero_name else p.hero_name
 		(r[2] as Label).text = ("DOWN  " if down else "") + name_text
-		(r[3] as Label).text = "Lv %d" % p.level
+		(r[3] as Label).text = "READY" if p.ready_up and not m.round_active else "Lv %d" % p.level
 		var hp: HudBar = r[4]
 		hp.max_value = p.max_hp
 		hp.value = maxf(0.0, p.hp)
@@ -477,6 +478,10 @@ func refresh(m: Node) -> void:
 		_tracker.under = "next in %d" % wait if m.round_num > 0 else "starts in %d" % wait
 		_tracker.frac = 0.0
 		_tracker.alarm = wait <= 3 and wait > 0
+	var c: Array = m.ready_count()
+	_tracker.key = "" if m.round_active or m.game_over or m.intermission <= 0.6 else ("R STICK" if m.using_pad else "R")
+	_tracker.set_go = me.ready_up
+	_tracker.ready_n = Vector2i(c[0], c[1])
 	_tracker.time = "%d:%02d" % [t / 60, t % 60]
 	_tracker.sky = m.sky_text()
 	_tracker.night = m.is_night
@@ -583,6 +588,8 @@ func _build_cards() -> void:
 	_cards_sub = _label(17, Color(0.82, 0.88, 0.76), 6)
 	_cards_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_cards_sub)
+	_cards_combos = COMBO.new()
+	col.add_child(_cards_combos)
 	_cards_row = HBoxContainer.new()
 	_cards_row.add_theme_constant_override("separation", 22)
 	_cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -597,6 +604,14 @@ func _build_cards() -> void:
 ## opts: header = a control shown in place of the title (the merchant's), cancel = what E, Esc
 ## or B does (else they do nothing here). With a cancel, focus starts on the last extra button, so
 ## a jump press as the screen opens can't buy anything.
+var _cards_combos: Control   # combo_look.gd: the halves you have
+## Your half combos, when the choices are upgrades (they carry a "mark")
+func _halves_for(items: Array) -> Array:
+	var m = get_parent()
+	if m.get("proto") == null or items.is_empty() or items[0].get("mark", {}).is_empty() or m.pending.is_empty() or m.pending[0] in ["relic", "milestone"]:   # (no halves among those)
+		return []
+	return m.proto.halves()
+
 var _cards_header: Control
 var _cards_dim: ColorRect
 var _cards_cancel := Callable()
@@ -622,6 +637,7 @@ func show_cards(title: String, sub: String, cards: Array, extras: Array, opts: D
 		c.queue_free()
 	_cards_title.text = title
 	_cards_sub.text = sub
+	_cards_combos.tell(_halves_for(cards), 8.0 if cards.any(func(c): return c.get("mark", {}).get("ready", false)) else 0.0)
 	_card_actions.clear()
 	var first: Control = null
 	for i in cards.size():
@@ -692,6 +708,7 @@ var _quick_title: Label
 var _quick_coins: Label
 var _quick_coin_icon: Control
 var _quick_row: HBoxContainer
+var _quick_combos: Control
 var _quick_hint: Label
 var _quick_slots: Array = []   # QuickCards
 func _build_quick() -> void:
@@ -737,6 +754,8 @@ func _build_quick() -> void:
 	_quick_hint = _label(15, Color(0.86, 0.9, 0.8), 4)
 	_quick_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(_quick_hint)
+	_quick_combos = COMBO.new()
+	box.add_child(_quick_combos)
 	_quick_row = HBoxContainer.new()
 	_quick_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_quick_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -755,8 +774,9 @@ func show_quick(title: String, items: Array, hint: String) -> void:
 	_quick_coin_icon.visible = shop
 	_quick_coins.visible = shop
 	set_quick_hint(hint)
+	_quick_combos.tell(_halves_for(items), 13.0 if items.any(func(it): return it.get("mark", {}).get("ready", false)) else 0.0)
 	var n := maxi(items.size(), 1)
-	var wide := minf(278.0 if n < 4 else 226.0, (root.size.x - 48.0 - 10.0 * (n - 1)) / n)   # (a big HUD leaves less room)
+	var wide := minf(290.0 if n < 4 else 226.0, (root.size.x - 48.0 - 10.0 * (n - 1)) / n)   # (a big HUD leaves less room)
 	var tall := 0.0
 	for i in items.size():
 		var card := QuickCard.new()
@@ -882,15 +902,22 @@ class QuickCard extends UpgradeCard:
 			add_theme_stylebox_override(st, StyleBoxEmpty.new())
 	## Wraps the text for this width; the height it needs
 	func fit(wide: float) -> float:
-		_lines = _wrap(ThemeDB.fallback_font, d["desc"], wide - SIDE - 24.0, 15)
+		_lines = COMBO.body(d["desc"], wide - SIDE - 24.0, 21, 14)
 		custom_minimum_size.x = wide
-		return maxf(76.0, 34.0 + _lines.size() * 18.0 + (26.0 if d.has("price") else 6.0))
-	func _process(_delta: float) -> void:
-		pass
+		var foot := COMBO.foot_tall(d.get("mark", {}), wide - 24.0, false)
+		return maxf(78.0, 32.0 + COMBO.body_tall(_lines) + (26.0 if d.has("price") else 6.0)) + (foot + 8.0 if foot > 0.0 else 0.0)
+	func _process(delta: float) -> void:
+		if ready_combo():   # (the ribbon breathes)
+			_t += delta
+			queue_redraw()
 	func _draw() -> void:
 		var s := size
 		var c := col.lerp(Color(0.35, 0.36, 0.38), 0.65) if disabled else col
-		UI.box(self, Rect2(Vector2.ZERO, s), Color(c.lightened(0.3 if chosen else 0.0), 1.0 if chosen else 0.7), 14, 3 if chosen else 2, 14 if chosen else 6, 0.93)
+		var m: Dictionary = d.get("mark", {})
+		if ready_combo():   # (gold all round; the one under the controller's highlight is white)
+			UI.box(self, Rect2(Vector2.ZERO, s), Color.WHITE if chosen else UI.GOLD, 14, 3, 14 + int(5.0 * sin(_t * 6.0)), 0.95, UI.PANEL.lerp(m["color"].darkened(0.7), 0.6))
+		else:
+			UI.box(self, Rect2(Vector2.ZERO, s), Color(c.lightened(0.3 if chosen else 0.0), 1.0 if chosen else 0.7), 14, 3 if chosen else 2, 14 if chosen else 6, 0.93)
 		# its mushroom, the icon on the cap, its key under it
 		var at := Vector2(SIDE * 0.5 + 3, 43)
 		UI.shroom(self, at, Vector2(27, 29), c.lerp(c.darkened(0.4), 0.55), 0.0, 4, 0.0, 9)
@@ -899,10 +926,17 @@ class QuickCard extends UpgradeCard:
 		UI.key(self, Vector2(at.x, minf(s.y - 14.0, 62.0)), str(num), 14, c.lightened(0.2))
 		var x := SIDE + 12.0
 		var nm: String = d["name"]
-		UI.text(self, nm, Vector2(x, 19), UI.fit(nm, 17, s.x - x - 10.0), Color(1, 1, 1) if not disabled else Color(0.72, 0.74, 0.7), -1, 4)
-		var font := ThemeDB.fallback_font
-		for i in _lines.size():
-			draw_string(font, Vector2(x, 43 + i * 18), _lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.9, 0.92, 0.88) if not disabled else Color(0.66, 0.69, 0.63))
+		var room := s.x - x - 12.0
+		if have() > 0:
+			room -= UI.pill(self, Vector2(s.x - 10.0, 17), "%d > %d" % [have(), have() + 1], 13, UI.CYAN, 1) + 6.0
+		UI.text(self, nm, Vector2(x, 18), UI.fit(nm, 14, room), c.lightened(0.35) if not disabled else Color(0.72, 0.74, 0.7), -1, 4)
+		_body(_lines, x, 31.0, -1, 0.6 if disabled else 1.0)
+		if m.has("evo"):
+			var foot := COMBO.foot_tall(m, s.x - 24.0, false)
+			COMBO.foot(self, m, Rect2(12, s.y - foot - 7.0, s.x - 24.0, foot), false)
+			if m["ready"]:
+				COMBO.dot(self, m["icon"], at + Vector2(20, -2), 11.0, m["color"], true)
+				COMBO.ribbon(self, Vector2(s.x * 0.5, -5), 16, _t)
 		var price: int = d.get("price", -1)
 		if price < 0:
 			return
@@ -926,12 +960,22 @@ class UpgradeCard extends Button:
 	var col := Color.WHITE
 	var bold_font: Font
 	var _hover := 0.0
+	var _t := 0.0
+	func have() -> int:   # how many of it you own (prototypes.gd mark_cards)
+		return int(d.get("mark", {}).get("have", 0))
+	func ready_combo() -> bool:
+		return d.get("mark", {}).get("ready", false)
+	## What it does (combo_look.gd body), from y down. align as in UI.text
+	func _body(list: Array, x: float, y: float, align: int, a := 1.0) -> void:
+		for l in list:
+			UI.text(self, l[0], Vector2(x, y + l[1] * 0.64), l[1], Color(l[2], a), align, 4)
+			y += l[1] * 1.28
 	func setup(data: Dictionary, n: int, f: Font) -> void:
 		d = data
 		num = n
 		col = data.get("color", Color(0.4, 0.9, 0.9))
 		bold_font = f
-		custom_minimum_size = Vector2(250, 330)
+		custom_minimum_size = Vector2(250, 350 if data.has("mark") else 330)
 		disabled = data.get("disabled", false)
 		flat = true
 		focus_mode = Control.FOCUS_ALL
@@ -943,6 +987,7 @@ class UpgradeCard extends Button:
 	func _process(delta: float) -> void:
 		var target := 1.0 if (has_focus() or is_hovered()) and not disabled else 0.0
 		_hover = move_toward(_hover, target, delta * 7.0)
+		_t += delta
 		pivot_offset = size * 0.5
 		scale = Vector2.ONE * (1.0 + 0.04 * _hover)
 		queue_redraw()
@@ -951,25 +996,43 @@ class UpgradeCard extends Button:
 		var dim := 0.5 if disabled else 1.0
 		var c := col.lerp(Color(0.35, 0.36, 0.38), 0.65) if disabled else col
 		var mid := s.x * 0.5
-		UI.box(self, Rect2(Vector2.ZERO, s), Color(c, 0.6 + 0.4 * _hover), 20, 2 + int(_hover > 0.5), 6 + int(16.0 * _hover), 0.96, UI.PANEL.lerp(c.darkened(0.78), 0.35 + 0.5 * _hover))
+		var m: Dictionary = d.get("mark", {})
+		var duo := ready_combo()
+		if duo:   # gold all round, and glowing
+			UI.box(self, Rect2(Vector2.ZERO, s), UI.GOLD.lightened(0.35 * _hover), 20, 3 + int(_hover > 0.5), 18 + int(6.0 * sin(_t * 6.0) + 10.0 * _hover), 0.97, UI.PANEL.lerp(m["color"].darkened(0.7), 0.6))
+		else:
+			UI.box(self, Rect2(Vector2.ZERO, s), Color(c, 0.6 + 0.4 * _hover), 20, 2 + int(_hover > 0.5), 6 + int(16.0 * _hover), 0.96, UI.PANEL.lerp(c.darkened(0.78), 0.35 + 0.5 * _hover))
 		# its mushroom, the icon on the cap
 		var bob := -3.0 * _hover
 		var at := Vector2(mid, 98 + bob)
 		for i in 4:
 			draw_circle(at - Vector2(0, 26), 92.0 - i * 16.0, Color(c, (0.025 + 0.035 * _hover) * dim), true, -1.0, true)
-		UI.shroom(self, at, Vector2(80, 70), c.lerp(c.darkened(0.4), 0.55), 0.0, 6, 0.0, 9)
-		UI.glow_rim(self, at, Vector2(80, 70), c.lightened(0.25), 0.45 + 0.55 * _hover)
-		_icon(at - Vector2(0, 33), 22.0, Color(0, 0, 0, 0.35))
-		_icon(at - Vector2(0, 35), 21.0, UI.CREAM if not disabled else Color(0.7, 0.7, 0.68))
+		if duo:   # two halves: this one and the one you have
+			for z: Array in [[-56.0, c, d.get("icon", "star")], [56.0, m["color"], m["icon"]]]:
+				var here := at + Vector2(z[0], -4)
+				UI.shroom(self, here, Vector2(48, 52), (z[1] as Color).lerp((z[1] as Color).darkened(0.4), 0.55), 0.0, 4, 0.0, 9)
+				UI.glow_rim(self, here, Vector2(48, 52), (z[1] as Color).lightened(0.25), 0.8)
+				COMBO.icon(self, z[2], here - Vector2(0, 25), 16.0, UI.CREAM, 0.8)
+			UI.text(self, "+", at - Vector2(0, 24), 30, UI.GOLD, 0, 7)
+			UI.text(self, "+ your %s" % m["with"], Vector2(mid, 114), UI.fit("+ your %s" % m["with"], 14, s.x - 24), m["color"].lightened(0.35), 0, 4)
+			COMBO.ribbon(self, Vector2(mid, 1), 22, _t)
+		else:
+			UI.shroom(self, at, Vector2(80, 70), c.lerp(c.darkened(0.4), 0.55), 0.0, 6, 0.0, 9)
+			UI.glow_rim(self, at, Vector2(80, 70), c.lightened(0.25), 0.45 + 0.55 * _hover)
+			_icon(at - Vector2(0, 33), 22.0, Color(0, 0, 0, 0.35))
+			_icon(at - Vector2(0, 35), 21.0, UI.CREAM if not disabled else Color(0.7, 0.7, 0.68))
 		var tag: String = d.get("tag", "")
-		if tag != "":
+		if have() > 0:   # one more of what you own
+			UI.pill(self, Vector2(mid, 122), "YOU HAVE %d > %d" % [have(), have() + 1], 13, UI.CYAN, 0)
+		elif tag != "" and not duo:
 			UI.pill(self, Vector2(mid, 126), tag.to_upper(), 11, c.lightened(0.15), 0)
 		var nm: String = d["name"]
-		UI.text(self, nm, Vector2(mid, 158), UI.fit(nm, 23, s.x - 28), Color(1, 1, 1, 0.55 + 0.45 * dim), 0, 6)
-		var font := ThemeDB.fallback_font
-		var lines := _wrap(font, d["desc"], s.x - 36, 16)
-		for i in lines.size():
-			draw_string(font, Vector2(0, 192 + i * 22), lines[i], HORIZONTAL_ALIGNMENT_CENTER, s.x, 16, Color(0.9, 0.92, 0.88, 0.45 + 0.55 * dim))
+		var by := 134.0 if duo else 150.0
+		UI.text(self, nm, Vector2(mid, by), UI.fit(nm, 18, s.x - 28), Color(c.lightened(0.35), 0.55 + 0.45 * dim), 0, 5)
+		_body(COMBO.body(d["desc"], s.x - 26.0, 27, 17), mid, by + 16.0, 0, 0.45 + 0.55 * dim)
+		if m.has("evo"):
+			var foot := COMBO.foot_tall(m, s.x - 24.0, true)
+			COMBO.foot(self, m, Rect2(12, s.y - 46.0 - foot, s.x - 24.0, foot), true)
 		var price: int = d.get("price", -1)
 		if price < 0:
 			UI.key(self, Vector2(mid, s.y - 24), str(num), 16, c.lightened(0.2))
@@ -1003,46 +1066,4 @@ class UpgradeCard extends Button:
 			out.append(line)
 		return out
 	func _icon(c: Vector2, r: float, ic: Color) -> void:
-		var k: String = d.get("icon", "star")
-		match k:
-			"damage":   # blade
-				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r * 0.22, r * 0.45), c + Vector2(-r * 0.22, r * 0.45)]), ic)
-				draw_line(c + Vector2(-r * 0.5, r * 0.5), c + Vector2(r * 0.5, r * 0.5), ic, 4.0)
-				draw_line(c + Vector2(0, r * 0.5), c + Vector2(0, r * 0.95), ic, 5.0)
-			"rate":   # stacked chevrons
-				for i in 3:
-					var y := -r * 0.6 + i * r * 0.5
-					draw_polyline(PackedVector2Array([c + Vector2(-r * 0.6, y + r * 0.3), c + Vector2(0, y - r * 0.1), c + Vector2(r * 0.6, y + r * 0.3)]), ic, 5.0, true)
-			"multi":   # three shards
-				for i in 3:
-					var off := Vector2((i - 1) * r * 0.55, 0)
-					draw_colored_polygon(PackedVector2Array([c + off + Vector2(0, -r * 0.8), c + off + Vector2(r * 0.18, r * 0.6), c + off + Vector2(-r * 0.18, r * 0.6)]), ic)
-			"speed":   # arrows
-				for i in 2:
-					var y := (i - 0.5) * r * 0.7
-					draw_line(c + Vector2(-r * 0.8, y), c + Vector2(r * 0.6, y), ic, 4.0)
-					draw_colored_polygon(PackedVector2Array([c + Vector2(r * 0.9, y), c + Vector2(r * 0.45, y - r * 0.28), c + Vector2(r * 0.45, y + r * 0.28)]), ic)
-			"health":   # cross
-				draw_rect(Rect2(c - Vector2(r * 0.22, r * 0.75), Vector2(r * 0.44, r * 1.5)), ic)
-				draw_rect(Rect2(c - Vector2(r * 0.75, r * 0.22), Vector2(r * 1.5, r * 0.44)), ic)
-			"magnet":
-				draw_arc(c, r * 0.6, PI, TAU, 20, ic, 8.0, true)
-				draw_line(c + Vector2(-r * 0.6, 0), c + Vector2(-r * 0.6, r * 0.6), ic, 8.0)
-				draw_line(c + Vector2(r * 0.6, 0), c + Vector2(r * 0.6, r * 0.6), ic, 8.0)
-			"jump":
-				draw_polyline(PackedVector2Array([c + Vector2(-r * 0.7, r * 0.1), c + Vector2(0, -r * 0.6), c + Vector2(r * 0.7, r * 0.1)]), ic, 6.0, true)
-				draw_polyline(PackedVector2Array([c + Vector2(-r * 0.7, r * 0.7), c + Vector2(0, 0), c + Vector2(r * 0.7, r * 0.7)]), ic, 6.0, true)
-			"crit":   # four-point star
-				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r * 0.2, -r * 0.2), c + Vector2(r, 0), c + Vector2(r * 0.2, r * 0.2),
-					c + Vector2(0, r), c + Vector2(-r * 0.2, r * 0.2), c + Vector2(-r, 0), c + Vector2(-r * 0.2, -r * 0.2)]), ic)
-			"coin":
-				draw_circle(c, r * 0.75, ic.darkened(0.2))
-				draw_circle(c, r * 0.55, ic)
-			"potion":
-				draw_circle(c + Vector2(0, r * 0.2), r * 0.6, ic)
-				draw_rect(Rect2(c + Vector2(-r * 0.18, -r * 0.8), Vector2(r * 0.36, r * 0.6)), ic)
-			"area":   # rings
-				draw_arc(c, r * 0.35, 0, TAU, 20, ic, 4.0, true)
-				draw_arc(c, r * 0.8, 0, TAU, 28, ic, 3.0, true)
-			_:   # diamond
-				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r * 0.7, 0), c + Vector2(0, r), c + Vector2(-r * 0.7, 0)]), ic)
+		COMBO.icon(self, d.get("icon", "star"), c, r, ic, clampf(r / 20.0, 0.5, 1.0))

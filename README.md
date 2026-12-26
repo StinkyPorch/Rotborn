@@ -298,6 +298,16 @@ Update 2026-12-20 (later):
 - Calmer screen: numbers only for critical and big hits (enemy.gd BIG_HIT), two omens at most (STACK_FROM), a quarter of the enemies with a buff at most (BUFFED_MAX), 20 upgrades instead of 26.
 - New between runs (meta.gd, main.gd `_start_gifts`): Heirloom, Little friend, Stubborn heart, Packed bag, Loaded dice, Old customer. Solo only, like the rest.
 
+## Ready up, combos, harder fights (2026-12-26)
+- Between rounds R or Enter (controller: hold the right stick in) says you're ready (main.gd `press_ready`, `ready_for`, `_check_ready`; Player.ready_up is in the snapshots). Everyone ready: the round starts, after a count of 3 in co-op.
+- Card texts are "big line\nsmall line" (hud.gd draws the first one large). combo_look.gd marks combos: the ribbon on a card that finishes one, the hint on one that starts one, and the "you need" row.
+- The sporeling (wares.gd `w_hire`) is an upgrade card with a small chance of its own (main.gd `_three`, FRIEND_CHANCE). meta.gd GONE pays back upgrades that were taken out.
+- Altar prices: main.gd SHOP_PRICES, counted per hero (Player.draughts, vials).
+- mini_moves.gd and enemy.gd: a hero who stays within 3 m of one spot is hit there. Swarm numbers: rounds_extra.gd SWARM_*. Pouches: spore_pouch.gd. tools/balance/stand.gd measures what each boss does to a hero who only stands there.
+- shaders/xray_seen.gdshader marks where the hero is in plain sight, so the silhouette behind scenery (xray.gdshader) never shows through the hero's own body.
+- scenery.gd: solid models have a second collision made from their own surface that only heroes touch; walls fade into the live sky colour (shaders/sky_veil.gdshader).
+- settings.gd HUD_UNIT: the HUD's old 80% is its 100% now. The Tab board is not scaled with it.
+
 ## Scoreboard and the dervish (2026-12-24)
 - The Tab board is a scoreboard: tab_board.gd sorts the heroes and hands out places, grades and titles (`_judge`, `_titles`), hero_card.gd draws one hero. The numbers live in player.gd ("How they're doing"): the host counts them and sends them with the hero (net_world.gd FAST). Hits by a hero go through `Player.deal`, which counts only health really taken.
 - In co-op the end screen has a SCOREBOARD button (run_end.gd `to_board`, tab_board.gd `pin`).

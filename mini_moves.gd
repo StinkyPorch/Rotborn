@@ -24,8 +24,8 @@ const ADDS := [0, 2, 3, 4]                 # small ones called in with each call
 const ADDS_EVERY := [99.0, 20.0, 18.0, 16.0]   # ...this often (s)
 const COOLDOWN := [1.0, 0.92, 0.82, 0.74]  # times each cooldown
 const EXTRA_EVERY := [0.0, 13.0, 9.5, 7.5] # a boss's extra pattern (0 = none)...
-const EXTRA_SOLO_FROM := 20                # ...alone only from this round, every 14 s
-const EXTRA_SOLO := 14.0
+const EXTRA_SOLO_FROM := 10                # ...alone only from this round, every EXTRA_SOLO s
+const EXTRA_SOLO := 12.0
 
 # Dragging the fight out: past these seconds it gets angrier in steps
 const ENRAGE_BOSS := 140.0
@@ -36,12 +36,27 @@ const ENRAGE_MAX := 6
 const ENRAGE_POWER := 1.15     # damage per step
 const ENRAGE_SPEED := 1.07     # walk speed per step
 
-const EVERY := {"thorn": 4.6, "bile": 4.2, "maw": 4.4, "prophet": 5.0, "moth": 5.5}
-const DMG := {"thorn": 17.0, "bile": 14.0, "maw": 16.0, "prophet": 16.0, "moth": 13.0}
+const EVERY := {"alpha": 5.2, "brute": 5.4, "matron": 5.0, "thorn": 4.4, "bile": 4.0, "maw": 4.2, "prophet": 4.8, "moth": 5.0}
+const DMG := {"alpha": 14.0, "brute": 15.0, "matron": 12.0, "thorn": 17.0, "bile": 14.0, "maw": 16.0, "prophet": 16.0, "moth": 13.0}
+
+# Standing still (2026-12-26): whoever stays within ROOT_FREE of one spot for ROOT_AFTER seconds is found there,
+# by an attack of the boss's own that lands on that very spot, again and again until they move. Always a circle
+# or beam first (ROOT_WARN), so one step or roll is enough. It takes a share of a hero's health, so it means
+# the same in round 5 and round 40, for a thin hero and a fat one.
+const ROOT_FREE := 3.0
+const ROOT_AFTER := 2.4
+const ROOT_EVERY := 2.8         # a boss...
+const ROOT_EVERY_MINI := 2.4    # ...and a mini boss (only one of them at a time does this)
+const ROOT_WARN := 1.0
+const ROOT_SHARE := 0.2        # of their health at first...
+const ROOT_MORE := 0.02         # ...and more with every one that is let through, up to...
+const ROOT_MOST := 0.27
+const ROOT_FAR := 34.0
+var _root_cd := 3.0
 
 var e                 # the enemy (enemy.gd)
 var id := ""
-var cd := 2.5
+var cd := 1.8
 var adds_cd := 9.0
 var extra_cd := 6.0
 var age := 0.0
@@ -49,6 +64,7 @@ var anger := 0
 var _turn := 0.0
 var _run := 0.0       # Dusk Moth: seconds left of a bombing run
 var _drop := 0.0
+var _beat := 0
 
 func _init(enemy) -> void:
 	e = enemy
@@ -73,12 +89,99 @@ func targets() -> Array:
 func _hurt(base: float) -> float:
 	return base * e._hit_power()
 
+## How long hero p has been in one place, counted once a frame for all bosses together
+static var _stay := {}   # hero -> [spot, seconds, frame last counted, how many landed on them]
+static func stood(p, delta: float) -> Array:
+	var f := Engine.get_physics_frames()
+	var s: Array = _stay.get(p.get_instance_id(), [])
+	if s.is_empty() or f - s[2] > 30:   # (a new fight)
+		s = [p.global_position, 0.0, f, 0]
+		_stay[p.get_instance_id()] = s
+	elif s[2] != f:
+		s[2] = f
+		var off: Vector3 = p.global_position - s[0]
+		if Vector2(off.x, off.z).length() > ROOT_FREE:
+			s[0] = p.global_position
+			s[1] = 0.0
+			s[3] = maxi(0, s[3] - 1)
+		else:
+			s[1] += delta
+	return s
+
+static var _root_last := -999   # frame of the last one, from anybody
+func _root(R, delta: float) -> void:
+	_root_cd -= delta
+	var found: Array = []
+	for p in _main().players:
+		if is_instance_valid(p) and not p.is_dead:
+			var s := stood(p, delta)
+			if s[1] > ROOT_AFTER and e.global_position.distance_to(p.global_position) < ROOT_FAR:
+				found.append([p, s])
+	if _root_cd > 0.0 or found.is_empty() or e.climbing:
+		return
+	var f := Engine.get_physics_frames()
+	if f - _root_last < Engine.physics_ticks_per_second * 1.6:   # (two of them don't take turns on you)
+		return
+	_root_last = f
+	_root_cd = (ROOT_EVERY if e.is_boss() else ROOT_EVERY_MINI) * pow(0.95, anger)
+	for x in found:
+		var p = x[0]
+		var part: float = minf(ROOT_SHARE + ROOT_MORE * x[1][3], ROOT_MOST)
+		x[1][3] += 1
+		_root_out(R, p, part * p.max_hp * clampf(e.omen_dmg, 1.0, 1.3) / p.THREAT.bite(p))   # (health is already in it)
+
+## What finds them there: everyone's own
+func _root_out(R, p, dmg: float) -> void:
+	var at: Vector3 = p.global_position
+	var a := randf() * TAU
+	var o := {"col": _col(), "by": e}
+	if e._tell_t <= 0.0 and e._lunge_t <= 0.0:
+		_wind(0.4)
+	match id if id != "" else str(e.kind):
+		"alpha":   # three claw marks across the spot
+			for i in 3:
+				R.zone(at + Vector3(cos(a), 0, sin(a)) * (i - 1) * 2.4, 1.9, ROOT_WARN + 0.08 * i, dmg, o)
+		"brute":   # a slab of rock
+			R.zone(at, 3.3, ROOT_WARN + 0.25, dmg * 1.1, o)
+		"matron":   # a puddle that stays
+			R.zone(at, 2.4, ROOT_WARN, dmg * 0.7, {"col": _col(), "by": e, "pool": 3.5, "dps": dmg * 0.25})
+		"thorn":   # briars: from outside in
+			for i in 6:
+				R.zone(at + Vector3(cos(a + i * TAU / 6.0), 0, sin(a + i * TAU / 6.0)) * 3.2, 1.2, ROOT_WARN - 0.25, dmg * 0.6, o)
+			R.zone(at, 2.1, ROOT_WARN + 0.3, dmg, o)
+		"bile":
+			R.zone(at, 2.7, ROOT_WARN + 0.1, dmg * 0.7, {"col": _col(), "by": e, "pool": 4.5, "dps": dmg * 0.22})
+		"maw":   # up from below, twice
+			R.zone(at, 2.2, ROOT_WARN, dmg * 0.6, o)
+			R.zone(at, 2.8, ROOT_WARN + 0.7, dmg * 0.6, o)
+		"prophet":   # a cross
+			for k in 4:
+				R.zone(at + Vector3(cos(a + k * PI / 2.0), 0, sin(a + k * PI / 2.0)) * 2.7, 1.4, ROOT_WARN, dmg * 0.8, o)
+			R.zone(at, 1.7, ROOT_WARN, dmg, o)
+		"moth":   # a string of bombs
+			for i in 4:
+				R.zone(at + Vector3(cos(a), 0, sin(a)) * (i - 1.0) * 1.8, 1.7, ROOT_WARN + 0.18 * i, dmg * 0.8, o)
+		"boss":   # she spits a nest of spores
+			R.zone(at, 2.8, ROOT_WARN + 0.1, dmg * 0.8, {"col": _col(), "by": e, "pool": 3.0, "dps": dmg * 0.2})
+		"boss2":   # a crystal grows and burns through the spot
+			var from: Vector3 = at + Vector3(cos(a), 0, sin(a)) * 7.5
+			e.arts._prism(from, atan2(at.x - from.x, at.z - from.z), ROOT_WARN, 0.4, dmg / maxf(0.1, e._hit_power()))
+		"boss3":   # hands, one after another
+			R.zone(at, 2.1, ROOT_WARN - 0.1, dmg * 0.55, o)
+			R.zone(at, 2.1, ROOT_WARN + 0.4, dmg * 0.55, o)
+		_:   # the King: the floor breaks open, and the crack runs on
+			var d: Vector3 = (at - e.global_position) * Vector3(1, 0, 1)
+			d = d.normalized() if d.length() > 0.5 else Vector3.BACK
+			for i in 5:
+				R.zone(at + d * (i - 1) * 2.3, 1.9, ROOT_WARN + 0.1 * i, dmg, o)
+
 func tick(delta: float) -> void:
 	var R = _main().get("rounds")
 	if R == null or e.target == null or e.veiled:   # (hiding in its lanterns: boss_tricks.gd)
 		return
 	age += delta
 	_enrage()
+	_root(R, delta)
 	var n := _team()
 	var quick: float = COOLDOWN[n - 1] * pow(0.93, anger)
 	adds_cd -= delta
@@ -102,13 +205,41 @@ func tick(delta: float) -> void:
 	var far: float = e.global_position.distance_to(e.target.global_position)
 	if far > 26.0:
 		return
-	if not EVERY.has(id):   # the first three: with company, stones fall on the heroes it isn't chasing
-		cd = 6.5 * quick
-		for p in targets().slice(1):
-			R.zone(R.ahead(p, 0.4), 2.4, 1.0, _hurt(13.0), {"col": _col(), "by": e})
-		return
 	cd = EVERY[id] * quick
+	_beat += 1
 	match id:
+		"alpha":   # it calls the pack, or its claws tear three lines through where you're going
+			if _beat % 3 == 1 and _beat <= 10:
+				_wind(0.5)
+				Sfx.play("howl", 0.0, 0.8)
+				for i in 2 + n:
+					R.small_one("hound", R.floor_at(e.global_position, e.global_position.y), 5.0)
+			else:
+				_wind(0.4)
+				for p in targets():
+					var to: Vector3 = (R.ahead(p, 0.5) - e.global_position) * Vector3(1, 0, 1)
+					var dir := to.normalized() if to.length() > 0.3 else Vector3.BACK
+					for k in 3:
+						var way := dir.rotated(Vector3.UP, (k - 1) * 0.42)
+						for i in 5:
+							R.zone(e.global_position + way * (2.2 + i * 2.2), 1.15, 0.8 + i * 0.06, _hurt(DMG[id]), {"col": _col(), "by": e})
+		"brute":   # stamps a ring across the floor (jump it), or throws rocks
+			if _beat % 2 == 0:
+				_wind(0.7)
+				R.wave(e.global_position, 9.0, 17.0, _hurt(DMG[id]), 0.8, _col(), e)
+			else:
+				_wind(0.5)
+				for p in targets():
+					for k in 3:
+						R.zone(R.ahead(p, 0.35 * k), 2.3, 1.0 + k * 0.4, _hurt(DMG[id]), {"col": _col(), "by": e})
+		"matron":   # a ring of spores closes round you, with one gap
+			_wind(0.5)
+			for p in targets():
+				var gap := randi() % 8
+				for i in 8:
+					if i != gap:
+						R.zone(R.ahead(p, 0.3) + Vector3(cos(i * TAU / 8.0), 0, sin(i * TAU / 8.0)) * 4.4, 1.7, 0.95, _hurt(DMG[id]), {"col": _col(), "by": e, "pool": 2.6, "dps": _hurt(6.0)})
+				R.zone(p.global_position, 2.2, 1.9, _hurt(DMG[id]), {"col": _col(), "by": e})
 		"thorn":
 			_wind(0.5)
 			for k in (1 if n < 3 else 2):   # far enough out or right up against it is safe

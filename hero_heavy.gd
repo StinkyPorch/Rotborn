@@ -13,6 +13,12 @@ const DROP := 0.8         # how much of that the hips come down
 const LYING := 0.09       # metres
 const ARMS_OUT := 0.5      # radians, for an arm hanging down
 const SHIELD_OUT := 0.75   # the shield is held in front of the belly
+# The shield arm is carried, not swung (2026-12-26): the clips wave it about, and the shield with it. Which way
+# the upper arm, the forearm and the shield's face point, as seen from the trunk (X left, Y up, Z ahead):
+# at his side, and braced in front (Shield rush, Shield wall)
+const CARRY := [Vector3(0.85, -0.47, 0.22), Vector3(-0.22, -0.22, 0.95), Vector3(0.90, 0.14, 0.42)]
+const BRACE := [Vector3(0.72, -0.42, 0.55), Vector3(-0.50, 0.02, 0.86), Vector3(0.28, 0.12, 0.95)]
+const CARRIED_IN := ["idle", "run", "jump", "charge", "leap"]
 # the bulk that arms and weapons go round (rest pose, metres): middle and half sizes
 const BULK_AT := Vector3(0, 1.17, 0.09)
 const BULK := Vector3(0.42, 0.36, 0.39)
@@ -27,6 +33,8 @@ var _last := Vector3.INF
 var _vel := Vector3.ZERO
 var _drift := Vector3.ZERO
 var _roll := 0.0
+var _carry := 1.0          # 0: the clip has the shield arm, 1: it is carried
+var _brace := 0.0
 
 static func has(id: String) -> bool:
 	return id in WHO and ResourceLoader.exists(DIR + id + ".res")
@@ -101,9 +109,16 @@ func _process_modification() -> void:
 	home.basis = Basis(side, -off.y * 2.2) * home.basis
 	sk.set_bone_global_pose(_b["belly"], home)
 	if model._state != "dead":
+		if model.weapon == "slam":
+			var host = model.motion.host if model.motion != null else null
+			var wall: bool = model._state == "charge" or (host != null and is_instance_valid(host) and host.ability_time > 0.0)
+			_brace = move_toward(_brace, 1.0 if wall else 0.0, dt * 7.0)
+			_carry = move_toward(_carry, 1.0 if model._state in CARRIED_IN else 0.0, dt * 8.0)
 		var body := home * sk.get_bone_global_rest(_b["belly"]).affine_inverse()   # from the rest pose to now
 		for s in ["l", "r"]:
 			_arm(sk, s, up, fwd, side, 1.0 if s == "l" else -1.0)
+			if s == "l" and model.weapon == "slam" and _carry > 0.0:
+				_hold_shield(sk)
 			_clear(sk, s, body)
 
 ## A barrel doesn't fold in the middle: the trunk bends as one piece, from the hips. The neck and the arms
@@ -130,6 +145,33 @@ func _arm(sk: Skeleton3D, s: String, up: Vector3, fwd: Vector3, side: Vector3, k
 	if s == "l" and model.weapon == "slam":
 		a.basis = Basis(side, -SHIELD_OUT) * a.basis
 	sk.set_bone_global_pose(_b["upperarm_" + s], a)
+
+## The shield arm keeps its place on the trunk, whatever the clip does
+func _hold_shield(sk: Skeleton3D) -> void:
+	var rest := sk.get_bone_global_rest(_b["spine_03"]).basis
+	var trunk := sk.get_bone_global_pose(_b["spine_03"]).basis.orthonormalized() * rest.orthonormalized().inverse()
+	var k := smoothstep(0.0, 1.0, _brace)
+	var way := []
+	for i in 3:
+		way.append(((CARRY[i] as Vector3).lerp(BRACE[i], k)).normalized())
+	var turn := Basis()
+	for i in 2:   # each bone from its rest pose, so nothing twists along the way
+		var bone: int = _b[["upperarm_l", "lowerarm_l"][i]]
+		var next: int = _b[["lowerarm_l", "hand_l"][i]]
+		var r := sk.get_bone_global_rest(bone)
+		var along := turn * (sk.get_bone_global_rest(next).origin - r.origin).normalized()
+		turn = Basis(Quaternion(along, way[i])) * turn
+		_set_turn(sk, bone, trunk * turn * r.basis.orthonormalized())
+	var face: Vector3 = way[2]
+	var knuckles: Vector3 = (way[1] - face * face.dot(way[1])).normalized()
+	var hand := Basis(knuckles, face.cross(knuckles), face)
+	_set_turn(sk, _b["hand_l"], trunk * hand * (model.shield_hand as Basis).orthonormalized().inverse())
+
+func _set_turn(sk: Skeleton3D, bone: int, to: Basis) -> void:
+	var a := sk.get_bone_global_pose(bone)
+	var size := a.basis.get_scale()
+	var q := a.basis.get_rotation_quaternion().slerp(to.get_rotation_quaternion(), smoothstep(0.0, 1.0, _carry))
+	sk.set_bone_global_pose(bone, Transform3D(Basis(q).scaled_local(size), a.origin))
 
 ## How far (and which way) a spot has to go to be out of the bulk, with r to spare. Rest pose, metres.
 static func out_of_bulk(p: Vector3, r: float) -> Vector3:

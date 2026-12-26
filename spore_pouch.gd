@@ -8,19 +8,22 @@ extends Node3D
 ## Loot table, like a WoW drop table: each entry's weight out of the total is its chance.
 ## The color is the rarity color the result pops up in (white, green, blue, purple).
 
-const DROP_CHANCE := 0.04   # per normal enemy kill (Scavenger raises it like potions)
+const DROP_CHANCE := 0.022  # (2026-12-26: was 0.04) per normal enemy kill (Scavenger raises it like potions)
 const LIFETIME := 45.0      # seconds before an unopened pouch rots away
 const TOUCH := 1.3          # walk this close and it bursts (m; was "press E within 2.4 m")
-const BUFF_TIME := 30.0     # length of the spore buffs (s)
-const HEAL_FRAC := 0.4      # "Healing spores" heal this share of max health
+const BUFF_TIME := 15.0     # length of the spore buffs (s; 2026-12-26: was 30)
+const BUFF_MOST := 30.0     # picked up again they add up to this at most (was 60)
+const HEAL_FRAC := 0.2      # "Healing spores" heal this share of max health (was 0.4)
+const MIGHT := 1.25         # times damage (was 1.5)
+const HASTE := 1.18         # times speed (was 1.35)
 
 const TABLE := [   # [result, weight]: weights add up to 100, so each is its % chance
-	["coins", 32],     # common: a spray of coins (6-14, more in later rounds)
-	["heal", 22],      # uncommon: heal 40% of max health
-	["might", 13],     # rare: Mighty spores, +50% damage for 30 s
-	["magnet", 12],    # rare: Drifting spores, every drop on the map drifts to you for 30 s
-	["haste", 12],     # rare: Quickening spores, +35% move speed for 30 s
-	["upgrade", 9],    # epic: a free upgrade card
+	["coins", 50],     # common: a spray of coins (4-9, more in later rounds)
+	["heal", 9],       # uncommon: heal HEAL_FRAC of max health
+	["might", 12],     # rare: Mighty spores
+	["magnet", 13],    # rare: Drifting spores, every drop on the map drifts to you
+	["haste", 12],     # rare: Quickening spores
+	["upgrade", 4],    # epic: a free upgrade card
 ]
 const RARITY := {
 	"coins": Color(0.92, 0.9, 0.86), "heal": Color(0.35, 1.0, 0.4),
@@ -30,9 +33,9 @@ const RARITY := {
 ## The timed buffs (player.gd keeps the timers; the HUD shows them as chips).
 ## "time" (optional) overrides BUFF_TIME.
 const BUFFS := {
-	"might": {"name": "MIGHTY SPORES", "desc": "+50% damage", "color": Color(1.0, 0.45, 0.3)},
+	"might": {"name": "MIGHTY SPORES", "desc": "+25% damage", "color": Color(1.0, 0.45, 0.3)},
 	"magnet": {"name": "DRIFTING SPORES", "desc": "every drop drifts to you", "color": Color(0.45, 0.8, 1.0)},
-	"haste": {"name": "QUICKENING SPORES", "desc": "+35% speed", "color": Color(0.6, 1.0, 0.35)},
+	"haste": {"name": "QUICKENING SPORES", "desc": "+18% speed", "color": Color(0.6, 1.0, 0.35)},
 }
 const HIDE := Color(0.42, 0.22, 0.46)   # the pouch's purple fungal hide
 const CORD := Color(0.95, 0.75, 0.3)

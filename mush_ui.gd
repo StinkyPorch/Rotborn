@@ -137,4 +137,4 @@ static func bar(on: CanvasItem, r: Rect2, f: float, ghost: float, col: Color, ti
 ## A colour for each kind of upgrade (by its icon), so three cards never look like the same one
 const ICON_COLS := {"damage": Color(1.0, 0.5, 0.24), "rate": Color(1.0, 0.74, 0.3), "health": Color(0.95, 0.32, 0.4), "potion": Color(0.45, 0.92, 0.85),
 	"speed": Color(0.35, 0.8, 1.0), "jump": Color(0.42, 0.72, 1.0), "coin": Color(1.0, 0.8, 0.3), "magnet": Color(0.72, 0.5, 1.0),
-	"crit": Color(0.92, 0.42, 0.9), "multi": Color(0.5, 0.88, 0.42), "area": Color(0.4, 0.88, 0.72)}
+	"crit": Color(0.92, 0.42, 0.9), "multi": Color(0.5, 0.88, 0.42), "area": Color(0.4, 0.88, 0.72), "frost": Color(0.55, 0.85, 1.0), "bolt": Color(1.0, 0.92, 0.4)}

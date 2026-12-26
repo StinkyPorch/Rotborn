@@ -10,18 +10,16 @@ const SAFE_CFG := preload("res://safe_cfg.gd")
 ## id: [name, description per level, max level, base cost, cost added per level]
 ## (the first six, 2026-12-24, change how a run starts; they are handed out by main.gd _start_gifts)
 const UPGRADES := {
-	"heirloom": ["Heirloom", "Start each run with a relic of your choice", 1, 150, 0],
-	"friend": ["Little friend", "A hired sporeling fights beside you from the start", 1, 90, 0],
-	"stubborn": ["Stubborn heart", "Once a run, get back up from a killing blow", 1, 120, 0],
-	"packed": ["Packed bag", "Start each run with one more upgrade pick", 3, 40, 40],
-	"dice": ["Loaded dice", "One more free reroll each run", 3, 25, 20],
-	"customer": ["Old customer", "The merchant asks 10% less", 3, 25, 20],
+	"heirloom": ["Heirloom", "Start with a relic. You pick which", 1, 150, 0],
+	"stubborn": ["Stubborn heart", "Cheat death once a run", 1, 120, 0],
+	"dice": ["Loaded dice", "+1 free reroll each run", 3, 25, 20],
+	"customer": ["Old customer", "-10% merchant prices", 3, 25, 20],
 	"vitality": ["Vitality", "+10 max health", 5, 20, 15],
 	"power": ["Power", "+8% damage", 5, 30, 20],
 	"swift": ["Swiftness", "+4% move speed", 5, 20, 15],
-	"greed": ["Greed", "Start each run with +8 coins", 5, 15, 10],
+	"greed": ["Greed", "+8 coins at the start", 5, 15, 10],
 	"magnet": ["Magnet", "+15% pickup range", 3, 15, 15],
-	"haste": ["Haste", "Fire 4% faster", 5, 35, 25],
+	"haste": ["Haste", "+4% attack speed", 5, 35, 25],
 }
 
 ## Spores paid out when a run ends
@@ -35,7 +33,22 @@ static var _cfg: ConfigFile
 static func _cfg_ok() -> ConfigFile:
 	if _cfg == null:
 		_cfg = SAFE_CFG.load_file(PATH)
+		_pay_back()
 	return _cfg
+
+## Upgrades that are gone (2026-12-26: a free chest and a helper at the start of every run felt odd): whoever had
+## bought them gets every spore back, once
+const GONE := {"friend": [90, 0], "packed": [40, 40]}
+static func _pay_back() -> void:
+	var back := 0
+	for id in GONE:
+		for n in int(_cfg.get_value("levels", id, 0)):
+			back += int(GONE[id][0]) + int(GONE[id][1]) * n
+		if _cfg.has_section_key("levels", id):
+			_cfg.erase_section_key("levels", id)
+	if back > 0:
+		_cfg.set_value("meta", "spores", int(_cfg.get_value("meta", "spores", 0)) + back)
+		SAFE_CFG.save_file(_cfg, PATH)
 
 static func spores() -> int:
 	return int(_cfg_ok().get_value("meta", "spores", 0))

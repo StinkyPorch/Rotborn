@@ -210,7 +210,7 @@ func _build(heroes: Array) -> void:
 		c.alone = heroes.size() < 2
 		c.picks = main.proto.picks_list(p)
 		for id in p.trades:
-			if main.WARES.WARES.has(id):
+			if main.WARES.WARES.has(id) and id != "w_hire":   # (he is on the list as a card)
 				c.picks.append([main.WARES.WARES[id]["name"], int(p.trades[id]), Color(0.55, 0.85, 1.0)])
 		_row.add_child(c)
 		_cards.append(c)
@@ -251,6 +251,13 @@ func _judge() -> void:
 		for k: Array in [["dealt", p.dealt], ["kills", float(p.kills)], ["hurt", p.hurt_sum]]:
 			total[k[0]] += k[1]
 			most[k[0]] = maxf(most[k[0]], k[1])
+	var tops: Array = []
+	for p in ps:
+		var v: Array = CARD.numbers(p).map(func(q): return q[3])
+		for i in v.size():
+			if i >= tops.size():
+				tops.append(v[i])
+			tops[i] = maxf(tops[i], v[i])
 	var marks := {}
 	for p in ps:
 		var s: float = 0.65 * p.dealt / maxf(1.0, total["dealt"]) + 0.35 * p.kills / maxf(1.0, total["kills"])
@@ -260,6 +267,7 @@ func _judge() -> void:
 	for c in _cards:
 		var p: Player = c.p
 		c.total = total
+		c.tops = tops
 		c.most = most
 		c.place = order.find(p)
 		c.picked = p == _pick and n > 2

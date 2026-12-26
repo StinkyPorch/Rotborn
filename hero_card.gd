@@ -4,8 +4,8 @@ extends Control
 ## upgrades. Everything but the model and the coin buttons is drawn here. Numbers: player.gd "How they're doing".
 
 const UI := preload("res://mush_ui.gd")
-const TOP := 172.0       # the picture
-const TALL := 584.0
+const TOP := 160.0       # the picture
+const TALL := 622.0
 const RED := Color(1.0, 0.42, 0.38)
 const PLACES := ["1ST", "2ND", "3RD", "4TH"]
 const MEDALS := [Color(1.0, 0.82, 0.32), Color(0.80, 0.86, 0.94), Color(0.90, 0.58, 0.34), Color(0.62, 0.66, 0.62)]
@@ -21,6 +21,7 @@ var grade := "B"
 var titles: Array = []   # [[text, colour], ...]
 var most := {}           # the team's best of each number, for the bars
 var total := {}
+var tops: Array = []     # the team's best of each of numbers()
 var picks: Array = []    # [[name, times, colour], ...], the rare ones first
 var buttons := HBoxContainer.new()
 var _view: ModelPreview
@@ -51,7 +52,7 @@ func setup(hero: Player, wide: float, you: bool) -> void:
 	front.draw.connect(func(): _draw_front(front))
 	draw.connect(front.queue_redraw)
 	add_child(buttons)
-	buttons.position = Vector2(12, 402)
+	buttons.position = Vector2(12, TOP + 308.0)
 	buttons.size = Vector2(wide - 24, 28)
 	buttons.add_theme_constant_override("separation", 5)
 
@@ -77,6 +78,19 @@ func refresh() -> void:
 	if is_instance_valid(p):
 		_view.modulate = Color(0.42, 0.36, 0.42) if p.is_dead else Color.WHITE
 		queue_redraw()
+
+## Six numbers to compare: [name, text, how much better than this hero starts with, the number (more is better)]
+static func numbers(p: Player) -> Array:
+	var h: Dictionary = p.hero
+	var hit := p.damage * p.dmg_mult
+	var rate := 1.0 / maxf(p.fire_delay, 0.01)
+	var taken := p.dmg_taken / (0.85 if p.hero_id == "sellsword" else 1.0)
+	return [["DAMAGE", short(hit) if hit >= 1000.0 else "%.1f" % hit, p.damage / float(h["damage"]) - 1.0, hit],
+		["HITS / SEC", "%.1f" % rate, rate * float(h["delay"]) - 1.0, rate],
+		["CRIT", "%d%%" % roundi(p.crit_chance * 100.0), 0.0, p.crit_chance],
+		["HEALTH", str(roundi(p.max_hp)), p.max_hp / float(h["hp"]) - 1.0, p.max_hp],
+		["DMG TAKEN", "%d%%" % roundi(p.dmg_taken * 100.0), 1.0 - taken, -p.dmg_taken],
+		["SPEED", "%.1f" % p.speed, p.speed / float(h["speed"]) - 1.0, p.speed]]
 
 static func build_word(r: float) -> Array:
 	return ["BROKEN", UI.GLOW] if r >= 3.0 else ["STRONG", UI.GOLD] if r >= 1.5 else ["ON TRACK", UI.SPORE] if r >= 0.8 else ["BEHIND", Color(1.0, 0.66, 0.35)] if r >= 0.5 else ["WEAK", RED]
@@ -132,10 +146,24 @@ func _draw() -> void:
 	var b := build_word(p.rating)
 	UI.text(self, "BUILD", Vector2(14, y), 12, UI.DIM.lightened(0.15), -1, 3)
 	UI.text(self, b[0], Vector2(66, y), 13, b[1], -1, 4)
-	UI.text(self, "%d%% crit   %.1f hits/s" % [roundi(p.crit_chance * 100.0), 1.0 / maxf(p.fire_delay, 0.01)], Vector2(w - 14, y), 12, UI.SOFT.darkened(0.1), 1, 3)
+	UI.text(self, "%.1fx normal damage" % p.rating, Vector2(w - 14, y), 11, UI.SOFT.darkened(0.1), 1, 3)
+
+	# their numbers, next to what the hero starts with (the small figure) and, with friends, gold for the team's best
+	y += 14.0
+	var n := numbers(p)
+	var sw := (w - 24.0 - 10.0) / 3.0
+	for i in n.size():
+		var r := Rect2(12 + (i % 3) * (sw + 5.0), y + (i / 3) * 37.0, sw, 34)
+		var up: float = n[i][2]
+		UI.box(self, r, Color(col, 0.22), 7, 1, 0, 0.55, Color(0.0, 0.0, 0.02))
+		UI.text(self, n[i][0], r.position + Vector2(7, 9), 9, UI.DIM, -1, 0)
+		var best: bool = not alone and i < tops.size() and n[i][3] >= tops[i] - 0.001
+		UI.text(self, n[i][1], r.position + Vector2(7, 23), 14, UI.GOLD if best else UI.CREAM, -1, 3)
+		if absf(up) >= 0.01:
+			UI.text(self, "%+d%%" % roundi(up * 100.0), r.position + Vector2(sw - 6, 23), 11, UI.SPORE if up > 0.0 else RED, 1, 3)
 
 	# what they took
-	y = 418.0 if not buttons.visible else 446.0
+	y = buttons.position.y + (16.0 if not buttons.visible else 44.0)
 	draw_line(Vector2(14, y - 11), Vector2(w - 14, y - 11), Color(col, 0.3), 1.0)
 	var cols := 2 if w < 400.0 else 3
 	var each := (w - 24.0) / cols

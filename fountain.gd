@@ -33,8 +33,16 @@ func build(sc: Node3D, pos: Vector3, radius: float) -> void:
 		var mi: MeshInstance3D = CavernKit.node(part[0], part[1], Vector3.ZERO)
 		if mi != null:
 			add_child(mi)
-	var body := StaticBody3D.new()
+	var body := StaticBody3D.new()   # (for enemies; heroes have the caps' own shape, scenery.gd _fit_heroes)
+	body.add_to_group(Scenery.WRAPS)
 	add_child(body)
+	var post := CollisionShape3D.new()
+	var pole := CylinderShape3D.new()
+	pole.radius = 0.4
+	pole.height = 4.0
+	post.shape = pole
+	post.position.y = 2.0
+	Scenery.hero_body(self).add_child(post)
 	for t in TIERS:
 		var cs := CollisionShape3D.new()
 		var cy := CylinderShape3D.new()

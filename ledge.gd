@@ -25,6 +25,7 @@ const CORNER := 46.5         # the big caps: this far out both ways
 const CORNER_TOP := 7.2
 const CHAIN := [[37.0, 8.4, 2.9, -5.5], [30.0, 9.8, 2.8, -5.5], [23.2, 11.1, 2.8, -5.5], [16.8, 12.3, 2.5, -3.6]]   # corner to ledge: along, top, radius, depth
 const SPRING_R := 1.5
+const SPRING_TOUCH := SPRING_R + 0.6   # (its cap is solid: walking up against it counts too)
 const SPRING_RISE := H + 3.2
 
 static var current: Ledge
@@ -205,7 +206,7 @@ func _physics_process(delta: float) -> void:
 		if over_spring(at, rot) and p.velocity.y < 1.0:
 			for s in springs:
 				var d: Vector3 = at - s[0]
-				if Vector2(d.x, d.z).length() < SPRING_R:
+				if Vector2(d.x, d.z).length() < SPRING_TOUCH:
 					throw(p, s[1])
 					_rest[id] = 0.5
 					Fx.burst(sc.get_parent(), at + Vector3(0, 0.4, 0), Color(1.0, 0.6, 0.85), 14, 6.0, 0.1)
@@ -217,7 +218,7 @@ func _physics_process(delta: float) -> void:
 func over_spring(at: Vector3, rot: float) -> bool:
 	for s in springs:
 		var d: Vector3 = at - s[0]
-		if d.y > -0.4 and d.y < maxf(0.9, rot - s[0].y + 0.6) and Vector2(d.x, d.z).length() < SPRING_R:
+		if d.y > -0.4 and d.y < maxf(0.9, rot - s[0].y + 0.6) and Vector2(d.x, d.z).length() < SPRING_TOUCH:
 			return true
 	return false
 

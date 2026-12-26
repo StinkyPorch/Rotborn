@@ -77,6 +77,7 @@ func build() -> void:
 	_texture_rock(self)
 	Regions.paint(self, T.get("palette", []), [ground_body, ledge, weather, tunnels, healing, finds, toys, fountain])
 	weather.build_vents(_spore_spots())   # (before the merge below: it looks for the mushrooms)
+	_fit_heroes([ground_body, weather, under])
 	# ~600-900 separate static parts -> a few merged meshes per 50 m square of the map
 	# (one per material; plain colors share one vertex-color material, see Gfx.bake).
 	var keep: Array = [ground_body, ledge, weather, under, healing, finds, toys, fountain]
@@ -87,8 +88,13 @@ func build() -> void:
 	_merge_halos()
 	_find_deep()
 	if skin != null:
-		skin.build(self, _rock_mat)
+		skin.build(self, _rock_mat, [], veil_mat)
+		var face := hero_body(self)
+		for mi in get_children():
+			if mi is MeshInstance3D and mi.has_meta("skin") and mi.material_override != veil_mat:
+				fit(mi, face)
 	Regions.landmarks(self, ARENA)
+	_haze_high()
 	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
 		print("map: undergrowth parts ", under.get_child_count(), ", built before merge in ", Time.get_ticks_msec() - t_build, " ms")
 	# small stuff: its own merged chunks that fade out with distance
@@ -104,6 +110,44 @@ func build() -> void:
 		print("map: built in ", Time.get_ticks_msec() - t_build, " ms")
 	_fade_lights()
 	_capture_base()
+
+## What grows high on the outer walls fades into the sky with them (shaders/sky_veil.gdshader): the haze
+## lies on a copy of just those faces
+func _haze_high() -> void:
+	var from := RockSkin.VEIL_FROM + 1.0
+	var sides := [PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
+	for mi: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
+		if mi.has_meta("skin") or mi.mesh == null:
+			continue
+		var b: AABB = mi.global_transform * mi.mesh.get_aabb()
+		var far := maxf(maxf(-b.position.x, b.end.x), maxf(-b.position.z, b.end.z))
+		if b.end.y < from + 1.0 or b.size.y < 0.2 or far < FLOOR - 4.0:
+			continue
+		var m := mi.material_override
+		if m is ShaderMaterial and (m.shader.resource_path.get_file() in ["aurora.gdshader", "cloud.gdshader", "sky.gdshader", "light_beam.gdshader"]):
+			continue
+		var xf := mi.global_transform
+		var f := mi.mesh.get_faces()
+		for k in range(0, f.size(), 3):
+			var p := xf * f[k]
+			if p.y > from and (absf(p.x) > FLOOR - 6.0 or absf(p.z) > FLOOR - 6.0):
+				var s: int = (0 if p.x > 0.0 else 1) if absf(p.x) > absf(p.z) else (2 if p.z > 0.0 else 3)
+				sides[s].append(p)
+				sides[s].append(xf * f[k + 1])
+				sides[s].append(xf * f[k + 2])
+	for v: PackedVector3Array in sides:
+		if v.is_empty():
+			continue
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = v
+		var am := ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var hi := MeshInstance3D.new()
+		hi.mesh = am
+		hi.material_override = veil_mat
+		hi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(hi)
 
 # ---------------- Drawing less (2026-12-23, 240 fps) ----------------
 ## The soft glows round the fungi were about 150 sprites with a draw call each: one MultiMesh now
@@ -307,7 +351,7 @@ func _capture_base() -> void:
 	for l in find_children("*", "OmniLight3D", true, false):
 		if not l.has_meta("own"):   # (switched by its owner)
 			_lights.append([l, l.light_energy])
-	weather.sky = sky_mat
+	weather.set_sky = set_sky
 	daylight = -1.0
 	set_daylight(1.0)
 
@@ -359,8 +403,7 @@ func _tint() -> void:
 	env.volumetric_fog_albedo = haze.lerp(NIGHT_TINT * 0.7, (1.0 - d) * 0.6).lerp(Color(1.0, 0.78, 0.66), eve * 0.7)
 	key_light.light_color = (_base["key_c"] as Color).lerp(SUN_TINT, d * 0.35).lerp(NIGHT_TINT, (1.0 - d) * 0.5).lerp(EVENING, eve * 0.55)
 	fill_light.light_color = Color(0.62, 0.78, 0.85).lerp(Color(0.95, 0.6, 0.62), eve * 0.7)
-	if sky_mat != null:
-		sky_mat.set_shader_parameter("sunset", sunset)
+	set_sky("sunset", sunset)
 
 ## 0 High (4 cascades, the original look), 1 Medium (2 cascades), 2 Off
 func apply_shadows(level: int) -> void:
@@ -543,6 +586,12 @@ func _solidify(root: Node3D, skip: Array = []) -> void:
 	body.collision_layer = 1
 	body.collision_mask = 0
 	root.add_child(body)
+	var wraps := StaticBody3D.new()   # (heroes pass these: they have the model's own surface, _fit_heroes)
+	wraps.name = "ModelWraps"
+	wraps.collision_layer = 1
+	wraps.collision_mask = 0
+	wraps.add_to_group(WRAPS)
+	root.add_child(wraps)
 	var inv := root.global_transform.affine_inverse()
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		if mi in skip or mi.mesh == null or _no_hull(mi, root):
@@ -552,7 +601,9 @@ func _solidify(root: Node3D, skip: Array = []) -> void:
 		if maxf(ab.size.x, maxf(ab.size.y, ab.size.z)) < HULL_MIN:
 			continue   # pebbles, small mushrooms, shards: still walk-through
 		var cs := CollisionShape3D.new()
+		var wrap := false
 		if _model_name(mi, root).begins_with("Mushroom"):
+			mi.set_meta("fits", true)
 			# caps hang out over their stems: an exact copy of the surface, so you can stand
 			# on the cap and still walk under it
 			if not _faces_cache.has(mi.mesh):
@@ -571,6 +622,7 @@ func _solidify(root: Node3D, skip: Array = []) -> void:
 			hull_faces += faces.size() / 3
 		elif mi.mesh is BoxMesh:   # an exact box. (2026-12-22: a wrap a hair off the box under it jammed heroes for good, unable to move or jump)
 			var bx := BoxShape3D.new()
+			mi.set_meta("fits", true)
 			bx.size = (mi.mesh as BoxMesh).size * xf.basis.get_scale().abs()
 			cs.shape = bx
 			cs.transform = Transform3D(xf.basis.orthonormalized(), xf.origin)
@@ -591,7 +643,102 @@ func _solidify(root: Node3D, skip: Array = []) -> void:
 			shape.points = moved
 			cs.shape = shape
 			hull_points += pts.size()
-		body.add_child(cs)
+			wrap = true
+			mi.set_meta("wrapped", true)
+		(wraps if wrap else body).add_child(cs)
+
+## What heroes stand on and bump into is what you see (2026-12-26). Everything solid-looking gets a collision
+## copy of its own surface that only heroes touch: enemies, their paths and shots keep the simpler shapes.
+## Copies of a model share one shape. Greenery, shelf fungus on walls (no ladders) and small stuff stay soft.
+const WRAPS := "hero_wraps"
+const SOFT := ["Fern", "Plant", "Grass", "Flower", "Moss", "Laetiporus", "Oyster", "Vine", "Tree", "WallGrowth", "Corbel", "Clover",
+	"Root", "CannonPetal", "Shy", "Snap", "Ling", "Boom", "Bells", "PoolBell", "Bloom", "Ore", "Chime", "Bones", "Rib", "Puff", "Petal", "Bush", "Leaf"]
+static var _surface := {}   # mesh -> its shape
+func fit(mi: MeshInstance3D, onto: StaticBody3D) -> void:
+	var sh: ConcavePolygonShape3D = _surface.get(mi.mesh)
+	if sh == null:
+		var f := mi.mesh.get_faces()
+		if f.is_empty():
+			return
+		sh = ConcavePolygonShape3D.new()
+		sh.backface_collision = true
+		sh.set_faces(f)
+		_surface[mi.mesh] = sh
+	var cs := CollisionShape3D.new()
+	cs.shape = sh
+	onto.add_child(cs)
+	cs.transform = onto.global_transform.affine_inverse() * mi.global_transform
+
+static func hero_body(into: Node3D) -> StaticBody3D:
+	var b := StaticBody3D.new()
+	b.name = "HeroSurface"
+	b.collision_layer = Ledge.RIM_LAYER
+	b.collision_mask = 0
+	into.add_child(b)
+	return b
+
+func _fit_heroes(skip: Array) -> void:
+	_surface.clear()
+	var body := hero_body(self)
+	for mi: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null or mi.has_meta("fits"):
+			continue
+		if not mi.has_meta("wrapped"):
+			var m := mi.material_override
+			if m == null and mi.mesh.get_surface_count() > 0:
+				m = mi.mesh.surface_get_material(0)
+			if m is BaseMaterial3D and (m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or m.emission_enabled):
+				continue
+			if m is ShaderMaterial and not m.shader.resource_path.get_file() in ["fungus.gdshader", "ruin.gdshader", "sediment.gdshader", "crystal.gdshader", "kit_solid.gdshader", "kit_glow.gdshader", "vcolor.gdshader"]:
+				continue
+			var name := _model_name(mi, self) + mi.mesh.resource_name
+			if SOFT.any(func(w): return name.contains(w) and not name.contains("MossCap") and not (w == "Tree" and _of_pillar(mi))):
+				continue
+			var b := mi.global_transform * mi.mesh.get_aabb()
+			if b.end.y < 0.14 and b.end.y > -0.5 or b.position.y > 14.0 or b.size.y < 0.1 or maxf(b.size.x, b.size.z) < 0.8 and b.size.y < 1.0:
+				continue
+		if skip.any(func(n): return n != null and (n == mi or n.is_ancestor_of(mi))) or _no_hull(mi, self):
+			continue
+		fit(mi, body)
+		var mn := _model_name(mi, self) + mi.mesh.resource_name
+		if CORED.any(func(w): return mn.contains(w)):
+			var b: Node = mi.get_parent()
+			while b != self and not b is StaticBody3D:
+				b = b.get_parent()
+			if b != self and not b.is_in_group(WRAPS) and not ledge.is_ancestor_of(b) and _plain(b):
+				b.add_to_group(WRAPS)
+				_core(b, body)
+
+## Models whose plain box or post stood out past them (you hung in the air beside a crystal): heroes get their
+## surface instead, and only a slim core of the old shape, so nothing can throw them inside
+const CORED := ["props_Crystal", "props_Log", "Rock_Medium", "rocks_Spire", "Obelisk", "ruins_Shaft"]
+func _of_pillar(n: Node) -> bool:
+	while n != self:
+		if n.has_meta("pillar"):
+			return true
+		n = n.get_parent()
+	return false
+
+func _plain(b: StaticBody3D) -> bool:   # one simple shape or two: not a hill or a cave with its own fitting walls
+	var shapes := b.get_children().filter(func(c): return c is CollisionShape3D)
+	return shapes.size() <= 2 and shapes.all(func(c): return c.shape is BoxShape3D or c.shape is CylinderShape3D)
+
+func _core(from: StaticBody3D, onto: StaticBody3D) -> void:
+	for c in from.get_children():
+		if not c is CollisionShape3D:
+			continue
+		var s: Shape3D = c.shape.duplicate()
+		if s is BoxShape3D:
+			s.size *= Vector3(0.5, 0.75, 0.5)
+		elif s is CylinderShape3D:
+			s.radius *= 0.5
+			s.height *= 0.8
+		else:
+			continue
+		var cs := CollisionShape3D.new()
+		cs.shape = s
+		onto.add_child(cs)
+		cs.transform = onto.global_transform.affine_inverse() * c.global_transform
 
 var hull_faces := 0    # exact triangles added this map (for checking the cost)
 var hull_points := 0   # wrap points added this map
@@ -1177,12 +1324,12 @@ func _watchtower(pos: Vector3) -> void:
 	beam.top_radius = 0.3
 	beam.bottom_radius = 1.4
 	beam.height = CEILING_Y - ty - 7.0
-	beam.radial_segments = 10
-	var bm := StandardMaterial3D.new()
-	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	bm.albedo_color = Color(spore, 0.16)
+	beam.radial_segments = 20
+	beam.cap_top = false
+	beam.cap_bottom = false
+	var bm := ShaderMaterial.new()
+	bm.shader = load("res://shaders/light_beam.gdshader")
+	bm.set_shader_parameter("tint", Color(spore, 0.16))
 	var bmi := MeshInstance3D.new()
 	bmi.mesh = beam
 	bmi.material_override = bm
@@ -1890,7 +2037,10 @@ func _build_cliffs() -> void:
 				var ccs := CollisionShape3D.new()
 				ccs.shape = cc
 				ccs.position = cp + Vector3(0, 1.0, 0)
-				body.add_child(ccs)
+				var post := StaticBody3D.new()   # (heroes meet the crystals themselves)
+				post.add_to_group(WRAPS)
+				post.add_child(ccs)
+				add_child(post)
 				_reserve(cp, 1.2, true)
 
 # ---------------- Mountains and caves on the ground floor ----------------
@@ -2312,6 +2462,15 @@ func _add_pillar(pos: Vector3) -> void:
 	cyl.radius = PILLAR_RADIUS
 	cyl.height = h
 	var t := _solid(pos, cyl, h * 0.5)
+	t.add_to_group(WRAPS)   # (a wide post round a slim stem, with a flat top in mid-air: heroes meet the model itself)
+	t.set_meta("pillar", true)
+	var pith := CylinderShape3D.new()
+	pith.radius = 0.25
+	pith.height = h * 0.6
+	var pcs := CollisionShape3D.new()
+	pcs.shape = pith
+	pcs.position.y = h * 0.3
+	hero_body(t).add_child(pcs)
 	_reserve(pos, PILLAR_RADIUS, true)
 	t.rotation.y = randf() * TAU
 	# eight kinds of cavern "tree" in many colors (cavern_flora.gd)
@@ -2455,6 +2614,14 @@ func weather_sky() -> ShaderMaterial:
 	sky_mat = ShaderMaterial.new()
 	sky_mat.shader = load("res://shaders/sky.gdshader")
 	sky_mat.set_shader_parameter("noise_tex", n)
-	sky_mat.set_shader_parameter("half_size", ARENA)
 	sky_mat.set_shader_parameter("sun_dir", Basis.from_euler(Vector3(deg_to_rad(-62), deg_to_rad(-35), 0)).z)
+	veil_mat = sky_mat.duplicate()
+	veil_mat.shader = load("res://shaders/sky_veil.gdshader")
+	veil_mat.render_priority = -20   # (under rain, spores and glows)
 	return sky_mat
+
+var veil_mat: ShaderMaterial  # the same sky, as haze over the tops of the walls
+func set_sky(what: String, to: Variant) -> void:
+	for m: ShaderMaterial in [sky_mat, veil_mat]:
+		if m != null:
+			m.set_shader_parameter(what, to)

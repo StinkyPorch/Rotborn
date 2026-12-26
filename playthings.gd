@@ -17,6 +17,7 @@ const Regions := preload("res://cavern_regions.gd")
 const Crowd := preload("res://crowd.gd")
 const PADS := 12
 const PAD_R := 1.3
+const PAD_TOUCH := PAD_R + 0.6   # (heroes: the cap is solid, so walking up against it counts too)
 const PAD_UP := [15.0, 18.5, 22.0]     # first bounce, second, third and later
 const PAD_COL := Color(0.35, 0.95, 0.85)
 const CANNONS := 4                     # on the floor; the ledges have one each (ledge.gd)
@@ -156,17 +157,27 @@ func _cannon(p: Vector3, to: Vector3) -> void:
 
 func _boom(p: Vector3) -> void:
 	var n := _node(p, randf() * TAU)
-	_part(n, "Boom", Models._lit(BOOM_COL, 1.5))
+	var solid := Scenery.hero_body(self)   # (not on the node: that swells)
+	var ball := _part(n, "Boom", Models._lit(BOOM_COL, 1.5))
+	if ball is MeshInstance3D and (ball as MeshInstance3D).mesh != null:
+		sc.fit(ball, solid)
 	var ring := ItemKit.zone(BOOM_R, BOOM_RING, true)
 	ring.position = p + Vector3(0, 0.08, 0)
 	ring.visible = false
 	add_child(ring)
-	booms.append({"ring": ring, "pos": p, "node": n, "fuse": -1.0, "rest": 0.0})
+	booms.append({"ring": ring, "pos": p, "node": n, "fuse": -1.0, "rest": 0.0, "solid": solid})
 
 func _snap(p: Vector3) -> void:
 	var n := _node(p, randf() * TAU)
 	var mat: Material = CavernKit.fungus(Color(0.75, 0.95, 0.25), true)
 	_part(n, "SnapStem", mat)
+	var stem := CollisionShape3D.new()   # (the head swings about: only the stem is solid)
+	var pole := CylinderShape3D.new()
+	pole.radius = 0.28
+	pole.height = 1.5
+	stem.shape = pole
+	stem.position = p + Vector3(0, 0.75, 0)
+	Scenery.hero_body(self).add_child(stem)
 	var head := Node3D.new()
 	head.position = Vector3(0, 1.75, 0.1)
 	n.add_child(head)
@@ -241,7 +252,7 @@ func _move(main, p, rot: float, delta: float) -> void:
 		return
 	for s in pads:
 		var d: Vector3 = at - s["pos"]
-		if d.y < -0.4 or d.y > 0.9 or p.velocity.y > 1.0 or Vector2(d.x, d.z).length() > PAD_R:
+		if d.y < -0.4 or d.y > 0.9 or p.velocity.y > 1.0 or Vector2(d.x, d.z).length() > PAD_TOUCH:
 			continue
 		var n: int = 0 if p.is_on_floor() else mini(int(_combo.get(id, 0)), PAD_UP.size() - 1)
 		_combo[id] = n + 1
@@ -552,6 +563,7 @@ func _process(delta: float) -> void:
 		if lit:
 			var w: float = BOOM_R * minf(1.0, 0.3 + 3.0 * (1.0 - b["fuse"] / BOOM_FUSE))
 			b["ring"].scale = Vector3(w, 1.0, w)
+		b["solid"].collision_layer = Ledge.RIM_LAYER if b["rest"] <= 1.0 else 0
 		b["node"].visible = size > 0.01
 		b["node"].scale = Vector3.ONE * maxf(size, 0.01)
 	_slow = (_slow + 1) % 12

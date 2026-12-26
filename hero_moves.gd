@@ -48,7 +48,7 @@ const GLIDE_TIME := 3.5
 const FLOAT_TIME := 3.5
 # On the host: damage is times the hero's own
 const SAFE := [{"sellsword": 0.35, "delver": 0.4, "huntress": 0.25, "witch": 0.8, "emily": 0.4, "reaper": 0.6}, {"delver": 0.6}]   # Shift, Ctrl: seconds you can't be hurt
-const RUSH_GUARD := 0.35       # Shield rush: damage taken while it runs
+const RUSH_GUARD := 0.5        # Shield rush: damage taken while it runs
 const RAM_REACH := 2.1
 const RAM_DMG := {"sellsword": 1.0, "bulwark": 0.7}
 const LAND := {"sellsword": [4.5, 2.0, 2.0], "bulwark": [5.5, 1.2, 3.0]}   # [radius, damage, shove in m]

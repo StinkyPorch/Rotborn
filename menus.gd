@@ -1057,7 +1057,7 @@ const CONTROL_GROUPS := [
 		["Team, upgrades, give coins", ["Tab"], ["Back"]],
 		["Pick upgrade", ["1", "2", "3"], ["D-pad", "A"]],
 		["Altar and co-op picks", ["1", "2", "3"], ["LB", "LT"]],
-		["Start next round now", ["Enter"], ["Hold R stick in"]]]],
+		["Ready: start the next round", ["R", "Enter"], ["Hold R stick in"]]]],
 	["Menus and other", [
 		["Pause", ["Esc"], ["Start"]],
 		["Back (in menus)", ["Esc"], ["B"]],
@@ -1180,7 +1180,7 @@ func _build_settings() -> void:
 	_check(grid, "Separate drawing thread\n(experimental: more FPS, restart to apply)", "draw_thread")
 
 	grid = _settings_page(holder, tabs, "Interface")
-	_option(grid, "HUD size (in game)", "hud_scale", hud_names)
+	_option(grid, "HUD size (in game)", "hud_size", hud_names)
 	_option(grid, "Menu and text size", "ui_scale", ui_names)
 	_slider(grid, "Screen shake", "shake")
 	_slider(grid, "Outline strength (0% = off)", "outline_strength")

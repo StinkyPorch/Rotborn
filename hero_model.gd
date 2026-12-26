@@ -82,6 +82,7 @@ static var _mannequin_mats: Array = []
 
 var look_id := "ranger_m"
 var weapon := "bow"
+var shield_hand := Basis()       # the shield hand's own frame: X to the knuckles, Z out of its back (hero_heavy.gd)
 var held := {"l": [], "r": []}   # points along what is in each hand, in the hand bone's space
 var skeleton: Skeleton3D
 var player: AnimationPlayer
@@ -1218,6 +1219,7 @@ func _attach_weapons() -> void:
 		if w.get("shield", false):   # shield: face out from the back of the hand, rim along the grip
 			var back := -z if side == "l" else z
 			basis = Basis(y, back.cross(y), back)
+			shield_hand = Basis(x, back.cross(x), back)
 		basis = basis.rotated(basis.y, w.get("roll", 0.0))
 		if w.has("tilt"):
 			basis = basis.rotated(basis.z, -float(w["tilt"]))

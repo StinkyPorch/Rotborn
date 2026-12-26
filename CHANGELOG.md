@@ -1,5 +1,22 @@
 # Patch notes
 
+## Next update
+- Ready up: between rounds press R (controller: hold the right stick in) to start the next one. In co-op it starts when everyone is ready
+- Combos are easy to spot: a card that finishes one with an upgrade you own gets a gold COMBO! ribbon and shows what you'll get. A row above the cards lists the halves you own and what they still need
+- Cards say how many of that upgrade you have already
+- Every upgrade text is shorter, with the effect first and in big letters
+- Bosses and mini bosses punish standing still, and the Pack Alpha, Rot Brute and Matron have their own attacks
+- Swarms are bigger, faster, hit harder and come from more sides
+- Spore pouches drop less often and are weaker, the healing ones most of all. You heal a bit more after each round
+- Bulwark: less health, damage and push, and his shield blocks less often. He is solid now, no more seeing through his belly, and his shield sits still when he runs
+- The altar's draught and vial cost 3 coins the first time, then 10, 15, 20 and up
+- The little sporeling is a rare upgrade card now. The merchant doesn't sell him anymore, and the Little friend and Packed bag upgrades are gone. You get back every spore you spent on them
+- Tab shows each hero's damage, attack speed, crit, health, damage taken and speed
+- Smaller HUD, and a smaller sign when a round is cleared
+- The cavern walls fade into the sky. No more black edge
+- You stand on top of walls, rocks and mushrooms instead of inside them, and step over low edges
+- The merchant opens when you walk up. No more "press E"
+
 ## 0.6.0 (December 24, 2026)
 - There is no round 30 win anymore: rounds go on until you fall. The Rot King still comes every 30 rounds, and the first time you beat him in a run pays 100 spores
 - Enemies grow with you: if your build runs ahead of what's normal for the round, they get more health. A strong build still feels strong, it just can't end the game

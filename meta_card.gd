@@ -4,11 +4,11 @@ extends GameHud.UpgradeCard
 
 const UI := preload("res://mush_ui.gd")
 const ICONS := {"vitality": "health", "power": "damage", "swift": "speed", "greed": "coin", "magnet": "magnet", "haste": "rate",
-	"heirloom": "star", "friend": "multi", "stubborn": "health", "packed": "area", "dice": "crit", "customer": "coin"}
+	"heirloom": "star", "stubborn": "health", "dice": "crit", "customer": "coin"}
 # each its own colour, so three cards never look like the same one
 const COLS := {"vitality": Color(0.95, 0.32, 0.38), "power": Color(1.0, 0.5, 0.24), "swift": Color(0.35, 0.8, 1.0), "greed": Color(1.0, 0.78, 0.28),
-	"magnet": Color(0.72, 0.5, 1.0), "haste": Color(1.0, 0.68, 0.3), "heirloom": Color(1.0, 0.82, 0.4), "friend": Color(0.5, 0.9, 0.45),
-	"stubborn": Color(1.0, 0.42, 0.6), "packed": Color(0.4, 0.88, 0.72), "dice": Color(0.92, 0.45, 0.95), "customer": Color(0.42, 0.72, 1.0)}
+	"magnet": Color(0.72, 0.5, 1.0), "haste": Color(1.0, 0.68, 0.3), "heirloom": Color(1.0, 0.82, 0.4),
+	"stubborn": Color(1.0, 0.42, 0.6), "dice": Color(0.92, 0.45, 0.95), "customer": Color(0.42, 0.72, 1.0)}
 var id := ""
 
 func setup_meta(upgrade: String, f: Font) -> void:

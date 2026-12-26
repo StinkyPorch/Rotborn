@@ -15,7 +15,7 @@ var main   # main.gd
 const FAST := ["hp", "max_hp", "xp", "xp_needed", "level", "coins", "kills", "bosses_killed", "is_dead",
 	"ability_cd", "ability_time", "rush_time", "shield_cd", "revives", "spore_buffs", "dmg_mult",
 	"dealt", "best_hit", "hurt_sum", "downs", "saves", "rating",   # (the scoreboard)
-	"blessings", "trades", "rerolls"]   # (what your next blessing, ware or reroll costs)
+	"draughts", "vials", "ready_up", "blessings", "trades", "rerolls"]   # (what your next blessing, ware or reroll costs)
 const FULL := ["speed", "jump_speed", "max_jumps", "damage", "fire_delay", "projectiles", "pickup_range",
 	"attack_range", "crit_chance", "crit_mult", "shield_every", "ability_cd_mult", "blades", "coin_mult",
 	"coin_luck", "slide_cd_mult", "nova_every", "blossom", "pierce_bonus", "execute_bonus", "boss_dmg",
@@ -111,7 +111,7 @@ func _restore(p: Player) -> bool:
 	main.proto.set_state(p, s["_evo"])
 	s.erase("_evo")
 	for n in s:
-		if not n in ["is_dead", "dmg_mult", "ability_time", "rush_time", "revive_progress"]:   # (nothing half-finished)
+		if not n in ["is_dead", "dmg_mult", "ability_time", "rush_time", "revive_progress", "ready_up"]:   # (nothing half-finished)
 			p.set(n, s[n])
 	p.hp = clampf(p.hp, p.max_hp * 0.4, p.max_hp)
 	return true
@@ -187,6 +187,8 @@ func on_request(id: int, kind: String, args: Array) -> void:
 			main.entrance.vote(id)
 		"reroll":
 			main.reroll_for(p)
+		"ready":
+			main.ready_for(p)
 		"buy":
 			if args.size() == 1 and not p.is_dead:
 				main.buy_for(p, str(args[0]))

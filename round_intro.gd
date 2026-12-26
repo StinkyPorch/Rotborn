@@ -137,20 +137,23 @@ func _draw() -> void:
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 
 # ---------------- A round was cleared ----------------
-func _draw_clear(w: float, h: float, u: float) -> void:
+const SMALL := 0.70   # (2026-12-26: all of it, so the caverns stay in view)
+func _draw_clear(w: float, h: float, full: float) -> void:
+	var u := full * SMALL
 	var o := _out()
 	_flash(0.0, CAP.lightened(0.75), 0.4, 0.2)
-	_cap_with_title(Vector2(258 * u, h * 0.335), u, o)
+	var y0 := maxf(178 * u, 150 * full * SMALL)
+	_cap_with_title(Vector2(258 * u, y0), u, o)
 	var n := mods.size()
 	if n > 0:
-		_txt("NEXT ROUND", Vector2(24 * u, h * 0.402), 18 * u, CYAN, _in(0.45, 0.25) * (1.0 - o), -1, 6)
+		_txt("NEXT ROUND", Vector2(24 * u, y0 + 46 * u), 20 * u, CYAN, _in(0.45, 0.25) * (1.0 - o), -1, 6)
 	var big := maxf(1.0, get_global_transform().get_scale().x)   # (a big HUD: its bar and minimap need more room)
-	var row := minf(97.2 * u, ((292.0 if n < 4 else 330.0) - (big - 1.0) * 110.0) * u / maxi(n, 1))   # (more than three: smaller, so they stay clear of the health bar)
+	var row := minf(97.2 * u, ((292.0 if n < 4 else 330.0) / SMALL - (big - 1.0) * 110.0) * u / maxi(n, 1))   # (more than three: smaller, so they stay clear of the health bar)
 	var s := u * row / (97.2 * u)
 	for i in n:
-		_sign(mods[i], i, h * 0.422 + row * (i + 0.5), s, o)
-	_seat(Vector2(w - (205 + (big - 1.0) * 330.0) * u, h * (0.665 - 0.08 * (big - 1.0))), 265 * u, 0.95, o, u, 350 * u)
-	_spores(Vector2(258 * u, h * 0.28), 0.05, 60, w * 0.24, CAP.lightened(0.35))
+		_sign(mods[i], i, y0 + 64 * u + row * (i + 0.5), s, o)
+	_seat(Vector2(w - (205 + (big - 1.0) * 330.0) * u, h * (0.60 - 0.08 * (big - 1.0))), 265 * u, 0.95, o, u, 350 * u)
+	_spores(Vector2(258 * u, y0 - 40 * u), 0.05, 40, w * 0.16, CAP.lightened(0.35))
 
 ## The cap with its glow, the number and what's under it. s: size (1 = 720 lines high)
 func _cap_with_title(at: Vector2, s: float, o: float) -> void:
@@ -173,7 +176,8 @@ func _cap_with_title(at: Vector2, s: float, o: float) -> void:
 	_txt(sub, c + Vector2(0, -17 * s), _fit(sub, 24 * s, 350 * s), CREAM, _in(0.5, 0.2) * (1.0 - o), 0, 6)
 
 # ---------------- A round begins ----------------
-func _draw_start(w: float, h: float, u: float) -> void:
+func _draw_start(w: float, h: float, full: float) -> void:
+	var u := full * 0.8
 	var o := _out()
 	if cap and t < CAP_SECS:
 		var was := secs   # (the cap goes before the signs do)

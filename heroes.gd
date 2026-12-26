@@ -67,10 +67,10 @@ const ROSTER := {
 		"name": "Bulwark", "role": "Tank",
 		"look": "bulwark", "weapon": "slam", "weapon_name": "Quake hammer",
 		"weapon_desc": "Slams the ground, hitting and pushing back everything close.",
-		"range": 3.3, "damage": 1.65, "delay": 1.4, "hp": 170.0, "speed": 7.0,   # (balance: was 1.9, top crowd damage and top survival)
-		"passive": "Shield: blocks one hit every 8 seconds.",
-		"ability": "Shield wall", "ability_desc": "Can't be hurt for 3 seconds, but you walk slower.", "cooldown": 18.0,
-		"shift": {"name": "Shield rush", "desc": "Push 11 m behind the shield, shoving enemies along. Hits hurt 65% less meanwhile.", "cd": 8.0},
+		"range": 3.1, "damage": 1.55, "delay": 1.4, "hp": 145.0, "speed": 7.0,   # (2026-12-26: was 3.3, 1.65 and 170: he could stand still and live)
+		"passive": "Shield: blocks one hit every 12 seconds.",
+		"ability": "Shield wall", "ability_desc": "Can't be hurt for 2.5 seconds, but you walk slower.", "cooldown": 20.0,
+		"shift": {"name": "Shield rush", "desc": "Push 11 m behind the shield, shoving enemies along. Hits hurt half as much meanwhile.", "cd": 8.0},
 		"ctrl": {"name": "Braced hop", "desc": "A heavy hop. The landing hits, knocks back and slows everything within 5.5 m.", "cd": 12.0},
 		"unlock": {"type": "coins", "amount": 300},
 		"color": Color(0.35, 0.55, 1.0),

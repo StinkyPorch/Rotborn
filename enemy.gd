@@ -45,10 +45,10 @@ const ELITE_SCALE := 1.22
 const MINI_SCALE := 1.75
 const MINI_NAMES := {"hound": "The Pack Alpha", "grunt": "The Rot Brute", "spitter": "The Spore Matron"}
 const MINI_TELL := 0.45        # wind-up before a mini boss's slam or lunge
-const MINI_SLAM_EVERY := 4.0   # Rot Brute: ground slam...
+const MINI_SLAM_EVERY := 3.3   # Rot Brute: ground slam...
 const MINI_SLAM_RADIUS := 4.5  # ...this far round it (a ring shows the reach during the wind-up)...
 const MINI_SLAM_MULT := 1.3    # ...for this many times its touch damage
-const MINI_LUNGE_EVERY := 3.0  # Pack Alpha: leaps at where you're going...
+const MINI_LUNGE_EVERY := 2.4  # Pack Alpha: leaps at where you're going...
 const MINI_LUNGE_RANGE := 11.0 # ...from up to this far...
 const MINI_LUNGE_SPEED := 2.4  # ...at this many times its speed...
 const MINI_LUNGE_TIME := 0.45  # ...for this long
@@ -2108,7 +2108,7 @@ func die() -> void:
 			_drop("coin")
 			_drop("coin")
 			_drop("xp")
-			if randf() < 0.15:
+			if randf() < 0.08:
 				_drop_pouch()
 		elif affix != "" and randf() < 0.5:   # an ordinary one with a modifier: sometimes a coin more
 			_drop("coin")
@@ -2120,9 +2120,9 @@ func die() -> void:
 		var luck: float = (last_hit_by.drop_luck if last_hit_by != null else 1.0) * loot  # the killer's luck
 		if randf() < SporePouch.DROP_CHANCE * luck:
 			_drop_pouch()
-		if randf() < 0.05 * luck:
+		if randf() < 0.04 * luck:
 			_drop("potion")
-		elif randf() < 0.025 * luck:
+		elif randf() < 0.02 * luck:
 			_drop("rush")
 	_leave_corpse()
 	queue_free()

@@ -4,7 +4,9 @@ shader_type spatial;
 // behind a mushroom cap. This pass draws the hero again on top of everything, but only where
 // something else is in front of it, as a faint flat silhouette. Chained after the outline
 // (Player.apply_outline), so it shows whether outlines are on or off.
+// Not where another part of the hero is in plain sight (marked by xray_seen.gdshader).
 render_mode unshaded, depth_test_disabled, depth_draw_never, cull_back, shadows_disabled, blend_mix;
+stencil_mode read, compare_not_equal, 4;
 
 uniform vec4 color : source_color = vec4(0.35, 0.95, 1.0, 1.0);
 uniform float strength = 0.4;    // opacity of the silhouette

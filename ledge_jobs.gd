@@ -229,9 +229,9 @@ func _win(main, s: Dictionary, who: Array) -> void:
 		"run":
 			_clear_trail(s, false)
 			for p in who:
-				p.add_spore_buff("haste", 30.0)
+				p.add_spore_buff("haste", SporePouch.BUFF_TIME)
 				p.ability_cd = 0.0
-				Fx.popup(main, p.global_position + Vector3(0, 2.4, 0), "Quick feet for 30 s", job["col"], 48, 0.8)
+				Fx.popup(main, p.global_position + Vector3(0, 2.4, 0), "Quick feet for %d s" % int(SporePouch.BUFF_TIME), job["col"], 48, 0.8)
 	Fx.popup(main, at + Vector3(0, 3.0, 0), str(job["name"]).to_upper() + " DONE", job["col"], 56, 0.8)
 
 # ---------------- What every screen shows ----------------

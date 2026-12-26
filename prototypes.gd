@@ -679,11 +679,11 @@ func _drop_shrine() -> void:
 # Two certain upgrades together turn into something new, once each per run. The second card of
 # a pair says so, so you can build towards one.
 const EVOS := {
-	"Permafrost": {"needs": ["Frost rime", "Long reach"], "desc": "Every 5 s a frost ring chills everything within 10 m", "color": Color(0.55, 0.85, 1.0)},
-	"Thunderhead": {"needs": ["Static field", "Lucky charm"], "desc": "Lightning strikes 3 enemies near you every 1.6 s", "color": Color(1.0, 0.95, 0.45)},
-	"Red harvest": {"needs": ["Leech moss", "Bloodrush"], "desc": "Every 10th kill heals 10 and bursts around you", "color": Color(1.0, 0.3, 0.35)},
-	"Comet heels": {"needs": ["Swift boots", "Feather cloak"], "desc": "Your Shift and Ctrl moves leave a blast behind", "color": Color(1.0, 0.6, 0.25)},
-	"Golden rain": {"needs": ["Scavenger", "Lodestone"], "desc": "Every 15 coins you pick up burst into a golden shock", "color": Color(1.0, 0.82, 0.25)},
+	"Permafrost": {"needs": ["Frost rime", "Long reach"], "icons": ["frost", "area"], "desc": "Slows all within 10 m, every 5 s", "color": Color(0.55, 0.85, 1.0)},
+	"Thunderhead": {"needs": ["Static field", "Lucky charm"], "icons": ["bolt", "crit"], "desc": "Lightning hits 3 enemies every 1.6 s", "color": Color(1.0, 0.95, 0.45)},
+	"Red harvest": {"needs": ["Leech moss", "Bloodrush"], "icons": ["health", "rate"], "desc": "Every 10 kills: heal 10 and explode", "color": Color(1.0, 0.3, 0.35)},
+	"Comet heels": {"needs": ["Swift boots", "Feather cloak"], "icons": ["speed", "jump"], "desc": "Shift and Ctrl moves explode", "color": Color(1.0, 0.6, 0.25)},
+	"Golden rain": {"needs": ["Scavenger", "Lodestone"], "icons": ["potion", "magnet"], "desc": "Every 15 coins: a golden blast", "color": Color(1.0, 0.82, 0.25)},
 }
 var _states := {}   # hero instance id -> state (the host has everyone's, a joined player their own)
 
@@ -745,6 +745,11 @@ func on_pick(p, upgrade_name: String, kind: String = "") -> void:
 		_check_evolved(p, S)
 	tell_board(p)
 
+## Joined: your pick is on its way to the host. Counted here at once, so the next cards are marked right
+func expect(upgrade_name: String) -> void:
+	var picked: Dictionary = state(main.player)["picked"]
+	picked[upgrade_name] = int(picked.get(upgrade_name, 0)) + 1
+
 func _check_evolved(p, S: Dictionary) -> void:
 	var picked: Dictionary = S["picked"]
 	var evolved: Dictionary = S["evolved"]
@@ -764,27 +769,33 @@ func _check_evolved(p, S: Dictionary) -> void:
 			elif main.is_remote(p):
 				Net.event_to(p.net_peer, "banner", [mine, 4.0])
 
-## main.gd _roll_choices: marks cards that would complete (or start) an evolution
+## main.gd _roll_choices: what each card should say besides its text (combo_look.gd draws it): "have", how many
+## you own; and if it is half of an evolution you don't have, "evo", "with", its icon, and "ready" = you own the other
 func mark_cards(cards: Array) -> Array:
-	if not on("evolve"):
-		return cards
-	var picked: Dictionary = state(main.player)["picked"]
-	var evolved: Dictionary = state(main.player)["evolved"]
+	var S := state(main.player)
+	var picked: Dictionary = S["picked"]
 	return cards.map(func(ch):
-		for evo in EVOS:
-			var needs: Array = EVOS[evo]["needs"]
-			if evolved.has(evo) or not ch["name"] in needs:
+		var out: Dictionary = ch.duplicate()
+		var m := {"have": int(picked.get(ch["name"], 0))}
+		for evo in EVOS if on("evolve") else {}:
+			var E: Dictionary = EVOS[evo]
+			var i: int = E["needs"].find(ch["name"])
+			if i < 0 or S["evolved"].has(evo) or m["have"] > 0 or E["needs"][1 - i] in S.get("banished", []) and not picked.has(E["needs"][1 - i]):
 				continue
-			var other: String = needs[0] if needs[1] == ch["name"] else needs[1]
-			var out: Dictionary = ch.duplicate()
-			if picked.has(other) and not picked.has(ch["name"]):
-				out["desc"] = "%s\nEVOLVES into %s: %s" % [ch["desc"], evo, EVOS[evo]["desc"]]
-				out["color"] = EVOS[evo]["color"]
-				out["tag"] = "evolution"
-			elif not picked.has(ch["name"]):
-				out["desc"] = "%s\n(+ %s = %s)" % [ch["desc"], other, evo]
-			return out
-		return ch)
+			m.merge({"evo": evo, "with": E["needs"][1 - i], "icon": E["icons"][1 - i], "desc": E["desc"], "color": E["color"], "ready": picked.has(E["needs"][1 - i])})
+		out["mark"] = m
+		return out)
+
+## The evolutions your hero has one half of (the row over the cards)
+func halves() -> Array:
+	var out: Array = []
+	var S := state(main.player)
+	for evo in EVOS if on("evolve") else {}:
+		var E: Dictionary = EVOS[evo]
+		for i in 2:
+			if S["picked"].has(E["needs"][i]) and not S["picked"].has(E["needs"][1 - i]) and not E["needs"][1 - i] in S.get("banished", []):
+				out.append({"evo": evo, "icon": E["icons"][i], "need": E["needs"][1 - i], "need_icon": E["icons"][1 - i], "color": E["color"]})
+	return out
 
 func _near(at: Vector3, r: float) -> Array:
 	return get_tree().get_nodes_in_group("enemies").filter(

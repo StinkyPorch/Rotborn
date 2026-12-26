@@ -49,6 +49,9 @@ const REVIVE_RANGE := 2.2        # metres (flat) a teammate must be from the bod
 var revive_tier := 0
 var blessings := 0   # altar blessings bought this run (each costs more)
 var trades := {}      # merchant wares bought this run: ware -> how many (wares.gd)
+var draughts := 0  # bought at the altar this run: each makes the next dearer (main.gd shop_price)
+var vials := 0
+var ready_up := false   # between rounds: start the next one (main.gd press_ready)
 var rerolls := 0   # upgrade rerolls this run: each costs more (main.gd reroll_cost)
 var revive_progress := 0.0       # seconds stood on so far while down
 
@@ -232,7 +235,7 @@ func _apply_hero() -> void:
 		"witch":
 			regen = 1.0
 		"bulwark":
-			shield_every = 8.0
+			shield_every = 12.0
 		"reaper":
 			heal_per_kill = 1.0
 		"emily":
@@ -262,6 +265,8 @@ func _ready() -> void:
 	reset_physics_interpolation.call_deferred()   # (once it's been put in place)
 	collision_layer = HERO_LAYER   # its own layer: heroes pass through each other (co-op)
 	collision_mask = 1 | Ledge.RIM_LAYER   # the world, plus what only heroes bump into (tunnels.gd)
+	for w in get_tree().get_nodes_in_group(Scenery.WRAPS):   # (scenery.gd _fit_heroes has the real surface)
+		add_collision_exception_with(w)
 	var shape := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.45
@@ -404,13 +409,18 @@ func _build_model() -> void:
 ## silhouette wherever scenery hides the hero (shaders/xray.gdshader). The silhouette stays on
 ## even with outlines off, so you never lose yourself behind a mushroom.
 static var _xray: ShaderMaterial
+static var _seen: ShaderMaterial   # marks where the hero is in plain sight, first (shaders/xray_seen.gdshader)
 static func xray_mat() -> ShaderMaterial:
 	if _xray == null:
 		_xray = ShaderMaterial.new()
 		_xray.shader = load("res://shaders/xray.gdshader")
 		_xray.render_priority = 10   # after the decor it shows through
+		_seen = ShaderMaterial.new()
+		_seen.shader = load("res://shaders/xray_seen.gdshader")
+		_seen.render_priority = 9
+		_seen.next_pass = _xray
 	_xray.set_shader_parameter("color", Settings.get_value("outline_hero"))
-	return _xray
+	return _seen
 
 func apply_outline(on: bool) -> void:
 	var mat: Material = xray_mat()
@@ -521,7 +531,7 @@ func _physics_process(delta: float) -> void:
 	if hero_id == "bulwark" and ability_time > 0.0:   # shield wall: braced, 60% speed
 		target *= 0.6
 	if spore_buffs.has("haste"):   # Quickening spores
-		target *= 1.35
+		target *= SporePouch.HASTE
 	if sliding:   # (a landing roll, or Huntress's Shadow dash)
 		slide_time -= delta
 		target = slide_dir * speed * omen_speed * (1.0 + 1.2 * (slide_time / SLIDE_LEN))
@@ -562,6 +572,7 @@ func _physics_process(delta: float) -> void:
 		_sfx("jump", -6.0)
 	var was_air := not is_on_floor()
 	var was_at := global_position
+	_step_up(delta)
 	move_and_slide()
 	_unjam(delta, was_at)
 	_fall_check(was_air, delta)
@@ -1000,6 +1011,36 @@ func _land_roll(dmg: float, mult: float) -> void:
 	if dmg * mult >= 1.0:
 		_fall_hurt(dmg * mult)
 
+## Over low rims, roots and stones without a jump: whatever stops you that is no higher than STEP_UP lifts you
+## as you walk into it (2026-12-26, when everything you see became solid)
+const STEP_UP := 0.5
+var _step_left := 0.0
+func _step_up(delta: float) -> void:
+	_step_left = 0.12 if is_on_floor() else _step_left - delta
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	if _step_left <= 0.0 or velocity.y > 0.5 or flat.length_squared() < 0.6 or not test_move(global_transform, flat * delta):
+		return
+	var dir := flat.normalized()
+	var top := -1.0
+	for reach: float in [0.5, 0.62]:
+		var q := PhysicsRayQueryParameters3D.create(global_position + dir * reach + Vector3(0, STEP_UP + 0.05, 0), global_position + dir * reach + Vector3(0, 0.03, 0), collision_mask, get_collision_exceptions().map(func(b): return b.get_rid()) + [get_rid()])
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty() and hit.normal.y > 0.6:
+			top = maxf(top, hit.position.y - global_position.y)
+	if top < 0.03:
+		return
+	var over := global_transform.translated(Vector3(0, top + 0.03, 0))
+	if test_move(global_transform, Vector3(0, top + 0.03, 0)) or test_move(over, flat * delta):
+		return
+	var way := KinematicCollision3D.new()   # only as high as the next bit of the way needs
+	var ahead := over.translated(flat * delta)
+	var drop := top + 0.03
+	if test_move(ahead, Vector3(0, -drop, 0), way):
+		drop = -way.get_travel().y
+	global_position.y += minf(top + 0.03 - drop + 0.01, 6.0 * delta)
+	velocity.y = maxf(velocity.y, 0.0)
+	_step_left = 0.12
+
 ## Safety net: wedged between two rocks so tightly that no direction works, jumping included.
 ## After half a second of pushing, you're set down in the nearest open spot.
 var _jam_t := 0.0
@@ -1152,7 +1193,7 @@ func hit_scale(e) -> float:
 	if boss_dmg != 1.0 and (e.is_boss() or e.rank == 2):
 		m *= boss_dmg
 	if spore_buffs.has("might"):   # Mighty spores
-		m *= 1.5
+		m *= SporePouch.MIGHT
 	m *= omen_dmg   # omens (main.gd OMENS)
 	if rush_time > 0.0 and rush_dmg > 0.0:   # rush vial (later rounds hit harder)
 		m *= 1.0 + rush_dmg
@@ -1164,7 +1205,7 @@ const RUSH_TIME_PER_ROUND := 0.4     # ...plus this per round...
 const RUSH_MAX_TIME := 20.0          # ...up to this
 const RUSH_DMG_PER_ROUND := 0.015    # +1.5% damage per round while it lasts...
 const RUSH_MAX_DMG := 0.4            # ...up to +40%
-const POTION_HEAL := 30.0            # dropped potion: this...
+const POTION_HEAL := 22.0            # dropped potion: this...
 const POTION_MAX_HP_FRAC := 0.1      # ...plus 10% of max health
 
 static func rush_secs(round_n: int) -> float:
@@ -1176,7 +1217,7 @@ static func rush_bonus(round_n: int) -> float:
 ## The altar card's text for the rush vial
 static func rush_desc(round_n: int) -> String:
 	var b := roundi(rush_bonus(round_n) * 100.0)
-	return "Attack 65%% faster for %d seconds" % int(rush_secs(round_n)) + ("\nand deal +%d%% damage" % b if b > 0 else "")
+	return "+65%% attack speed\n%sFor %d s" % ["+%d%% damage. " % b if b > 0 else "", int(rush_secs(round_n))]
 
 ## Rush vial (drop or altar): fire much faster, longer and harder the later the round
 func start_rush(round_n: int) -> void:
@@ -1188,7 +1229,7 @@ func spore_buff(id: String) -> float:
 
 ## A second pouch of the same kind adds its time (up to a minute)
 func add_spore_buff(id: String, secs: float) -> void:
-	spore_buffs[id] = minf(60.0, spore_buff(id) + secs)
+	spore_buffs[id] = minf(SporePouch.BUFF_MOST, spore_buff(id) + secs)
 
 ## On-hit upgrades: lifesteal, chill
 func after_hit(e) -> void:
@@ -1311,7 +1352,7 @@ func _slam(radius: float, amount: float) -> void:
 		if is_instance_valid(e) and not e.dead:
 			var push: Vector3 = e.global_position - global_position
 			push.y = 0.0
-			e.shove(push.normalized() * 1.2)   # stops at walls instead of shoving through
+			e.shove(push.normalized() * 0.7)   # stops at walls instead of shoving through
 	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), radius, hero["color"])
 	add_trauma(0.12)
 	_sfx("hit", -2.0, 0.6)
@@ -1657,7 +1698,7 @@ func _use_ability() -> void:
 			Fx.shockwave(get_parent(), global_position + Vector3(0, 0.2, 0), 7.0, hero["color"])
 			ability_time = 3.0   # orbs swing wider for a moment
 		"bulwark":   # Shield wall
-			ability_time = 3.0
+			ability_time = 2.5
 		"reaper":   # Death mark
 			ability_time = 6.0
 			dmg_mult = 2.0

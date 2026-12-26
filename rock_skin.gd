@@ -91,7 +91,8 @@ func _at(d: PackedFloat32Array, c: int, r: int, gc: int, gr: int) -> float:
 				w += 1.0
 	return s / maxf(w, 1.0)
 
-func build(parent: Node3D, mat: Material, grottos: Array = []) -> void:
+const VEIL_FROM := 17.0   # the haze (shaders/sky_veil.gdshader) lies on the faces above this
+func build(parent: Node3D, mat: Material, grottos: Array = [], veil: Material = null) -> void:
 	var chunks: Array = []
 	for i in 4:
 		var d := _fronts(i)
@@ -149,7 +150,25 @@ func build(parent: Node3D, mat: Material, grottos: Array = []) -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = am
 		mi.material_override = mat
+		mi.set_meta("skin", true)
 		parent.add_child(mi)
+		if veil == null:
+			continue
+		var hazy := PackedInt32Array()
+		for k in range(0, ix.size(), 3):
+			if maxf(vs[ix[k]].y, maxf(vs[ix[k + 1]].y, vs[ix[k + 2]].y)) > VEIL_FROM:
+				hazy.append_array(ix.slice(k, k + 3))
+		if hazy.is_empty():
+			continue
+		arr[Mesh.ARRAY_INDEX] = hazy
+		var vm := ArrayMesh.new()
+		vm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var vi := MeshInstance3D.new()
+		vi.mesh = vm
+		vi.material_override = veil
+		vi.set_meta("skin", true)
+		vi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(vi)
 
 func _snap(v: float, a: float, b: float) -> float:   # the grid lines next to the temple's mouth lie on its edges
 	if b > a:

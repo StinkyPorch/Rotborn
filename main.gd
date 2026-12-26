@@ -12,7 +12,7 @@ const HOUND_EVERY := 5          # every 5th round is a hound round
 const BOSS_EVERY := 10          # every 10th round is a boss round (wins over hounds)
 const BOSS_HP_BASE := 50.0      # (2026-12-22: was 80 + 12 a round: bosses died in 3-10 seconds)
 const BOSS_HP_PER_ROUND := 10.0
-const BOSS_POWER := 0.48         # bosses hit this much softer now that they last ten times longer (2026-12-22)
+const BOSS_POWER := 0.56         # bosses hit this much softer now that they last ten times longer (2026-12-22)
 const KING_EVERY := 30          # the Rot King: the hardest boss. He comes back, and a run never ends by winning
 const SPITTER_FROM := 3         # spitters join normal rounds from this round...
 const SPITTER_CHANCE := 0.2     # ...as this share of spawns
@@ -39,7 +39,7 @@ const MINI_TOGETHER := [1, 1, 2, 2]   # how many come together, by heroes in the
 const MINI_MORE_AT := [20, 35]  # ...one more from each of these rounds...
 const MINI_MAX := 4             # ...at most this many
 const MINI_SHARE_HP := 0.75     # each one's health when there are several
-const MINI_HP_BASE := 30.0      # health (times the round's health scaling, like bosses; 2026-12-22: was 30 + 6 a round)
+const MINI_HP_BASE := 55.0      # health (times the round's health scaling, like bosses; 2026-12-22: was 30 + 6 a round)
 const MINI_HP_PER_ROUND := 10.0
 const MINI_DMG := 1.25           # hits this much harder than its kind
 const MINI_SPEED := {"hound": 0.8, "grunt": 1.15, "spitter": 1.1, "bloater": 1.5, "burrower": 1.1, "shaman": 1.1, "bug": 0.85}   # times its kind's speed
@@ -127,9 +127,17 @@ func reroll_cost(p: Player) -> int:
 # ---- Altar shop (spend coins at the centerpiece; prices are guesses) ----
 const ALTAR_POS := Vector3(0, 0, -20)   # same spot as the centerpiece in scenery.gd
 const ALTAR_RANGE := 7.0
-const SHOP_HEAL_COST := 10       # heal 40
+# What a draught or a vial costs: the first of a run is nearly free, then it climbs with how many of that one you
+# have bought (2026-12-26), and SHOP_MORE more for each after the list. Counted per hero (Player.draughts, vials)
+const SHOP_PRICES := [3, 10, 15, 20]
+const SHOP_MORE := 5
+static func shop_price(bought: int) -> int:
+	return SHOP_PRICES[bought] if bought < SHOP_PRICES.size() else SHOP_PRICES[-1] + SHOP_MORE * (bought - SHOP_PRICES.size() + 1)
+func heal_cost(p: Player = null) -> int:
+	return shop_price((p if p != null else player).draughts)
+func rush_cost(p: Player = null) -> int:
+	return shop_price((p if p != null else player).vials)
 const SHOP_HEAL_AMOUNT := 40.0
-const SHOP_RUSH_COST := 8        # rush buff (how long and strong it is grows with the round: Player.RUSH_*)
 # Healing draught scaling (2026-12-20), so it stays worth buying late in a run:
 # heal = SHOP_HEAL_AMOUNT + SHOP_HEAL_MAX_HP_FRAC x max health + SHOP_HEAL_PER_ROUND x round
 const SHOP_HEAL_MAX_HP_FRAC := 0.25
@@ -244,7 +252,7 @@ func _ready() -> void:
 	add_child(wares)
 	board = BOARD.new()
 	board.main = self
-	hud.root.add_child(board)
+	hud.add_child(board)   # (not in root: the HUD size setting is not for a whole screen of numbers)
 	add_child(dev)
 	dev.after_build()   # test setup: level, coins, time, god mode, bots
 	Sfx.mood = "run" if Engine.get_meta("skip_title", false) else "title"
@@ -608,6 +616,7 @@ func _lead_hero() -> Player:
 
 var _start_hold := 0.0   # seconds the right stick has been held in (controller: start the next round)
 func _process(delta: float) -> void:
+	_hold_ready(delta)
 	if Net.is_client():   # joined: the host runs the rounds, the clock and the drops
 		banner_t -= delta
 		if banner_t <= 0.0 and _banner_on:
@@ -631,13 +640,51 @@ func _process(delta: float) -> void:
 			_update_round(delta)
 		else:
 			intermission -= delta
-			_start_hold = _start_hold + delta if Input.is_action_pressed("start_now") and not menus.is_open() and not menu.visible else 0.0
-			if _start_hold > 0.6 and intermission > 0.5:   # (held, so a bumped stick doesn't end the break)
-				intermission = 0.5
+			_check_ready()
 			if intermission <= 0.0:
 				_start_round()
 	_update_menu_hold(delta)
 	_update_hud()
+
+# ---- Ready up (2026-12-26): between rounds R or Enter (controller: hold the right stick in) says you're ready.
+# Alone the round starts at once; with friends when everyone is, after a short count so nobody is surprised.
+const READY_COUNT := 3.0
+func can_ready() -> bool:
+	return not round_active and not game_over and intermission > 0.6 and not menus.is_open() and not menu.visible
+
+func _hold_ready(delta: float) -> void:   # (held, so a bumped stick doesn't end the break)
+	if Input.is_action_pressed("start_now") and can_ready():
+		var was := _start_hold
+		_start_hold += delta
+		if was <= 0.6 and _start_hold > 0.6:
+			press_ready()
+	else:
+		_start_hold = 0.0
+
+func press_ready() -> void:
+	if not can_ready():
+		return
+	Sfx.play("pick")
+	if Net.is_client():
+		player.ready_up = not player.ready_up   # (shown at once; the host's word follows)
+		Net.request("ready")
+	else:
+		ready_for(player)
+
+## Host: hero p is ready (or not after all, as long as someone else isn't yet)
+func ready_for(p: Player) -> void:
+	if not round_active and not game_over:
+		p.ready_up = not p.ready_up
+
+## How many are ready, of how many who have to be (test bots don't)
+func ready_count() -> Array:
+	var them := players.filter(func(p): return is_instance_valid(p) and (p.is_local or p.net_peer < 100 or p.net_puppet))
+	return [them.filter(func(p): return p.ready_up).size(), them.size()]
+
+func _check_ready() -> void:
+	var c := ready_count()
+	if c[1] > 0 and c[0] >= c[1]:
+		intermission = minf(intermission, READY_COUNT if c[1] > 1 else 0.5)
 
 func _update_day(delta: float) -> void:
 	clock += delta
@@ -690,7 +737,7 @@ func _round_count() -> int:
 	elif round_kind == "boss":
 		n = maxi(3, int(base * 0.3))   # only a few grunts so the boss is the main event
 	elif round_kind == "swarm":
-		n = int(base * 1.6)   # (small ones; the big packs come on top: rounds_extra.gd)
+		n = base   # (small ones; the big packs come on top: rounds_extra.gd)
 	if round_kind != "boss" and has_rule("elites", true):
 		n = int(n * 0.7)
 	return int(n * (minf(_team(TEAM_COUNT), BOSS_ADDS_TEAM) if round_kind == "boss" else _team(TEAM_COUNT)))
@@ -712,10 +759,7 @@ func _start_gifts() -> void:
 	player.set_meta("free_rerolls", int(lv.get("dice", 0)))
 	set_meta("ware_price", 1.0 - 0.1 * int(lv.get("customer", 0)))
 	player.revives += int(lv.get("stubborn", 0))
-	if int(lv.get("friend", 0)) > 0:
-		player.trades["w_hire"] = 1   # (wares.gd _process brings him)
-	for i in int(lv.get("packed", 0)):
-		_offer(player, "chest")
+
 	if int(lv.get("heirloom", 0)) > 0:
 		_offer(player, "relic")
 
@@ -732,6 +776,8 @@ func king_fell() -> void:
 
 func _start_round() -> void:
 	_merchant_leave()
+	for p in players:
+		p.ready_up = false
 	round_num += 1
 	Player.THREAT.round_num = round_num
 	if round_num == 1:
@@ -1119,7 +1165,7 @@ func _alive_cap() -> int:
 	if has_rule("rush"):
 		return CROWD_CAP
 	if round_kind == "swarm":
-		return mini(int((16 + round_num * 2.5) * t), CROWD_CAP)
+		return mini(int((26 + round_num * 3.0) * t), CROWD_CAP)
 	if round_kind == "hounds":
 		return int((16 + round_num) * t)
 	if round_kind == "boss":
@@ -1131,7 +1177,7 @@ func _spawn_interval() -> float:
 	if has_rule("rush"):
 		g *= 0.35
 	if round_kind == "swarm":
-		return 0.4 * g
+		return 0.12 * g
 	if round_kind == "hounds":
 		return 0.7 * g
 	if round_kind == "boss":
@@ -1139,7 +1185,7 @@ func _spawn_interval() -> float:
 	var gap_floor := maxf(SPAWN_GAP_FLOOR - LATE_GAP * _late_rounds(), SPAWN_GAP_LATE_MIN)
 	return maxf(gap_floor, 1.5 - round_num * 0.06) * (NIGHT_SPAWN_MULT if is_night else 1.0) * g
 
-const REST_HEAL := 0.2   # share of full health back when a round is cleared
+const REST_HEAL := 0.28   # share of full health back when a round is cleared
 func _round_clear() -> void:
 	round_active = false
 	Sfx.set_mood("run")
@@ -1346,7 +1392,7 @@ func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, varian
 	elif variant == "swarm":
 		e.hp *= rounds.SWARM_HP
 		e.speed *= rounds.SWARM_SPEED.get(kind, 1.0)
-		e.power *= rounds.SWARM_POWER
+		e.power *= rounds.SWARM_POWER * clampf(0.65 + 0.06 * (round_num - 4), 0.65, 1.0)   # (all of it from round 10)
 	elif not big and variant == "" and (rank == 1 or has_rule("elites") or randf() < _elite_share()):
 		e.rank = 1
 		e.affix = Enemy.AFFIXES.keys().pick_random()
@@ -1502,9 +1548,8 @@ func _input(event: InputEvent) -> void:
 		using_pad = false
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode == KEY_ENTER or event.physical_keycode == KEY_KP_ENTER) \
-			and not round_active and not game_over and not Net.is_client() and intermission > 1.0 and not menus.is_open() and not menu.visible:   # (Enter on a card is a choice, not "start now")
-		intermission = 0.5   # skip the rest of the break
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_R] and can_ready():   # (Enter on a card is a choice, not "ready")
+		press_ready()
 		get_viewport().set_input_as_handled()
 		return
 	if _quick_input(event):   # co-op upgrade strip: 1/2/3, 4, LB/LT
@@ -1568,7 +1613,7 @@ func _add_coin_markers() -> void:
 	altar.player = player
 	altar.ring_radius = ALTAR_RANGE - 0.5   # the ring shows how close you must stand
 	altar.tag_height = 17.5   # (over the watchtower's beacon)   # drawn on top of models, see coin_marker.gd
-	altar.info = func(): return ["Altar shop (E)", mini(SHOP_RUSH_COST, mini(SHOP_HEAL_COST, _bless_cost())), true]
+	altar.info = func(): return ["Altar shop", mini(rush_cost(), mini(heal_cost(), _bless_cost())), true]
 	add_child(altar)
 	_markers.append(altar)
 	altar.global_position = Vector3(ALTAR_POS.x, 0, ALTAR_POS.z)
@@ -1590,8 +1635,6 @@ func _current_prompt() -> String:
 		var need := down.revive_need()
 		return "Reviving %s: %.1f / %d s  (stay on them)\nPress {key} to revive them now  [Cost: %d]" % [
 			down.display_name(), minf(down.revive_progress, need), roundi(need), revive_cost()]
-	if _near_merchant() and pending.is_empty():
-		return "Press {key} to trade with the merchant"
 	if _near_altar() and _altar_dismissed:
 		return "Press {key} to open the altar"
 	return ""
@@ -1653,7 +1696,7 @@ func _open_pouch(p: SporePouch, who: Player = null) -> void:
 	var col: Color = SporePouch.RARITY[res]
 	match res:
 		"coins":   # a spray of coins that fly straight to whoever opened it
-			var n := randi_range(6, 14) + round_num / 3
+			var n := randi_range(4, 9) + round_num / 4
 			for i in n:
 				var c := Pickup.new()
 				c.kind = "coin"
@@ -1694,11 +1737,11 @@ func _build_shop() -> void:
 func _shop_items() -> Array:
 	var gold := DungeonTheme.c("coin")
 	return [
-		{"name": "Healing draught", "desc": "Heal %d health" % int(draught_heal(player)) if player.hp < player.max_hp else "You are already at full health", "tag": "restore", "icon": "potion",
-			"color": Color(1.0, 0.35, 0.45), "price": SHOP_HEAL_COST, "disabled": player.coins < SHOP_HEAL_COST or player.hp >= player.max_hp, "action": _buy_heal},
+		{"name": "Healing draught", "desc": "Heal %d\nCosts more each time" % int(draught_heal(player)) if player.hp < player.max_hp else "You are already at full health", "tag": "restore", "icon": "potion",
+			"color": Color(1.0, 0.35, 0.45), "price": heal_cost(), "disabled": player.coins < heal_cost() or player.hp >= player.max_hp, "action": _buy_heal},
 		{"name": "%s vial" % DungeonTheme.s("rush_name").capitalize(), "desc": Player.rush_desc(round_num), "tag": "boost", "icon": "rate",
-			"color": DungeonTheme.c("rush"), "price": SHOP_RUSH_COST, "disabled": player.coins < SHOP_RUSH_COST, "action": _buy_rush},
-		{"name": "Blessing", "desc": "Pick 1 of 3 upgrades.\nCosts %d more each time." % SHOP_BLESS_STEP, "tag": "upgrade", "icon": "star",
+			"color": DungeonTheme.c("rush"), "price": rush_cost(), "disabled": player.coins < rush_cost(), "action": _buy_rush},
+		{"name": "Blessing", "desc": "Pick 1 of 3 upgrades\nCosts more each time", "tag": "upgrade", "icon": "star",
 			"color": gold, "price": _bless_cost(), "disabled": player.coins < _bless_cost(), "action": _buy_blessing},
 	]
 
@@ -1717,7 +1760,7 @@ func _show_shop_strip() -> void:
 	var items: Array = []
 	for it in choices:
 		var short: int = it["price"] - player.coins
-		items.append({"name": it["name"], "desc": it["desc"].replace("\n", " "), "color": it["color"], "icon": it["icon"],
+		items.append({"name": it["name"], "desc": it["desc"], "color": it["color"], "icon": it["icon"],
 			"price": it["price"], "disabled": it["disabled"], "note": "" if short <= 0 else "need %d more" % short})
 	hud.show_quick("ALTAR OFFERINGS", items, _shop_hint())
 	if using_pad:
@@ -1791,7 +1834,7 @@ func _buy_blessing() -> void:
 ## Your purchase at the altar. Joined, it's sent to the host (your coins there pay for it)
 ## and the coins come off here until the host's next report.
 func _buy(what: String) -> bool:
-	var cost: int = {"heal": SHOP_HEAL_COST, "rush": SHOP_RUSH_COST, "blessing": _bless_cost()}.get(what, wares.price(what) if WARES.WARES.has(what) else 9999)
+	var cost: int = {"heal": heal_cost(), "rush": rush_cost(), "blessing": _bless_cost()}.get(what, wares.price(what) if WARES.WARES.has(what) else 9999)
 	if player.coins < cost or (WARES.WARES.has(what) and wares.refusal(player, what) != "") or (what == "heal" and player.hp >= player.max_hp):
 		return false
 	if Net.is_client():
@@ -1799,6 +1842,10 @@ func _buy(what: String) -> bool:
 		player.coins -= cost
 		if what == "blessing":
 			player.blessings += 1
+		elif what == "heal":
+			player.draughts += 1
+		elif what == "rush":
+			player.vials += 1
 		elif WARES.WARES.has(what):
 			_mark_sold(player, what)
 		Sfx.play("powerup" if what in ["heal", "rush"] else "mega")
@@ -1811,15 +1858,17 @@ func buy_for(p: Player, what: String) -> bool:
 		return false
 	match what:
 		"heal":
-			if p.coins < SHOP_HEAL_COST or p.hp >= p.max_hp:   # (full health: keep your coins)
+			if p.coins < heal_cost(p) or p.hp >= p.max_hp:   # (full health: keep your coins)
 				return false
-			p.coins -= SHOP_HEAL_COST
+			p.coins -= heal_cost(p)
+			p.draughts += 1
 			p.hp = minf(p.max_hp, p.hp + draught_heal(p))
 			_sound_for(p, "powerup")
 		"rush":
-			if p.coins < SHOP_RUSH_COST:
+			if p.coins < rush_cost(p):
 				return false
-			p.coins -= SHOP_RUSH_COST
+			p.coins -= rush_cost(p)
+			p.vials += 1
 			p.start_rush(round_num)
 			_sound_for(p, "powerup")
 		"blessing":
@@ -1835,7 +1884,7 @@ func buy_for(p: Player, what: String) -> bool:
 	return true
 
 # ---------------- The break and the travelling merchant (2026-12-21) ----------------
-# Breaks between rounds are 30 s (Enter starts the next round early). After every boss and mini
+# Breaks between rounds are 30 s, or until everyone is ready (press_ready). After every boss and mini
 # boss round (every 5th; 2026-12-22, was every round) a merchant's cart rolls in near the middle
 # for the break: a gold light beam and a sign make it easy to spot, and walking up opens his
 # wares (wares.gd) on the full card screen. He leaves when the next round starts.
@@ -1931,7 +1980,7 @@ func _spawn_merchant(say_in: float) -> void:
 	get_tree().create_timer(say_in, false).timeout.connect(func():
 		if merchant != null and not round_active and not game_over:
 			var news := "A travelling merchant has set up shop!\nFollow the gold beam. It leaves when the next round starts"
-			_banner_local(news + " ({start}: start now).", 4.0)
+			_banner_local(news, 4.0)
 			Net.event_all("banner", [news + ".", 4.0]))   # (only the host can start it early)
 
 ## The merchant's stand (2026-12-22: models made in Blender, models/merchant): a living wagon
@@ -1960,7 +2009,21 @@ func _merchant_at(pos: Vector3) -> void:
 		cs.shape = box
 		cs.position = part[1]
 		body.add_child(cs)
+	body.add_to_group(Scenery.WRAPS)   # (enemies meet these boxes, heroes the cart and keeper as you see them)
 	m.add_child(body)
+	for h in Player.all_heroes(get_tree()):
+		h.add_collision_exception_with(body)
+	var skin := Scenery.hero_body(m)
+	for part: Array in [[Vector3(2.6, 1.8, 1.0), Vector3(0, 1.1, -0.9)], [Vector3(0.6, 1.3, 0.5), Vector3(1.05, 0.65, 0.75)]]:   # (a core, so nobody ends up inside)
+		var core := CollisionShape3D.new()
+		var cb := BoxShape3D.new()
+		cb.size = part[0]
+		core.shape = cb
+		core.position = part[1]
+		skin.add_child(core)
+	for mi: MeshInstance3D in cart.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh != null:
+			scenery.fit(mi, skin)
 	for at: Vector3 in [Vector3(-1.1, 1.9, 0.9), Vector3(1.1, 1.9, 0.9)]:   # lantern light
 		var l := OmniLight3D.new()
 		l.light_color = Color(1.0, 0.72, 0.38)
@@ -2047,9 +2110,20 @@ func _pool(kind: String, p: Player) -> Array:
 
 ## Three choices for hero p, by name (names are unique within a list)
 func _roll_names(kind: String, p: Player) -> Array:
-	var pool := _pool(kind, p)
+	return _three(kind, p).map(func(ch): return ch["name"])
+
+## Three cards from the list. The sporeling (wares.gd) is no ordinary card: he only shows up now and then
+const FRIEND := "Hired sporeling"
+const FRIEND_CHANCE := 0.03
+func _three(kind: String, p: Player) -> Array:
+	var all := _pool(kind, p)
+	var pool := all.filter(func(ch): return ch["name"] != FRIEND)
 	pool.shuffle()
-	return pool.slice(0, 3).map(func(ch): return ch["name"])
+	pool = pool.slice(0, 3)
+	var friend := all.filter(func(ch): return ch["name"] == FRIEND)
+	if not friend.is_empty() and not kind in WARES.PICKS and (randf() < FRIEND_CHANCE or has_meta("force_friend")):
+		pool[randi() % pool.size()] = friend[0]
+	return pool
 
 ## Give hero p the upgrade with this name. It's looked up again in p's own list, so a pick
 ## that arrives as a name (from a bot now, over the network later) works the same as a click.
@@ -2159,7 +2233,7 @@ func _show_quick() -> void:
 		col = hd[2]
 	var items: Array = []
 	for ch in choices:
-		items.append({"name": ch["name"], "desc": ch["desc"], "color": ch.get("color", UI.ICON_COLS.get(ch.get("icon", ""), col) if kind == "level" else col), "icon": ch.get("icon", "star")})
+		items.append({"name": ch["name"], "desc": ch["desc"], "color": ch.get("color", UI.ICON_COLS.get(ch.get("icon", ""), col) if kind == "level" else col), "icon": ch.get("icon", "star"), "mark": ch.get("mark", {})})
 	hud.show_quick(title, items, _quick_line())
 	if using_pad:
 		hud.quick_highlight(_quick_sel)
@@ -2232,9 +2306,8 @@ func _pick_level() -> int:
 	return player.level - pending.slice(1).filter(func(k): return k == "level" or k == "milestone").size()
 
 func _roll_choices() -> void:
-	var pool := _pool(pending[0], player)
-	pool.shuffle()
-	choices = pool.slice(0, 3) if pending[0] == "banish" else proto.mark_cards(pool.slice(0, 3))   # (prototypes.gd: evolution hints)
+	var pool := _three(pending[0], player)
+	choices = pool if pending[0] == "banish" else proto.mark_cards(pool)   # (prototypes.gd: evolution hints)
 
 func _rebuild_menu() -> void:
 	if pending[0] == "shop":
@@ -2284,7 +2357,7 @@ func _rebuild_menu() -> void:
 		sub += "  The fight goes on while you choose!"
 	var cards: Array = []
 	for ch in choices:
-		cards.append({"name": ch["name"], "desc": ch["desc"], "tag": ch.get("tag", tag), "icon": ch.get("icon", "star"),
+		cards.append({"name": ch["name"], "desc": ch["desc"], "tag": ch.get("tag", tag), "icon": ch.get("icon", "star"), "mark": ch.get("mark", {}),
 			"color": ch.get("color", UI.ICON_COLS.get(ch.get("icon", ""), col) if pending[0] == "level" else col), "action": _on_pick.bind(ch)})
 	hud.show_cards(title, sub, cards,
 		[["Reroll (%d coins)" % reroll_cost(player) if reroll_cost(player) > 0 else "Reroll (free)", _on_reroll, player.coins < reroll_cost(player)]])
@@ -2292,6 +2365,8 @@ func _rebuild_menu() -> void:
 func _on_pick(ch: Dictionary) -> void:
 	if Net.is_client():   # the host gives it to your hero there
 		Net.request("pick", [pending[0], ch["name"]])
+		if pending[0] != "banish":
+			proto.expect(ch["name"])
 	else:
 		_apply_pick(player, pending[0], ch["name"])
 	Sfx.play("pick")
@@ -2344,6 +2419,8 @@ const SHOTS_MAX := 9   # shots (or orbs, or swing width) stop growing here
 func _upgrade_pool(p: Player) -> Array:
 	var shots := DungeonTheme.s("shots")
 	var skip := []
+	if p.trades.has("w_hire"):
+		skip.append(FRIEND)
 	if not _shoots(p):
 		skip.append("Barbed tips")
 	if p.rate_up >= Player.RATE_MAX - 0.001:
@@ -2355,31 +2432,33 @@ func _upgrade_pool(p: Player) -> Array:
 	if p.ability_cd_mult <= Player.ABILITY_CD_MIN + 0.001:
 		skip.append("Focus")
 	return _without(skip, [   # (2026-12-24: 26 cards were 20 in disguise. The small bumps are folded together: every card is worth picking)
-		{"name": "Whetstone", "desc": "+20% of your base damage", "apply": _up_damage.bind(p), "icon": "damage"},
+		{"name": "Whetstone", "desc": "+20% damage", "apply": _up_damage.bind(p), "icon": "damage"},
 		{"name": "Quick hands", "desc": "+15% attack speed", "apply": _up_rate.bind(p), "icon": "rate"},
 		{"name": "Twin " + shots, "desc": _shots_desc(p, 1), "apply": _up_multi.bind(p), "icon": "multi"},
-		{"name": "Swift boots", "desc": "+10% move speed" + (", Shift and Ctrl moves recharge 20% faster" if p.slide_cd_mult > Player.MOVE_CD_MIN + 0.001 else ""), "apply": _up_speed.bind(p), "icon": "speed"},
-		{"name": "Stout heart", "desc": "+25 max health, heal 25 and regenerate 0.5 a second", "apply": _up_health.bind(p), "icon": "health"},
-		{"name": "Lodestone", "desc": "+50% pickup range and a 25% chance of a bonus coin per kill", "apply": _up_magnet.bind(p), "icon": "magnet"},
-		{"name": "Feather cloak", "desc": "+1 extra jump", "apply": _up_jump.bind(p), "icon": "jump"},
-		{"name": "Lucky charm", "desc": "+10% critical hit chance", "apply": _up_crit.bind(p), "icon": "crit"},
-		{"name": "Long reach", "desc": "+12% attack range and +8% damage", "apply": func(): p.attack_range *= 1.12; p.add_damage(0.08), "icon": "area"},
-		{"name": "Leech moss", "desc": "Kills heal 1, and 6% of your hits heal 1 (up to 4 a second)", "apply": func(): p.heal_per_kill += 1.0; p.lifesteal_chance += 0.06, "icon": "health"},
-		{"name": "Thick hide", "desc": ("Take 10% less damage, and every hit is 2 lower" if p.dmg_taken > Player.TAKEN_MIN + 0.001 else "Every hit you take is 2 lower (at most halved)"),
+		{"name": "Swift boots", "desc": "+10% move speed" + ("\n-20% Shift, Ctrl cooldown" if p.slide_cd_mult > Player.MOVE_CD_MIN + 0.001 else ""), "apply": _up_speed.bind(p), "icon": "speed"},
+		{"name": "Stout heart", "desc": "+25 max health\nHeal 25, then 0.5 a second", "apply": _up_health.bind(p), "icon": "health"},
+		{"name": "Lodestone", "desc": "+50% pickup range\n25%: extra coin per kill", "apply": _up_magnet.bind(p), "icon": "magnet"},
+		{"name": "Feather cloak", "desc": "+1 jump\nin the air", "apply": _up_jump.bind(p), "icon": "jump"},
+		{"name": "Lucky charm", "desc": "+10% crit chance", "apply": _up_crit.bind(p), "icon": "crit"},
+		{"name": "Long reach", "desc": "+12% range\n+8% damage", "apply": func(): p.attack_range *= 1.12; p.add_damage(0.08), "icon": "area"},
+		{"name": "Leech moss", "desc": "Kills heal 1\n6% of hits heal 1 too", "apply": func(): p.heal_per_kill += 1.0; p.lifesteal_chance += 0.06, "icon": "health"},
+		{"name": "Thick hide", "desc": ("-10% damage taken\nEvery hit is 2 lower too" if p.dmg_taken > Player.TAKEN_MIN + 0.001 else "Hits on you: 2 lower\nNever less than half"),
 			"apply": func(): p.dmg_taken *= 0.9; p.flat_armor += 2.0, "icon": "jump"},
-		{"name": "Focus", "desc": "Q ability recharges 20% faster", "apply": func(): p.ability_cd_mult *= 0.8, "icon": "rate"},
+		{"name": "Focus", "desc": "-20% Q cooldown", "apply": func(): p.ability_cd_mult *= 0.8, "icon": "rate"},
 		# 2026-12-18 batch
-		{"name": "Barbed tips", "desc": "Shots pass through 1 more enemy, +8% damage", "apply": func(): p.pierce_bonus += 1; p.add_damage(0.08), "icon": "multi"},
-		{"name": "Executioner", "desc": "Double damage to enemies under 30% health" if p.execute_bonus <= 0.0 else "+100% more damage to enemies under 30% health", "apply": func(): p.execute_bonus += 1.0, "icon": "damage"},
-		{"name": "Giant slayer", "desc": "+30% damage to bosses and mini bosses", "apply": func(): p.boss_dmg += 0.3, "icon": "damage"},
-		{"name": "Frost rime", "desc": "15% chance per hit to slow the enemy, +5% damage", "apply": func(): p.chill_chance += 0.15; p.add_damage(0.05), "icon": "area"},
-		{"name": "Bloodrush", "desc": "Attack 25% faster for 3 s after each kill" if p.frenzy <= 0.0 else "Bloodrush lasts 1.5 s longer",
+		{"name": "Barbed tips", "desc": "Pierce +1 enemy\n+8% damage", "apply": func(): p.pierce_bonus += 1; p.add_damage(0.08), "icon": "multi"},
+		{"name": "Executioner", "desc": "2x damage to weak enemies\nUnder 30% health" if p.execute_bonus <= 0.0 else "+100% damage to weak enemies\nUnder 30% health", "apply": func(): p.execute_bonus += 1.0, "icon": "damage"},
+		{"name": "Giant slayer", "desc": "+30% boss damage\nMini bosses too", "apply": func(): p.boss_dmg += 0.3, "icon": "damage"},
+		{"name": "Frost rime", "desc": "15% chance to slow\n+5% damage", "apply": func(): p.chill_chance += 0.15; p.add_damage(0.05), "icon": "frost"},
+		{"name": "Bloodrush", "desc": "+25% attack speed\nFor 3 s after a kill" if p.frenzy <= 0.0 else "Bloodrush +1.5 s",
 			"apply": func(): p.frenzy = 3.0 if p.frenzy <= 0.0 else p.frenzy + 1.5, "icon": "rate"},
-		{"name": "Second wind", "desc": "Regenerate 3 health per second while under 30%" if not p.second_wind else "+20 max health",
+		{"name": "Second wind", "desc": "Heal 3 a second\nWhile under 30% health" if not p.second_wind else "+20 max health",
 			"apply": _up_second_wind.bind(p), "icon": "potion"},
-		{"name": "Scavenger", "desc": "+15% experience, and potions, vials and pouches drop 50% more often", "apply": func(): p.drop_luck *= 1.5; p.xp_mult += 0.15, "icon": "potion"},
-		{"name": "Static field", "desc": "Zap enemies within 3.5 m for 30% damage every 0.6 s" if p.aura_dmg <= 0.0 else "Static field: +12% of your damage per zap",
-			"apply": func(): p.aura_dmg += 0.3 if p.aura_dmg <= 0.0 else 0.12, "icon": "area"},
+		{"name": "Scavenger", "desc": "+15% experience\n+50% item drops", "apply": func(): p.drop_luck *= 1.5; p.xp_mult += 0.15, "icon": "potion"},
+		{"name": "Static field", "desc": "Zap enemies near you\n30% damage every 0.6 s" if p.aura_dmg <= 0.0 else "Stronger zaps\n+12% of your damage each",
+			"apply": func(): p.aura_dmg += 0.3 if p.aura_dmg <= 0.0 else 0.12, "icon": "bolt"},
+		{"name": FRIEND, "desc": "A friend for life\nFights with 60% of your damage", "tag": "rare find", "color": Color(0.6, 1.0, 0.5),
+			"apply": func(): p.trades["w_hire"] = 1, "icon": "star"},
 	])
 
 func _without(names: Array, list: Array) -> Array:
@@ -2390,37 +2469,37 @@ func _shoots(p: Player) -> bool:
 	return p.weapon in ["bow", "knives", "stars"]
 
 ## What n extra shots do for hero p (player.gd _area: wider swings for melee)
-func _shots_desc(p: Player, n: int) -> String:
+func _shots_desc(p: Player, n: int, more := "") -> String:   # (more: what else the card gives)
 	match p.weapon:
 		"orbs":
-			return "+%d %s circling you" % [n, "orb" if n == 1 else "orbs"] + (" and +12% damage" if n == 1 else "")
+			return "+%d circling %s\n" % [n, "orb" if n == 1 else "orbs"] + (more if more != "" else "+12% damage")
 		"knives":
-			return "+%d %s of 3 knives per throw (45%% damage)" % [n, "fan" if n == 1 else "fans"]
+			return "+%d knife %s\n3 knives, 45%% damage each" % [n, "fan" if n == 1 else "fans"] + ("" if more == "" else "\n" + more)
 		"cleave", "slam", "spin":
-			return "Your swings reach %d%% wider" % (12 * n) + (" and +12% damage" if n == 1 else "")
-	return "+%d %s per volley (extra ones deal 45%% damage)" % [n, DungeonTheme.s("shot_name" if n == 1 else "shots")]
+			return "%d%% wider swings\n" % (12 * n) + (more if more != "" else "+12% damage")
+	return "+%d %s per shot\n%s 45%% damage" % [n, DungeonTheme.s("shot_name" if n == 1 else "shots"), "It does" if n == 1 else "They do"] + ("" if more == "" else "\n" + more)
 
 # Milestones (every 5th level): build-changing picks that the normal level-ups never offer
 func _milestone_pool(p: Player) -> Array:
 	var orb_word := "orbs" if p.weapon == "orbs" else "blades"
 	return _without((["Chain spark"] if p.chain_every == 2 else []) + (["Overcharge"] if p.ability_cd_mult <= Player.ABILITY_CD_MIN + 0.001 else []) + (["Spore nova"] if p.nova_every > 0.0 and p.nova_every <= 2.0 else []), [   # (every 2nd attack is as far as it goes)
-		{"name": "Spore nova", "desc": "Every 5 s a pulse hits everything within 6 m for 2x damage" if p.nova_every <= 0.0 else "Your pulse comes 30% sooner",
+		{"name": "Spore nova", "desc": "2x damage pulse\nAll within 6 m, every 5 s" if p.nova_every <= 0.0 else "Pulse 30% sooner",
 			"apply": func(): p.nova_every = 5.0 if p.nova_every <= 0.0 else p.nova_every * 0.7, "icon": "area"},
-		{"name": "Death blossom", "desc": "Kills burst for 0.8x damage around the body" if not p.blossom else "Kills burst for +0.4x damage",
+		{"name": "Death blossom", "desc": "Kills explode\n0.8x damage all around" if not p.blossom else "Bigger kill explosions\n+0.4x damage",
 			"apply": _ms_blossom.bind(p), "icon": "multi"},
-		{"name": "Orbiting " + orb_word, "desc": ("+2 orbs circle you" if p.weapon == "orbs" else ("Two blades circle you and cut for 0.45x damage" if p.blades == 0 else "+2 blades, and they all cut harder")),
+		{"name": "Orbiting " + orb_word, "desc": ("+2 circling orbs" if p.weapon == "orbs" else ("2 blades circle you\n0.45x damage per cut" if p.blades == 0 else "+2 blades\nAll of them cut harder")),
 			"apply": _ms_blades.bind(p), "icon": "crit"},
-		{"name": "Glass cannon", "desc": "+50% of your base damage, but 30% less max health",
+		{"name": "Glass cannon", "desc": "+50% damage\nBUT -30% max health",
 			"apply": _ms_glass.bind(p), "icon": "damage"},
-		{"name": "Second heart", "desc": "Once, survive a killing blow with 40% health",
+		{"name": "Second heart", "desc": "Cheat death once\nBack up with 40% health",
 			"apply": func(): p.revives += 1, "icon": "health"},
-		{"name": "Overcharge", "desc": "Q ability recharges twice as fast",
+		{"name": "Overcharge", "desc": "-50% Q cooldown",
 			"apply": func(): p.ability_cd_mult *= 0.5, "icon": "rate"},
-		{"name": "Gilded touch", "desc": "Every coin you pick up counts double" if p.coin_mult == 1 else "Every coin you pick up counts one more",
+		{"name": "Gilded touch", "desc": "2x coins" if p.coin_mult == 1 else "+1 per coin",
 			"apply": func(): p.coin_mult += 1, "icon": "coin"},
-		{"name": "Chain spark", "desc": "Every 3rd attack arcs lightning (1.5x damage) to 4 more enemies" if p.chain_every <= 0 else "Chain spark every 2nd attack",
+		{"name": "Chain spark", "desc": "Chain lightning\n1.5x damage to 4 more enemies, every 3rd attack" if p.chain_every <= 0 else "Faster chain lightning\nEvery 2nd attack",
 			"apply": func(): p.chain_every = 3 if p.chain_every <= 0 else 2, "icon": "multi"},
-		{"name": "Thornhide", "desc": "Enemies that hit you take 3x your damage" if p.thorns <= 0.0 else "Thorns hit twice as hard",
+		{"name": "Thornhide", "desc": "Hit back for 3x damage\nWhen an enemy hits you" if p.thorns <= 0.0 else "2x thorn damage",
 			"apply": func(): p.thorns = 3.0 if p.thorns <= 0.0 else p.thorns * 2.0, "icon": "jump"},
 	])
 
@@ -2432,15 +2511,15 @@ func _epic_pool(p: Player) -> Array:
 	if p.crit_chance > Player.CRIT_MAX - 0.001 and p.crit_mult >= 2.5:
 		skip.append("Assassin's eye")
 	return _without(skip, [
-		{"name": "Runeforged " + DungeonTheme.s("shots"), "desc": "+60% of your base damage", "apply": _epic_damage.bind(p), "icon": "damage"},
-		{"name": DungeonTheme.s("barrage"), "desc": _shots_desc(p, 2) + " and +20% damage", "apply": _epic_multi.bind(p), "icon": "multi"},
+		{"name": "Runeforged " + DungeonTheme.s("shots"), "desc": "+60% damage", "apply": _epic_damage.bind(p), "icon": "damage"},
+		{"name": DungeonTheme.s("barrage"), "desc": _shots_desc(p, 2, "+20% damage"), "apply": _epic_multi.bind(p), "icon": "multi"},
 		{"name": "Berserker's rhythm", "desc": "+50% attack speed", "apply": _epic_rate.bind(p), "icon": "rate"},
-		{"name": "Troll blood", "desc": "+60 max health and full heal", "apply": _epic_health.bind(p), "icon": "health"},
-		{"name": "Boots of the gale", "desc": "+20% move speed, an extra jump and quicker Shift and Ctrl moves", "apply": _epic_speed.bind(p), "icon": "speed"},
-		{"name": "Dragon's hoard", "desc": "+60 coins, double pickup range and +20% experience", "apply": _epic_sack.bind(p), "icon": "coin"},
-		{"name": "Assassin's eye", "desc": "+20% crit chance, crits deal 2.5x", "apply": _epic_crit.bind(p), "icon": "crit"},
-		{"name": "Hydra fangs", "desc": "Shots pass through 2 more enemies and +35% damage", "apply": _epic_hydra.bind(p), "icon": "multi"},
-		{"name": "Heart of the mountain", "desc": "Take 25% less damage and +40 max health", "apply": _epic_mountain.bind(p), "icon": "health"},
+		{"name": "Troll blood", "desc": "+60 max health\nFull heal now", "apply": _epic_health.bind(p), "icon": "health"},
+		{"name": "Boots of the gale", "desc": "+20% move speed\n+1 jump\n-30% Shift, Ctrl cooldown", "apply": _epic_speed.bind(p), "icon": "speed"},
+		{"name": "Dragon's hoard", "desc": "+60 coins\n2x pickup range\n+20% experience", "apply": _epic_sack.bind(p), "icon": "coin"},
+		{"name": "Assassin's eye", "desc": "+20% crit chance\nCrits deal 2.5x", "apply": _epic_crit.bind(p), "icon": "crit"},
+		{"name": "Hydra fangs", "desc": "Pierce +2 enemies\n+35% damage", "apply": _epic_hydra.bind(p), "icon": "multi"},
+		{"name": "Heart of the mountain", "desc": "-25% damage taken\n+40 max health", "apply": _epic_mountain.bind(p), "icon": "health"},
 	])
 
 func _ms_blades(p: Player) -> void:

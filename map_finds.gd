@@ -69,6 +69,12 @@ func _puff(p: Vector3) -> void:
 	cy.height = 0.42
 	cs.shape = cy
 	cs.position.y = 0.2
+	for m in b.find_children("*", "MeshInstance3D", true, false):   # the dome you see (2026-12-26: you sank in up to the shins)
+		var hull: ConvexPolygonShape3D = m.mesh.create_convex_shape(true, false)
+		if hull != null and m.mesh is ArrayMesh:
+			cs.shape = hull
+			cs.transform = m.transform
+			break
 	b.add_child(cs)
 	puffs.append({"body": b, "rest": p.y, "sink": 0.0})
 	sc._reserve(p, PUFF_R, true)

@@ -280,17 +280,18 @@ const SWARM_CHANCE := 0.35       # an ordinary round brings one this often...
 const SWARM_PER_ROUND := 0.015    # ...and more each round...
 const SWARM_CHANCE_MAX := 0.75
 const SWARM_TWICE_FROM := 12     # from here often two
-const SWARM_SIZE := 18.0         # how many: this...
-const SWARM_SIZE_ROUND := 1.2    # ...plus this a round...
-const SWARM_SIZE_MAX := 60       # ...up to this...
+const SWARM_SIZE := 22.0         # how many: this...
+const SWARM_SIZE_ROUND := 1.8    # ...plus this a round...
+const SWARM_SIZE_MAX := 80       # ...up to this...
 const SWARM_TEAM := [1.0, 1.3, 1.6, 1.9]       # ...times this for the team (index = heroes - 1)...
-const SWARM_TEAM_MAX := 90       # ...and never more than this
+const SWARM_TEAM_MAX := 105       # ...and never more than this
 const SWARM_ALIVE := [110, 125, 140, 150]      # most enemies alive at once while a swarm pours in
-const SWARM_HP := 0.35           # times its kind's health...
-const SWARM_POWER := 0.55         # ...and damage
-const SWARM_SPEED := {"grunt": 1.45, "hound": 0.95, "bug": 1.15}
-const SWARM_RATE := 28.0         # a second, once they come
-const SWARM_WARN := 2.6          # horn to first one
+const SWARM_HP := 0.6            # times its kind's health... (2026-12-26: quicker, sharper, and more of them)
+const SWARM_POWER := 1.2         # ...and damage
+const SWARM_SPEED := {"grunt": 1.8, "hound": 1.15, "bug": 1.35}
+const SWARM_RATE := 45.0         # a second, once they come
+const SWARM_WARN := 2.0          # horn to first one
+const SWARM_GAP := 4.5           # between the packs of a swarm round
 const SWARM_COL := Color(1.0, 0.55, 0.15)
 const SWARM_NAMES := {"grunt": "THE SMALL ONES", "hound": "THE PACK", "bug": "THE CLOUD"}
 var swarm_kind := "grunt"        # a swarm round's kind
@@ -321,12 +322,12 @@ func round_started() -> void:
 		warn_mini()
 	if main.round_kind == "swarm":
 		_must = true
-		for i in 2 + int(r >= 12) + int(main.players.size() >= 3):
-			_plan.append(main.warn.SECS + 1.0 + i * 13.0)
+		for i in 2 + int(r >= 12) + int(main.players.size() >= 3):   # (one on the heels of the other)
+			_plan.append(main.warn.SECS + i * SWARM_GAP)
 	elif main.has_rule("swarms", true):
 		_must = true
 		for i in 3 + int(r >= 15):
-			_plan.append(main.warn.SECS + 1.0 + i * 13.0)
+			_plan.append(main.warn.SECS + 1.0 + i * 10.0)
 	elif main.round_kind == "normal" and not quiet and r >= SWARM_FROM and randf() < minf(SWARM_CHANCE + SWARM_PER_ROUND * r, SWARM_CHANCE_MAX):
 		_plan.append(randf_range(8.0, 15.0))
 		main.warn.coming("swarm", {"name": "Swarm", "line": "A big pack is on its way", "col": SWARM_COL, "secs": _plan[0]})
@@ -336,7 +337,7 @@ func round_started() -> void:
 ## main._start_round: a swarm round begins
 func swarm_round() -> void:
 	swarm_kind = _pick_kind()
-	main.warn.coming("swarm", {"name": "Swarm: " + SWARM_NAMES[swarm_kind], "line": "Weak, but far too many", "col": SWARM_COL})
+	main.warn.coming("swarm", {"name": "Swarm: " + SWARM_NAMES[swarm_kind], "line": "Fast and from all sides", "col": SWARM_COL})
 
 ## A mini boss is due in this round
 func warn_mini() -> void:
@@ -396,7 +397,7 @@ func start_swarm(size: int = 0, kind: String = "") -> void:
 	var team := Player.living(get_tree())
 	if team.is_empty():
 		return
-	var ways := randi_range(1, clampi(1 + main.round_num / 9 + (n - 1), 1, 4))
+	var ways := randi_range(2, clampi(2 + main.round_num / 7 + (n - 1), 2, 4))
 	var a0 := randf() * TAU
 	var points: Array = []
 	var names: Array = []
@@ -620,8 +621,7 @@ func _tick_dark(delta: float) -> void:
 	var sc = main.scenery
 	if sc.env == null or sc._base.is_empty():
 		return
-	if sc.sky_mat != null:
-		sc.sky_mat.set_shader_parameter("dim", _dark * 0.93)
+	sc.set_sky("dim", _dark * 0.93)
 	if main.proto.look() == 0 or was > 0.0 and _dark <= 0.0:   # (the looks set the light afresh every frame, the plain one doesn't)
 		var d: float = sc.daylight
 		sc.daylight = -1.0

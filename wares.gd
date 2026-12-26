@@ -29,25 +29,26 @@ const DICE_JACKPOT := 150       # coins that come with the jackpot's relic
 # limit: times one hero can buy it in a run ("team": times the whole team can)
 const WARES := {
 	"w_blood": {"name": "Blood relic", "price": 50, "limit": 2, "icon": "crit", "color": Color(1.0, 0.3, 0.35),
-		"desc": "Pick 1 of 3 relics.\nCosts 25% of your max health, for good", "quip": "It drinks a little. You'll hardly notice."},
+		"desc": "Pick a relic\nBUT -25% max health for good", "quip": "It drinks a little. You'll hardly notice."},
 	"w_rage": {"name": "Pact of rage", "price": 45, "limit": 1, "icon": "damage", "color": Color(1.0, 0.5, 0.25),
-		"desc": "+35% damage,\nbut you take 30% more damage", "quip": "Shout if it burns. It burns."},
+		"desc": "+35% damage\nBUT you take 30% more", "quip": "Shout if it burns. It burns."},
 	"w_stone": {"name": "Pact of stone", "price": 40, "limit": 1, "icon": "jump", "color": Color(0.7, 0.75, 0.8),
-		"desc": "Take 28% less damage,\nbut move 13% slower", "quip": "Heavy? That's the point."},
+		"desc": "-28% damage taken\nBUT -13% move speed", "quip": "Heavy? That's the point."},
 	"w_mind": {"name": "Pact of the mind", "price": 35, "limit": 1, "icon": "rate", "color": Color(0.65, 0.55, 1.0),
-		"desc": "Q recharges 40% faster,\nbut you attack 15% slower", "quip": "Think more, swing less."},
+		"desc": "-40% Q cooldown\nBUT you attack 15% slower", "quip": "Think more, swing less."},
 	"w_echo": {"name": "Echo spore", "price": 55, "limit": 2, "icon": "multi", "color": Color(0.45, 0.9, 1.0),
-		"desc": "Copy an upgrade you already have: pick 1 of 3", "quip": "Say it twice and it's twice as true."},
+		"desc": "Copy one of your upgrades\nPick 1 of 3", "quip": "Say it twice and it's twice as true."},
 	"w_banish": {"name": "Black page", "price": 40, "limit": 3, "icon": "area", "color": Color(0.75, 0.5, 0.9),
-		"desc": "Banish an upgrade so it never shows up again, then pick a free one", "quip": "Struck out. Nobody will remember it."},
+		"desc": "Free upgrade\nBan another one for this run", "quip": "Struck out. Nobody will remember it."},
+	# (2026-12-26: no longer sold. He is a rare upgrade card: main.gd FRIEND_CHANCE)
 	"w_hire": {"name": "Hired sporeling", "price": 70, "limit": 1, "icon": "star", "color": Color(0.6, 1.0, 0.5),
-		"desc": "He follows you and fights with 60% of your damage, for the whole run", "quip": "My nephew. Bring him back. Or don't."},
+		"desc": "A helper fights with you\nWith 60% of your damage", "quip": "My nephew. Bring him back. Or don't."},
 	"w_dice": {"name": "Rot dice", "price": 40, "limit": 4, "icon": "star", "color": Color(0.8, 0.95, 0.35),
-		"desc": "35%: an upgrade\n20%: a relic\n45%: lose 12 max health", "quip": "The dice are fair. Mostly."},
+		"desc": "Gamble!\n35% upgrade, 20% relic\n45% lose 12 max health", "quip": "The dice are fair. Mostly."},
 	"w_drum": {"name": "War drum", "price": 80, "team": 2, "limit": 2, "icon": "area", "color": Color(1.0, 0.8, 0.3),
-		"desc": "Everyone on the team:\n+10% damage, +5% speed", "quip": "Loud enough for all of you."},
+		"desc": "+10% damage for the team\n+5% speed for the team", "quip": "Loud enough for all of you."},
 	"w_purse": {"name": "Cursed purse", "price": 35, "limit": 1, "icon": "coin", "color": Color(1.0, 0.82, 0.3),
-		"desc": "Every coin counts double,\nbut you are hit 15% harder", "quip": "Don't look inside. Just spend."},
+		"desc": "+1 per coin\nBUT you take 15% more", "quip": "Don't look inside. Just spend."},
 }
 const HELLO := ["Beat something big, did you? Then you can afford me.", "No bandages here, friend. Only bargains.", "Everything has a price. Some have two."]
 # picks these wares open (main.gd _pool); the host hands out one per sale (take_owed)
@@ -60,7 +61,7 @@ var _owed := {}           # host: hero instance id -> {pick kind: how many they 
 # ---------------- Stock and prices ----------------
 ## Host: four wares for this visit, leaving out what nobody could buy any more
 func roll_stock() -> Array:
-	var ids: Array = WARES.keys().filter(func(id): return main.players.any(func(p): return not _used_up(p, id)))
+	var ids: Array = WARES.keys().filter(func(id): return id != "w_hire" and main.players.any(func(p): return not _used_up(p, id)))
 	ids.shuffle()
 	return ids.slice(0, STOCK_SIZE)
 
@@ -188,7 +189,7 @@ func banished(p) -> Array:
 
 ## The list for one of PICKS: normal upgrades, as main.gd _upgrade_pool has them
 func pool(kind: String, p) -> Array:
-	var list: Array = main._pool("level", p)
+	var list: Array = main._pool("level", p).filter(func(ch): return ch["name"] != main.FRIEND)
 	match kind:
 		"echo":
 			var had: Dictionary = main.proto.state(p)["picked"]
@@ -197,7 +198,7 @@ func pool(kind: String, p) -> Array:
 			return list.map(func(ch):
 				var out: Dictionary = ch.duplicate()
 				out["apply"] = _banish.bind(p, ch["name"])
-				out["desc"] = "Never see this again:\n" + ch["desc"]
+				out["desc"] = "BAN THIS\n" + ch["desc"].replace("\n", ", ")
 				return out)
 	return list
 
