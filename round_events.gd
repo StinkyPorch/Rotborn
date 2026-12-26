@@ -9,7 +9,7 @@ extends Node
 ##   storm  "Rockfall": stalactites on whoever is on the surface. The tunnels are shelter, but pockets of
 ##          gas push you along down there.
 ##
-## Each starts with a warning: what comes, where to go (lights and minimap marks), a countdown, and no
+## Each starts with a warning: what comes, where to go, a countdown (no signs or lights over the ways out, 2026-12-26), and no
 ## enemies until it's nearly over. The card and its countdown are round_warn.gd's. No new omens in these rounds, so the two never talk at once.
 ## The host runs it and says when each part begins; joined screens follow with their own clock. A hero is
 ## thrown about on the screen that moves it, and the host takes the health.
@@ -41,7 +41,6 @@ var _cool := {}
 var _wet := {}
 var _tick := 0.0
 var _tell_t := 0.0
-var _marks: Array = []        # lights over the ways out
 
 func _ready() -> void:
 	process_priority = 110   # after prototypes.gd has set the light
@@ -161,7 +160,6 @@ func start(id: String) -> void:
 		_storm_begin()
 	for p in main.players:
 		p.add_trauma(0.5)
-	_show_marks()
 
 func stop() -> void:
 	if cur == "":
@@ -173,7 +171,6 @@ func stop() -> void:
 	phase = 0
 	t = 0.0
 	_line.text = ""
-	_show_marks()
 	if was == "flood":
 		for e in get_tree().get_nodes_in_group("enemies"):
 			e.sunk = false
@@ -234,14 +231,11 @@ func on_net(what: String, a: Array) -> void:
 			if a[0] == "":
 				stop()
 				return
-			var fresh: bool = cur != a[0]
 			cur = a[0]
 			phase = a[1]
 			t = a[2]
 			level = a[3]
 			_from = a[4]
-			if fresh or phase >= WARN_PHASES[cur]:
-				_show_marks()
 		"sinks":
 			main.scenery.finds.set_sinks(a[0])
 		"rock":
@@ -261,30 +255,6 @@ func from_peer(p) -> void:
 	if float(_cool.get(id, 0.0)) > 0.15:
 		return
 	_scald(p)
-
-# ---------------- The ways out ----------------
-const WARN_PHASES := {"flood": 3, "storm": 1}   # the marks go when this phase begins
-## Rockfall: a light and a minimap mark over every tunnel, while there's time
-func _show_marks() -> void:
-	for n in _marks:
-		if is_instance_valid(n):
-			n.queue_free()
-	_marks.clear()
-	if cur != "storm" or phase >= WARN_PHASES[cur]:   # (none for the rot: you know the way up, 2026-12-26)
-		return
-	var spots: Array = []
-	for r in TunnelNet.current.ramps:
-		spots.append([r["top"], "TUNNEL"])
-	for s in spots:
-		var n := Node3D.new()
-		main.add_child(n)
-		n.global_position = s[0]
-		n.set_meta("map_mark", COL[cur])
-		n.add_to_group("proto_marks")   # (minimap.gd)
-		Looks.beam(n, COL[cur].lightened(0.2), 24.0)
-		var tag: Label3D = main.proto._tag(n, 5.0, COL[cur].lightened(0.4))
-		tag.text = s[1]
-		_marks.append(n)
 
 # ================================ Rising rot ================================
 # [name, seconds, height it ends at, banner, line]
@@ -317,8 +287,6 @@ func _flood_phase(i: int) -> void:
 	t = 0.0
 	_from = level
 	_tell_state()
-	if i >= WARN_PHASES["flood"]:
-		_show_marks()
 	if i == 0:
 		_announce("flood", FLOOD[0][1])
 	if FLOOD[i][3] != "":
@@ -524,7 +492,6 @@ func _storm_fall() -> void:
 	phase = 1
 	t = 0.0
 	_tell_state()
-	_show_marks()
 	Sfx.play("boss_roar", -4.0, 0.45)
 
 func _storm(delta: float) -> void:

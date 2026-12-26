@@ -7,8 +7,8 @@
 - Every upgrade text is shorter, with the effect first and in big letters
 - Bosses and mini bosses punish standing still, and the Pack Alpha, Rot Brute and Matron have their own attacks
 - Swarms are bigger, faster, hit harder and come from more sides. They drag down sturdy heroes too: the more of them around you, the harder each bite
-- Rising Rot starts much sooner, and the lights and signs over the ways up are gone
-- One more Rising Rot and one more Rockfall in every 30 rounds
+- Rising Rot starts much sooner
+- One more Rising Rot and one more Rockfall in every 30 rounds. The lights, signs and minimap marks over the ways up and the tunnels are gone
 - Emily is called Starcap now
 - The striped walls at the tunnel entrances are fixed
 - Spore pouches drop less often and are weaker, the healing ones most of all. You heal a bit more after each round
