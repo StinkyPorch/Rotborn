@@ -1,6 +1,6 @@
 """Generates every sound the game uses into ../sounds/ (Fungal Caverns flavor:
 wet, hollow, crystal and spore sounds, plus a looping cave ambience track).
-Needs Python 3 and numpy. Run:  python tools/make_sounds.py
+Needs Python 3 and numpy. Run:  python tools/make_sounds.py   (add "ui" for just the menu sounds)
 All sounds are synthesized here, so they are yours to use and change freely.
 Replace any .wav with your own file of the same name if you like."""
 import os, wave
@@ -52,8 +52,32 @@ def mix(*xs):
     for x in xs: y[:len(x)] += x
     return y
 
+def ui():
+    """Menu sounds and small cues (2026-12-26). Quiet and short: you hear them all the time."""
+    n = lambda d: int(SR * d)
+    # a pick moves: one soft wooden tick
+    d = .05; save("ui_move", sine(620 * np.exp(-t(d) * 14) + 240, d) * env(n(d), .001, curve=5), .22)
+    # pressed: a round little cap pop
+    d = .12; save("ui_press", mix(sine(300 + 420 * np.exp(-t(d) * 45), d) * env(n(d), .001, curve=5), pluck(1320, .12, .3) * .25), .42)
+    # back: the same, going down
+    d = .13; save("ui_back", sine(520 * np.exp(-t(d) * 12) + 130, d) * env(n(d), .001, curve=4), .38)
+    # a screen opens: a breath of spores and a low pop
+    d = .24; save("ui_open", bandish(noise(d), 500, 2600) * env(n(d), .05, curve=3) * .8 + sine(180 + 260 * t(d) / d, d) * env(n(d), .01, curve=4) * .5, .34)
+    # can not: two dull knocks
+    k = sine(150 * np.exp(-t(.09) * 9) + 70, .09) * env(n(.09), .001, curve=4)
+    save("ui_no", cat(k, np.zeros(n(.03)), k * .8), .5)
+    # the last three seconds before a round
+    d = .16; save("tick", mix(pluck(880, d, .4), sine(110, d) * env(n(d), .001, curve=5) * .7), .5)
+    # low on health: lub-dub
+    b = lambda f, a: sine(f * np.exp(-t(.16) * 9) + 34, .16) * env(n(.16), .003, curve=3) * a
+    save("heart", cat(b(95, 1.0), np.zeros(n(.06)), b(80, .75)), .75)
+
 def main():
     os.makedirs(OUT, exist_ok=True)
+    import sys
+    if "ui" in sys.argv:   # (python tools/make_sounds.py ui: only these, the rest stay as they are)
+        return ui()
+    ui()
     # shot: soft crystal "pew" with a breathy spore puff
     d = .16; save("shoot", sine(2200 * np.exp(-t(d) * 18) + 500, d) * env(int(SR*d), .001, curve=3) * .6
                   + lowpass(noise(d), 3000) * env(int(SR*d), .001, curve=6) * .5, .55)

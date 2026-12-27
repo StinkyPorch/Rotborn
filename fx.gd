@@ -7,6 +7,8 @@ extends RefCounted
 # back: 2-4 ms.)
 static var _idle := {}
 
+const FAN := 48.0   # how wide sparks spray that fly one way
+
 ## The bursts a crowd uses most, made before the run (many at once when a big hit lands)
 static func ready_bursts(main: Node) -> void:
 	for b: Array in [[6, 0.07, 30], [18, 0.1, 16], [10, 0.12, 8]]:   # hits, deaths, arrivals
@@ -53,9 +55,9 @@ static func _new_burst(parent: Node, color: Color, amount: int, size: float, hom
 	p.finished.connect(func(): home.append(p))
 	return p
 
-static func burst(parent: Node, pos: Vector3, color: Color, amount: int = 10, speed: float = 5.0, size: float = 0.12) -> void:
+static func burst(parent: Node, pos: Vector3, color: Color, amount: int = 10, speed: float = 5.0, size: float = 0.12, way := Vector3.ZERO) -> void:
 	if Net.is_host():   # joined players see it too (net.gd)
-		Net.fx_all("burst", [pos, color, amount, speed, size])
+		Net.fx_all("burst", [pos, color, amount, speed, size, way])
 	var p: CPUParticles3D = null
 	amount = _sparks(amount)
 	# reuse a finished burst under the same parent (others stay in the pool for their own
@@ -75,7 +77,8 @@ static func burst(parent: Node, pos: Vector3, color: Color, amount: int = 10, sp
 		p = _new_burst(parent, color, amount, size, free)
 	p.initial_velocity_min = speed * 0.5
 	p.initial_velocity_max = speed
-
+	p.direction = Vector3.UP if way == Vector3.ZERO else way   # (a blow sprays them the way it went, 2026-12-26)
+	p.spread = 180.0 if way == Vector3.ZERO else FAN
 	p.global_position = pos
 	p.restart()
 
@@ -160,8 +163,10 @@ static func slash(parent: Node, pos: Vector3, yaw: float, radius: float, arc: fl
 	mi.rotation.y = yaw
 	var tw := mi.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(mi, "rotation:y", yaw + 0.5, 0.18)
-	tw.tween_property(mi, "transparency", 1.0, 0.22).from(0.0)
+	# whips round and settles, then goes (2026-12-26: it slid round evenly while it faded)
+	tw.tween_property(mi, "rotation:y", yaw + 0.12, 0.13).from(yaw - 0.75).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mi, "scale", Vector3.ONE, 0.10).from(Vector3(0.82, 1.0, 0.82)).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mi, "transparency", 1.0, 0.15).from(0.0).set_delay(0.05)
 	tw.chain().tween_callback(mi.queue_free)
 
 ## A glowing bolt between two points that fades fast (Chain spark)

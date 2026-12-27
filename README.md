@@ -305,11 +305,25 @@ Update 2026-12-20 (later):
 - Altar prices: main.gd SHOP_PRICES, counted per hero (Player.draughts, vials).
 - The Starcap is the hero with the id "emily" (the name changed, the id stays for saves and co-op).
 - threat.gd `mob_bite`: a swarm's bite takes at least a share of a sturdy hero's health, more with every small one within 4.5 m.
-- round_events.gd: Rising rot and Rockfall from round 7, GAP 3. The rot reaches the ground after about 13.6 s.
+- round_events.gd: Rising rot and Rockfall from round 7, GAP 3. The rot reaches the ground after about 7 s. Rockfall: DROP_EVERY, four rocks a volley for each hero in the open, aimed at where the hero will be when they land (ROCK_WARN); ROCK_AGAIN keeps two from hitting at once. map_finds.gd `scatter` picks the stepping stones (PADS) for one rot; the host sends their places. ledge.gd STEPS and CHAIN are the caps up to a ledge: rises stay under 2.6 m, gaps under about 6 m, or the Bulwark cannot make them.
 - mini_moves.gd and enemy.gd: a hero who stays within 3 m of one spot is hit there. Swarm numbers: rounds_extra.gd SWARM_*. Pouches: spore_pouch.gd. tools/balance/stand.gd measures what each boss does to a hero who only stands there.
 - shaders/xray_seen.gdshader marks where the hero is in plain sight, so the silhouette behind scenery (xray.gdshader) never shows through the hero's own body.
 - scenery.gd: solid models have a second collision made from their own surface that only heroes touch; walls fade into the live sky colour (shaders/sky_veil.gdshader).
 - settings.gd HUD_UNIT: the HUD's old 80% is its 100% now. The Tab board is not scaled with it.
+
+## Bosses, bodies and Steam groundwork (2026-12-26)
+- Spore Matriarch and Rot King: made by tools/blender/boss_matriarch.py and boss_king.py with boss_flesh.py; skeleton, walk, springs and clips in boss_rig.gd, their own moves in boss_motion_matriarch.gd and boss_motion_king.gd. shaders/boss_skin.gdshader draws skin, cracked crust, metal and cloth; `wrath` (from health) opens the cracks and breaks the armour. Its materials: 0 skin, 1 crust, 2 metal, 3 cloth, 4 brood sac, 5 gill veil; `lava_a` and `lava_b` set each boss's glow. In enemy_skins.gd they are "@boss:" models.
+- Crystal Warden and Lantern Keeper: tools/blender/boss_warden.py, boss_keeper.py (boss_carve.py, boss_bits.py); boss_motion.gd with boss_motion_warden.gd and boss_motion_keeper.gd; crystal_fx.gd draws their effects.
+- What each boss does and when: boss_arts.gd and boss_tricks.gd.
+- Pack Leader (variant "alpha"): pack_leader.gd (his fight), beast_rig.gd (how he moves), tools/blender/pack_leader.py. The other mini bosses' bodies: mini_bodies.py.
+- Enemies with a skeleton and clips of their own are "@rig:" models in enemy_skins.gd.
+- binds.gd owns every input action; write prompts with `BINDS.label("action")`. osk.gd is the keyboard on screen, first_tips.gd the first-run tips, credits.gd the credits: anything new from someone else needs a line there.
+- New warning shaders take their colour from the global `warn_hot` (Settings > Comfort).
+- `player.hurt(amount, from, who)`: give `who` when no enemy is passed, for the end screen's "what got you".
+- loading.gd draws the loading screen while main.gd `_ready` builds the cave, straight to the screen without nodes. scenery.gd `build` tells it how far it is.
+- crowd.gd BUDGET limits how much enemy animation runs in one frame; the rest go first in the next. minimap.gd: draw dots with `_dot()`, not `draw_circle`. Keep see-through materials in a static variable, or their shader is compiled again.
+- tools/balance/run.gd: `LEVEL=36 FROM=30 TO=30` starts the bots ahead.
+- net_world.gd `_owes`: the host writes down every pick it offers a joined player until the choice arrives, and offers the open ones again after a reconnect.
 
 ## Scoreboard and the dervish (2026-12-24)
 - The Tab board is a scoreboard: tab_board.gd sorts the heroes and hands out places, grades and titles (`_judge`, `_titles`), hero_card.gd draws one hero. The numbers live in player.gd ("How they're doing"): the host counts them and sends them with the hero (net_world.gd FAST). Hits by a hero go through `Player.deal`, which counts only health really taken.
@@ -356,5 +370,5 @@ Damage and attack speed upgrades add up instead of multiplying (`player.gd` `add
 
 ## High and low (2026-12-23)
 - `ledge.gd`: one ledge a side, 13 m up. Ways up: mushroom steps in each corner, a spring under each ledge; a cannon flower (`playthings.gd`) fires you back down. `ledge_jobs.gd`: a job with a reward on each. `area_rules.gd`: what the ground does in each of the four areas. `map_finds.gd`: puff caps, ore, blooms. Looks: `ring_looks.gd`.
-- `round_events.gd`: rising rot (go up) and rockfall (go down), in turn: round 7, then the next ordinary round five or more later. Warning on the shared card (14 s and 17 s). F7 in a testing build starts one. `--seed=N` gives the same map every time.
+- `round_events.gd`: rising rot (go up) and rockfall (go down), in turn: round 7, then the next ordinary round five or more later. Warning on the shared card (3.5 s and 9 s). F7 in a testing build starts one. `--seed=N` gives the same map every time.
 - `healing_pool.gd`: in the Glow Marsh, 3 health a second for everyone in it, from a store of 50 + 3 a round for each hero that refills every round. It replaced the sealed room and its ward.

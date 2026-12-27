@@ -6,9 +6,9 @@ extends RefCounted
 ## moment, or a wave along the floor that you jump over (rounds_extra.gd zone / wave).
 
 # id -> the kind it's built on, its name, colour, hp (times the usual: the ones that keep away have less). "hound", "grunt" and "spitter" are the three
-# from before (their moves are in enemy.gd).
+# from before (their moves are in enemy.gd; the Pack Leader's in pack_leader.gd).
 const MINIS := {
-	"alpha": {"kind": "hound", "name": "The Pack Alpha", "color": Color(1.0, 0.45, 0.3)},
+	"alpha": {"kind": "hound", "name": "The Pack Leader", "color": Color(1.0, 0.45, 0.3)},
 	"brute": {"kind": "grunt", "name": "The Rot Brute", "color": Color(1.0, 0.35, 0.25)},
 	"matron": {"kind": "spitter", "hp": 0.8, "name": "The Spore Matron", "color": Color(0.8, 1.0, 0.35)},
 	"thorn": {"kind": "grunt", "name": "The Bramble King", "color": Color(0.35, 0.95, 0.35)},     # rings of thorns: stay close or far
@@ -36,8 +36,8 @@ const ENRAGE_MAX := 6
 const ENRAGE_POWER := 1.15     # damage per step
 const ENRAGE_SPEED := 1.07     # walk speed per step
 
-const EVERY := {"alpha": 5.2, "brute": 5.4, "matron": 5.0, "thorn": 4.4, "bile": 4.0, "maw": 4.2, "prophet": 4.8, "moth": 5.0}
-const DMG := {"alpha": 14.0, "brute": 15.0, "matron": 12.0, "thorn": 17.0, "bile": 14.0, "maw": 16.0, "prophet": 16.0, "moth": 13.0}
+const EVERY := {"brute": 5.4, "matron": 5.0, "thorn": 4.4, "bile": 4.0, "maw": 4.2, "prophet": 4.8, "moth": 5.0}
+const DMG := {"brute": 15.0, "matron": 12.0, "thorn": 17.0, "bile": 14.0, "maw": 16.0, "prophet": 16.0, "moth": 13.0}
 
 # Standing still (2026-12-26): whoever stays within ROOT_FREE of one spot for ROOT_AFTER seconds is found there,
 # by an attack of the boss's own that lands on that very spot, again and again until they move. Always a circle
@@ -135,7 +135,7 @@ func _root_out(R, p, dmg: float) -> void:
 	var at: Vector3 = p.global_position
 	var a := randf() * TAU
 	var o := {"col": _col(), "by": e}
-	if e._tell_t <= 0.0 and e._lunge_t <= 0.0:
+	if e._tell_t <= 0.0 and e._lunge_t <= 0.0 and (e.pack == null or e.pack.now == ""):
 		_wind(0.4)
 	match id if id != "" else str(e.kind):
 		"alpha":   # three claw marks across the spot
@@ -197,6 +197,8 @@ func tick(delta: float) -> void:
 			extra_cd = every * pow(0.93, anger)
 			_boss_extra(R, n)
 		return
+	if e.pack != null:
+		return
 	if _run > 0.0:
 		_moth_run(R, delta)
 	cd -= delta
@@ -208,21 +210,6 @@ func tick(delta: float) -> void:
 	cd = EVERY[id] * quick
 	_beat += 1
 	match id:
-		"alpha":   # it calls the pack, or its claws tear three lines through where you're going
-			if _beat % 3 == 1 and _beat <= 10:
-				_wind(0.5)
-				Sfx.play("howl", 0.0, 0.8)
-				for i in 2 + n:
-					R.small_one("hound", R.floor_at(e.global_position, e.global_position.y), 5.0)
-			else:
-				_wind(0.4)
-				for p in targets():
-					var to: Vector3 = (R.ahead(p, 0.5) - e.global_position) * Vector3(1, 0, 1)
-					var dir := to.normalized() if to.length() > 0.3 else Vector3.BACK
-					for k in 3:
-						var way := dir.rotated(Vector3.UP, (k - 1) * 0.42)
-						for i in 5:
-							R.zone(e.global_position + way * (2.2 + i * 2.2), 1.15, 0.8 + i * 0.06, _hurt(DMG[id]), {"col": _col(), "by": e})
 		"brute":   # stamps a ring across the floor (jump it), or throws rocks
 			if _beat % 2 == 0:
 				_wind(0.7)
@@ -257,6 +244,7 @@ func tick(delta: float) -> void:
 					var a := randf() * TAU
 					R.zone(p.global_position + Vector3(cos(a), 0, sin(a)) * randf_range(3.5, 5.5), 2.2, 1.35, _hurt(DMG[id]), {"col": _col(), "by": e, "pool": 3.0, "dps": _hurt(7.0)})
 		"maw":
+			_wind(0.6)
 			for p in targets():
 				var to: Vector3 = R.ahead(p, 0.5) - e.global_position
 				to.y = 0.0
@@ -274,6 +262,7 @@ func tick(delta: float) -> void:
 			if randf() < 0.5:
 				R.call_small(e.global_position, 2 + n)
 		"moth":
+			e.art_pose("flare", 0.5)
 			_run = 2.6
 			_drop = 0.0
 			for p in targets():   # and a fan of dust at each of them
@@ -346,36 +335,22 @@ static func dress(enemy) -> void:
 		if mi.mesh == null:
 			continue
 		for i in mi.mesh.get_surface_count():
-			var src: Material = mi.get_active_material(i)
+			var src: Material = mi.get_active_material(i)   # (the ones with a body of their own have a shader: they keep their colours)
 			if src is BaseMaterial3D:
 				var m: BaseMaterial3D = src.duplicate()
 				m.albedo_color = src.albedo_color.lerp(src.albedo_color * col * 1.7, 0.6)
 				mi.set_surface_override_material(i, m)
 	var top: float = enemy.center_y * 1.9
 	var s: float = enemy.hit_r
-	match enemy.variant:
-		"thorn":   # a crown and a mantle of thorns
-			for i in 14:
-				var a := i * TAU / 14.0
-				var c := Gfx.part(Gfx.cone(0.09 * s, 0.75 * s), Color(0.2, 0.3, 0.1) if i % 2 else col, Vector3(cos(a) * 0.45 * s, top * (0.72 if i % 2 else 0.98), sin(a) * 0.45 * s), i % 2 == 0)
-				c.rotation = Vector3(sin(a) * 0.7, 0, -cos(a) * 0.7)
-				enemy.visual.add_child(_unscaled(enemy, c))
-		"bile":   # glowing sacs all over
-			for i in 12:
-				var v := Vector3(randf_range(-1, 1), randf_range(-0.4, 1), randf_range(-1, 1)).normalized()
-				enemy.visual.add_child(_unscaled(enemy, Gfx.part(Gfx.sphere(randf_range(0.1, 0.22) * s), col, Vector3(0, enemy.center_y, 0) + v * 0.75 * s, true)))
-		"maw":   # spines down its back
-			for i in 7:
-				var c := Gfx.part(Gfx.cone(0.1 * s, 0.6 * s), col, Vector3(0, top * 0.85 - i * 0.05, 0.4 * s - i * 0.22 * s), true)
-				c.rotation.x = -0.5
-				enemy.visual.add_child(_unscaled(enemy, c))
-		"prophet":   # a halo of floating shards
-			for i in 9:
-				var a := i * TAU / 9.0
-				enemy.visual.add_child(_unscaled(enemy, Gfx.part(Gfx.box(Vector3(0.09, 0.32, 0.09) * s), col, Vector3(cos(a) * 0.75 * s, top + 0.25, sin(a) * 0.75 * s), true)))
-		"moth":   # dust lights along its body
-			for i in 6:
-				enemy.visual.add_child(_unscaled(enemy, Gfx.part(Gfx.sphere(0.09 * s), col, Vector3(randf_range(-0.6, 0.6) * s, randf_range(-0.2, 0.3) * s, randf_range(-0.6, 0.6) * s), true)))
+	match enemy.variant:   # what they wear (the Pack Leader, the Rot Brute, the Bramble King and the Bilemother have bodies of their own)
+		"matron":
+			_worn(enemy, "matron_crown", Vector3(0, top * 0.77, 0.12 * s), 0.72 * s, true)
+		"maw":
+			_worn(enemy, "maw_spines", Vector3(0, enemy.center_y * 1.05, -0.1 * s), 0.85 * s)
+		"prophet":
+			_worn(enemy, "prophet_halo", Vector3(0, top * 0.95, -0.42 * s), 1.08 * s)
+		"moth":
+			_worn(enemy, "moth_mantle", Vector3(0, 0.05 * s, 0.35 * s), 0.8 * s)
 	var tag := Label3D.new()
 	tag.text = str(M["name"]).to_upper()
 	tag.font_size = 22   # (the bar at the top has it big)
@@ -383,12 +358,52 @@ static func dress(enemy) -> void:
 	tag.modulate = col.lightened(0.35)
 	tag.outline_size = 7
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.position.y = top + 1.0
+	tag.position.y = top + (1.9 if enemy.variant == "prophet" else 1.0)
 	enemy.add_child(tag)
 
-## Parts are placed in the enemy's own space; the visual is scaled up, so undo that
-static func _unscaled(enemy, part: Node3D) -> Node3D:
-	var k: float = maxf(enemy.base_scale.x, 0.01)
-	part.position /= k
-	part.scale /= k
-	return part
+const WEAR := "res://models/enemies/minis.glb"   # (tools/blender/mini_bodies.py)
+static var _wear := {}
+static var _wear_mat: ShaderMaterial
+## Puts one on: at `at` in the enemy's own metres, on its head bone if it has one and `on_head`
+static func _worn(enemy, what: String, at: Vector3, size: float, on_head := false) -> void:
+	if _wear.is_empty() and ResourceLoader.exists(WEAR):
+		var g: Node = (load(WEAR) as PackedScene).instantiate()
+		for mi: MeshInstance3D in g.find_children("*", "MeshInstance3D", true, false):
+			_wear[String(mi.name)] = mi.mesh
+		g.free()
+	if not _wear.has(what):
+		return
+	if _wear_mat == null:
+		_wear_mat = ShaderMaterial.new()
+		_wear_mat.shader = load("res://shaders/hero_grown.gdshader")
+		_wear_mat.set_shader_parameter("hero", Color(1.0, 0.95, 0.9))
+	var n := MeshInstance3D.new()
+	n.name = "Worn"
+	n.mesh = _wear[what]
+	n.material_override = _wear_mat
+	var k: float = maxf(enemy.base_scale.x, 0.01)   # (the visual is scaled up)
+	var x := Transform3D(Basis.from_scale(Vector3.ONE * size / k), at / k)
+	var all: Array = enemy.visual.find_children("*", "Skeleton3D", true, false) if on_head else []
+	var bone := -1
+	if not all.is_empty():
+		for i in all[0].get_bone_count():
+			if bone < 0 and all[0].get_bone_name(i).to_lower().ends_with("head"):
+				bone = i
+	if bone < 0:   # (on the body itself, so it moves with it; a body in the round intro goes back to its pool without)
+		var body = enemy.get("skin")
+		(body if body != null else enemy.visual).add_child(n)
+		n.transform = x
+		return
+	var att := BoneAttachment3D.new()
+	enemy.visual.add_child(att)
+	att.set_use_external_skeleton(true)
+	att.set_external_skeleton(att.get_path_to(all[0]))
+	att.bone_name = all[0].get_bone_name(bone)
+	att.add_child(n)
+	var rest: Transform3D = all[0].get_bone_global_rest(bone)
+	var up: Node = all[0]
+	while up != null and up != enemy.visual:
+		if up is Node3D:
+			rest = up.transform * rest
+		up = up.get_parent()
+	n.transform = rest.affine_inverse() * x

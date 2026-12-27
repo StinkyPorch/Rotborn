@@ -1,5 +1,56 @@
 # Patch notes
 
+## Next update
+**Bosses**
+- All four bosses are rebuilt from scratch, with real walks, their own wind-ups and their own way to die
+- The Rot King towers over you now: broken royal armor, a molten greatsword and one giant arm. His armor bursts off and his cracks open as he gets weaker
+- The Spore Matriarch is a crowned fungal queen now, with a bone mask, a veil, long claws and a glowing brood sac with her young moving inside. Wear her down and the sacs burst and her veil tears
+- The Crystal Warden fights with a crystal lance and a stone fist. New: a crack of crystals racing at you, and an outburst at half health
+- The Lantern Keeper floats with swinging lanterns. New: a spiral of grave light
+- No two bosses share their attacks, and every attack shows where it hits first
+
+**Mini bosses and enemies**
+- The Pack Alpha is the Pack Leader now, with a new body. His bite lands if you stand still, and often if you just run: dash when his jaws open. His leap hurts, and he hunts together with his wolves
+- The Rot Brute's slam shows a circle until it lands. Beaten mini bosses lie on the floor for a moment before they sink away
+- New bodies for the Rot Brute, the Bramble King and the Bilemother
+- Shamans, marksmen, mortars, burrowers, bloaters and moths walk, attack and die with real animations. A bloater swells up and shows its circle before it bursts
+- Hits throw sparks the way you struck instead of turning enemies white
+
+**Heroes**
+- Real jumps, leaps and swings that land with the hit. Falling and getting back up after a revive look right too
+- Bulwark has a new shield
+
+**Rounds**
+- Rising Rot starts and climbs about twice as fast. It reaches the ground 7 seconds after the warning, and it is over your head soon after
+- In a Rising Rot round about 60 extra mushroom caps come up all over the map, somewhere else every time. Jump from one to the next: they sink fast under your feet
+- Half as many caps lead to the upper area, and every hop up there needs a double jump now
+- Rockfall starts sooner and drops several times more rocks. They land where you are going to be, so running on in a straight line does not save you anymore: watch the circles or get into a tunnel
+
+**Settings and menus**
+- Change every key and controller button in Settings > Controls. Tips on screen show the keys you chose
+- The whole game works on a controller, with an on-screen keyboard for your name
+- New Comfort settings: camera shake, flashes, vibration and the color of danger warnings
+- Field of view setting, and a reset button on every settings page
+- Short tips in your first run. You can turn them off
+- Restart a solo run from the pause menu
+- A loading screen with a bar instead of a frozen window
+- Big fights run smoother: large crowds and the minimap cost much less, and the Rot King's attacks don't stutter
+- Menu sounds, a ticking countdown and a heartbeat when you're nearly dead
+- Credits on the title screen
+
+**Fixes**
+- The end screen says what got you
+- Closing the game in the middle of a run, or losing the host, still pays your spores and saves your score
+- Co-op: if you drop out with upgrades still to pick, they wait for you. Your pick is never swapped for a random one
+- Co-op: everyone sees the right health on very big bosses, and players who join see rocks and walls on their minimap
+- The camera moves in front of a boss that is right behind you
+- Alt-tabbing away while a run restarts pauses it
+- Cards no longer offer upgrades that are already at their limit
+- The Old grave always pays its chest
+- Burrowed enemies melt in the rot like the others
+- You don't get stuck in mid air between a steep stone and a wall anymore
+- A damaged save comes back from its last good copy
+
 ## 0.7.0 (December 26, 2026)
 - Ready up: between rounds press R (controller: hold the right stick in) to start the next one. In co-op it starts when everyone is ready
 - Combos are easy to spot: a card that finishes one with an upgrade you own gets a gold COMBO! ribbon and shows what you'll get. A row above the cards lists the halves you own and what they still need

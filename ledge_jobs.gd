@@ -90,6 +90,9 @@ func _tick(main, s: Dictionary, delta: float) -> void:
 			s["bells"] = [0.0, 0.0, 0.0]
 	elif quiet:   # (nothing lost: it's there again next round)
 		_clear_trail(s, true)
+		if s["kind"] == "ambush" and s["state"] == ON and not main.game_over and main.round_ev.cur == "" and main.round_kind != "boss" \
+				and not s["foes"].any(func(e): return is_instance_valid(e) and not e.dead):
+			_win(main, s, [])   # (they were the round's last enemies: it ended before this looked, and the chest never came)
 		s["state"] = OFF
 	var nm: String = JOBS[s["kind"]]["name"]
 	if s["state"] == OFF:

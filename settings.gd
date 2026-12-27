@@ -5,9 +5,20 @@ extends RefCounted
 ## (that applies and saves it straight away).
 
 const PATH := "user://settings.cfg"
+const SAFE_CFG := preload("res://safe_cfg.gd")
+const BINDS := preload("res://binds.gd")
 
-const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
-const WINDOW_MODES := ["Windowed", "Fullscreen", "Exclusive fullscreen"]
+const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160),
+	Vector2i(1280, 800), Vector2i(1366, 768), Vector2i(1920, 1200), Vector2i(2560, 1080), Vector2i(3440, 1440), Vector2i(3840, 1600)]   # (saved by place in this list: new ones go at the end)
+## The places in RESOLUTIONS from small to large, only what fits this screen
+static func resolutions() -> Array:
+	var room := Vector2i(100000, 100000)
+	if DisplayServer.get_name() != "headless":
+		room = DisplayServer.screen_get_size(DisplayServer.window_get_current_screen())
+	var out := range(RESOLUTIONS.size()).filter(func(i): return i == int(get_value("resolution")) or (RESOLUTIONS[i].x <= room.x and RESOLUTIONS[i].y <= room.y))
+	out.sort_custom(func(a, b): return RESOLUTIONS[a].x * 10000 + RESOLUTIONS[a].y < RESOLUTIONS[b].x * 10000 + RESOLUTIONS[b].y)
+	return out
+const WINDOW_MODES := ["Windowed", "Borderless fullscreen", "Exclusive fullscreen"]
 const FPS_LIMITS := [30, 60, 90, 120, 144, 165, 240, 0]   # the old "fps_limit" list; only read to carry old saves over
 ## Refresh rate (Hz): the game's frame rate cap. -1 = match the monitor, 0 = no limit.
 ## (Godot can't change the monitor's own refresh rate: that's set in the OS display settings.)
@@ -18,6 +29,10 @@ static var shake := 1.0
 static var pad_sens := 1.0
 static var invert_y := false
 static var crosshair_on := true   # cached for player.gd (_place_camera)
+static var fov := 75.0             # cached for player.gd
+static var flash := 1.0            # how strong screen flashes are (main.gd, round_intro.gd)
+static var rumble := 1.0           # controller vibration (player.gd)
+static var board_toggle := false   # cached for tab_board.gd
 static var mouse_sens := 1.0   # cached for player.gd, which reads it on every mouse move
 
 ## The monitor's refresh rate in Hz (60 if the system doesn't say)
@@ -68,6 +83,12 @@ static func apply_quality(i: int) -> void:
 
 const AA_MODES := ["MSAA 4x + FXAA (soft)", "MSAA 2x", "FXAA only", "Off", "MSAA 4x (sharp)"]
 
+## The rim of every warning on the ground (shaders/zone.gdshader). Red is hard to tell from the green moss for some
+const WARN_NAMES := ["Red", "Yellow", "Blue", "White"]
+const WARN_COLORS := [Color(1.0, 0.16, 0.04), Color(1.0, 0.82, 0.05), Color(0.1, 0.45, 1.0), Color(1.0, 1.0, 1.0)]
+const FOV_MIN := 60.0
+const FOV_MAX := 100.0
+
 const DEFAULTS := {
 	"window_mode": 0,        # index into WINDOW_MODES
 	"resolution": 0,         # index into RESOLUTIONS (used in windowed mode)
@@ -77,6 +98,15 @@ const DEFAULTS := {
 	"pad_sens": 1.0,         # camera turn speed from the controller stick (and arrow keys)
 	"invert_y": false,       # look up / down the other way round
 	"shake": 1.0,            # screen shake, 0 = none
+	"flash": 1.0,            # screen flashes (hurt, round signs), 0 = none
+	"rumble": 1.0,           # controller vibration, 0 = none
+	"fov": 75.0,             # field of view, FOV_MIN..MAX
+	"warn_color": 0,         # index into WARN_COLORS
+	"board_toggle": false,   # the team board: press once instead of holding
+	"tips": true,            # the short hints of a first run (first_tips.gd)
+	"tips_seen": [],         # ...the ones already done
+	"binds": {},             # changed keys and buttons (binds.gd)
+	"mute_away": false,      # silent while another window is in front
 	"master_volume": 1.0,    # everything, 0..1
 	"render_scale": 4,       # index into RENDER_SCALES (4 = 100%)
 	"fancy_fx": true,        # glow, ambient occlusion, volumetric fog (F in game)
@@ -102,8 +132,14 @@ static var _cfg: ConfigFile
 static func _ensure_loaded() -> void:
 	if _cfg != null:
 		return
-	_cfg = ConfigFile.new()
-	var first_run := _cfg.load(PATH) != OK   # a missing file is fine: defaults are used
+	var first_run := not FileAccess.file_exists(PATH) and not FileAccess.file_exists(PATH + ".bak")   # (defaults are used)
+	_cfg = SAFE_CFG.load_file(PATH)
+	if first_run and OS.has_feature("template"):   # (a real build, not the editor or a test)
+		_cfg.set_value("settings", "window_mode", 1)   # a game you just bought opens full screen
+		if BINDS.on_deck():   # a small screen held in your hands: bigger letters
+			_cfg.set_value("settings", "hud_size", 4)
+			_cfg.set_value("settings", "ui_scale", 3)
+		_cfg.save(PATH)
 	# First launch on laptop / integrated graphics: start on Medium (about 66 fps at 1080p on
 	# an Intel Iris Xe, where Ultra gives about 38). Desktop graphics cards keep Ultra.
 	if first_run and RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU:
@@ -123,13 +159,39 @@ static func get_value(key: String) -> Variant:
 		var i := REFRESH_RATES.find(old)
 		if i >= 0:
 			return i
-	return _cfg.get_value("settings", key, DEFAULTS[key])
+	var v = _cfg.get_value("settings", key, DEFAULTS[key])
+	if typeof(v) != typeof(DEFAULTS[key]) and not (v is int and DEFAULTS[key] is float):   # (a damaged file: a word where a number belongs)
+		return DEFAULTS[key]
+	return v
 
 static func set_value(key: String, value: Variant) -> void:
 	_ensure_loaded()
 	_cfg.set_value("settings", key, value)
-	_cfg.save(PATH)
 	apply(key)
+	_save_soon()
+
+## Written a moment later: a slider being dragged changes 60 times a second
+static var _unsaved := false
+static func _save_soon() -> void:
+	if _unsaved:
+		return
+	_unsaved = true
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		flush()
+	else:
+		tree.create_timer(0.4, true, false, true).timeout.connect(flush)
+
+## (sfx.gd calls it when the game closes)
+static func flush() -> void:
+	if _unsaved:
+		_unsaved = false
+		SAFE_CFG.save_file(_cfg, PATH)
+
+## Back to how the game came, for these settings
+static func reset(keys: Array) -> void:
+	for k in keys:
+		set_value(k, DEFAULTS[k].duplicate() if DEFAULTS[k] is Dictionary or DEFAULTS[k] is Array else DEFAULTS[k])
 
 ## Applies every setting. main.gd calls it on every scene load (each run, each restart).
 ## The window is only set the first time (2026-12-20): setting it again on every load pulled
@@ -172,6 +234,18 @@ static func apply(key: String) -> void:
 			pad_sens = clampf(float(get_value("pad_sens")), 0.3, 3.0)
 		"invert_y":
 			invert_y = bool(get_value("invert_y"))
+		"flash":
+			flash = clampf(float(get_value("flash")), 0.0, 1.0)
+		"rumble":
+			rumble = clampf(float(get_value("rumble")), 0.0, 1.0)
+		"fov":
+			fov = clampf(float(get_value("fov")), FOV_MIN, FOV_MAX)
+		"board_toggle":
+			board_toggle = bool(get_value("board_toggle"))
+		"warn_color":
+			RenderingServer.global_shader_parameter_set("warn_hot", WARN_COLORS[clampi(get_value("warn_color"), 0, WARN_COLORS.size() - 1)].srgb_to_linear())
+		"binds":
+			BINDS.apply()
 		"shake":
 			shake = clampf(float(get_value("shake")), 0.0, 1.0)
 		"master_volume":
@@ -250,4 +324,5 @@ static func _apply_window() -> void:
 			size = size.min(usable.size)   # never bigger than the monitor
 			win.size = size
 			win.position = usable.position + (usable.size - size) / 2
+	win.min_size = Vector2i(854, 480)   # (any smaller and nothing can be read)
 	_apply_pace()   # "match monitor" follows the screen the window is on

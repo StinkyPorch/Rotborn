@@ -81,12 +81,14 @@ func _keeper(R, d: float) -> void:
 		_ward(R)
 	elif cd["hands"] <= 0.0 and d < 28.0:
 		cd["hands"] = 5.0
-		e._tell("moves", 0.5)
+		e._tell("soul", 0.5)
+		e.art_pose("hands", 2.0)
 		_hands(R, 4)
 	elif cd["wisps"] <= 0.0:
 		cd["wisps"] = 6.0
-		e._tell("moves", 0.45)
-		_later(0.45, _wisps.bind(3))
+		e._tell("soul", 0.6)
+		e.art_pose("wisps", 0.6)
+		_later(0.6, _wisps.bind(3))
 
 ## Grave light comes up where each hero stands, again and again: keep walking
 func _hands(R, times: int) -> void:
@@ -97,7 +99,7 @@ func _hands_at(R, p, times: int) -> void:
 	for i in times:
 		_later(0.05 + i * 0.5, func():
 			if is_instance_valid(p) and not p.is_dead:
-				R.zone(R.ahead(p, 0.25), 2.1, 0.85, HAND_DMG * e._hit_power(), {"col": SOUL, "by": e}))
+				R.zone(R.ahead(p, 0.25), 2.1, 0.85, HAND_DMG * e._hit_power(), {"col": SOUL, "by": e, "bit": "hand"}))
 
 func _wisps(n: int) -> void:
 	Sfx.play("boss_shoot", -3.0, 1.4)
@@ -111,11 +113,12 @@ func _wisps(n: int) -> void:
 
 ## Too close: grave light comes up in a ring round him. Right up against him is safe, and so is well away
 func _ward(R) -> void:
-	e._tell("moves", 0.7)
+	e._tell("soul", 0.7)
+	e.art_pose("ward", 0.9)
 	var a0 := randf()
 	for k in 11:
 		var a := a0 + k * TAU / 11.0
-		R.zone(e.global_position + Vector3(cos(a), 0, sin(a)) * 5.4, 1.9, 0.85, 20.0 * e._hit_power(), {"col": SOUL, "by": e})
+		R.zone(e.global_position + Vector3(cos(a), 0, sin(a)) * 5.4, 1.9, 0.85, 20.0 * e._hit_power(), {"col": SOUL, "by": e, "bit": "hand"})
 
 ## Gone in a puff, and out of the dark behind you, with a ring of grave light
 func _step_out() -> void:
@@ -187,7 +190,8 @@ func _hiding(delta: float, d: float) -> void:
 		return
 	if cd["wisps"] <= 0.0 and d < 30.0:
 		cd["wisps"] = 5.0
-		_wisps(2)
+		e.art_pose("wisps", 0.6)
+		_later(0.6, _wisps.bind(2))
 
 func _come_back(broken: bool) -> void:
 	for l in lamps:
@@ -201,6 +205,7 @@ func _come_back(broken: bool) -> void:
 		e._tell_t = STUN
 		e._tell_act = ""
 		e.attack_cd = STUN
+		e.art_pose("kneel", STUN)
 		Sfx.play("boss_die", -3.0, 1.3)
 		m._banner("THE LANTERNS ARE OUT\nHe is stunned. Strike now!", 2.5)
 	else:
@@ -223,12 +228,14 @@ func _king(R, d: float) -> void:
 	if cd["near"] <= 0.0 and d < 5.5:   # stamps: a ring to jump
 		cd["near"] = 5.0
 		e._tell("moves", 0.55)
+		e.art_pose("k_stamp", 0.55)
 		_later(0.55, func():
 			Sfx.play("mega", -6.0, 0.8)
 			R.wave(e.global_position, 10.0, 12.0, 17.0 * e._hit_power(), 0.0, ROT, e))
 	elif stage >= 1 and cd["lines"] <= 0.0 and d < 28.0:
 		cd["lines"] = 8.0
 		e._tell("moves", 0.6)
+		e.art_pose("k_lines", 0.95)
 		_lines(R)
 	elif cd["crown"] <= 0.0 and d < 26.0:
 		cd["crown"] = 6.5
@@ -236,7 +243,7 @@ func _king(R, d: float) -> void:
 	elif cd["fan"] <= 0.0 and d < 28.0:
 		cd["fan"] = 3.4
 		e._tell("aim_spears", 0.45)
-		e.art_pose("point", 0.6)
+		e.art_pose("k_spears", 0.4)
 		_later(0.4, _spears.bind(3 + stage))
 
 ## One after another, each thrown at where you are running by then
@@ -269,6 +276,7 @@ func _lines(R) -> void:
 ## Stand between them, then step aside
 func _crown(R) -> void:
 	e._tell("moves", 0.8)
+	e.art_pose("k_crown", 1.0)
 	var arms := 6 + int(stage >= 2)
 	_turn += 0.4
 	for again in 2:

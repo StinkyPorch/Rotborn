@@ -23,7 +23,8 @@ const RIM_LAYER := 1 << 3    # things only heroes bump into (tunnels.gd)
 const LEDGE_HALF := 13.0     # half a ledge's length
 const CORNER := 46.5         # the big caps: this far out both ways
 const CORNER_TOP := 7.2
-const CHAIN := [[37.0, 8.4, 2.9, -5.5], [30.0, 9.8, 2.8, -5.5], [23.2, 11.1, 2.8, -5.5], [16.8, 12.3, 2.5, -3.6]]   # corner to ledge: along, top, radius, depth
+const STEPS := [[15.0, 0.9, 2.4], [11.0, 0.25, 2.3]]   # up to the corner's big cap: how far from it, turned by, radius (2026-12-26: were four, too easy)
+const CHAIN := [[32.7, 9.2, 2.6, -5.0], [21.5, 11.2, 2.6, -4.4]]   # corner to ledge: along, top, radius, depth (were four: every hop is a double jump now)
 const SPRING_R := 1.5
 const SPRING_TOUCH := SPRING_R + 0.6   # (its cap is solid: walking up against it counts too)
 const SPRING_RISE := H + 3.2
@@ -133,12 +134,12 @@ func _build_corner(i: int) -> void:
 	var inward := -(normal(i) + tangent(i)).normalized()
 	var across := Vector3(-inward.z, 0, inward.x)
 	var prev := Vector3.ZERO
-	for k in 4:
-		var p := c + inward.rotated(Vector3.UP, lerpf(1.0, 0.0, k / 3.0)) * (15.5 - k * 2.4)
-		p.y = 1.3 + k * 1.5
-		_cap(p, 2.5 - k * 0.1, i)
+	for k in STEPS.size():
+		var p: Vector3 = c + inward.rotated(Vector3.UP, STEPS[k][1]) * STEPS[k][0]
+		p.y = CORNER_TOP * (k + 1) / (STEPS.size() + 1.0)
+		_cap(p, STEPS[k][2], i)
 		if k == 0:
-			prev = Vector3(p.x, 0, p.z) + across * 3.4
+			prev = Vector3(p.x, 0, p.z) + across * 5.4   # (clear of its rim)
 			stairs.append(prev)
 		ways.append([prev, p])
 		prev = p

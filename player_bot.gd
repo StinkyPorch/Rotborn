@@ -55,9 +55,9 @@ func _physics_process(delta: float) -> void:
 			_jumping = hero.is_on_floor() and _aim.y > 0.9   # (thrown by a spring: it steers in the air)
 		var to: Vector3 = _aim - me
 		var flat := Vector2(to.x, to.z).length()
-		if to.y > 0.7 and to.y < 2.2 and flat < 8.6 and hero.is_on_floor():   # the next cap up
+		if to.y > 0.7 and to.y < 2.7 and flat < 8.6 and hero.is_on_floor():   # the next cap up
 			hero.want_jump = true
-		elif to.y > -0.4 and to.y < 2.2 and flat < 8.6 and flat > 1.0 and not hero.is_on_floor() and hero.velocity.y < -1.0 and hero.jumps_left > 0 and me.y > 0.5:
+		elif to.y > -0.4 and to.y < 2.7 and flat < 8.6 and flat > 1.0 and not hero.is_on_floor() and hero.velocity.y < -1.0 and hero.jumps_left > 0 and me.y > 0.5:
 			hero.want_jump = true
 		to.y = 0.0
 		want = to.normalized()

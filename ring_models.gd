@@ -85,12 +85,21 @@ static func puff(into: Node3D) -> bool:
 	m.material_override = _lit(Color(1.0, 0.72, 0.2), 0.75)
 	return true
 
+const PAD_TINT := Color(0.1, 0.8, 0.85)
+static func pad(into: Node3D, size: float) -> bool:
+	var m := _put(into, "WalkCap", CavernKit.fungus(PAD_TINT), Vector3(0, 0.42, 0), Vector3.ONE * size)
+	if m == null:
+		return false
+	m.material_override = _lit(PAD_TINT, 0.6, PAD_TINT)
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return true
+
 ## The model's own colours, but glowing more than still props do
 static var _lits := {}
-static func _lit(key: Color, glow: float) -> Material:
+static func _lit(key: Color, glow: float, tint := Color(0, 0, 0, 0)) -> Material:
 	var id := "%s%s" % [key.to_html(), glow]
 	if not _lits.has(id):
-		var m: ShaderMaterial = CavernKit.fungus().duplicate()
+		var m: ShaderMaterial = (CavernKit.fungus() if tint.a == 0.0 else CavernKit.fungus(tint)).duplicate()
 		m.set_shader_parameter("glow", glow)
 		_lits[id] = m
 	return _lits[id]

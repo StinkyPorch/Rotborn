@@ -137,12 +137,19 @@ const ANIM_NEAR := 1.0 / 100.0
 const ANIM_MID := 1.0 / 50.0
 const ANIM_FAR := 1.0 / 25.0
 const ANIM_AWAY := 1.0 / 10.0  # not on the screen at all
+# Not all in one frame (2026-12-27): after a slow frame every body was behind at once, which made the next one
+# slow as well (12 ms and more with 70 of them). Now each frame moves as many on as fit, and the rest are first
+# in the next one.
+const BUDGET := 1200.0         # microseconds a frame...
+const BUDGET_SHARE := 0.2      # ...or this much of the frame when frames are long, so nobody stands still
 
 static var _node: Node = null
 var _mix: Array = []           # AnimationPlayers and AnimationTrees...
 var _who: Array = []           # ...the enemy each belongs to...
 var _due := PackedFloat32Array()    # ...seconds until it moves on...
 var _acc := PackedFloat32Array()    # ...and how far it's behind
+var _from := 0                 # who is first this frame
+var _gone: Array = []
 
 ## Takes over the playing of an enemy's animations
 static func animate(e: Node3D) -> void:
@@ -169,25 +176,35 @@ static func animate(e: Node3D) -> void:
 func _process(delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	var eye := cam.global_position if cam != null else Vector3.ZERO
-	var i := _mix.size() - 1
-	while i >= 0:
+	var stop := Time.get_ticks_usec() + int(maxf(BUDGET, delta * 1e6 * BUDGET_SHARE))
+	var full := false
+	var i := mini(_from, _mix.size() - 1)
+	for k in _mix.size():
 		_acc[i] += delta
 		_due[i] -= delta
-		if _due[i] <= 0.0:
+		if _due[i] <= 0.0 and not full:
 			var m = _mix[i]
 			var e = _who[i]
 			if not is_instance_valid(m):
-				_drop(i)
+				_gone.append(i)
 			elif not is_instance_valid(e) or e.dead:   # a body falling: it plays that by itself
 				m.advance(_acc[i])
 				m.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
-				_drop(i)
+				_gone.append(i)
 			else:
 				if e.can_process():
 					m.advance(_acc[i])
 				_acc[i] = 0.0
 				_due[i] = gap(cam, eye, e.position)
-		i -= 1
+			if Time.get_ticks_usec() > stop:
+				full = true
+				_from = i - 1 if i > 0 else 999999
+		i = i - 1 if i > 0 else _mix.size() - 1
+	if not _gone.is_empty():
+		_gone.sort()   # (from the back: the last one takes the place of the one that goes)
+		for k in range(_gone.size() - 1, -1, -1):
+			_drop(_gone[k])
+		_gone.clear()
 
 func _drop(i: int) -> void:
 	var last := _mix.size() - 1

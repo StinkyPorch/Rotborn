@@ -4,6 +4,8 @@ extends SkeletonModifier3D
 ##  - the legs go where the hero really goes (sideways or backwards while shooting), at the speed they
 ##    really go, with the shoulders still on the target;
 ##  - the body leans into starts, stops and turns, the knees give on a landing, a hit rocks them;
+##  - in the air the legs push off, tuck and reach for the ground, whatever the height (2026-12-26: one
+##    pose hung there); in a leap the two strongmen swing their weapon overhead and bring it down;
 ##  - the longbow is raised, an arrow is drawn and let go; the scythe takes the whole body round.
 ## Works the same for you and for other players' heroes: it only looks at where the hero is.
 
@@ -21,6 +23,7 @@ var _slow := Vector3.ZERO      # ...and a lot: the difference is the lean
 var _was := Vector3.INF
 var _fall := 0.0
 var _hp := -1.0
+var _since_hit := 1.0
 var _twist := 0.0
 var _back := false
 var _dip := 0.0
@@ -33,6 +36,11 @@ var _shot := 9.0               # seconds since the last arrow...
 var _shot_len := 0.6           # ...and until the next
 var _bow := 0.0                # how far the bow is up
 var _arrow: Node3D
+var _vy := 0.0                 # how fast it rises or falls
+var _air := 0.0                # how much of the pose in the air
+var _landed := false           # the leap is over, though its pose isn't yet
+var _slam := 9.0               # seconds since a strongman's leap landed
+var grip_y := Vector3.UP       # what the right hand holds points this way, in the hand's space
 var bow_grip := Vector3.UP     # the bow's long axis and the way it shoots, in the hand's space
 var bow_front := Vector3.FORWARD
 var bow_at := Vector3.ZERO
@@ -77,7 +85,18 @@ func _physics_process(delta: float) -> void:
 	_was = at
 	if v.length() > 45.0:   # a blink, not a run
 		v = _v
-	if model._state == "jump":
+	_vy = lerpf(_vy, v.y, 1.0 - exp(-16.0 * delta))
+	if model._state == "leap" or model._state == "hook":
+		if not _landed:
+			_fall = minf(_fall, v.y)
+			if _fall < -3.0 and v.y > -0.5:
+				_landed = true
+				if model._state == "leap" and model.weapon in ["cleave", "slam"]:
+					_slam = 0.0
+				_dip_v += 3.6
+				_fall = 0.0
+	elif model._state == "jump":
+		_landed = false
 		_fall = minf(_fall, v.y)
 	elif _fall < 0.0:   # landed
 		if model._state in ["idle", "run"]:
@@ -89,16 +108,24 @@ func _physics_process(delta: float) -> void:
 	var hp: float = host.hp
 	if _hp >= 0.0 and hp < _hp - 0.5:
 		var back: Vector3 = -_facing()
-		rock(back + back.cross(Vector3.UP) * randf_range(-0.8, 0.8), clampf((_hp - hp) / 25.0, 0.25, 0.6))
+		var k := clampf((_hp - hp) / 22.0, 0.35, 1.0)
+		_since_hit = minf(_since_hit, 0.6)
+		rock(back + back.cross(Vector3.UP) * randf_range(-0.8, 0.8), k * (1.35 if _since_hit > 0.25 else 0.5))   # (bitten from all sides: it doesn't flap about)
+		_dip_v += k * 0.9 if _since_hit > 0.25 else 0.0
+		_since_hit = 0.0
+	_since_hit += delta
 	_hp = hp
+	if model._state != "leap" and model._state != "hook":
+		_landed = false
 
 func _process(delta: float) -> void:
 	delta = minf(delta, 0.05)
 	_dip_v += (-_dip * 170.0 - _dip_v * 19.0) * delta
 	_dip = clampf(_dip + _dip_v * delta, -0.03, DIP_MAX)
 	_rock_v += (-_rock * 190.0 - _rock_v * 17.0) * delta
-	_rock = (_rock + _rock_v * delta).limit_length(0.5)
+	_rock = (_rock + _rock_v * delta).limit_length(0.42)
 	_shot += delta
+	_slam += delta
 	if _whirl >= 0.0:
 		_whirl += delta / _whirl_len
 		if _whirl >= 1.0:
@@ -123,6 +150,7 @@ func _process(delta: float) -> void:
 		model.tree.set("parameters/run_jog/scale", hz * model.jog_len)
 		model.tree.set("parameters/run_sprint/scale", hz * model.sprint_len)
 		model.tree.set("parameters/run/blend_amount", move_toward(float(model.tree.get("parameters/run/blend_amount")), w, delta * 5.0))
+	_air = move_toward(_air, 1.0 if model._state in ["jump", "leap", "hook"] and not _landed else 0.0, delta * 8.0)
 	_bow = move_toward(_bow, 1.0 if model.weapon == "bow" and _shot < maxf(0.9, _shot_len + 0.25) and model._state in ["run", "idle", "jump"] else 0.0, delta * (9.0 if _shot < 0.5 else 4.0))
 
 func _process_modification() -> void:
@@ -146,6 +174,10 @@ func _process_modification() -> void:
 		var mid := sk.get_bone_global_pose(_b["pelvis"]).origin
 		mid -= up * mid.dot(up)
 		sk.set_bone_global_pose(_b["root"], Transform3D(q * root.basis, mid + q * (root.origin - mid)))
+	if _air > 0.01:
+		_fly(sk, up, fwd, smoothstep(0.0, 1.0, _air))
+	if _slam < SLAM_TIME:
+		_strike(sk, up, fwd)
 	if absf(_twist) > 0.01:
 		_yaw(sk, _b["pelvis"], up, _twist)
 		for s in [["spine_01", 0.4], ["spine_02", 0.35], ["spine_03", 0.25]]:
@@ -163,13 +195,82 @@ func _process_modification() -> void:
 		_tip(sk, _b["spine_01"], up, fwd, _dip * 1.3)
 	if _rock.length() > 0.004:
 		var d := inv * _rock
-		_tip(sk, _b["spine_01"], up, d, _rock.length() * 0.6)
-		_tip(sk, _b["spine_03"], up, d, _rock.length() * 0.6)
-		_tip(sk, _b["Head"], up, d, _rock.length() * -0.5)
+		_tip(sk, _b["spine_01"], up, d, _rock.length() * 0.9)
+		_tip(sk, _b["spine_03"], up, d, _rock.length() * 0.8)
+		_tip(sk, _b["Head"], up, d, _rock.length() * -0.4)
 	if _bow > 0.001:
 		_draw_bow(sk, up, fwd, unit, smoothstep(0.0, 1.0, _bow))
 	elif _arrow != null:
 		_arrow.visible = false
+
+# In the air. Where feet and hands go, from the hip and the shoulder, in lengths of the leg and the arm:
+# (ahead, up, outward), for going up, the top, and coming down
+const LEGS := {
+	"jump": [[Vector3(0.40, -0.56, 0.05), Vector3(0.26, -0.56, 0.08), Vector3(0.20, -0.90, 0.10)], [Vector3(-0.36, -0.86, 0.04), Vector3(-0.22, -0.66, 0.06), Vector3(-0.14, -0.92, 0.10)]],
+	"leap": [[Vector3(0.46, -0.44, 0.06), Vector3(0.36, -0.42, 0.10), Vector3(0.30, -0.88, 0.14)], [Vector3(-0.52, -0.78, 0.04), Vector3(0.02, -0.52, 0.10), Vector3(-0.10, -0.90, 0.14)]],
+	"hook": [[Vector3(-0.45, -0.72, 0.05), Vector3(-0.45, -0.72, 0.05), Vector3(-0.30, -0.8, 0.05)], [Vector3(-0.20, -0.62, 0.05), Vector3(-0.20, -0.62, 0.05), Vector3(0.0, -0.8, 0.05)]]}
+const ARMS := {
+	"jump": [Vector3(0.10, 0.10, 0.80), Vector3(0.05, 0.05, 0.86), Vector3(0.05, 0.42, 0.78)],
+	"leap": [Vector3(-0.62, -0.42, 0.40), Vector3(-0.40, 0.10, 0.75), Vector3(0.10, 0.50, 0.72)],
+	"hook": [Vector3(0.70, 0.60, -0.05), Vector3(0.70, 0.60, -0.05), Vector3(0.70, 0.60, -0.05)],
+	"over": [Vector3(-0.05, 0.82, 0.30), Vector3(0.0, 0.92, 0.15), Vector3(0.22, 0.88, 0.05)]}   # the strongmen's weapon
+const BENDS := {"jump": [-0.06, 0.16, 0.10], "leap": [0.26, 0.20, 0.12], "hook": [0.1, 0.1, 0.1], "over": [-0.26, -0.18, 0.12]}   # forward
+const SLAM_TIME := 0.5
+
+func _fly(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
+	var left := up.cross(fwd).normalized()
+	var way: String = model._state if LEGS.has(model._state) else "jump"
+	var over: bool = way == "leap" and model.weapon in ["cleave", "slam"]
+	var rise := smoothstep(1.0, 7.0, _vy)
+	var fall := smoothstep(1.0, 9.0, -_vy)
+	var top := 1.0 - rise - fall
+	var bend: Array = BENDS["over" if over else way]
+	_tip(sk, _b["spine_01"], up, fwd, (bend[0] * rise + bend[1] * top + bend[2] * fall) * w)
+	for s in ["l", "r"]:
+		var out := left if s == "l" else -left
+		var hip := sk.get_bone_global_pose(_b["thigh_" + s]).origin
+		var knee := sk.get_bone_global_pose(_b["calf_" + s]).origin
+		var length := hip.distance_to(knee) + knee.distance_to(sk.get_bone_global_pose(_b["foot_" + s]).origin)
+		var p: Array = LEGS[way][0 if s == "l" else 1]
+		var to: Vector3 = p[0] * rise + p[1] * top + p[2] * fall
+		_limb(sk, _b["thigh_" + s], _b["calf_" + s], _b["foot_" + s], hip + (fwd * to.x + up * to.y + out * to.z) * length, fwd + out * 0.15, w)
+	var free := w * (smoothstep(0.55, 0.85, _shot / _shot_len) if _shot < _shot_len else 1.0)   # (a hero who shoots needs them)
+	for s in ["l", "r"]:
+		if (s == "r" and (model.arm != null or way == "hook")) or (s == "l" and model.weapon == "slam"):   # (Emily's wand arm, the arm with the bow, the shield)
+			continue
+		var h: Array = ARMS["over" if over else way]
+		_reach(sk, s, up, fwd, left if s == "l" else -left, h[0] * rise + h[1] * top + h[2] * fall, w if over else free)
+	if over:
+		_hand(sk, (up * (0.55 + 0.4 * fall) - fwd * (0.85 - 0.6 * fall)).normalized(), w)
+
+## Down comes the weapon, the whole man behind it
+func _strike(sk: Skeleton3D, up: Vector3, fwd: Vector3) -> void:
+	var left := up.cross(fwd).normalized()
+	var w := 1.0 - smoothstep(0.26, SLAM_TIME, _slam)
+	var k := smoothstep(0.0, 0.09, _slam)
+	_tip(sk, _b["spine_01"], up, fwd, lerpf(0.05, 0.62, k) * w)
+	_reach(sk, "r", up, fwd, -left, Vector3(0.22, 0.88, 0.05).lerp(Vector3(0.66, -0.55, 0.0), k), w)
+	if model.weapon != "slam":
+		_reach(sk, "l", up, fwd, left, Vector3(0.22, 0.88, 0.05).lerp(Vector3(0.66, -0.50, -0.1), k), w)
+	_hand(sk, (up * lerpf(0.95, -0.22, k) + fwd * lerpf(-0.25, 0.95, k)).normalized(), w)
+
+## A hand goes to a spot given from its shoulder
+func _reach(sk: Skeleton3D, s: String, up: Vector3, fwd: Vector3, out: Vector3, to: Vector3, w: float) -> void:
+	if w < 0.01:
+		return
+	var a := sk.get_bone_global_pose(_b["upperarm_" + s]).origin
+	var e := sk.get_bone_global_pose(_b["lowerarm_" + s]).origin
+	var length := a.distance_to(e) + e.distance_to(sk.get_bone_global_pose(_b["hand_" + s]).origin)
+	_limb(sk, _b["upperarm_" + s], _b["lowerarm_" + s], _b["hand_" + s], a + (fwd * to.x + up * to.y + out * to.z) * length, out - up * 0.5 - fwd * 0.3, w)
+
+## What the right hand holds points along `dir`
+func _hand(sk: Skeleton3D, dir: Vector3, w: float) -> void:
+	var p := sk.get_bone_global_pose(_b["hand_r"])
+	var now := (p.basis * grip_y).normalized()
+	if now.dot(dir) < -0.999 or now.dot(dir) > 0.9999:
+		return
+	p.basis = Basis(Quaternion().slerp(Quaternion(now, dir), w)) * p.basis
+	sk.set_bone_global_pose(_b["hand_r"], p)
 
 ## Bow arm straight at the target, the other hand on the string: let go, reach, draw
 func _draw_bow(sk: Skeleton3D, up: Vector3, fwd: Vector3, unit: float, w: float) -> void:

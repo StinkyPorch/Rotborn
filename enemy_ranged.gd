@@ -113,6 +113,8 @@ static func dress(e) -> void:
 	var bark := Color(0.24, 0.16, 0.12)
 	match e.kind:
 		"sniper":
+			if e._rigged:   # (part of the model)
+				return
 			var gun := Node3D.new()
 			gun.position = Vector3(0.28, 1.35, 0.35)
 			e.visual.add_child(gun)
@@ -127,6 +129,8 @@ static func dress(e) -> void:
 				var th := Gfx.actor(Gfx.cone(0.04, 0.2), bark.lightened(0.15), Vector3(0, 0.1, 0.4 + k * 0.28))
 				gun.add_child(th)
 		"mortar":
+			if e._rigged:
+				return
 			var pot := ItemKit.add(e.visual, "mortar", Vector3(0, 1.22, -0.08), Color.WHITE, 1.0, 0.08, true)
 			if pot != null:
 				pot.rotation.x = 0.3
@@ -154,7 +158,7 @@ static func dress(e) -> void:
 			var tw := ring.create_tween().set_loops()
 			tw.tween_property(ring, "rotation:y", TAU, 2.2).from(0.0)
 		"spitfly":
-			if ItemKit.add(e.visual, "sac", Vector3(0, -0.3, -0.05), Color.WHITE, 0.9, 0.06, true) == null:
+			if not e._rigged and ItemKit.add(e.visual, "sac", Vector3(0, -0.3, -0.05), Color.WHITE, 0.9, 0.06, true) == null:
 				var sac := Gfx.actor(Gfx.shared_sphere(0.34), glow, Vector3(0, -0.3, -0.05), true)
 				sac.scale = Vector3(1.0, 0.85, 1.3)
 				e.visual.add_child(sac)
@@ -238,6 +242,7 @@ static func tick(e, delta: float, d: float) -> void:
 				e.shoot_cd = SNIPE_EVERY
 				e._wind_gap = 0.0
 				_wind(e, "snipe", SNIPE_TRACK + SNIPE_LOCK)
+				e.act("aim")
 				Sfx.play("boss_shoot", -14.0, 1.8)
 		"mortar":
 			var tn = Enemy.TunnelNet.current
@@ -246,6 +251,7 @@ static func tick(e, delta: float, d: float) -> void:
 			if d < MORTAR_RANGE and not roof:
 				e.shoot_cd = MORTAR_EVERY
 				_wind(e, "lob", MORTAR_WIND)
+				e.act("lob")
 				Fx.charge(par, _muzzle(e), 0.4, col, MORTAR_WIND)
 		"spinner":
 			if d < SPIN_RANGE and e._sees_player(delta):
@@ -258,6 +264,7 @@ static func tick(e, delta: float, d: float) -> void:
 			if d < STAND["spitfly"][0] + 6.0 and e._sees_player(delta):
 				e.shoot_cd = FLY_EVERY
 				_wind(e, "spit", FLY_WIND)
+				e.act("spit")
 				Fx.charge(par, _muzzle(e), 0.35, col, FLY_WIND)
 
 static func _aim_tick(e, delta: float) -> void:
@@ -299,7 +306,7 @@ static func _lob(e) -> void:
 	for s: Vector3 in spots:
 		var at := _ground(e, s)
 		Fx.lob(e.get_parent(), _muzzle(e), at, GLOWS["mortar"], MORTAR_FLIGHT)
-		blast(e.get_parent(), at, MORTAR_RADIUS, MORTAR_FLIGHT, e._hit_power() * MORTAR_DAMAGE, GLOWS["mortar"])
+		blast(e.get_parent(), at, MORTAR_RADIUS, MORTAR_FLIGHT, e._hit_power() * MORTAR_DAMAGE, GLOWS["mortar"], 0.0, 0.0, e.called())
 
 static func _spin(e, delta: float) -> void:
 	e._spin_t -= delta
@@ -329,7 +336,7 @@ static func shaman(e, delta: float, d: float) -> void:
 			pr.turn = CURSE_TURN
 		else:
 			var at := _ground(e, e.target.global_position)
-			blast(e.get_parent(), at, ROT_RADIUS, ROT_DELAY, e._hit_power() * ROT_DAMAGE, CURSE_COL, ROT_TIME, e._hit_power() * ROT_DPS)
+			blast(e.get_parent(), at, ROT_RADIUS, ROT_DELAY, e._hit_power() * ROT_DAMAGE, CURSE_COL, ROT_TIME, e._hit_power() * ROT_DPS, e.called())
 			Sfx.play("howl", -10.0, 0.6)
 		return
 	if e._wind_t > 0.0 or e._chan_t > 0.0 or d > CURSE_RANGE:
@@ -343,6 +350,7 @@ static func shaman(e, delta: float, d: float) -> void:
 		_wind(e, "curse", CURSE_WIND)
 	else:
 		return
+	e.act(e._wind_act)
 	Fx.charge(e.get_parent(), _muzzle(e), 0.45, CURSE_COL, CURSE_WIND)
 	Sfx.play("boss_shoot", -12.0, 1.9)
 
@@ -359,7 +367,7 @@ static func fly_goal(e, dist: float) -> Vector3:
 
 # ---------------- Things that land on a spot ----------------
 ## A circle on the ground; after `delay` it hurts every hero in it, and may leave a pool behind
-static func blast(par: Node, at: Vector3, radius: float, delay: float, dmg: float, col: Color, pool_secs: float = 0.0, dps: float = 0.0) -> void:
+static func blast(par: Node, at: Vector3, radius: float, delay: float, dmg: float, col: Color, pool_secs: float = 0.0, dps: float = 0.0, who := "") -> void:
 	Fx.warn(par, at, radius, col, delay)
 	var h := Hazard.new()
 	h.at = at
@@ -369,6 +377,7 @@ static func blast(par: Node, at: Vector3, radius: float, delay: float, dmg: floa
 	h.col = col
 	h.pool = pool_secs
 	h.dps = dps
+	h.who = who
 	par.add_child(h)
 
 class Hazard extends Node:
@@ -379,13 +388,14 @@ class Hazard extends Node:
 	var col := Color.WHITE
 	var pool := 0.0
 	var dps := 0.0
+	var who := ""   # (whose it is, for the end screen)
 	var _bite := 0.0
 
 	func _hit(amount: float, r: float) -> void:
 		for p in Player.living(get_tree()):
 			var to: Vector3 = p.global_position - at
 			if Vector2(to.x, to.z).length() < r and to.y > -1.5 and to.y < 2.2:
-				p.hurt(amount)
+				p.hurt(amount, null, who)
 
 	func _physics_process(delta: float) -> void:
 		if delay > 0.0:

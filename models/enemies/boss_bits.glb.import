@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bko02glkvupox"
-path="res://.godot/imported/rot_king.glb-c5f2b5d0bb16c29f1e5930e57e6a4a53.scn"
+uid="uid://cstcuf7vei50s"
+path="res://.godot/imported/boss_bits.glb-51fd15632b045d289b7852829c6f8a25.scn"
 
 [deps]
 
-source_file="res://models/enemies/rot_king.glb"
-dest_files=["res://.godot/imported/rot_king.glb-c5f2b5d0bb16c29f1e5930e57e6a4a53.scn"]
+source_file="res://models/enemies/boss_bits.glb"
+dest_files=["res://.godot/imported/boss_bits.glb-51fd15632b045d289b7852829c6f8a25.scn"]
 
 [params]
 

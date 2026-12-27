@@ -322,19 +322,18 @@ func _process(delta: float) -> void:
 var in_lobby := false        # host: waiting in the lobby; joined player: in the host's lobby
 var lobby: Dictionary = {}   # peer id -> {"name", "hero", "ready"} (the host's copy is the real one)
 
+const SAFE_CFG := preload("res://safe_cfg.gd")
 ## This player's name, as the lobby shows it (saved in user://player.cfg)
 func my_name() -> String:
-	var c := ConfigFile.new()
-	c.load("user://player.cfg")
+	var c := SAFE_CFG.load_file("user://player.cfg")
 	var n := str(c.get_value("player", "name", "")).strip_edges()
 	return n if n != "" else "Player"
 
 func set_my_name(n: String) -> void:
 	n = n.strip_edges().left(16)
-	var c := ConfigFile.new()
-	c.load("user://player.cfg")
+	var c := SAFE_CFG.load_file("user://player.cfg")
 	c.set_value("player", "name", n)
-	c.save("user://player.cfg")
+	SAFE_CFG.save_file(c, "user://player.cfg")
 	lobby_update_me()
 
 func my_hero() -> String:
@@ -451,6 +450,9 @@ func _on_failed() -> void:
 
 func _on_server_gone() -> void:
 	var in_run := not welcome.is_empty()
+	var s := get_tree().current_scene
+	if in_run and s != null and s.has_method("quit_payout"):   # (your spores and your run count, as if you had left yourself)
+		s.call("quit_payout")
 	leave()
 	_set_status("The host left the game.")
 	if not in_run:   # (from the lobby: still on our own title screen, nothing to load again)

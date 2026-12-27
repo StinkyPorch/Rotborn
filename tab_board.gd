@@ -73,6 +73,7 @@ func _ready() -> void:
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_hint)
 
+var _held_open := false
 func is_open() -> bool:
 	return _open
 
@@ -80,7 +81,7 @@ func _allowed() -> bool:
 	return not main.game_over and not main.menu.visible and not main.menus.is_open() and main.hud.visible and not get_tree().paused
 
 func _process(delta: float) -> void:
-	var want: bool = _pinned or (Input.is_action_pressed("board") and _allowed())
+	var want: bool = _pinned or ((_held_open if Settings.board_toggle else Input.is_action_pressed("board")) and _allowed())
 	if want != _open:
 		_set_open(want)
 	if not _open:
@@ -99,6 +100,7 @@ func _process(delta: float) -> void:
 		_refresh()
 
 func _set_open(on: bool) -> void:
+	_held_open = on
 	_open = on
 	visible = on
 	if on:
@@ -120,7 +122,9 @@ func _free_of_menus() -> bool:
 
 # ---------------- Keys ----------------
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.physical_keycode == KEY_TAB and _allowed():
+	if Settings.board_toggle and _allowed() and main.BINDS.hit(event, "board"):   # (Settings > Comfort: press once)
+		_held_open = not _held_open
+	if event is InputEventKey and event.is_action("board") and _allowed():
 		get_viewport().set_input_as_handled()   # (Tab would also step through buttons)
 		return
 	if not _open or not event.is_pressed() or event.is_echo():
@@ -184,9 +188,9 @@ func _refresh() -> void:
 	elif _pinned:
 		_hint.text = "Press anything to go back"
 	elif m.is_empty():
-		_hint.text = "Let go of %s to close" % ("Back" if main.using_pad else "Tab")
+		_hint.text = ("Press %s to close" if Settings.board_toggle else "Let go of %s to close") % main.BINDS.label("board")
 	elif main.using_pad:
-		_hint.text = "Give coins to %s:   A  10     X  50     Y  all        RB: next teammate" % _pick.display_name()
+		_hint.text = "Give coins to %s:   %s  10     %s  50     %s  all        %s: next teammate" % ([_pick.display_name()] + [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_Y, JOY_BUTTON_RIGHT_SHOULDER].map(main.BINDS.pad_name))
 	else:
 		_hint.text = "Give coins: click, or for %s press  1 (10)   2 (50)   3 (all)        R: next teammate" % _pick.display_name()
 

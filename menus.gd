@@ -1,6 +1,6 @@
 class_name GameMenus
 extends CanvasLayer
-## Title screen, pause menu (Esc), settings and controls screens.
+## Title screen, pause menu (Esc), settings (with the keys and buttons, binds.gd) and credits screens.
 ## main.gd creates this and calls setup(self). Everything here keeps running while
 ## the game is paused. Settings are stored by settings.gd.
 
@@ -12,7 +12,7 @@ var dim: ColorRect
 var title_panel: Control
 var pause_panel: Control
 var settings_panel: Control
-var controls_panel: Control
+var credits_panel: Control
 var upgrades_panel: Control
 var upgrades_list: VBoxContainer
 var upgrades_back: Button
@@ -41,6 +41,11 @@ var w := {}
 
 const META_CARD := preload("res://meta_card.gd")
 const UI := preload("res://mush_ui.gd")
+const BINDS := preload("res://binds.gd")
+const SAFE_CFG := preload("res://safe_cfg.gd")
+const CREDITS := preload("res://credits.gd")
+const OSK := preload("res://osk.gd")
+var screens: Array = []      # every panel (_screen adds itself)
 func setup(m: Node) -> void:
 	main = m
 	layer = 10   # above the HUD and the upgrade menu
@@ -58,13 +63,16 @@ func setup(m: Node) -> void:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_build_settings()
-	_build_controls()
+	_build_credits()
+	_build_osk()
 	_build_upgrades()
 	_build_heroes()
 	_build_coop()
 	_build_lobby()
 	_build_title()
 	_build_pause()
+	for b in root.find_children("*", "BaseButton", true, false):   # (lists made later wire their own)
+		Sfx.wire(b)
 
 	fps_label = Label.new()
 	fps_label.add_theme_font_size_override("font_size", 18)
@@ -109,9 +117,9 @@ func open_pause() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	dim.color = Color(0, 0, 0, 0.6)
 	dim.show()
+	pause_again.visible = not Net.online()   # (with friends the host starts the next one, after this one)
 	stack = [pause_panel]
 	_show(pause_panel)
-	Sfx.play("pick", -6.0)
 
 func resume() -> void:
 	stack.clear()
@@ -144,41 +152,106 @@ func _back() -> void:
 		resume()
 	else:
 		_show(stack.back())
+	Sfx.ui("back")
 
 func _show(screen: Control) -> void:
 	_hide_all()
+	_listen_stop()
 	if screen == settings_panel:
 		_sync_settings()
 	if screen == lobby_panel:
 		Net.lobby_update_me()   # (back from Heroes: tell the others the new pick)
 		_refresh_lobby()
 	screen.show()
+	_arrive(screen)
+	Sfx.ui("open")
 	var was = _left_at.get(screen)
 	if is_instance_valid(was) and was.is_visible_in_tree() and not (was is BaseButton and was.disabled):
 		was.grab_focus.call_deferred()
 	elif first_focus.has(screen):
 		first_focus[screen].grab_focus.call_deferred()
 
+## A panel grows the last bit into place
+var _arrive_tw: Tween
+func _arrive(screen: Control) -> void:
+	if screen == title_panel:
+		return
+	if _arrive_tw != null:
+		_arrive_tw.custom_step(1.0)   # (to its end)
+	var inner: Control = screen.get_child(0)
+	inner.pivot_offset = inner.size * 0.5
+	_arrive_tw = create_tween().set_parallel(true).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_arrive_tw.tween_property(screen, "modulate:a", 1.0, 0.12).from(0.0)
+	_arrive_tw.tween_property(inner, "scale", Vector2.ONE, 0.16).from(Vector2(0.96, 0.96))
+
 func _hide_all() -> void:
-	for s in [title_panel, pause_panel, quit_panel, settings_panel, controls_panel, upgrades_panel, heroes_panel, coop_panel, lobby_panel]:
-		if s != null:
-			s.hide()
+	for s in screens:
+		s.hide()
 
 ## Intro: any key, button or click skips to the glide into the menu (and is used up, so Enter
 ## can't press a hidden button)
 func _input(event: InputEvent) -> void:
+	if BINDS.see(event):
+		_device_changed()
+	if _listen_hears(event):
+		get_viewport().set_input_as_handled()
+		return
+	if _pad_helpers(event):
+		get_viewport().set_input_as_handled()
+		return
 	if _intro < 0.0 or _intro >= INTRO_HOLD:
 		return
 	if (event is InputEventKey or event is InputEventJoypadButton) and event.pressed:
 		get_viewport().set_input_as_handled()
 		_skip_intro()
 
+## From keyboard and mouse to a controller or back: everything that names a button says the other one
+func _device_changed() -> void:
+	_sync_binds()
+	if heroes_panel != null and heroes_panel.visible:
+		_hero_text()
+
+## The mouse arrow is only there while the mouse is what you use
+func _mouse_arrow() -> void:
+	if not (is_open() or main.menu.visible or main.game_over) or main.board.is_open():
+		return
+	var want := Input.MOUSE_MODE_HIDDEN if BINDS.pad else Input.MOUSE_MODE_VISIBLE
+	if Input.mouse_mode != want and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = want
+
+## Controller: LB / RB turn the settings pages, A on a text box opens the keyboard on screen, and if nothing is
+## picked (a click beside the buttons) the first move picks something again
+func _pad_helpers(event: InputEvent) -> bool:
+	if not is_open() or not get_viewport().get_embedded_subwindows().is_empty():   # (an open drop-down has the keys)
+		return false
+	var owner := get_viewport().gui_get_focus_owner()
+	if event is InputEventJoypadButton and event.pressed:
+		if osk_panel.visible and osk.pad(event):
+			return true
+		if settings_panel.visible and event.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
+			_turn_page(1 if event.button_index == JOY_BUTTON_RIGHT_SHOULDER else -1)
+			return true
+		if event.button_index == JOY_BUTTON_A and owner is LineEdit:
+			osk.open(owner)
+			_push(osk_panel)
+			return true
+	if credits_panel.visible and (event.is_action_pressed("ui_up", true) or event.is_action_pressed("ui_down", true)):
+		var bar := credits_text.get_v_scroll_bar()
+		bar.value += 60.0 if event.is_action("ui_down") else -60.0
+		return true
+	if owner == null and first_focus.has(stack.back()):
+		for a in ["ui_up", "ui_down", "ui_left", "ui_right", "ui_accept"]:
+			if event.is_action_pressed(a):
+				first_focus[stack.back()].grab_focus()
+				return true
+	return false
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_F11:   # (here too: main.gd's F11 sleeps while the game is paused, so it did nothing in menus)
 			Settings.toggle_fullscreen()
 			get_viewport().set_input_as_handled()
-		if event.physical_keycode in [KEY_F11, KEY_M] and settings_panel.visible:   # (M: sfx.gd switches the music)
+		if (event.physical_keycode == KEY_F11 or event.is_action("music")) and settings_panel.visible:   # (M: sfx.gd switches the music)
 			_sync_settings.call_deferred()
 	# In a run only "pause" (Esc / Start) opens the pause menu: the controller's B button is
 	# ui_cancel too, and it's also a move in the game. In menus, B / Esc / Start all go back.
@@ -204,10 +277,13 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and main != null and not main.game_over:
 		if main.can_pause():
 			open_pause()
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST and main != null:   # the window's X or Alt+F4 in the middle of a run pays out like Quit does
+		main.quit_payout()
 
 func _process(_delta: float) -> void:
 	if on_title:
 		_title_tick(_delta)
+	_mouse_arrow()
 	fps_label.visible = show_fps
 	if show_fps:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
@@ -240,6 +316,7 @@ func _screen(heading: String, with_panel: bool = true, pad: int = 28) -> Array:
 	var center := CenterContainer.new()
 	center.visible = false
 	root.add_child(center)
+	screens.append(center)
 	GameHud.keep_inside(center)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 10)
@@ -317,6 +394,7 @@ func _build_title() -> void:
 	# breathing glow on the logo.
 	title_panel = Control.new()
 	title_panel.visible = false
+	screens.append(title_panel)
 	title_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(title_panel)
 	title_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -452,10 +530,20 @@ func _build_title() -> void:
 		_push(upgrades_panel))
 	# (2026-12-21: no Dungeon picker any more: every run starts in the Fungal Caverns and stays there)
 	_button(buttons, "Settings", func(): _push(settings_panel))
-	_button(buttons, "Controls", func(): _push(controls_panel))
+	_button(buttons, "Controls", _open_controls)
+	_button(buttons, "Credits", _open_credits)
 	if main.DEV_TOOLS.enabled():   # (not in release exports)
 		_button(buttons, "Testing tools", func(): main.dev.open(true))   # dev_tools.gd (F1 or ` in a run)
 	_button(buttons, "Quit", get_tree().quit)
+	_trouble = Label.new()   # a damaged save: say so, once (safe_cfg.gd)
+	_trouble.add_theme_font_size_override("font_size", 15)
+	_trouble.add_theme_color_override("font_color", Color(1.0, 0.78, 0.5))
+	_trouble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_trouble.z_index = 10
+	title_panel.add_child(_trouble)
+	_trouble.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
+	_trouble.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_trouble.text = _trouble_text()
 	rail.buttons = buttons.get_children()
 	for b in buttons.get_children():   # mossy panels, and the picked one nudges right (_one_pick)
 		var btn: Button = b
@@ -463,6 +551,15 @@ func _build_title() -> void:
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.focus_entered.connect(func(): _nudge(btn, true))
 		btn.focus_exited.connect(func(): _nudge(btn, false))
+
+var _trouble: Label
+const SAVE_NAMES := {"settings.cfg": "settings", "highscores.cfg": "high scores", "heroes.cfg": "heroes", "meta.cfg": "spores and upgrades", "player.cfg": "player name"}
+func _trouble_text() -> String:
+	var out: Array = []
+	for t in SAFE_CFG.trouble:
+		var what: String = SAVE_NAMES.get(t[0], t[0])
+		out.append(("Your saved %s were damaged. The last good copy is back in place." if t[1] else "Your saved %s could not be read, so they start fresh. The old file is kept.") % what)
+	return "\n".join(out)
 
 var _title_col: VBoxContainer
 var _title_logo: Label
@@ -531,6 +628,7 @@ func _start_title_scene() -> void:
 	_title_cam.current = true
 	if p.model != null:
 		p.model.process_mode = Node.PROCESS_MODE_ALWAYS
+	_bare.call_deferred(p)
 	_build_title_stage(p)
 	_title_t = 0.0
 	_title_tick(0.0)
@@ -544,6 +642,12 @@ func _start_title_scene() -> void:
 	tw.tween_interval(0.3)
 	tw.tween_property(title_panel, "modulate:a", 1.0, 1.2)
 
+## The hero without the outline of the game: this close it is a thick glowing edge. (Late: player.gd puts it on late too)
+func _bare(p) -> void:
+	if on_title and is_instance_valid(p):
+		for c in p.body.find_children("*", "MeshInstance3D", true, false):
+			c.material_overlay = null
+
 func _end_title_scene() -> void:
 	if _intro_layer != null:   # (play pressed mid-intro)
 		_intro_layer.queue_free()
@@ -553,6 +657,7 @@ func _end_title_scene() -> void:
 	var p = main.player
 	if p != null:
 		p.cam.current = true
+		p.apply_outline(float(Settings.get_value("outline_strength")) > 0.0)
 		if p.model != null:
 			p.model.process_mode = Node.PROCESS_MODE_INHERIT
 	if _title_cam != null:
@@ -952,9 +1057,10 @@ func _build_pause() -> void:
 	col.add_child(pause_stats)
 	_button(col, "Resume", resume, pause_panel)
 	_button(col, "Settings", func(): _push(settings_panel))
-	_button(col, "Controls", func(): _push(controls_panel))
-	_button(col, "Quit to title", _ask_quit.bind(false))
-	_button(col, "Quit game", _ask_quit.bind(true))
+	_button(col, "Controls", _open_controls)
+	pause_again = _button(col, "Restart run", _ask_quit.bind("again"))
+	_button(col, "Quit to title", _ask_quit.bind("title"))
+	_button(col, "Quit game", _ask_quit.bind("game"))
 	s = _screen("Quit this run?")
 	quit_panel = s[0]
 	col = s[1]
@@ -964,18 +1070,22 @@ func _build_pause() -> void:
 	_button(col, "Keep playing", _back, quit_panel)
 	quit_yes = _button(col, "Quit", func():
 		main.quit_payout()
-		if _quit_game:
+		if _quit_to == "game":
 			get_tree().quit()
 		else:
-			_reload(true))
+			_reload(_quit_to == "title"))
+	quit_head = s[1].get_child(0)
 
 var quit_panel: Control
 var quit_text: Label
 var quit_yes: Button
-var _quit_game := false
-func _ask_quit(whole_game: bool) -> void:
-	_quit_game = whole_game
-	quit_yes.text = "Quit game" if whole_game else "Quit to title"
+var quit_head: Label
+var pause_again: Button
+var _quit_to := "title"      # title, game, again (a new run at once)
+func _ask_quit(to: String) -> void:
+	_quit_to = to
+	quit_yes.text = {"title": "Quit to title", "game": "Quit game", "again": "Restart run"}[to]
+	quit_head.text = "Restart this run?" if to == "again" else "Quit this run?"
 	quit_text.text = "You keep %d spores and %d coins.\nThe run itself ends here." % [main.quit_reward(), main.player.coins if main.quit_reward() > 0 else 0]
 	if Net.is_host():
 		quit_text.text += "\nIt ends for your friends too."
@@ -1013,6 +1123,7 @@ func _refresh_upgrades() -> void:
 	for id in Meta.offer():
 		var b = META_CARD.new()
 		b.setup_meta(id, main.hud.bold)
+		Sfx.wire(b, "")
 		b.picked.connect(func():
 			if Meta.buy(id):
 				Sfx.play("powerup")
@@ -1034,62 +1145,100 @@ func _refresh_upgrades() -> void:
 		upgrades_title_btn.text = "Upgrades (%d spores)" % Meta.spores()
 	first_focus[upgrades_panel] = cards.get_child(0) if cards.get_child_count() > 0 else upgrades_back
 
-func _build_controls() -> void:
-	var s := _screen("Controls", true, 16)
-	controls_panel = s[0]
+# ---------------- Credits ----------------
+var credits_text: RichTextLabel
+var credits_btn: Button
+var _licenses := false
+func _build_credits() -> void:
+	var s := _screen("Credits", true, 16)
+	credits_panel = s[0]
 	var col: VBoxContainer = s[1]
-	col.add_child(_controls_reference())
-	_button(col, "Back", _back, controls_panel)
+	credits_text = RichTextLabel.new()
+	credits_text.bbcode_enabled = true
+	credits_text.custom_minimum_size = Vector2(760, 470)
+	credits_text.focus_mode = Control.FOCUS_NONE
+	for z in ["normal_font_size", "bold_font_size"]:
+		credits_text.add_theme_font_size_override(z, 17)
+	col.add_child(credits_text)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	col.add_child(row)
+	credits_btn = _button(row, "Licenses", func(): _credits_page(not _licenses))
+	_button(row, "Open save folder", func(): OS.shell_open(OS.get_user_data_dir()))   # (saves, and logs/rotborn.log)
+	first_focus[credits_panel] = _button(row, "Back", _back)
+	for b in row.get_children():
+		b.custom_minimum_size = Vector2(246, 48)
 
-# (2026-12-21 cleanup) the controls as three short groups, keys drawn as keycaps, keyboard and
-# controller side by side. Used by the Controls screen and the Settings > Controls tab.
-const CONTROL_GROUPS := [
-	["Moving", [
-		["Move", ["W", "A", "S", "D"], ["L stick"]],
-		["Look", ["Mouse", "Arrows"], ["R stick"]],
-		["Jump (twice)", ["Space"], ["A"]],
-		["Hero move 1 (cooldown)", ["Shift"], ["B"]],
-		["Hero move 2 (cooldown)", ["Ctrl", "C"], ["RB"]]]],
-	["Fighting", [
-		["Fire", ["Auto"], ["Auto"]],
-		["Hero ability", ["Q"], ["Y", "RT"]],
-		["Use, trade, revive", ["E"], ["X"]],
-		["Team, upgrades, give coins", ["Tab"], ["Back"]],
-		["Pick upgrade", ["1", "2", "3"], ["D-pad", "A"]],
-		["Altar and co-op picks", ["1", "2", "3"], ["LB", "LT"]],
-		["Ready: start the next round", ["R", "Enter"], ["Hold R stick in"]]]],
-	["Menus and other", [
-		["Pause", ["Esc"], ["Start"]],
-		["Back (in menus)", ["Esc"], ["B"]],
-		["Restart after death", ["R"], ["Start", "Back"]],
-		["Music on / off", ["M"], []],
-		["Heavy effects on / off", ["F"], []],
-		["Fullscreen", ["F11"], []]]],
-]
+func _open_credits() -> void:
+	_credits_page(false)
+	_push(credits_panel)
+
+func _credits_page(full: bool) -> void:
+	_licenses = full
+	credits_btn.text = "Credits" if full else "Licenses"
+	credits_text.clear()
+	if full:
+		credits_text.add_text(CREDITS.licenses())
+	else:
+		credits_text.append_text(CREDITS.text())
+	credits_text.scroll_to_line(0)
+
+# ---------------- The keyboard on screen (osk.gd) ----------------
+var osk: Control
+var osk_panel: Control
+func _build_osk() -> void:
+	var s := _screen("", true, 16)
+	osk_panel = s[0]
+	osk = OSK.new()
+	s[1].add_child(osk)
+	osk.setup(func(row, text, action): return _button(row, text, action))
+	osk.done.connect(func():
+		if osk_panel.visible:
+			_back())
+	first_focus[osk_panel] = osk.first
+
+# ---------------- Keys and buttons (binds.gd): the list in Settings > Controls ----------------
 const KEY_MOSS := Color(0.56, 0.8, 0.36)
+var _bind_btns: Array = []   # [Button or Label, action, for the controller?]
+var _bind_note: Label
+const BIND_NOTE := "Pick a key or button to change it. Start and Esc always pause; 1, 2, 3 always pick upgrades."
 
-func _controls_reference() -> Control:
+func _open_controls() -> void:
+	_push(settings_panel)
+	_show_settings_tab("Controls")
+	first_focus[settings_panel].grab_focus.call_deferred()
+
+func _build_binds() -> Control:
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 3)
-	var head := HBoxContainer.new()
-	head.add_child(_ctrl_cell("", 220, Color.WHITE))
-	head.add_child(_ctrl_cell("KEYBOARD", 200, KEY_MOSS.lightened(0.2), 13))
-	head.add_child(_ctrl_cell("CONTROLLER", 170, KEY_MOSS.lightened(0.2), 13))
-	box.add_child(head)
-	for g in CONTROL_GROUPS:
-		var title := Label.new()
-		title.text = g[0].to_upper()
-		title.add_theme_font_size_override("font_size", 13)
-		title.add_theme_color_override("font_color", Color(0.95, 0.8, 0.45))
-		title.custom_minimum_size = Vector2(0, 26)
-		title.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-		box.add_child(title)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 4)
+	for g in BINDS.LIST:
+		var head := HBoxContainer.new()
+		head.add_child(_ctrl_cell(g[0].to_upper(), 290, Color(0.95, 0.8, 0.45), 14))
+		if g == BINDS.LIST[0]:
+			head.add_child(_ctrl_cell("KEYBOARD", 226, KEY_MOSS.lightened(0.2), 14))
+			head.add_child(_ctrl_cell("CONTROLLER", 200, KEY_MOSS.lightened(0.2), 14))
+		head.custom_minimum_size.y = 28
+		box.add_child(head)
 		for r in g[1]:
 			var row := HBoxContainer.new()
-			row.add_child(_ctrl_cell(r[0], 220, Color(0.9, 0.92, 0.86), 15))
-			row.add_child(_keycaps(r[1], 200))
-			row.add_child(_keycaps(r[2], 170))
+			row.add_theme_constant_override("separation", 8)
+			row.add_child(_ctrl_cell(r[1], 282, Color(0.9, 0.92, 0.86), 17))
+			for for_pad in [false, true]:
+				var c: Control
+				if r[3 if for_pad else 2]:
+					c = Button.new()
+					c.add_theme_font_size_override("font_size", 16)
+					c.pressed.connect(_listen.bind(c, r[0], for_pad))
+				else:
+					c = _ctrl_cell("", 218, Color(0.66, 0.7, 0.62), 16)
+					(c as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				c.custom_minimum_size = Vector2(218, 34)
+				row.add_child(c)
+				_bind_btns.append([c, r[0], for_pad])
 			box.add_child(row)
+	_sync_binds()
 	return box
 
 func _ctrl_cell(text: String, w: float, col: Color, size: int = 16) -> Label:
@@ -1101,34 +1250,47 @@ func _ctrl_cell(text: String, w: float, col: Color, size: int = 16) -> Label:
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	return l
 
-func _keycaps(keys: Array, w: float) -> HBoxContainer:
-	var h := HBoxContainer.new()
-	h.custom_minimum_size = Vector2(w, 24)
-	h.add_theme_constant_override("separation", 4)
-	if keys.is_empty():
-		var dash := _ctrl_cell("-", 20, Color(0.5, 0.52, 0.48))
-		h.add_child(dash)
-		return h
-	for k in keys:
-		var pc := PanelContainer.new()
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.06, 0.1, 0.05, 0.95)
-		sb.border_color = Color(KEY_MOSS, 0.7)
-		sb.set_border_width_all(1)
-		sb.border_width_bottom = 3   # a little depth, like a key
-		sb.set_corner_radius_all(4)
-		sb.content_margin_left = 7
-		sb.content_margin_right = 7
-		sb.content_margin_top = 0
-		sb.content_margin_bottom = 0
-		pc.add_theme_stylebox_override("panel", sb)
-		var l := Label.new()
-		l.text = k
-		l.add_theme_font_size_override("font_size", 13)
-		l.add_theme_color_override("font_color", Color(0.92, 0.96, 0.86))
-		pc.add_child(l)
-		h.add_child(pc)
-	return h
+func _sync_binds() -> void:
+	for b in _bind_btns:
+		var n: Array = BINDS.names(b[1], b[2])
+		b[0].text = "-" if n.is_empty() else (" or ".join(n) + ("  (hold)" if b[1] == "start_now" and b[2] else ""))
+
+var _listening := {}   # {btn, action, pad, until}: the next press is what it becomes
+func _listen(btn: Button, action: String, for_pad: bool) -> void:
+	_listen_stop()
+	_listening = {"btn": btn, "action": action, "pad": for_pad, "until": Time.get_ticks_msec() + 6000}
+	btn.text = "Press a button..." if for_pad else "Press a key..."
+	_bind_note.text = "Esc or Start leaves it as it is."
+
+func _listen_stop() -> void:
+	if _listening.is_empty():
+		return
+	_listening = {}
+	_sync_binds()
+	_bind_note.text = BIND_NOTE
+
+func _listen_hears(event: InputEvent) -> bool:
+	if _listening.is_empty():
+		return false
+	if event.is_action_pressed("pause"):
+		_listen_stop()
+		Sfx.ui("back")
+		return true
+	var code = BINDS.code_of(event, _listening["pad"])
+	if code == null:
+		if event.is_pressed() and not event.is_echo() and not event is InputEventJoypadMotion:
+			Sfx.ui("no")   # (one of the fixed ones, or the wrong device)
+		return not event is InputEventMouseMotion
+	var action: String = _listening["action"]
+	var other: String = BINDS.change(action, code, _listening["pad"])
+	_listen_stop()
+	Sfx.ui("press")
+	if other != "":
+		for g in BINDS.LIST:
+			for r in g[1]:
+				if r[0] == other:
+					_bind_note.text = "\"%s\" had that one. It is now on %s." % [r[1], BINDS.names(other, event is InputEventJoypadButton or event is InputEventJoypadMotion)[0]]
+	return true
 
 func _build_settings() -> void:
 	var s := _screen("Settings", true, 16)
@@ -1140,12 +1302,11 @@ func _build_settings() -> void:
 	tabs.add_theme_constant_override("separation", 6)
 	col.add_child(tabs)
 	var holder := VBoxContainer.new()
-	holder.custom_minimum_size = Vector2(640, 380)
+	holder.custom_minimum_size = Vector2(770, 410)
 	col.add_child(holder)
 
-	var res_names := []
-	for r in Settings.RESOLUTIONS:
-		res_names.append("%d x %d" % [r.x, r.y])
+	var sizes := Settings.resolutions()
+	var res_names := sizes.map(func(i): return "%d x %d" % [Settings.RESOLUTIONS[i].x, Settings.RESOLUTIONS[i].y])
 	var hz_names := []
 	for f in Settings.REFRESH_RATES:
 		hz_names.append("Match monitor (%d Hz)" % Settings.monitor_hz() if f < 0 else ("No limit" if f == 0 else "%d Hz" % f))
@@ -1161,9 +1322,11 @@ func _build_settings() -> void:
 
 	var grid := _settings_page(holder, tabs, "Display")
 	_option(grid, "Window mode", "window_mode", Settings.WINDOW_MODES, func(_i): _sync_settings())
-	_option(grid, "Resolution", "resolution", res_names)
+	_option(grid, "Window size", "resolution", res_names, Callable(), sizes)
 	_check(grid, "VSync", "vsync")
 	_option(grid, "Frame cap", "refresh", hz_names)
+	_slider(grid, "Field of view", "fov", Settings.FOV_MIN, Settings.FOV_MAX, 1.0,
+		func(v: float) -> String: return "%d" % roundi(v))
 	_check(grid, "Show FPS", "show_fps", func(on): show_fps = on)
 
 	grid = _settings_page(holder, tabs, "Graphics")
@@ -1182,10 +1345,19 @@ func _build_settings() -> void:
 	grid = _settings_page(holder, tabs, "Interface")
 	_option(grid, "HUD size (in game)", "hud_size", hud_names)
 	_option(grid, "Menu and text size", "ui_scale", ui_names)
-	_slider(grid, "Screen shake", "shake")
 	_slider(grid, "Outline strength (0% = off)", "outline_strength")
 	_color(grid, "Enemy outline color", "outline_enemy")
 	_color(grid, "Hero outline color", "outline_hero")
+
+	grid = _settings_page(holder, tabs, "Comfort")
+	_slider(grid, "Screen shake", "shake")
+	_slider(grid, "Screen flashes", "flash")
+	_slider(grid, "Controller vibration", "rumble")
+	_option(grid, "Warning color on the ground", "warn_color", Settings.WARN_NAMES)
+	_check(grid, "Team board: press once, not hold", "board_toggle")
+	_check(grid, "Hints for a first run", "tips", func(on):
+		if on:   # (all of them again, from the next run)
+			Settings.set_value("tips_seen", []))
 
 	grid = _settings_page(holder, tabs, "Crosshair")
 	_check(grid, "Show the dot", "crosshair")
@@ -1201,7 +1373,8 @@ func _build_settings() -> void:
 	_slider(grid, "Master volume", "master_volume")
 	_check(grid, "Music", "music_on")
 	_slider(grid, "Music volume", "music_volume")
-	_slider(grid, "Sound volume", "sfx_volume")
+	_slider(grid, "Effects volume", "sfx_volume")
+	_check(grid, "Silent in the background", "mute_away")
 
 	grid = _settings_page(holder, tabs, "Controls")
 	_slider(grid, "Mouse sensitivity", "mouse_sens", Settings.MOUSE_SENS_MIN, Settings.MOUSE_SENS_MAX, 0.05,
@@ -1209,26 +1382,52 @@ func _build_settings() -> void:
 	_slider(grid, "Controller look speed", "pad_sens", 0.3, 3.0, 0.05,
 		func(v: float) -> String: return "%.2fx" % v)
 	_check(grid, "Invert look up / down", "invert_y")
-	var ref := ScrollContainer.new()   # the full list of controls under the slider (scrolls if short on room)
-	ref.custom_minimum_size = Vector2(620, 230)
+	var ref := ScrollContainer.new()   # every key and button, to change
+	ref.custom_minimum_size = Vector2(770, 296)
 	ref.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	ref.add_child(_controls_reference())
+	ref.follow_focus = true
+	ref.add_child(_build_binds())
 	ref.visible = false
 	holder.add_child(ref)
 	_settings_extra["Controls"] = ref
+	_page_keys["Controls"].append("binds")
 	_show_settings_tab("Display")
 	var row := tabs.get_children()   # left / right go round the tabs (right on the last one fell onto Back)
 	for i in row.size():
 		row[i].focus_neighbor_left = row[i].get_path_to(row[i - 1])
 		row[i].focus_neighbor_right = row[i].get_path_to(row[(i + 1) % row.size()])
 
-	var note := Label.new()
-	note.text = "Changes apply and save straight away."
-	note.add_theme_font_size_override("font_size", 16)
-	note.add_theme_color_override("font_color", Color(0.65, 0.62, 0.58))
-	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(note)
-	_button(col, "Back", _back)
+	_bind_note = Label.new()
+	_bind_note.text = BIND_NOTE
+	_bind_note.add_theme_font_size_override("font_size", 16)
+	_bind_note.add_theme_color_override("font_color", Color(0.72, 0.72, 0.66))
+	_bind_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_bind_note)
+	var foot := HBoxContainer.new()
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	foot.add_theme_constant_override("separation", 10)
+	col.add_child(foot)
+	_button(foot, "Reset this page", _reset_page).custom_minimum_size = Vector2(300, 48)
+	_button(foot, "Back", _back).custom_minimum_size = Vector2(300, 48)
+
+## This page as the game came
+func _reset_page() -> void:
+	Settings.reset(_page_keys[_page])
+	if _page == "Graphics":
+		main.scenery.fx_on = Settings.get_value("fancy_fx")
+		main.scenery._apply_fx()
+		main.scenery.apply_shadows(Settings.get_value("shadows"))
+	show_fps = Settings.get_value("show_fps")
+	_sync_settings()
+	_bind_note.text = "This page is back to standard."
+
+var _page := "Display"
+var _page_keys := {}   # page -> its settings
+func _turn_page(by: int) -> void:
+	var names := _settings_tabs.keys()
+	_show_settings_tab(names[posmod(names.find(_page) + by, names.size())])
+	first_focus[settings_panel].grab_focus()
+	Sfx.ui("press")
 
 ## One settings tab: a button in the row and a two-column grid of options under it
 var _settings_tabs := {}   # name -> [Button, GridContainer]
@@ -1236,7 +1435,9 @@ func _settings_page(holder: Container, tabs: HBoxContainer, name: String) -> Gri
 	var b := Button.new()
 	b.text = name
 	b.toggle_mode = true
-	b.custom_minimum_size = Vector2(112, 40)
+	b.custom_minimum_size = Vector2(104, 40)
+	_page_keys[name] = []
+	_page = name   # (the rows that follow belong to it)
 	b.pressed.connect(_show_settings_tab.bind(name))
 	tabs.add_child(b)
 	var grid := GridContainer.new()
@@ -1250,6 +1451,10 @@ func _settings_page(holder: Container, tabs: HBoxContainer, name: String) -> Gri
 
 var _settings_extra := {}   # name -> another Control shown with that tab
 func _show_settings_tab(name: String) -> void:
+	_listen_stop()
+	_page = name
+	if _bind_note != null:
+		_bind_note.text = BIND_NOTE if name == "Controls" else "Changes apply and save straight away."
 	for n in _settings_tabs:
 		var on: bool = n == name
 		(_settings_tabs[n][0] as Button).set_pressed_no_signal(on)
@@ -1274,13 +1479,14 @@ func _section(grid: GridContainer, text: String) -> void:
 func _row_label(grid: GridContainer, text: String) -> void:
 	var l := Label.new()
 	l.text = text
+	l.custom_minimum_size.x = 330   # (the same place on every page)
 	grid.add_child(l)
 
 ## Quality preset: picking one sets the four heavy options; changing any of those by hand
 ## shows "Custom"
 var _quality: OptionButton
 func _quality_row(grid: GridContainer) -> void:
-	_row_label(grid, "Quality preset")
+	_row_label(grid, "Quality")
 	_quality = OptionButton.new()
 	_quality.custom_minimum_size = Vector2(240, 38)
 	for n in Settings.QUALITY_NAMES:
@@ -1298,13 +1504,15 @@ func _sync_quality() -> void:
 	if _quality != null:
 		_quality.select(Settings.quality_now())
 
-func _option(grid: GridContainer, text: String, key: String, items: Array, after: Callable = Callable()) -> void:
+func _option(grid: GridContainer, text: String, key: String, items: Array, after: Callable = Callable(), ids: Array = []) -> void:   # ids: what each item is saved as, if not its place
+	_page_keys[_page].append(key)
 	_row_label(grid, text)
 	var o := OptionButton.new()
 	o.custom_minimum_size = Vector2(240, 38)
-	for it in items:
-		o.add_item(it)
+	for k in items.size():
+		o.add_item(items[k], ids[k] if not ids.is_empty() else k)
 	o.item_selected.connect(func(i):
+		i = o.get_item_id(i)
 		Settings.set_value(key, i)
 		if after.is_valid():
 			after.call(i))
@@ -1312,6 +1520,7 @@ func _option(grid: GridContainer, text: String, key: String, items: Array, after
 	w[key] = o
 
 func _check(grid: GridContainer, text: String, key: String, after: Callable = Callable()) -> void:
+	_page_keys[_page].append(key)
 	_row_label(grid, text)
 	var c := CheckButton.new()
 	c.toggled.connect(func(on):
@@ -1327,6 +1536,7 @@ static func _pct_text(v: float) -> String:
 
 func _slider(grid: GridContainer, text: String, key: String, lo: float = 0.0, hi: float = 1.0,
 		step: float = 0.05, fmt: Callable = _pct_text) -> void:
+	_page_keys[_page].append(key)
 	_row_label(grid, text)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -1334,7 +1544,7 @@ func _slider(grid: GridContainer, text: String, key: String, lo: float = 0.0, hi
 	sl.min_value = lo
 	sl.max_value = hi
 	sl.step = step
-	sl.custom_minimum_size = Vector2(190, 30)
+	sl.custom_minimum_size = Vector2(300, 30)
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sl.set_meta("fmt", fmt)
 	var pct := Label.new()   # the value as text, next to the slider
@@ -1352,10 +1562,27 @@ const OUTLINE_PRESETS := [Color(1.0, 0.55, 0.2), Color(1.0, 0.2, 0.15), Color(1.
 	Color(0.55, 0.95, 1.0), Color(0.35, 0.55, 1.0), Color(0.75, 0.4, 1.0), Color(1.0, 0.45, 0.8), Color(1, 1, 1)]
 const CROSSHAIR_PRESETS := [Color(0, 0, 0), Color(1, 1, 1), Color(1.0, 0.2, 0.15), Color(1.0, 0.9, 0.25), Color(0.4, 1.0, 0.35), Color(0.3, 0.95, 1.0), Color(1.0, 0.45, 0.8)]
 func _color(grid: GridContainer, text: String, key: String, presets: Array = OUTLINE_PRESETS) -> void:
+	_page_keys[_page].append(key)
 	_row_label(grid, text)
+	var row := HBoxContainer.new()   # ready-made ones to pick from, and any other with the mouse
+	row.add_theme_constant_override("separation", 5)
+	grid.add_child(row)
+	var ones: Array = []
+	for c: Color in presets:
+		var o := Button.new()
+		o.custom_minimum_size = Vector2(34, 34)
+		o.set_meta("c", c)
+		row.add_child(o)
+		ones.append(o)
+		o.pressed.connect(func():
+			Settings.set_value(key, c)
+			_sync_settings())
 	var b := ColorPickerButton.new()
 	b.edit_alpha = false
-	b.custom_minimum_size = Vector2(240, 34)
+	b.set_meta("ones", ones)
+	b.tooltip_text = "Any color"
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(64, 34)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var picker := b.get_picker()
 	picker.presets_visible = true
@@ -1363,9 +1590,26 @@ func _color(grid: GridContainer, text: String, key: String, presets: Array = OUT
 		picker.add_preset(c)
 	picker.sampler_visible = false
 	picker.color_modes_visible = false
-	b.color_changed.connect(func(c): Settings.set_value(key, Color(c.r, c.g, c.b)))
-	grid.add_child(b)
+	b.color_changed.connect(func(c):
+		Settings.set_value(key, Color(c.r, c.g, c.b))
+		_dress_swatches(b, c))
+	row.add_child(b)
 	w[key] = b
+
+## The one in use has a white edge
+func _dress_swatches(b: ColorPickerButton, now: Color) -> void:
+	for o: Button in b.get_meta("ones"):
+		var c: Color = o.get_meta("c")
+		var on := c.is_equal_approx(now)
+		var sb := _box(c, Color.WHITE if on else Color(0.3, 0.36, 0.26), 3 if on else 1, 0)
+		for z in ["normal", "hover", "pressed"]:
+			o.add_theme_stylebox_override(z, sb)
+		var f := _box(c, KEY_MOSS.lightened(0.4), 4, 0)
+		f.expand_margin_left = 3
+		f.expand_margin_right = 3
+		f.expand_margin_top = 3
+		f.expand_margin_bottom = 3
+		o.add_theme_stylebox_override("focus", f)
 
 ## Puts the saved values into the widgets (M and F can change them in game).
 func _sync_settings() -> void:
@@ -1373,7 +1617,7 @@ func _sync_settings() -> void:
 		var v = Settings.get_value(key)
 		var ctl: Control = w[key]
 		if ctl is OptionButton:
-			ctl.select(int(v))
+			ctl.select(ctl.get_item_index(int(v)))
 		elif ctl is CheckButton:
 			ctl.set_pressed_no_signal(bool(v))
 		elif ctl is HSlider:
@@ -1383,7 +1627,9 @@ func _sync_settings() -> void:
 				pct.text = (ctl.get_meta("fmt", _pct_text) as Callable).call(float(v))
 		elif ctl is ColorPickerButton:
 			ctl.color = v
+			_dress_swatches(ctl, v)
 	_sync_quality()
+	_sync_binds()
 	# resolution only matters in windowed mode
 	w["resolution"].disabled = int(Settings.get_value("window_mode")) != 0
 
@@ -1478,30 +1724,23 @@ func _refresh_heroes() -> void:
 			b.add_theme_color_override("font_focus_color", d["color"])
 		elif not open:
 			b.add_theme_color_override("font_color", Color(0.55, 0.55, 0.58))
+		Sfx.wire(b)
 		b.pressed.connect(func():
 			hero_sel = id
 			_refresh_heroes()
 			hero_list.get_child(Heroes.ids().find(id)).grab_focus())   # (the list was rebuilt: keep the keys / controller on it)
 		hero_list.add_child(b)
 		_one_pick(b)
+	var them := hero_list.get_children()   # left from Start is the hero you have, right from any of them is Start
+	for i in them.size():
+		them[i].focus_neighbor_right = them[i].get_path_to(hero_action)
+		them[i].focus_neighbor_top = them[i].get_path_to(them[i - 1])
+		them[i].focus_neighbor_bottom = them[i].get_path_to(them[(i + 1) % them.size()])
+	hero_action.focus_neighbor_left = hero_action.get_path_to(them[maxi(0, Heroes.ids().find(hero_sel))])
+	_hero_text()
 	hero_purse.text = "Coin purse: %d   (coins you still carry when a run ends are saved here)" % Heroes.coin_purse()
 	hero_purse.visible = not Heroes.ALL_FREE   # (only buys heroes, and they're all free)
 	var d: Dictionary = Heroes.data(hero_sel)
-	var c: String = d["color"].to_html(false)
-	var t := "[font_size=26][color=#%s][b]%s[/b][/color][/font_size]   [color=#9aa]%s[/color]\n" % [c, d["name"], d["role"]]
-	var best := Heroes.best_run(hero_sel)   # your best with this hero, right under the name
-	t += ("[color=#%s]Your best:  %s[/color]\n\n" % [DungeonTheme.c("coin").to_html(false), HighScores.format(best)]) if not best.is_empty() \
-		else "[color=#9aa]No runs yet with %s[/color]\n\n" % d["name"]
-	t += "[b]Weapon: %s[/b]\n%s\n" % [d["weapon_name"], d["weapon_desc"]]
-	t += "[color=#aab]Range %d m   Damage %s   Every %.2fs[/color]\n\n" % [d["range"], Fx.dmg_text(d["damage"]), d["delay"]]
-	t += "[b]Health[/b] %d     [b]Speed[/b] %.1f\n\n" % [d["hp"], d["speed"]]
-	t += "[b]Passive[/b]  %s\n\n" % d["passive"]
-	t += "[b]Q: %s[/b]  (%ds cooldown)\n%s\n" % [d["ability"], d["cooldown"], d["ability_desc"]]
-	for k in [["Shift", d["shift"]], ["Ctrl", d["ctrl"]]]:   # the two movement moves (hero_moves.gd)
-		t += "\n[b]%s: %s[/b]  (%ds cooldown)\n%s\n" % [k[0], k[1]["name"], k[1]["cd"], k[1]["desc"]]
-	if not Heroes.is_unlocked(hero_sel):
-		t += "\n[color=#f9a]Locked. %s[/color]" % Heroes.requirement(hero_sel)
-	hero_info.text = t
 	if Heroes.is_unlocked(hero_sel):
 		hero_action.text = ("Play %s in the lobby" if Net.in_lobby else "Start run as %s") % d["name"]
 		hero_action.disabled = false
@@ -1514,6 +1753,25 @@ func _refresh_heroes() -> void:
 	var look := Heroes.look(hero_sel)
 	hero_look_label.text = HeroModel.look_name(look)
 	hero_preview.show_hero(look, d["weapon"], d.get("hat", Color(0, 0, 0, 0)), d.get("gear", {}))
+
+## What the hero can do, with the buttons as they are now
+func _hero_text() -> void:
+	var d: Dictionary = Heroes.data(hero_sel)
+	var c: String = d["color"].to_html(false)
+	var t := "[font_size=26][color=#%s][b]%s[/b][/color][/font_size]   [color=#9aa]%s[/color]\n" % [c, d["name"], d["role"]]
+	var best := Heroes.best_run(hero_sel)   # your best with this hero, right under the name
+	t += ("[color=#%s]Your best:  %s[/color]\n\n" % [DungeonTheme.c("coin").to_html(false), HighScores.format(best)]) if not best.is_empty() \
+		else "[color=#9aa]No runs yet with %s[/color]\n\n" % d["name"]
+	t += "[b]Weapon: %s[/b]\n%s\n" % [d["weapon_name"], d["weapon_desc"]]
+	t += "[color=#aab]Range %d m   Damage %s   Every %.2f s[/color]\n\n" % [d["range"], Fx.dmg_text(d["damage"]), d["delay"]]
+	t += "[b]Health[/b] %d     [b]Speed[/b] %.1f\n\n" % [d["hp"], d["speed"]]
+	t += "[b]Passive[/b]  %s\n\n" % d["passive"]
+	t += "[b]%s: %s[/b]  (%d s cooldown)\n%s\n" % [BINDS.label("ability"), d["ability"], d["cooldown"], d["ability_desc"]]
+	for k in [["slide", d["shift"]], ["move2", d["ctrl"]]]:   # the two movement moves (hero_moves.gd)
+		t += "\n[b]%s: %s[/b]  (%d s cooldown)\n%s\n" % [BINDS.label(k[0]), k[1]["name"], k[1]["cd"], k[1]["desc"]]
+	if not Heroes.is_unlocked(hero_sel):
+		t += "\n[color=#f9a]Locked. %s[/color]" % Heroes.requirement(hero_sel)
+	hero_info.text = t
 
 func _cycle_look(dir: int) -> void:
 	var order: Array = HeroModel.LOOK_ORDER
@@ -1559,6 +1817,12 @@ func _make_theme() -> Theme:
 		t.set_stylebox("focus", type, focus)
 		t.set_color("font_hover_color", type, accent.lightened(0.5))
 		t.set_color("font_focus_color", type, accent.lightened(0.5))
+	for type in ["LineEdit"]:   # (text boxes: the same frame, and you can see which one is picked)
+		t.set_stylebox("normal", type, _box(Color(base, 0.92), accent.darkened(0.55), 2))
+		t.set_stylebox("focus", type, focus)
+		t.set_color("font_placeholder_color", type, Color(0.62, 0.66, 0.58))
+	t.set_font("font", "Button", UI.font())
+	t.set_font("font", "OptionButton", ThemeDB.fallback_font)
 	# CheckButton looks better without a box behind it
 	var clear := StyleBoxEmpty.new()
 	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:

@@ -1,6 +1,6 @@
 extends SceneTree
 # Balance runs: 1-4 bot heroes play real rounds. Env: N heroes, SEED, FROM first round, TO last round,
-# SECS wall-clock seconds, STATE file to go on from / save to, TAG. Prints "R|..." per round, "B|..." per boss.
+# SECS wall-clock seconds, STATE file to go on from / save to, TAG. LEVEL level to start with (late FROM). Prints "R|..." per round, "B|..." per boss.
 const Bot := preload("bot.gd")
 var N := int(OS.get_environment("TEAM"))
 var SEED := int(OS.get_environment("SEED"))
@@ -96,6 +96,11 @@ func _setup():
 			m.proto.set_state(m.players[i], d["s"][i])
 	for p in m.players: _swap(p); lasthp[p] = p.hp; dead_was[p] = false
 	seed(SEED * 1000 + m.round_num * 7 + N)
+	if OS.get_environment("LEVEL") != "" and (STATE == "" or not FileAccess.file_exists(STATE)):   # start late with what a run brings
+		for p in m.players:
+			for i in int(OS.get_environment("LEVEL")) - 1: p.add_xp(p.xp_needed - p.xp)
+			for i in int(OS.get_environment("LEVEL")) / 5: _pick("relic", p)
+			p.hp = p.max_hp; lasthp[p] = p.hp
 	m.intermission = 0.5
 	AudioServer.set_bus_mute(0, true)
 	ready = true
@@ -142,6 +147,7 @@ func _step(delta):
 				for c in e.get("_pools"): circles.append(Vector3(c[0].x, 1.9, c[0].z))
 			var art = e.get("arts")
 			if art != null: circles.append_array(art.danger)
+			if e.get("pack") != null: circles.append_array(e.pack.danger)
 		if m.rounds.get("_beams") != null:   # the bosses' beams: where they are and where they are going
 			for b in m.rounds._beams:
 				if not is_instance_valid(b) or b.is_queued_for_deletion(): continue

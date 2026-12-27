@@ -11,6 +11,14 @@ const PUFFS := 9
 const PUFF_R := 2.7
 const SINK := 0.075           # a cap goes down this fast with someone on it...
 const SINK_BACK := 0.2        # ...and up again
+# Only while the rot is up (2026-12-26): small caps that sprout all over as it comes, a jump apart, somewhere
+# else every time. They go under fast with someone on them: keep moving.
+const PADS := 64
+const PAD_R := [1.7, 2.0, 2.3]    # one size after another
+const PAD_APART := 8.4            # middle to middle, at least
+const PAD_OUT := 49.0
+const PAD_SINK := 0.24
+const PAD_GROW := 0.7
 const ORE := 7
 const ORE_RIPE := 3           # veins with coins in a round
 const ORE_COINS := 2          # each, and one more every 10 rounds
@@ -20,6 +28,8 @@ const HIGH_Y := 5.5
 const CLEAR_AIR := 0.5        # extra cooldown recovery
 var sc: Node3D
 var puffs: Array = []         # {body, rest, sink}
+var pads: Array = []          # {body, shape, look, r, rest, sink, on, grow}
+var _pads_up := false
 var things: Array = []        # [node, position, ripe, is ore]
 var _round := -1
 var _high := {}
@@ -38,6 +48,8 @@ func build(scenery: Node3D) -> void:
 				if sc._is_free(p, PUFF_R * 0.8) and sc.ground_y(p.x, p.z) < 0.05:
 					_puff(p)
 					break
+	for k in PADS:
+		_pad(PAD_R[k % PAD_R.size()])
 	for tries in 80:
 		if things.size() >= BLOOMS:
 			break
@@ -79,6 +91,116 @@ func _puff(p: Vector3) -> void:
 	puffs.append({"body": b, "rest": p.y, "sink": 0.0})
 	sc._reserve(p, PUFF_R, true)
 
+func _pad(r: float) -> void:
+	var b := AnimatableBody3D.new()
+	b.sync_to_physics = false
+	b.position = Vector3(0, -30, 0)
+	var look := Node3D.new()
+	b.add_child(look)
+	Looks.pad(look, r)
+	var cs := CollisionShape3D.new()
+	cs.shape = _pad_shape(r, look)
+	cs.disabled = true
+	b.add_child(cs)
+	b.visible = false
+	add_child(b)
+	pads.append({"body": b, "shape": cs, "look": look, "r": r, "rest": 0.0, "sink": 0.0, "on": false, "grow": 0.0})
+
+static var _pad_shapes := {}
+static func _pad_shape(r: float, look: Node3D) -> Shape3D:
+	if not _pad_shapes.has(r):
+		var s: Shape3D = null
+		for m in look.find_children("*", "MeshInstance3D", true, false):
+			if m.mesh is ArrayMesh:
+				var hull: ConvexPolygonShape3D = m.mesh.create_convex_shape(true, false)
+				if hull != null:
+					var pts := hull.points
+					for i in pts.size():
+						pts[i] = m.transform * pts[i]   # (its size is in there)
+					hull.points = pts
+					s = hull
+				break
+		if s == null:
+			s = CylinderShape3D.new()
+			s.radius = r * 0.9
+			s.height = 0.42
+		_pad_shapes[r] = s
+	return _pad_shapes[r]
+
+## Host: where they come up this time. Nothing in the way from the floor to over the rot's highest, and not under anybody
+func scatter(top: float) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsShapeQueryParameters3D.new()
+	var cy := CylinderShape3D.new()
+	cy.radius = 2.6
+	cy.height = top + 1.6
+	q.shape = cy
+	q.collision_mask = 1
+	var heroes: Array = Player.all_heroes(get_tree()).map(func(p): return p.global_position)
+	for tries in 900:
+		if out.size() >= PADS:
+			break
+		var p := Vector3(randf_range(-PAD_OUT, PAD_OUT), 0, randf_range(-PAD_OUT, PAD_OUT))
+		var near := false
+		for o in out:
+			if Vector2(o.x - p.x, o.z - p.z).length_squared() < PAD_APART * PAD_APART:
+				near = true
+				break
+		if near or heroes.any(func(h): return Vector2(h.x - p.x, h.z - p.z).length() < 3.2):
+			continue
+		p.y = sc.ground_y(p.x, p.z)
+		if p.y > 0.6 or puffs.any(func(f): return Vector2(f["body"].position.x - p.x, f["body"].position.z - p.z).length() < 6.5):
+			continue
+		q.transform.origin = Vector3(p.x, 0.9 + cy.height * 0.5, p.z)
+		if space.intersect_shape(q, 1).is_empty():
+			out.append(p)
+	return out
+
+## They sprout (every screen)
+func pads_up(at: PackedVector3Array) -> void:
+	_pads_up = true
+	for i in pads.size():
+		var f: Dictionary = pads[i]
+		f["on"] = i < at.size()
+		f["grow"] = -randf() * 0.8   # (not all in the same moment)
+		f["sink"] = 0.0
+		if f["on"]:
+			f["rest"] = at[i].y
+			f["body"].position = at[i]
+			f["look"].rotation.y = i * 2.4
+			f["body"].reset_physics_interpolation()
+
+func pads_down() -> void:
+	_pads_up = false
+
+func pad_spots() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for f in pads:
+		if f["on"]:
+			out.append(Vector3(f["body"].position.x, f["rest"], f["body"].position.z))
+	return out
+
+func _pads_tick(level: float, delta: float, heroes: Array) -> void:
+	for f in pads:
+		if not f["on"]:
+			continue
+		f["grow"] = f["grow"] + delta if _pads_up else minf(f["grow"], PAD_GROW) - delta
+		var k := clampf(f["grow"] / PAD_GROW, 0.0, 1.0)
+		var b: AnimatableBody3D = f["body"]
+		if b.visible != (k > 0.0):
+			b.visible = k > 0.0
+		if f["shape"].disabled != (k < 0.6):
+			f["shape"].disabled = k < 0.6
+		if k <= 0.0:
+			if not _pads_up:
+				f["on"] = false
+				b.position.y = -30.0
+			continue
+		if k < 1.0 or f["look"].scale.x != 1.0:
+			f["look"].scale = Vector3.ONE * (1.0 if k >= 1.0 else maxf(0.02, ease(k, 0.4) * (1.0 + 0.25 * sin(k * PI))))
+		_ride(f, f["r"], PAD_SINK, level, delta, heroes)
+
 func _thing(p: Vector3, is_ore: bool) -> void:
 	var n := Node3D.new()
 	add_child(n)
@@ -93,22 +215,27 @@ func _thing(p: Vector3, is_ore: bool) -> void:
 # ---------------- Puff caps ----------------
 ## The rot is at `level` now: float the caps on it. The host lets the loaded ones settle.
 func float_to(level: float, delta: float) -> void:
+	var heroes: Array = [] if Net.is_client() else Player.living(get_tree())
 	for f in puffs:
-		var b: AnimatableBody3D = f["body"]
-		if not Net.is_client():
-			var on := false
-			for p in Player.living(get_tree()):
-				var d: Vector3 = p.global_position - b.global_position
-				on = on or (d.y > -0.3 and d.y < 1.6 and Vector2(d.x, d.z).length() < PUFF_R)
-			f["sink"] = clampf(f["sink"] + (SINK if on else -SINK_BACK) * delta, 0.0, 0.9)
-		b.position.y = maxf(f["rest"], level + 0.12 - f["sink"])
+		_ride(f, PUFF_R, SINK, level, delta, heroes)
+	_pads_tick(level, delta, heroes)
+
+func _ride(f: Dictionary, r: float, down: float, level: float, delta: float, heroes: Array) -> void:
+	var b: AnimatableBody3D = f["body"]
+	if not Net.is_client():
+		var on := false
+		for p in heroes:
+			var d: Vector3 = p.global_position - b.global_position
+			on = on or (d.y > -0.3 and d.y < 1.6 and d.x * d.x + d.z * d.z < r * r)
+		f["sink"] = clampf(f["sink"] + (down if on else -SINK_BACK) * delta, 0.0, 0.9)
+	b.position.y = maxf(f["rest"], level + 0.12 - f["sink"])
 
 func sinks() -> PackedFloat32Array:
-	return PackedFloat32Array(puffs.map(func(f): return f["sink"]))
+	return PackedFloat32Array((puffs + pads).map(func(f): return f["sink"]))
 
 func set_sinks(a: PackedFloat32Array) -> void:
-	for i in mini(a.size(), puffs.size()):
-		puffs[i]["sink"] = a[i]
+	for i in mini(a.size(), puffs.size() + pads.size()):
+		(puffs[i] if i < puffs.size() else pads[i - puffs.size()])["sink"] = a[i]
 
 func puff_tops() -> Array:
 	return puffs.filter(func(f): return f["sink"] < 0.5).map(func(f): return f["body"].global_position + Vector3(0, 0.45, 0))

@@ -26,12 +26,12 @@ const PANEL := Color(0.03, 0.02, 0.06)
 # The bosses on their toadstool: kind of body, height (m), how big and how high up it is shown,
 # and for mini_moves.gd dress() where its middle is and how wide it is
 const FOES := {
-	"boss": {"kind": "boss", "tall": 5.6}, "boss2": {"kind": "boss2", "tall": 5.6},
+	"boss": {"kind": "boss", "tall": 6.5}, "boss2": {"kind": "boss2", "tall": 5.6},
 	"boss3": {"kind": "boss3", "tall": 5.2}, "king": {"kind": "king", "tall": 7.4},
-	"alpha": {"kind": "hound", "tall": 1.25, "mid": 0.6, "wide": 0.9},
-	"brute": {"kind": "grunt", "tall": 1.85}, "thorn": {"kind": "grunt", "tall": 1.85, "size": 0.92},
+	"alpha": {"kind": "hound", "tall": 1.75, "size": 1.1, "mid": 0.6, "wide": 0.9},
+	"brute": {"kind": "grunt", "tall": 1.95}, "thorn": {"kind": "grunt", "tall": 2.2},
 	"matron": {"kind": "spitter", "tall": 1.5, "size": 0.85},
-	"bile": {"kind": "bloater", "tall": 1.7, "size": 0.95, "mid": 0.9, "wide": 1.3},
+	"bile": {"kind": "bloater", "tall": 1.8, "size": 0.95, "mid": 0.9, "wide": 1.3},
 	"maw": {"kind": "burrower", "tall": 1.5, "size": 0.72, "mid": 0.8, "wide": 1.15},
 	"prophet": {"kind": "shaman", "tall": 2.0, "size": 0.95},
 	"moth": {"kind": "bug", "tall": 1.2, "size": 0.62, "lift": 75.0, "mid": 0.0, "wide": 0.85},
@@ -323,7 +323,7 @@ func _make_foe() -> void:
 	foe["col"] = Enemy.BOSSES[id]["col"] if big else (M["color"] as Color).lightened(0.12)
 	var count: int = foe.get("count", 1)
 	foe["tag"] = "BOSS" if big else ("MINI BOSS" if count < 2 else "%d MINI BOSSES" % count)
-	_body = EnemySkins.build(F["kind"]) if big else EnemySkins.take(F["kind"])
+	_body = EnemySkins.build(F["kind"]) if big else EnemySkins.take(id if EnemySkins.OPTIONS.has(id) else F["kind"])
 	if _body == null:   # (its model is missing: the sign alone)
 		return
 	_dressed = Stand.new()
@@ -486,7 +486,7 @@ func _draw_ink() -> void:
 
 func _flash(from: float, c: Color, most: float, dur: float) -> void:
 	if t >= from and t < from + dur:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(c, most * pow(1.0 - (t - from) / dur, 1.6)))
+		draw_rect(Rect2(Vector2.ZERO, size), Color(c, Settings.flash * most * pow(1.0 - (t - from) / dur, 1.6)))
 
 func _spores(at: Vector2, from: float, n: int, reach: float, c: Color) -> void:
 	var u := t - from

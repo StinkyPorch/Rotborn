@@ -51,10 +51,10 @@ static func _pay_back() -> void:
 		SAFE_CFG.save_file(_cfg, PATH)
 
 static func spores() -> int:
-	return int(_cfg_ok().get_value("meta", "spores", 0))
+	return SAFE_CFG.whole(_cfg_ok(), "meta", "spores")
 
 static func level(id: String) -> int:
-	return int(_cfg_ok().get_value("levels", id, 0))
+	return clampi(SAFE_CFG.whole(_cfg_ok(), "levels", id), 0, int(UPGRADES[id][2]))
 
 static func cost(id: String) -> int:
 	var u: Array = UPGRADES[id]
@@ -66,7 +66,8 @@ static func is_maxed(id: String) -> bool:
 ## The Upgrades screen shows three of them at a time (2026-12-24). They stay until you take one or finish a run
 const OFFERED := 3
 static func offer() -> Array:
-	var ids: Array = (_cfg_ok().get_value("meta", "offer", []) as Array).filter(func(id): return UPGRADES.has(id) and not is_maxed(id))
+	var was = _cfg_ok().get_value("meta", "offer", [])
+	var ids: Array = (was if was is Array else []).filter(func(id): return UPGRADES.has(id) and not is_maxed(id))
 	var rest: Array = UPGRADES.keys().filter(func(id): return not is_maxed(id) and not ids.has(id))
 	if ids.size() >= mini(OFFERED, ids.size() + rest.size()):
 		return ids

@@ -10,10 +10,13 @@ extends RefCounted
 ##              prisms    crystals round you, each fires across: one by one or all at once
 ##              cage      rows of beams with gaps, then rows through the gaps or across
 ##              cross     turning beams that may turn back
+##              rift      his fist: a crack of crystals runs after you and bends your way
+##              surge     half dead he tears himself open, once (a wide blow, then a ring along the floor)
 ##   Keeper     reap      a sweeping beam that may stop short and come back
 ##              haunt     here, there and behind you, a blow each time
 ##              grave     rings of grave light with a gap: closing in, or opening out
 ##              wraiths   walls of hands from the side, each with a gap
+##              whirl     swings his lantern: grave light uncoils from him in a spiral. Slip in behind it
 ##   King       blade     three to six blows made up on the spot, some held back
 ##              throne    rings along the floor in an uneven beat
 ##              pincer    two beams: closing from behind (stay in front), or crossing in front (roll)
@@ -24,22 +27,22 @@ extends RefCounted
 
 const KITS := {
 	"boss": ["bound", "stampede", "thrash", "bloom"],
-	"boss2": ["lances", "prisms", "cage", "cross"],
-	"boss3": ["reap", "haunt", "grave", "wraiths"],
+	"boss2": ["lances", "prisms", "cage", "cross", "rift"],
+	"boss3": ["reap", "haunt", "grave", "wraiths", "whirl"],
 	"king": ["blade", "throne", "pincer", "split"],
 }
 const LIKES := {   # metres from its hero where it would rather do this one: [from, to]
 	"bound": [6.0, 30.0], "stampede": [8.0, 30.0], "thrash": [0.0, 8.0], "bloom": [0.0, 14.0],
-	"lances": [7.0, 30.0], "prisms": [0.0, 30.0], "cage": [0.0, 30.0], "cross": [0.0, 16.0],
-	"reap": [0.0, 20.0], "haunt": [8.0, 30.0], "grave": [0.0, 30.0], "wraiths": [6.0, 30.0],
+	"lances": [7.0, 30.0], "prisms": [0.0, 30.0], "cage": [0.0, 30.0], "cross": [0.0, 16.0], "rift": [7.0, 26.0],
+	"reap": [0.0, 20.0], "haunt": [8.0, 30.0], "grave": [0.0, 30.0], "wraiths": [6.0, 30.0], "whirl": [0.0, 13.0],
 	"blade": [0.0, 13.0], "throne": [0.0, 18.0], "pincer": [5.0, 24.0], "split": [5.0, 24.0],
 }
-const NOT_PAST := {"thrash": 10.0, "blade": 17.0}   # never from further than this
+const NOT_PAST := {"thrash": 10.0, "blade": 17.0, "whirl": 16.0}   # never from further than this
 const EVERY := [6.5, 5.0]         # seconds between two of them: fresh, badly hurt
 const LINK := [0.2, 0.55]         # how often it goes straight on into another: fresh, badly hurt
 const TEAM_QUICK := [1.0, 0.92, 0.85, 0.78]
-const SPENT := {"bound": 1.1, "stampede": 1.4, "thrash": 1.2, "bloom": 1.3, "lances": 0.9, "prisms": 1.0, "cage": 1.1, "cross": 1.8,
-	"reap": 1.3, "haunt": 1.4, "grave": 1.1, "wraiths": 1.1, "blade": 1.4, "throne": 1.2, "pincer": 1.3, "split": 1.1, "decree": 3.2, "stagger": 3.0}
+const SPENT := {"bound": 1.1, "stampede": 1.4, "thrash": 1.2, "bloom": 1.3, "lances": 0.9, "prisms": 1.0, "cage": 1.1, "cross": 1.8, "rift": 1.1, "surge": 1.4,
+	"reap": 1.3, "haunt": 1.4, "grave": 1.1, "wraiths": 1.1, "whirl": 1.4, "blade": 1.4, "throne": 1.2, "pincer": 1.3, "split": 1.1, "decree": 3.2, "stagger": 3.0}
 const BREAK_AT := {"boss": 0.2, "boss2": 0.2, "boss3": 0.27, "king": 0.27}   # share of its health to break its stance
 const LEAP_R := 4.4
 const REACH := 5.4
@@ -62,6 +65,7 @@ var _go_t := 0.0
 var _ram := false         # ...with all its weight
 var _rammed := {}
 var _slow := 0
+var _surged := false
 var _from := Vector3.ZERO
 var _to := Vector3.INF
 var _fly := Vector2.ZERO  # when it leaves the ground, when it lands
@@ -94,6 +98,9 @@ func tick(delta: float) -> bool:
 		return false
 	if now == "":
 		_cd -= delta
+		if e.kind == "boss2" and not _surged and _bad() > 0.5:
+			_surged = true
+			asked = "surge"
 		if (_cd > 0.0 and asked == "") or e._tell_t > 0.0 or e._lunge_t > 0.0 or e._swing_t > 0.0 or e.climbing or e.sliding:
 			return false
 		var off: Vector3 = e.target.global_position - e.global_position
@@ -166,7 +173,7 @@ func _begin(id: String) -> void:
 	var rest: float = SPENT[id]
 	_at(_end, func():
 		danger.clear()
-		if _links > 0 and id != "decree":   # straight on
+		if _links > 0 and not id in ["decree", "surge"]:   # straight on
 			_links -= 1
 			var off: Vector3 = e.target.global_position - e.global_position
 			_begin(_choose(Vector2(off.x, off.z).length()))
@@ -180,7 +187,7 @@ func _roar(pitch: float) -> void:
 	Sfx.play("boss_roar", -3.0, pitch)
 
 func _mouth() -> float:
-	return {"boss": 3.4, "boss2": 3.4, "boss3": 2.1, "king": 3.6}[e.kind]
+	return {"boss": 3.4, "boss2": 3.4, "boss3": 2.1, "king": 3.3}[e.kind]
 
 func _yaw_to(at: Vector3) -> float:
 	return atan2(at.x - e.global_position.x, at.z - e.global_position.z)
@@ -198,13 +205,15 @@ func _beam(o: Dictionary, base: float) -> void:
 	if not o.has("at"):
 		o["at"] = _ground(e.global_position)
 		o["y"] = _mouth()
+		if e._own():
+			o["who"] = e.net_id
 	o["col"] = _col()
 	if not o.has("len"):
 		o["len"] = 27.0
 	_main().rounds.beam(o, base * _power(), e)
 
 func _zone(at: Vector3, r: float, delay: float, dmg: float) -> void:
-	_main().rounds.zone(at, r, delay, dmg * _power(), {"col": _col(), "by": e})
+	_main().rounds.zone(at, r, delay, dmg * _power(), {"col": _col(), "by": e, "bit": {"boss3": "hand", "boss2": "ridge"}.get(e.kind, "")})
 
 ## A circle that is about to be hit, for `secs`
 func _mark(at: Vector3, r: float, secs: float) -> void:
@@ -262,7 +271,7 @@ func _hop(at: float, low: float, air: float, big: bool) -> void:
 	_at(at + low + air, func():
 		e.global_position = _to
 		_to = Vector3.INF
-		e.art_pose("crouch", 0.25)
+		e.art_pose("m_land", 0.25)
 		_thump(LEAP_R, 0.55 if big else 0.75)
 		_blow(LEAP_R, PI, 30.0 if big else 22.0)
 		if big:
@@ -293,7 +302,7 @@ func _stampede() -> void:
 			_ram = true
 			_rammed.clear()
 			_slow = 0
-			e.art_pose("brace", 0.8))
+			e.art_pose("m_ram", 0.8))
 		_at(at + wind + 0.82, func():
 			_ram = false
 			danger.clear())
@@ -310,7 +319,7 @@ func _crash() -> void:
 	_links = 0
 	_t = 0.0
 	_end = 2.4
-	e.art_pose("kneel", 2.3)
+	e.art_pose("m_dizzy", 2.3)
 	_thump(4.0, 0.45)
 	Fx.burst(_main(), e.global_position + Vector3(0, e.center_y * 1.6, 0), Color(1.0, 0.9, 0.5), 24, 5.0, 0.16)
 	for p in Player.living(e.get_tree()):
@@ -345,10 +354,10 @@ func _bloom() -> void:
 		var close := near
 		_at(at, func():
 			if close:
-				e.art_pose("crouch", 1.15)
+				e.art_pose("m_near", 1.15)
 				_mark(e.global_position, 6.0, 1.15)
 			else:
-				e.art_pose("cast", 1.15)
+				e.art_pose("m_far", 1.15)
 				for ring: Array in [[8.6, 12], [13.0, 18]]:
 					var a0 := randf()
 					for k in int(ring[1]):
@@ -365,17 +374,21 @@ func _bloom() -> void:
 func _lances() -> void:
 	var n := 3 + randi() % 2 + _more()
 	var at := 0.0
+	var shot := -1.0   # when the last one went off: the arm draws back after that
 	for i in n:
 		var fork := i > 0 and randf() < 0.35   # to both sides: standing still is right
+		var draw := maxf(at, shot + 0.04)
+		shot = at + 0.6
+		var wind := shot - draw
+		_at(draw, func(): e.art_pose("fork" if fork else "lance", wind))
 		_at(at, func():
 			_look()
-			e.art_pose("cast" if fork else "point", 0.7)
 			Sfx.play("howl", -9.0, 1.3 if fork else 1.7)
 			for p in e.moves.targets():
 				var off: Vector3 = p.global_position - e.global_position
 				var side := clampf(2.6 / maxf(off.length(), 3.0), 0.1, 0.8)
 				for s in ([-side, side] if fork else [0.0]):
-					_beam({"yaw": _yaw_to(p.global_position if fork else _main().rounds.ahead(p, 0.42)) + s, "sweep": 0.0, "n": 1, "delay": 0.6, "secs": 0.2, "w": 0.7}, 22.0))
+					_beam({"yaw": _yaw_to(p.global_position if fork else _main().rounds.ahead(p, 0.42)) + s, "sweep": 0.0, "n": 1, "delay": 0.6, "secs": 0.2, "w": 0.7, "aim": not fork and p == e.target}, 22.0))
 		at += [0.45, 0.62, 0.62, 1.0].pick_random()
 	_end = at + 0.4
 
@@ -388,7 +401,7 @@ func _prisms() -> void:
 	var n := (4 if together else 5) + _more() * 2
 	var a0 := randf() * TAU
 	var turn := _either()
-	e.art_pose("cast", 1.1 if together else n * 0.42)
+	e.art_pose("quake" if together else "root", 1.4 if together else n * 0.42 + 0.6)
 	_roar(1.3)
 	for i in n:
 		_at(0.15 + (0.0 if together else i * 0.42), func():
@@ -407,7 +420,6 @@ func _cage() -> void:
 	var c: Vector3 = e.target.global_position
 	var at := 0.2
 	_roar(1.15)
-	e.art_pose("cast", n * 1.4)
 	var shift := 0.0
 	for i in n:
 		if i > 0:
@@ -425,16 +437,60 @@ func _cage() -> void:
 				_prism(_inside(c - way * 12.0, 1.5) + way.cross(Vector3.UP) * ((k - 2) * 4.6 + s), y, 1.15, 0.35, 20.0))
 		at += randf_range(1.15, 1.6)
 	_end = at + 0.4
+	e.art_pose("cage", _end)
 
 func _cross() -> void:
 	var n := 4 if _main().players.size() > 2 or randf() < 0.4 else 3
 	_roar(0.8)
-	e.art_pose("cast", 6.3)
-	var o := {"yaw": _yaw_to(e.target.global_position) + PI / n, "sweep": _either() * 3.3, "n": n, "delay": 1.3, "secs": 5.0, "w": 0.7}
+	e.art_pose("cross", 6.3)
+	var o := {"yaw": _yaw_to(e.target.global_position) + PI / n, "aim": false, "sweep": _either() * 3.3, "n": n, "delay": 1.3, "secs": 5.0, "w": 0.7}
 	if randf() < 0.65:   # turns back somewhere on the way
 		o["flip"] = randf_range(0.3, 0.7)
 	_beam(o, 20.0)
 	_end = 6.3
+
+## His fist opens the floor: the crack runs at you and bends your way, only not sharply. Let it come, then step across
+func _rift() -> void:
+	var n := 2 + _more()
+	var at := 0.0
+	for i in n:
+		_at(at, func():
+			_look()
+			e.art_pose("swing_l", 0.75)
+			_mark(e.global_position + Vector3(sin(e.rotation.y), 0, cos(e.rotation.y)) * 2.4, 2.4, 0.75)
+			Sfx.play("howl", -8.0, 0.8))
+		_at(at + 0.75, func():
+			danger.clear()
+			Sfx.play("mega", -3.0, 0.6)
+			var from: Vector3 = e.global_position + Vector3(sin(e.rotation.y), 0, cos(e.rotation.y)) * 2.4
+			for p in Player.living(e.get_tree()):   # right under the fist
+				var off: Vector3 = p.global_position - from
+				if Vector2(off.x, off.z).length() < 2.4 and absf(off.y) < 2.6:
+					p.hurt(26.0 * _power(), e)
+			for p in e.moves.targets():
+				var o := {"at": from, "yaw": atan2(p.global_position.x - from.x, p.global_position.z - from.z)}
+				for k in 12:
+					_at(_t + 0.03 + k * 0.085, func():
+						if not is_instance_valid(p):
+							return
+						var a: Vector3 = o["at"]
+						o["yaw"] += clampf(angle_difference(o["yaw"], atan2(p.global_position.x - a.x, p.global_position.z - a.z)), -0.17, 0.17) if a.distance_to(p.global_position) > 2.5 else 0.0
+						o["at"] = a + Vector3(sin(o["yaw"]), 0, cos(o["yaw"])) * 2.1
+						_zone(o["at"], 1.55, 0.55, 20.0)))
+		at += randf_range(1.0, 1.4)
+	_end = at + 0.9
+
+## Half of him is gone: he shuts, then bursts. Get well away, then jump the ring
+func _surge() -> void:
+	_links = 0
+	e.art_pose("surge", 1.6)
+	Sfx.play("howl", -3.0, 0.5)
+	_mark(e.global_position, 7.5, 1.6)
+	_at(1.6, func():
+		_thump(7.5, 0.5)
+		_blow(7.5, PI, 28.0)
+		_main().rounds.wave(e.global_position, 12.0, 24.0, RING_DMG * _power(), 0.15, _col(), e))
+	_end = 2.4
 
 # ---------------- The Lantern Keeper ----------------
 func _reap() -> void:
@@ -500,7 +556,7 @@ func _grave() -> void:
 	if out:
 		rings.reverse()
 	_roar(1.4)
-	e.art_pose("cast", 2.6)
+	e.art_pose("grave", 2.6)
 	for p in e.moves.targets():
 		var c: Vector3 = p.global_position
 		var gap := randf() * TAU
@@ -519,7 +575,7 @@ func _grave() -> void:
 func _wraiths() -> void:
 	var walls := 2 + _more()
 	_roar(1.5)
-	e.art_pose("cast", 2.2)
+	e.art_pose("wraiths", 2.2)
 	var yaw := randf() * TAU
 	var c: Vector3 = e.target.global_position
 	for w in walls:
@@ -533,6 +589,20 @@ func _wraiths() -> void:
 					if k != gap:
 						_zone(c + way * (i * 3.1 - 9.5) + way.cross(Vector3.UP) * (k - 3) * 3.4, 1.85, 0.85, 18.0))
 	_end = (walls - 1) * 1.5 + 2.4
+
+## The lantern flies round him and grave light uncoils outwards. Where it has just come up is safe
+func _whirl() -> void:
+	var arms := 2 + _more()
+	var way := _either()
+	var a0 := randf() * TAU
+	_roar(1.6)
+	e.art_pose("whirl", 3.1)
+	for k in 26:
+		_at(0.45 + k * 0.09, func():
+			for arm in arms:
+				var a := a0 + way * k * (0.42 if arms == 2 else 0.34) + arm * TAU / arms
+				_zone(e.global_position + Vector3(cos(a), 0, sin(a)) * (2.4 + k * 0.48), 1.45, 0.85, 18.0))
+	_end = 3.7
 
 # ---------------- The Rot King ----------------
 func _blade() -> void:
@@ -554,11 +624,16 @@ func _blade() -> void:
 			Sfx.play("howl", -8.0, {"both": 0.8, "thrust": 1.4}.get(how, 1.1))
 			var land: Vector3 = e.global_position + _go * wind
 			danger.append(Vector3(land.x, REACH + 0.6, land.z))
+			var tip := _ground(land) + Vector3(0, 0.15, 0)
 			if how == "both":
 				Fx.warn(_main(), land, REACH, _col(), wind)
 			elif how == "thrust":
 				var here := _ground(e.global_position) + Vector3(0, 0.15, 0)
-				Fx.aim(_main(), here, here + off.normalized() * (_go.length() * wind + 6.0), _col(), wind, 0.2))
+				Fx.aim(_main(), here, here + off.normalized() * (_go.length() * wind + 6.6), _col(), wind, 0.2)
+			if how != "both":   # how wide it goes, from where he will stand
+				var wide := 0.42 if how == "thrust" else 1.25
+				for s in [-wide, wide]:
+					Fx.aim(_main(), tip, tip + Vector3(sin(e.rotation.y + s), 0, cos(e.rotation.y + s)) * (6.6 if how == "thrust" else REACH), _col(), wind, 0.12))
 		_at(at + wind, func():
 			danger.clear()
 			var front: Vector3 = e.global_position + Basis(Vector3.UP, e.rotation.y) * Vector3(0, 0.3, 2.6)
@@ -576,11 +651,15 @@ func _blade() -> void:
 
 func _throne() -> void:
 	var n := 3 + randi() % 2 + _more()
-	e.art_pose("cast", 0.8)
+	e.art_pose("k_beat", 0.8)
+	_mark(e.global_position, 3.5, 0.8)
 	_roar(0.65)
 	var at := 0.8
 	for i in n:
-		_at(at - 0.3, func(): e.art_pose("swing_both", 0.3))
+		if i > 0:
+			_at(at - 0.38, func():
+				e.art_pose("k_beat", 0.38)
+				_mark(e.global_position, 3.5, 0.38))
 		_at(at, func():
 			_thump(3.5, 0.6)
 			_blow(3.5, PI, 20.0)
@@ -600,7 +679,7 @@ func _pincer() -> void:
 	else:   # from the sides, crossing in front
 		for s in [-1.0, 1.0]:
 			_beam({"yaw": f + s * 1.25, "sweep": -s * 2.5, "n": 1, "delay": 1.1, "secs": secs, "w": 0.8, "back": again}, 26.0)
-	e.art_pose("beam", 1.1 + secs)
+	e.art_pose("beam_long" if again else "beam", 1.1 + secs)
 	_end = 1.1 + secs
 
 func _split() -> void:
@@ -614,11 +693,14 @@ func _split() -> void:
 		_at(at, func():
 			if i == 0 or turn:
 				_look()
-			e.art_pose("swing_both", 0.95)
+			if i == 0:
+				e.art_pose("swing_both" if mid else "k_sides", 0.95)
 			var way := Vector3(sin(e.rotation.y), 0, cos(e.rotation.y))
 			for s in ([0.0] if mid else [-3.3, 3.3]):
 				for k in 9:
 					_zone(e.global_position + way * (2.0 + k * 2.5) + way.cross(Vector3.UP) * s, 1.75, 0.95 + k * 0.03, 22.0))
+		if i > 0:   # (the last one lands first)
+			_at(at + 0.22, func(): e.art_pose("swing_both" if mid else "k_sides", 0.73))
 		at += randf_range(0.8, 1.2)
 	_end = at + 0.3
 
@@ -631,7 +713,7 @@ func _decree() -> void:
 	for i in 3:
 		var secs: float = [2.5, 2.1, 1.9][i]
 		_at(at, func():
-			e.art_pose("cast", secs)
+			e.art_pose("k_decree", secs)
 			var spots: Array = []
 			for p in Player.living(e.get_tree()):
 				var c: Vector3 = p.global_position

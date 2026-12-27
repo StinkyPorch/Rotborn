@@ -143,6 +143,14 @@ static func puff(into: Node3D) -> void:
 		var a := k * TAU / 6.0
 		into.add_child(Gfx.part(Gfx.cyl(0.32, 0.06), Color(1.0, 0.93, 0.7), Vector3(cos(a) * 1.5, 0.4, sin(a) * 1.5), true))
 
+## A small one that only comes up with the rot (map_finds.gd): cool colours, to stand out from the rot and the treasure caps
+static func pad(into: Node3D, size: float) -> void:
+	if Models.pad(into, size):
+		return
+	var dome := Gfx.part(Gfx.sphere(1.0), Color(0.3, 0.85, 0.75), Vector3(0, 0.1, 0), false, 0.3, 0.7)
+	dome.scale = Vector3(size, 0.3, size)
+	into.add_child(dome)
+
 static func ore(into: Node3D) -> void:
 	if not Models.ore(into):
 		CavernFlora.crystal_cluster(into, Vector3.ZERO, Color(1.0, 0.78, 0.25), 5, 1.7, 0.4)
@@ -179,15 +187,18 @@ static func chime(into: Node3D, col: Color) -> void:
 	CavernFlora.crystal_cluster(into, Vector3.ZERO, col, 5, 2.6, 0.5)
 
 ## A pale column of light, to find a place by
+static var _beam_mats := {}   # kept: a new one had to be compiled again each time
 static func beam(into: Node3D, col: Color, h := 14.0) -> void:
 	var b := MeshInstance3D.new()
 	b.mesh = Gfx.cyl(0.35, h)
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	m.albedo_color = Color(col, 0.16)
-	b.material_override = m
+	if not _beam_mats.has(col):
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.albedo_color = Color(col, 0.16)
+		_beam_mats[col] = m
+	b.material_override = _beam_mats[col]
 	b.position.y = h * 0.5
 	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	into.add_child(b)

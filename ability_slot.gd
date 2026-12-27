@@ -112,9 +112,16 @@ func _draw() -> void:
 	draw_style_box(sb, cap)
 	_text(Vector2(c.x, cap.position.y + 13.0), key, 13, col.lightened(0.45), 2)
 	var fs := name_size
-	while fs > 8 and font.get_string_size(_name.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > name_width:
-		fs -= 1
-	_text(Vector2(size.x * 0.5, size.y + 21.0), _name.to_upper(), fs, Color(0.9, 0.94, 0.84, 1.0 if ready else 0.7), 4)
+	var lines := [_name.to_upper()]
+	if _name.contains(" ") and font.get_string_size(lines[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > name_width:   # (two lines rather than tiny letters)
+		var cut := _name.find(" ", _name.length() / 2 - 2)
+		cut = cut if cut > 0 else _name.rfind(" ")
+		lines = [_name.left(cut).to_upper(), _name.substr(cut + 1).to_upper()]
+	for l in lines:
+		while fs > 8 and font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > name_width:
+			fs -= 1
+	for i in lines.size():
+		_text(Vector2(size.x * 0.5, size.y + 20.0 + i * (fs + 0.5)), lines[i], fs, Color(0.9, 0.94, 0.84, 1.0 if ready else 0.7), 4)
 
 func _text(at: Vector2, s: String, fs: int, col: Color, outline: int) -> void:
 	var font := UI.font()

@@ -17,7 +17,7 @@ static func top() -> Array:
 		return []
 	var out: Array = []
 	for e in list:
-		if typeof(e) == TYPE_DICTIONARY and e.has("round"):
+		if typeof(e) == TYPE_DICTIONARY and e.has("round") and ["round", "kills", "level", "time"].all(func(k): return e.get(k, 0) is int or e.get(k, 0) is float):
 			out.append(e)
 	out.sort_custom(_better)
 	return out
@@ -54,8 +54,8 @@ static func clear() -> void:
 ## One line for a board entry, like "Round 12   48 kills   Lv 9   6:31".
 static func format(e: Dictionary) -> String:
 	var t := int(e.get("time", 0))
-	return "Round %d   %d kills   Lv %d   %d:%02d" % [
-		int(e.get("round", 0)), int(e.get("kills", 0)), int(e.get("level", 1)),
+	return "Round %d   %d kill%s   Lv %d   %d:%02d" % [
+		int(e.get("round", 0)), int(e.get("kills", 0)), "" if int(e.get("kills", 0)) == 1 else "s", int(e.get("level", 1)),
 		floori(t / 60.0), t % 60] + ("   King slain" if e.get("won", false) else "")
 
 static func _better(a: Dictionary, b: Dictionary) -> bool:

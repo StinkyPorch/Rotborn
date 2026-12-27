@@ -49,6 +49,7 @@ var _base := {}          # the look's own values, which day and night scale from
 var _lights: Array = []  # [OmniLight3D, base energy]
 
 const CHUNK := 36.0   # size of the merged pieces (m)
+const Loading := preload("res://loading.gd")
 func build() -> void:
 	var t_build := Time.get_ticks_msec()
 	T = DungeonTheme.get_data()
@@ -58,13 +59,16 @@ func build() -> void:
 	weather.build(T)
 	weather.env = env
 	_build_ground()
+	Loading.step(0.17, true)
 	_build_landmarks()
+	Loading.step(0.29, true)
 	_build_pillars()
 	_build_cliffs()
 	_build_terraces()
 	_build_overgrowth()
 	_build_glow_floor()
 	_build_cover()
+	Loading.step(0.34, true)
 	finds = load("res://map_finds.gd").new()
 	add_child(finds)
 	finds.build(self)
@@ -72,6 +76,7 @@ func build() -> void:
 	add_child(toys)
 	toys.build(self)
 	var under := _build_undergrowth()
+	Loading.step(0.42, true)
 	_build_grass_moss()
 	var skin := _skin()
 	_texture_rock(self)
@@ -80,11 +85,13 @@ func build() -> void:
 	_fit_heroes([ground_body, weather, under])
 	# ~600-900 separate static parts -> a few merged meshes per 50 m square of the map
 	# (one per material; plain colors share one vertex-color material, see Gfx.bake).
+	Loading.step(0.54, true)
 	var keep: Array = [ground_body, ledge, weather, under, healing, finds, toys, fountain]
 	ledge.finish()
 	if tunnels != null and not tunnels.ramps.is_empty():
 		add_to_group("has_tunnels")   # (Gfx.bake keeps what's below ground apart)
 	Gfx.bake(self, CHUNK, keep)
+	Loading.step(0.7, true)
 	_merge_halos()
 	_find_deep()
 	if skin != null:
@@ -93,6 +100,7 @@ func build() -> void:
 		for mi in get_children():
 			if mi is MeshInstance3D and mi.has_meta("skin") and mi.material_override != veil_mat:
 				fit(mi, face)
+	Loading.step(0.78, true)
 	Regions.landmarks(self, ARENA)
 	_haze_high()
 	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):

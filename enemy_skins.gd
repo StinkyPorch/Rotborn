@@ -21,7 +21,8 @@ const OPTIONS := {
 		["mushnub_evolved", "Fanged Mushnub (cartoon)", "Mushnub_Evolved", 1.7]],
 	# (2026-12-22) Rot* models: made in Blender (../blender/bl_enemies.py); only the body. The skeleton,
 	# clips and size come from the CC0 animal or monster named last, which wears it (see _wear). "@fixed:" ones are sculpted at their real size,
-	# with no clips (enemy.gd _animate moves them).
+	# with no clips (enemy.gd _animate moves them). "@rig:" ones (2026-12-26) have a skeleton and clips of
+	# their own, from tools/blender/enemy_rigs.py; the height only says how big (1.7 = as made).
 	"hound": [["rot_hound", "Rot hound", "RotHound", 1.15, "Wolf"],
 		["wolf", "Cave wolf", "Wolf", 1.15],
 		["fox", "Cave fox", "Fox", 1.0],
@@ -30,40 +31,53 @@ const OPTIONS := {
 		["frog", "Spore toad (cartoon)", "Frog", 1.5],
 		["wizard", "Spore wisp blob (cartoon)", "Wizard", 1.5],
 		["classic", "Spitter stalk (classic shapes)", "", 0.0]],
-	"bloater": [["rot_puffball", "Rot puffball", "RotPuffball", 1.7, "Green_Spiky_Blob"],
+	"bloater": [["rot_puffball", "Rot puffball", "@rig:RotPuffball", 1.7],
 		["spiky", "Spiky puffball (cartoon)", "Green_Spiky_Blob", 1.7],
 		["pink", "Pink slime (cartoon)", "Pink_Slime", 1.6],
 		["classic", "Bloater (classic shapes)", "", 0.0]],
-	"bug": [["rot_moth", "Spore moth", "@fixed:RotMoth", 0.0],
+	"bug": [["rot_moth", "Spore moth", "@rig:RotMoth", 0.0],
 		["classic", "Spore moth (classic shapes)", "", 0.0],
 		["glub", "Glub (winged, cartoon)", "Glub", 1.0],
 		["demon", "Imp bat (cartoon)", "Demon", 0.8],
 		["skull", "Ghost skull", "Ghost_Skull", 1.0]],
-	"burrower": [["rot_grub", "Tunnel grub", "@fixed:RotGrub", 0.0],
+	"burrower": [["rot_grub", "Tunnel grub", "@rig:RotGrub", 0.0],
 		["classic", "Burrower (classic shapes)", "", 0.0]],
-	"shaman": [["rot_shaman", "Moss shaman", "@fixed:RotShaman", 0.0],
+	"shaman": [["rot_shaman", "Moss shaman", "@rig:RotShaman", 0.0],
 		["classic", "Shaman (classic shapes)", "", 0.0]],
 	# (2026-12-22) the ranged ones: tinted, with their own parts added in enemy_ranged.gd dress()
-	"sniper": [["marksman", "Thorn marksman", "@marksman", 0.0],
+	"sniper": [["marksman", "Thorn marksman", "@rig:RotMarksman", 0.0],
 		["human", "Thorn marksman (fungus-eaten human)", "@sporebound", 2.05],
 		["classic", "Marksman (classic shapes)", "", 0.0]],
-	"mortar": [["mortar", "Spore mortar", "RotPuffball", 1.6, "Green_Spiky_Blob"],
+	"mortar": [["mortar", "Spore mortar", "@rig:RotPuffball", 1.6],
 		["classic", "Mortar (classic shapes)", "", 0.0]],
 	"spinner": [["spinner", "Spore dervish", "@dervish", 0.0],
 		["moss", "Spore dervish (shaman's body)", "@fixed:RotShaman", 0.0],
 		["classic", "Dervish (classic shapes)", "", 0.0]],
-	"spitfly": [["spitfly", "Spit moth", "@fixed:RotMoth", 0.0],
+	"spitfly": [["spitfly", "Spit moth", "@rig:RotMoth", 0.0],
 		["classic", "Spit moth (classic shapes)", "", 0.0]],
-	"boss": [["giant", "Fungal giant (Meshy)", "@meshy:giant", 5.6],
+	# (2026-12-26) mini bosses with a body of their own (tools/blender/pack_leader.py, mini_bodies.py); the last entry stands in
+	"alpha": [["pack_leader", "Pack Leader", "@beast", 1.56], ["wolf", "Cave wolf", "RotHound", 1.15, "Wolf"]],
+	"brute": [["brute", "Rot Brute", "@meshy:rot_brute", 1.95], ["mushnub", "Mushnub (cartoon)", "Mushnub", 1.6]],
+	"thorn": [["bramble", "Bramble King", "@meshy:bramble_king", 2.15], ["mushnub", "Mushnub (cartoon)", "Mushnub", 1.6]],
+	"bile": [["bilemother", "Bilemother", "@meshy:bilemother", 1.85], ["spiky", "Spiky puffball (cartoon)", "Green_Spiky_Blob", 1.7]],
+	"boss": [["matriarch", "Spore Matriarch", "@boss:matriarch", 5.4],
 		["mushroom_king", "Mushroom King (cartoon)", "Mushroom_King", 5.6],
 		["classic", "Spore Matriarch (classic shapes)", "", 0.0],
 		["yeti", "Cave yeti (cartoon)", "Yeti", 5.2]],
-	"boss2": [["warden", "Crystal Warden", "@meshy:crystal_warden", 5.9],   # (tools/blender/boss_bodies.py; the cartoons stand in without a GPU)
+	"boss2": [["warden", "Crystal Warden", "@meshy:crystal_warden", 5.9],   # (tools/blender/boss_warden.py; the cartoons stand in without a GPU)
 		["orc", "Warden brute (cartoon)", "Orc", 5.6],
 		["classic", "Crystal golem (classic shapes)", "", 0.0]],
 	"boss3": [["keeper", "Lantern Keeper", "@meshy:lantern_keeper", 5.4], ["skull", "Ghost skull", "Ghost_Skull", 4.6]],
-	"king": [["king", "Rot King", "@meshy:rot_king", 6.3], ["mushroom", "Mushroom King (cartoon)", "Mushroom_King", 6.8]],
+	"king": [["king", "Rot King", "@boss:king", 9.0], ["mushroom", "Mushroom King (cartoon)", "Mushroom_King", 6.8]],
 }
+
+## "@rig:" models: the piece a kind doesn't wear, the parts made of ItemKit's paint, the clip it swings
+## or bites with, how fast it goes (m/s) when its walk plays at normal speed, and how long a move
+## holds it before it may walk again (shorter than the clip: the rest blends into the walk)
+const RIG_OFF := {"bug": "sac", "bloater": "pot"}
+const RIG_PAINT := {"RotMarksman": "body", "RotPuffball": "pot", "RotMoth": "sac"}
+const RIG_PACE := {"bug": 5.5, "spitfly": 5.0, "burrower": 2.6, "bloater": 1.7, "mortar": 1.7, "sniper": 2.2, "shaman": 2.2}
+const HOLD := {"aim": 1.8, "lob": 0.95, "heal": 1.05, "curse": 0.95, "rot": 1.0, "emerge": 0.66, "spit": 0.8}
 
 ## Animation names to look for, in order (the files name them differently)
 const RUN := ["Run", "Gallop", "Fast_Flying", "Walk"]
@@ -194,8 +208,19 @@ static func build(kind: String, id: String = "") -> Node3D:
 	var height: float = o[3]
 	if file == "@sporebound":
 		return _sporebound(height)
+	if file.begins_with("@boss:"):   # the big rigged bosses (boss_rig.gd)
+		var boss = load("res://boss_motion_%s.gd" % file.substr(6)).new()
+		if not boss.setup("", height):
+			boss.free()
+			return build(kind, OPTIONS[kind][1][0])
+		var hold := Node3D.new()
+		hold.add_child(boss)
+		hold.set_meta("anim", null)
+		hold.set_meta("hero", boss)
+		return hold
 	if file.begins_with("@meshy:"):
-		var rig := MeshyRig.new()
+		var own: String = {"@meshy:crystal_warden": "res://boss_motion_warden.gd", "@meshy:lantern_keeper": "res://boss_motion_keeper.gd"}.get(file, "")   # (these move by themselves)
+		var rig: Node3D = MeshyRig.new() if own == "" else load(own).new()
 		if not rig.setup(file.substr(7), height):
 			rig.free()   # model missing: fall back to the next option
 			return build(kind, OPTIONS[kind][1][0])
@@ -204,8 +229,20 @@ static func build(kind: String, id: String = "") -> Node3D:
 		h.set_meta("anim", null)
 		h.set_meta("hero", rig)
 		return h
-	if file == "@dervish" or file == "@marksman":   # (item_kit.gd)
-		var dv := ItemKit.dervish() if file == "@dervish" else ItemKit.marksman()
+	if file.begins_with("@rig:"):
+		return _rigged(kind, file.substr(5), height)
+	if file == "@beast":
+		var beast = load("res://beast_rig.gd").new()
+		if not beast.setup("", height):
+			beast.free()
+			return build(kind, OPTIONS[kind][1][0])
+		var hb := Node3D.new()
+		hb.add_child(beast)
+		hb.set_meta("anim", null)
+		hb.set_meta("hero", beast)
+		return hb
+	if file == "@dervish":   # (item_kit.gd)
+		var dv := ItemKit.dervish()
 		if dv == null:
 			return build(kind, OPTIONS[kind][1][0])
 		dv.set_meta("anim", null)
@@ -240,6 +277,8 @@ static func build(kind: String, id: String = "") -> Node3D:
 		holder.set_meta("idle", _find(ap, IDLE))
 		holder.set_meta("attack", _find(ap, ATTACK))
 		holder.set_meta("death", _find(ap, DEATH))
+		if kind == "spitter":
+			_add_spit(ap, m.find_child("Skeleton3D", true, false) as Skeleton3D)
 		for key in ["run", "idle"]:
 			var n: String = holder.get_meta(key)
 			if n != "":
@@ -247,6 +286,79 @@ static func build(kind: String, id: String = "") -> Node3D:
 		var r: String = holder.get_meta("run")
 		if r != "":
 			ap.play(r)
+	return holder
+
+## The toad's spit (it came with none and waved an arm, 2026-12-26): it rears back while its throat fills,
+## and its head snaps forward as it lets go. Made once from its idle pose; all toads share it.
+const SPIT_TIMES := [0.0, 0.26, 0.40, 0.48, 0.62, 0.9]   # (lets go at 0.40: enemy.gd SPIT_WINDUP)
+const SPIT_TURNS := {"Torso": [0.0, -0.36, -0.42, 0.52, 0.34, 0.0], "Head": [0.0, -0.30, -0.38, 0.10, 0.12, 0.0],   # forward
+	"UpperArm.L": [0.0, 0.55, 0.65, 0.75, 0.40, 0.0], "UpperArm.R": [0.0, 0.55, 0.65, 0.75, 0.40, 0.0]}
+const SPIT_THROAT := [1.0, 1.22, 1.38, 0.88, 1.0, 1.0]
+static func _add_spit(ap: AnimationPlayer, sk: Skeleton3D) -> void:
+	var idle := _find(ap, IDLE)
+	if idle == "" or sk == null or ap.has_animation("CharacterArmature|Spit"):
+		return
+	var from := ap.get_animation(idle)
+	var rot := {}
+	var out := Animation.new()
+	out.length = SPIT_TIMES[-1]
+	for t in from.get_track_count():
+		var kind := from.track_get_type(t)
+		var bone := String(from.track_get_path(t).get_concatenated_subnames())
+		if kind == Animation.TYPE_ROTATION_3D:
+			rot[bone] = from.rotation_track_interpolate(t, 0.0)
+		var to := out.add_track(kind)
+		out.track_set_path(to, from.track_get_path(t))
+		if kind == Animation.TYPE_POSITION_3D:
+			out.position_track_insert_key(to, 0.0, from.position_track_interpolate(t, 0.0))
+		elif kind == Animation.TYPE_SCALE_3D and bone != "Neck":
+			out.scale_track_insert_key(to, 0.0, from.scale_track_interpolate(t, 0.0))
+		elif kind == Animation.TYPE_ROTATION_3D and not SPIT_TURNS.has(bone):
+			out.rotation_track_insert_key(to, 0.0, rot[bone])
+	for t in out.get_track_count():
+		var bone := String(out.track_get_path(t).get_concatenated_subnames())
+		if out.track_get_type(t) == Animation.TYPE_SCALE_3D and bone == "Neck":
+			for i in SPIT_TIMES.size():
+				out.scale_track_insert_key(t, SPIT_TIMES[i], Vector3.ONE * SPIT_THROAT[i])
+		elif out.track_get_type(t) == Animation.TYPE_ROTATION_3D and SPIT_TURNS.has(bone):
+			var over := Quaternion()   # how everything above this bone is turned
+			var b := sk.get_bone_parent(sk.find_bone(bone))
+			while b >= 0:
+				over = Quaternion(rot.get(sk.get_bone_name(b), sk.get_bone_rest(b).basis.get_rotation_quaternion())) * over
+				b = sk.get_bone_parent(b)
+			var axis := (over.inverse() * Vector3.RIGHT).normalized()   # (the toad's own left-right line)
+			for i in SPIT_TIMES.size():
+				out.rotation_track_insert_key(t, SPIT_TIMES[i], (Quaternion(axis, SPIT_TURNS[bone][i]) * Quaternion(rot[bone])).normalized())
+	ap.get_animation_library("").add_animation("CharacterArmature|Spit", out)
+
+## A model with bones and clips of its own (tools/blender/enemy_rigs.py)
+static func _rigged(kind: String, file: String, height: float) -> Node3D:
+	var ps := _scene(file)
+	if ps == null:
+		return build(kind, OPTIONS[kind][1][0])
+	var holder := Node3D.new()
+	var m: Node3D = ps.instantiate()
+	holder.add_child(m)
+	if height > 0.0:
+		m.scale = Vector3.ONE * (height / 1.7)
+	var paint: String = RIG_PAINT.get(file, "")
+	for mi: MeshInstance3D in m.find_children("*", "MeshInstance3D", true, false):
+		if mi.name == RIG_OFF.get(kind, ""):
+			mi.get_parent().remove_child(mi)
+			mi.free()
+		elif mi.name == paint:
+			mi.material_override = ItemKit.mat(Color.WHITE, 0.9 if paint == "sac" else 1.05, 0.08)
+	var ap: AnimationPlayer = m.find_children("*", "AnimationPlayer", true, false)[0]
+	holder.set_meta("anim", ap)
+	holder.set_meta("hero", null)
+	holder.set_meta("rig", true)
+	holder.set_meta("run", "run")
+	holder.set_meta("idle", "idle" if ap.has_animation("idle") else "run")
+	holder.set_meta("attack", "bite" if ap.has_animation("bite") else "")
+	holder.set_meta("death", "death")
+	for n: String in [holder.get_meta("run"), holder.get_meta("idle")]:
+		ap.get_animation(n).loop_mode = Animation.LOOP_LINEAR
+	ap.play("run")
 	return holder
 
 ## Swaps a model's meshes for the ones in `body`, on the model's own skeleton (skins bind by

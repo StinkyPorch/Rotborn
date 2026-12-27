@@ -177,7 +177,8 @@ func stop() -> void:
 		var flat := PackedFloat32Array()
 		flat.resize(main.scenery.finds.puffs.size())
 		main.scenery.finds.set_sinks(flat)
-		main.scenery.finds.float_to(DRY, 0.0)
+		main.scenery.finds.pads_down()
+		main.scenery.finds.float_to(DRY, 10.0)   # (any still up are gone)
 		if not Net.is_client():
 			for k in get_tree().get_nodes_in_group("pickups"):   # they fall to the floor again
 				k._floor_y = NAN
@@ -218,6 +219,8 @@ func _tell_state() -> void:
 func catch_up(id: int) -> void:
 	if cur != "":
 		Net.event_to(id, "event", ["state", [cur, phase, t, level, _from]])
+		if cur == "flood" and phase > 0 and phase < FLOOD.size() - 1:
+			Net.event_to(id, "event", ["pads", [main.scenery.finds.pad_spots()]])
 
 ## Where someone who joins now should stand (at: where they'd have been put)
 func arrive(at: Vector3) -> Vector3:
@@ -236,10 +239,13 @@ func on_net(what: String, a: Array) -> void:
 			t = a[2]
 			level = a[3]
 			_from = a[4]
+		"pads":
+			main.scenery.finds.pads_up(a[0])
 		"sinks":
 			main.scenery.finds.set_sinks(a[0])
 		"rock":
-			_show_rock(a[0])
+			for at in a:
+				_show_rock(at)
 		"cloud":
 			_show_cloud(a[0], a[1])
 		"throw":
@@ -259,12 +265,12 @@ func from_peer(p) -> void:
 # ================================ Rising rot ================================
 # [name, seconds, height it ends at, banner, line]
 const FLOOD := [
-	["warn", 7.0, -6.4, "", ""],
-	["tunnels", 3.5, -0.7, "", "It reaches the ground in %d s"],
-	["edge", 4.0, 0.22, "CLIMB!", "Get off the ground: %d s"],
-	["low", 10.0, 1.7, "", "The rot climbs. High in %d s"],
-	["high", 11.0, 4.2, "The puff caps carry treasure. They sink under your feet.", "Still climbing: %d s"],
-	["hold", 22.0, 4.2, "", "It drains in %d s"],
+	["warn", 3.5, -6.4, "", ""],
+	["tunnels", 2.0, -0.7, "", "It reaches the ground in %d s"],
+	["edge", 2.0, 0.22, "CLIMB!", "Get off the ground: %d s"],
+	["low", 4.0, 1.7, "", "The rot climbs. High in %d s"],
+	["high", 5.0, 4.2, "The golden caps carry treasure. Every cap sinks under you.", "Still climbing: %d s"],
+	["hold", 28.0, 4.2, "", "It drains in %d s"],
 	["drain", 8.0, -6.6, "The rot drains away.", ""],
 ]
 const BURN := 0.08            # share of full health each time you touch it
@@ -295,6 +301,11 @@ func _flood_phase(i: int) -> void:
 		Sfx.play("howl", -4.0, 0.5)
 		for p in main.players:
 			p.add_trauma(0.35)
+	if i == 1 and not Net.is_client():   # stepping stones, somewhere new each time (map_finds.gd)
+		var at: PackedVector3Array = main.scenery.finds.scatter(FLOOD[4][2])
+		main.scenery.finds.pads_up(at)
+		if Net.is_host():
+			Net.event_all("event", ["pads", [at]])
 	if FLOOD[i][0] == "high":
 		_treasure()
 
@@ -317,6 +328,8 @@ func _treasure() -> void:
 	main._spawn_pickup("chest", far + Vector3(0, 1.2, 0))
 
 func _flood(delta: float) -> void:
+	if phase == FLOOD.size() - 1 and level < 0.9:
+		main.scenery.finds.pads_down()
 	var ph: Array = FLOOD[phase]
 	level = lerpf(_from, ph[2], clampf(t / float(ph[1]), 0.0, 1.0))
 	_line.text = "" if ph[4] == "" else str(ph[4]) % ceili(maxf(0.0, ph[1] - t))
@@ -407,7 +420,7 @@ func _scald(p) -> void:
 
 func _hurt(p, amount: float) -> void:
 	var before: float = p.hp
-	p.hurt(amount)
+	p.hurt(amount, null, "the rising rot" if cur == "flood" else "the rockfall")
 	stat["hero_dmg"] += before - p.hp
 	if p.is_dead:
 		stat["downs"] += 1
@@ -421,6 +434,8 @@ func _soak(e) -> void:
 			if _wet[id] > 2.0:
 				stat["melted"] += 1
 				e.sunk = false
+				if e.burrowed:   # (nothing can hurt it down there: it comes up to die)
+					e.set_burrowed(false)
 				e.take_damage(e.hp + e.shield + 1.0)
 				Fx.burst(main, e.global_position + Vector3(0, deep, 0), Color(1.0, 0.45, 0.1), 16, 6.0, 0.15)
 			return
@@ -465,13 +480,19 @@ func nearest_dry(at: Vector3) -> Vector3:
 	return best
 
 # ================================ Rockfall ================================
-const STORM := [["warn", 17.0], ["fall", 36.0]]
+const STORM := [["warn", 9.0], ["fall", 36.0]]
+const DROP_EVERY := [0.55, 0.3]   # seconds between volleys on a hero in the open: at first, at the end...
+const DROP_TEAM := 0.35       # ...this much longer for each other hero who is out there too (they share the rocks)
+const ROCK_AGAIN := 0.7       # a hero who was hit can't be hit by the next one for this long
+const ROCK_ENEMY := 0.25      # share of an ordinary enemy's health
 const ROCK_R := 2.5
 const ROCK_DMG := 0.16        # of full health
 const ROCK_WARN := 1.25       # from its circle on the ground to its landing
 const GAS_R := 2.5
 const GAS_DMG := 0.05         # every half second
 var _drop_t := {}
+var _rock_safe := {}          # hero -> t until when no rock hits them
+var _falls: Array = []        # this volley, for joined screens
 var _gas_t := 6.0
 var _gas: Array = []          # [where, seconds until it bites, seconds left, shown]
 
@@ -479,6 +500,7 @@ func _storm_begin() -> void:
 	phase = 0
 	t = 0.0
 	_drop_t.clear()
+	_rock_safe.clear()
 	_gas.clear()
 	_gas_t = 6.0
 	_announce("storm", STORM[0][1])
@@ -513,17 +535,23 @@ func _storm(delta: float) -> void:
 		stop()
 		return
 	var worse: float = t / STORM[1][1]
-	for p in Player.living(get_tree()):
-		if sheltered(p):
-			continue
+	var out: Array = Player.living(get_tree()).filter(func(p): return not sheltered(p))
+	var every: float = lerpf(DROP_EVERY[0], DROP_EVERY[1], worse) * (1.0 + DROP_TEAM * maxi(0, out.size() - 1))
+	_falls.clear()
+	for p in out:
 		var id: int = p.get_instance_id()
 		_drop_t[id] = float(_drop_t.get(id, 0.5)) - delta
 		if _drop_t[id] > 0.0:
 			continue
-		_drop_t[id] = lerpf(1.4, 0.75, worse) * (0.75 if p.global_position.y > 5.0 else 1.0)   # (up high you're nearer the roof)
+		_drop_t[id] = every * (0.75 if p.global_position.y > 5.0 else 1.0)   # (up high you're nearer the roof)
 		var v := Vector3(p.velocity.x, 0, p.velocity.z).limit_length(11.0)
-		_rock(p.global_position + v * randf_range(0.5, 1.1))
-		_rock(p.global_position + Vector3(randf_range(-9, 9), 0, randf_range(-9, 9)))
+		_rock(p.global_position + v * ROCK_WARN * randf_range(0.8, 1.15))   # where you'll be when it lands (running on doesn't help), ...
+		var a := randf() * TAU   # ...where you'd step aside to, ...
+		for k in [1.0, -1.0]:   # (either side)
+			_rock(p.global_position + v * ROCK_WARN * randf_range(0.3, 1.1) + Vector3(cos(a), 0, sin(a)) * k * randf_range(1.5, 5.5))
+		_rock(p.global_position + Vector3(randf_range(-12, 12), 0, randf_range(-12, 12)))   # ...and all about
+	if Net.is_host() and not _falls.is_empty():
+		Net.event_all("event", ["rock", _falls.duplicate()])
 	_gas_tick(delta)
 
 func _rock(at: Vector3) -> void:
@@ -536,8 +564,7 @@ func _rock(at: Vector3) -> void:
 	at = hit["position"]
 	Fx.warn(main, at, ROCK_R, Color(1.0, 0.5, 0.2), ROCK_WARN)
 	_show_rock(at)
-	if Net.is_host():
-		Net.event_all("event", ["rock", [at]])
+	_falls.append(at)
 	get_tree().create_timer(ROCK_WARN, false).timeout.connect(_land.bind(at))
 
 func _show_rock(at: Vector3) -> void:
@@ -557,11 +584,12 @@ func _land(at: Vector3) -> void:
 	Fx.burst(main, at + Vector3(0, 0.4, 0), Color(0.6, 0.52, 0.44), 18, 7.0, 0.2)
 	Sfx.play("hit", -3.0, 0.45)
 	for p in Player.living(get_tree()):
-		if p.global_position.distance_to(at) < ROCK_R:
+		if p.global_position.distance_to(at) < ROCK_R and float(_rock_safe.get(p.get_instance_id(), -1.0)) <= t:
+			_rock_safe[p.get_instance_id()] = t + ROCK_AGAIN
 			_hurt(p, p.max_hp * ROCK_DMG)
 	for e in get_tree().get_nodes_in_group("enemies"):   # it falls on them too
 		if not e.dead and e.global_position.distance_to(at) < ROCK_R + e.hit_r:
-			e.take_damage(e.max_hp * (0.5 if e.rank < 2 and not e.is_boss() else 0.05))
+			e.take_damage(e.max_hp * (ROCK_ENEMY if e.rank < 2 and not e.is_boss() else 0.05))
 
 func _gas_tick(delta: float) -> void:
 	_gas_t -= delta

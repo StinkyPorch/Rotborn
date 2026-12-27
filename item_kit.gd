@@ -7,6 +7,7 @@ extends RefCounted
 ## builds its old plain shape. Nothing here may call randf()/randi() (co-op shares them).
 
 const FILE := "res://models/items/Items.glb"
+const SHIELD := "res://models/items/Shield.glb"   # (tools/blender/hero_shield.py)
 static var _meshes := {}
 static var _loaded := false
 static var _mats := {}
@@ -27,12 +28,13 @@ static func mat(tint: Color = Color.WHITE, energy: float = 1.0, fill: float = 0.
 static func mesh(name: String) -> Mesh:
 	if not _loaded:
 		_loaded = true
-		var ps := load(FILE) as PackedScene if ResourceLoader.exists(FILE) else null
-		if ps != null:
-			var root := ps.instantiate()
-			for mi in root.find_children("*", "MeshInstance3D", true, false):
-				_meshes[String(mi.name)] = mi.mesh
-			root.free()
+		for file in [FILE, SHIELD]:
+			var ps := load(file) as PackedScene if ResourceLoader.exists(file) else null
+			if ps != null:
+				var root := ps.instantiate()
+				for mi in root.find_children("*", "MeshInstance3D", true, false):
+					_meshes[String(mi.name)] = mi.mesh
+				root.free()
 	return _meshes.get(name)
 
 static func names() -> Array:
@@ -63,7 +65,7 @@ static func add(parent: Node, name: String, pos := Vector3.ZERO, tint: Color = C
 	return mi
 
 # ---------------- Heroes' weapons (hero_model.gd) ----------------
-const WEAPONS := {"Hammer_Double": "w_hammer", "Claymore": "w_claymore"}
+const WEAPONS := {"Hammer_Double": "w_hammer", "Claymore": "w_claymore", "Shield_Round": "w_shield"}
 ## A nicer model of the same length and grip for a weapon file, or null
 static func weapon(file: String) -> Node3D:
 	if not WEAPONS.has(file) or not has(WEAPONS[file]):
@@ -196,18 +198,6 @@ static func shrine(base: Node3D, flame: Node3D) -> bool:
 	return true
 
 # ---------------- Enemies ----------------
-## The thorn marksman's body: two legs that enemy.gd _animate swings. Its rifle is put in by enemy_ranged.gd dress()
-static func marksman() -> Node3D:
-	if not has("marksman") or not has("marksman_leg"):
-		return null
-	var root := Node3D.new()
-	add(root, "marksman", Vector3.ZERO, Color.WHITE, 1.0, 0.08, true)
-	for s in [-1.0, 1.0]:
-		var leg := add(root, "marksman_leg", Vector3(s * 0.12, 0.88, -0.01), Color.WHITE, 1.0, 0.08, true)
-		leg.name = "leg_l" if s < 0.0 else "leg_r"
-		leg.rotation.y = s * 0.18
-	return root
-
 ## The spore dervish's body (dervish_moves.gd moves it)
 static func dervish() -> Node3D:
 	return load("res://dervish_moves.gd").build()

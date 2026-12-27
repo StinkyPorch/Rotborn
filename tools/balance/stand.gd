@@ -99,6 +99,7 @@ func _look():
 			for c in e.get("_pools"): circles.append(Vector3(c[0].x, 1.9, c[0].z))
 		var art = e.get("arts")
 		if art != null: circles.append_array(art.danger)
+		if e.get("pack") != null: circles.append_array(e.pack.danger)
 	if m.rounds.get("_beams") != null:
 		for b in m.rounds._beams:
 			if not is_instance_valid(b) or b.is_queued_for_deletion(): continue

@@ -63,7 +63,7 @@ func show_run(d: Dictionary) -> void:
 	_page.add_child(row)
 	row.position = Vector2(0, H - 58)
 	row.size = Vector2(W, 54)
-	_play = _button("PLAY AGAIN" + ("" if joined else "   (START)" if get_tree().current_scene.get("using_pad") else "   (R)"), UI.MOSS)
+	_play = _button("PLAY AGAIN" + ("" if joined else "   (%s)" % Settings.BINDS.names("pause" if Settings.BINDS.pad else "restart", Settings.BINDS.pad)[0].to_upper()), UI.MOSS)
 	# (not before the screen has faded in: jumping as you fell pressed Play again unseen)
 	_play.pressed.connect(func(): if modulate.a > 0.6: play_again.emit())
 	row.add_child(_play)
@@ -111,6 +111,7 @@ func _button(label: String, c: Color) -> Button:
 	for s in ["font_hover_color", "font_focus_color", "font_pressed_color"]:
 		b.add_theme_color_override(s, Color.WHITE)
 	b.mouse_entered.connect(b.grab_focus)
+	Sfx.wire(b)
 	return b
 
 # ---------------- what is drawn ----------------
@@ -224,7 +225,7 @@ func _draw_page() -> void:
 		UI.text(p, "Round %d" % int(e.get("round", 0)), line.position + Vector2(50, 16), 18, Color.WHITE if mine else UI.CREAM.darkened(0.08), -1, 4)
 		if e.get("won", false):
 			UI.pill(p, line.position + Vector2(58 + UI.wide("Round %d" % int(e.get("round", 0)), 18), 16), "KING SLAIN", 9, gold, -1)
-		p.draw_string(ThemeDB.fallback_font, line.position + Vector2(50, 40), "%d kills, level %d, %d:%02d" % [int(e.get("kills", 0)), int(e.get("level", 1)), secs2 / 60, secs2 % 60],
+		p.draw_string(ThemeDB.fallback_font, line.position + Vector2(50, 40), "%d kill%s, level %d, %d:%02d" % [int(e.get("kills", 0)), "" if int(e.get("kills", 0)) == 1 else "s", int(e.get("level", 1)), secs2 / 60, secs2 % 60],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UI.SOFT)
 		if mine:
 			UI.text(p, "THIS RUN", line.position + Vector2(line.size.x - 12, 16), 12, UI.CYAN, 1, 3)

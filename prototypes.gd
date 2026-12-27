@@ -682,7 +682,7 @@ const EVOS := {
 	"Permafrost": {"needs": ["Frost rime", "Long reach"], "icons": ["frost", "area"], "desc": "Slows all within 10 m, every 5 s", "color": Color(0.55, 0.85, 1.0)},
 	"Thunderhead": {"needs": ["Static field", "Lucky charm"], "icons": ["bolt", "crit"], "desc": "Lightning hits 3 enemies every 1.6 s", "color": Color(1.0, 0.95, 0.45)},
 	"Red harvest": {"needs": ["Leech moss", "Bloodrush"], "icons": ["health", "rate"], "desc": "Every 10 kills: heal 10 and explode", "color": Color(1.0, 0.3, 0.35)},
-	"Comet heels": {"needs": ["Swift boots", "Feather cloak"], "icons": ["speed", "jump"], "desc": "Shift and Ctrl moves explode", "color": Color(1.0, 0.6, 0.25)},
+	"Comet heels": {"needs": ["Swift boots", "Feather cloak"], "icons": ["speed", "jump"], "desc": "Your two hero moves explode", "color": Color(1.0, 0.6, 0.25)},
 	"Golden rain": {"needs": ["Scavenger", "Lodestone"], "icons": ["potion", "magnet"], "desc": "Every 15 coins: a golden blast", "color": Color(1.0, 0.82, 0.25)},
 }
 var _states := {}   # hero instance id -> state (the host has everyone's, a joined player their own)

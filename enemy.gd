@@ -20,6 +20,8 @@ const SPIT_SPEED := 16.0       # glob speed (was 10, easy to stroll out of the w
 const SPIT_LEAD_MIN := 0.45    # they always aim a bit ahead of you now (was none before round 15)
 const BURST_RADIUS := 3.2      # bloater explosion reach
 const BURST_DAMAGE := 15.0
+const BLOAT_AT := 2.3          # this close it blows itself up...
+const BLOAT_FUSE := 0.45       # ...and bursts after this long
 const BOSS2_SUMMON_EVERY := 9.0
 # Second boss (the Crystal Warden). 2026-12-20: it
 # was far too slow and easy to dodge. It now surges when you're far, winds up each volley
@@ -43,15 +45,13 @@ const BOSS2_SURGE_FROM := 11.0 # ...more than this many metres away
 # Their health, speed and damage come from main.gd; these are looks and moves.
 const ELITE_SCALE := 1.22
 const MINI_SCALE := 1.75
-const MINI_NAMES := {"hound": "The Pack Alpha", "grunt": "The Rot Brute", "spitter": "The Spore Matron"}
+const MINI_NAMES := {"hound": "The Pack Leader", "grunt": "The Rot Brute", "spitter": "The Spore Matron"}
 const MINI_TELL := 0.45        # wind-up before a mini boss's slam or lunge
 const MINI_SLAM_EVERY := 3.3   # Rot Brute: ground slam...
 const MINI_SLAM_RADIUS := 4.5  # ...this far round it (a ring shows the reach during the wind-up)...
 const MINI_SLAM_MULT := 1.3    # ...for this many times its touch damage
-const MINI_LUNGE_EVERY := 2.4  # Pack Alpha: leaps at where you're going...
-const MINI_LUNGE_RANGE := 11.0 # ...from up to this far...
-const MINI_LUNGE_SPEED := 2.4  # ...at this many times its speed...
-const MINI_LUNGE_TIME := 0.45  # ...for this long
+const HUNT_LEAP := 19.0        # the Pack Leader's hounds jump in this fast (hunt)...
+const HUNT_TIRED := 0.8        # ...and are out of breath this long after
 const MINI_SPIT_SHOTS := 3     # Spore Matron: globs per spit...
 const MINI_SPIT_SPREAD := 0.22 # ...this many radians apart
 const MINI_COINS := 8
@@ -62,9 +62,13 @@ const MINI_XP := 6
 # starts a bit closer in and lands after a short windup, only if you're still close.
 const SWING_TIME := 0.22     # windup before the hit lands (s)
 const SWING_BIG := 0.4       # for big ones (bosses, mini bosses), easier to read
-const SWING_START := 0.9     # a swing starts within this share of attack_range...
-const SWING_STEP := 0.45      # keeps coming at this share of its speed while it swings
-const SWING_HOLD := 1.15     # ...and lands if you're still within this share
+# (2026-12-26: it started at 0.9 of attack_range and slowed down for it, so whoever just kept walking was never bitten)
+const SWING_START := 1.3      # a swing starts within this share of attack_range (mini bosses and bosses: SWING_START_BIG)...
+const SWING_START_BIG := 1.1
+const SWING_STEP := {"hound": 11.0}   # ...it throws itself after you meanwhile, this fast at least (m/s)...
+const SWING_STEP_ANY := 6.0
+const SWING_COMMIT := 0.08    # ...until this long before it lands...
+const SWING_HOLD := 1.15      # ...and it lands if you're still within this share: a roll or a dash is out of it
 # Co-op XP (2026-12-21): the killer's drop is the biggest chunk; every other hero still
 # standing gets this share of it straight away, wherever they are
 const XP_SHARE := 0.3
@@ -72,6 +76,8 @@ const XP_SHARE := 0.3
 # Flying bugs
 const BUG_ALT := 3.2           # cruising height
 const BUG_DIVE_RANGE := 7.5    # starts a dive when this close (flat distance)
+const BUG_DIVE_TELL := 0.22    # hangs there with its wings up before it dives...
+const BUG_DIVE_TIME := 1.4     # ...and gives up after this long
 const BUG_DIVE_SPEED := 1.5    # times its normal speed while diving (2026-12-19: was 1.7)
 
 const Moves := preload("res://mini_moves.gd")   # mini bosses, and what team size adds to boss fights
@@ -141,7 +147,9 @@ var visual: Node3D
 var base_scale: Vector3 = Vector3.ONE
 var skin: Node3D             # chosen model (enemy_skins.gd) or null for the classic shapes
 var _anim: AnimationPlayer
-var _wings: Array = []       # the moth's wing pivots (_animate flaps them)
+var _rigged := false         # its model has clips of its own (tools/blender/enemy_rigs.py)
+var _walk_pace := 3.5        # m/s at which its walk plays at normal speed
+var _wings: Array = []       # the plain moth's wing pivots (_animate flaps them)
 var _hero_skin = null        # HeroModel or MeshyRig (both have set_state / attack)
 var _gait_t := 0.0
 var _own_pace := randf_range(0.92, 1.08)   # no two in step
@@ -162,7 +170,7 @@ static var _next_net_id := 0
 
 # Baked body mesh per look + kind (see Gfx.bake). Built from the parts the first time.
 static var _baked: Dictionary = {}
-static var _flash_mat: StandardMaterial3D   # white overlay shown for a moment when hit
+static var _flash_mat: ShaderMaterial   # white overlay shown for a moment when hit
 var _flash_t := 0.0
 
 func _ready() -> void:
@@ -188,7 +196,7 @@ func _ready() -> void:
 	visual = Node3D.new()
 	add_child(visual)
 	# (first: the _build functions make plain shapes only when there's no model)
-	skin = EnemySkins.take(kind) if rank < 2 and not is_boss() else EnemySkins.build(kind)
+	skin = EnemySkins.take(kind) if rank < 2 and not is_boss() else EnemySkins.build(variant if rank == 2 and EnemySkins.OPTIONS.has(variant) else kind)
 	match kind:
 		"hound":
 			_build_hound()
@@ -224,6 +232,11 @@ func _ready() -> void:
 		base_scale = Vector3.ONE
 		_anim = (skin.get_meta("anim") if skin.has_meta("anim") else null)
 		_hero_skin = (skin.get_meta("hero") if skin.has_meta("hero") else null)
+		if _hero_skin != null and "foe" in _hero_skin:   # (boss_rig.gd looks at heroes and shakes the ground)
+			_hero_skin.foe = self
+		_rigged = skin.has_meta("rig")
+		if _rigged:
+			_walk_pace = EnemySkins.RIG_PACE.get(kind, 3.5)
 		if _hero_skin is HeroModel:
 			_hero_skin.snap_state("run")
 		elif _hero_skin != null:
@@ -246,6 +259,8 @@ func _ready() -> void:
 		BuffGrowth.dress(self)
 	if not net_puppet and (rank == 2 or is_boss()):
 		moves = Moves.new(self)
+		if variant == "alpha":
+			pack = PackLeader.new(self)
 		if is_boss():
 			arts = Arts.new(self)
 		if kind == "boss3" or kind == "king":
@@ -405,6 +420,8 @@ func _make_shape(radius: float, height: float) -> void:
 
 # Normal enemy. big = true builds the boss version (the boss scales it up 2.6x).
 func _build_grunt(big: bool) -> void:
+	if kind == "grunt" and rank < 2:
+		touch_damage = 7.0   # (2026-12-26: was 8, but it steps into its swing now)
 	_make_shape(1.5 if big else 0.6, 5.5 if big else 1.9)
 	if skin != null:
 		return
@@ -439,7 +456,7 @@ func _build_grunt(big: bool) -> void:
 # Fast, fragile enemy: a box dog with glowing shell plates and antennae
 func _build_hound() -> void:
 	_make_shape(0.4, 1.1)
-	touch_damage = 6.0
+	touch_damage = 5.0   # (2026-12-26: was 6, and most bites missed)
 	attack_range = 1.5
 	attack_delay = 0.6
 	center_y = 0.6
@@ -471,7 +488,7 @@ func _build_boss() -> void:
 	touch_damage = 25.0
 	attack_range = 3.4
 	attack_delay = 1.0
-	center_y = 3.2
+	center_y = 3.4
 	hit_r = 2.3
 	base_scale = Vector3.ONE * 2.6
 	visual.scale = base_scale
@@ -582,14 +599,49 @@ const SOUL_LANTERN := preload("res://soul_lantern.gd")
 var tricks = null
 const Arts := preload("res://boss_arts.gd")
 var arts = null                 # the big bosses' heavy attacks
+const PackLeader := preload("res://pack_leader.gd")
+var pack = null                 # how the Pack Leader fights
 var stance := 0.0               # how close it is to breaking (0..1), and whether it is down or spent now: the boss bar
 var stance_open := false
 ## A pose for one of those (meshy_rig.gd), on every screen
+## The Warden and the Keeper bring their own weight, light and death (boss_motion.gd)
+func _own() -> bool:
+	return _hero_skin != null and _hero_skin.get("own_weight") == true
+
 func art_pose(id: String, secs: float) -> void:
 	if _hero_skin is MeshyRig:
 		_hero_skin.pose(id, secs)
+	elif rank == 2 and skin != null:
+		_gesture(id, secs)
 	if Net.is_host():
 		get_parent().rounds._tell("pose", [net_id, id, secs])
+
+## The mini bosses without bones to pose: the whole body does it, up and back and then down as the attack goes off
+var _gest_tw: Tween
+var _gest_end := 0              # (ms: hits don't rock it out of this)
+func _gesture(id: String, secs: float) -> void:
+	if _gest_tw != null:
+		_gest_tw.kill()
+	_gest_end = Time.get_ticks_msec() + int(secs * 1000.0) + 350
+	_gest_tw = create_tween()
+	var worn = skin.get_node_or_null("Worn")
+	var g: Array = {   # turn, how high, how stretched: drawn back, and let go
+		"puff": [Vector3(-0.12, 0, 0), 0.0, Vector3(1.28, 0.8, 1.28), Vector3(0.2, 0, 0), 0.12, Vector3(0.85, 1.25, 0.9)],
+		"rear": [Vector3(-0.75, 0, 0), 0.25, Vector3(0.95, 1.0, 1.08), Vector3(0.28, 0, 0), 0.0, Vector3(1.15, 0.8, 1.05)],
+		"flare": [Vector3(-0.7, 0, 0), 0.3, Vector3(1.25, 1.1, 1.0), Vector3(0.45, 0, 0), 0.0, Vector3(0.9, 1.0, 1.15)],
+	}.get(id, [Vector3(-0.2, 0, 0), 0.55, Vector3(1.0, 1.1, 1.0), Vector3(0.22, 0, 0), 0.0, Vector3(1.05, 0.92, 1.05)])
+	var y0 := skin.position.y if _skin_at == Vector3.INF else _skin_at.y
+	for part in 3:
+		var last := part == 2
+		var d: float = [secs * 0.75, minf(0.13, secs * 0.25), 0.3][part]
+		var ease_: int = [Tween.EASE_OUT, Tween.EASE_IN, Tween.EASE_IN_OUT][part]
+		_gest_tw.tween_property(skin, "rotation", Vector3.ZERO if last else g[part * 3], d).set_ease(ease_).set_trans(Tween.TRANS_QUAD)
+		_gest_tw.parallel().tween_property(skin, "position:y", y0 if last else y0 + g[part * 3 + 1], d).set_ease(ease_).set_trans(Tween.TRANS_QUAD)
+		_gest_tw.parallel().tween_property(skin, "scale", Vector3.ONE if last else g[part * 3 + 2], d).set_ease(ease_).set_trans(Tween.TRANS_QUAD)
+		if worn != null and variant == "prophet":   # its halo turns once round
+			_gest_tw.parallel().tween_property(worn, "rotation:z", [0.9, 1.2, TAU][part], d)
+	if worn != null and variant == "prophet":
+		_gest_tw.tween_callback(func(): worn.rotation.z = 0.0)
 
 # No build melts a boss (2026-12-24): only so much of its health can go in a second, however hard you hit. Up to
 # PACE it all counts; past that a quarter, up to half as much again. While it is spent, on its knees or stunned
@@ -606,7 +658,7 @@ func _armour(amount: float) -> float:
 	var f := Engine.get_physics_frames()
 	var secs := (f - _give_at) / float(Engine.physics_ticks_per_second)
 	_give_at = f
-	var wide: bool = arts != null and arts.open or tricks != null and _tell_t > 0.0 and _tell_act == ""
+	var wide: bool = arts != null and arts.open or pack != null and pack.open or tricks != null and _tell_t > 0.0 and _tell_act == ""
 	_give = minf(1.0, _give + secs * (PACE_OPEN if wide else 1.0) / PACE_HELD)
 	_give2 = minf(1.0, _give2 + secs * (PACE_OPEN if wide else 1.0) / PACE_HELD)
 	var full := k * PACE_HELD
@@ -618,11 +670,11 @@ func _armour(amount: float) -> float:
 func _build_trickster() -> void:
 	var king := kind == "king"
 	touch_damage = 26.0 if king else 20.0
-	attack_range = 4.0 if king else 3.3
+	attack_range = 4.7 if king else 3.3
 	attack_delay = 1.1
-	center_y = 3.4 if king else 3.0
-	hit_r = 2.9 if king else 2.3
-	_make_shape(1.6 if king else 1.4, 6.0 if king else 5.0)
+	center_y = 4.4 if king else 3.0
+	hit_r = 3.4 if king else 2.3
+	_make_shape(1.8 if king else 1.4, 8.0 if king else 5.0)
 	if skin == null:
 		visual.add_child(Gfx.actor(Gfx.sphere(2.0), DungeonTheme.c("enemy_dark"), Vector3(0, 2.5, 0)))
 
@@ -644,6 +696,9 @@ func set_veil(on: bool) -> void:
 		return
 	veiled = on
 	_flash(false)
+	if _own():
+		_hero_skin.veil(on)
+		return
 	for g in visual.find_children("*", "GeometryInstance3D", true, false):
 		g.transparency = 0.66 if on else 0.0
 
@@ -688,12 +743,8 @@ func _net_follow(delta: float) -> void:
 		global_position = global_position.lerp(net_pos, k)
 	rotation.y = lerp_angle(rotation.y, net_yaw, k)
 	var moved := Vector2(global_position.x - before.x, global_position.z - before.z).length() / maxf(delta, 0.001)
-	if flyer():
-		_attack_anim_t -= delta
-		if _anim != null and _attack_anim_t <= 0.0:
-			var want: String = skin.get_meta("run", "")
-			if want != "" and _anim.current_animation != want:
-				_anim.play(want, 0.2)
+	if flyer():   # (2026-12-26: its wings stood still here)
+		_animate(delta, true)
 	else:
 		_animate(delta, moved > 0.3 or net_climb == 1)
 		_climb_look(delta)
@@ -794,7 +845,7 @@ func _pace(d: float) -> void:
 	_coast = Vector3.ZERO
 	_near = d < GAIT_NEAR
 	_close = d < PACE_MID
-	if Crowd.n < PACE_FROM or rank == 2 or _is_boss or climbing or sliding or rage_t > 0.0 \
+	if Crowd.n < PACE_FROM or rank == 2 or _is_boss or climbing or sliding or rage_t > 0.0 or _hunt_t > 0.0 or _lunge_t > 0.0 \
 			or _tell_t > 0.0 or _spin_t > 0.0 or _spit_wind > 0.0 or _erupt_t > 0.0 or _chan_t > 0.0:
 		return
 	var gap := 1 if d < PACE_NEAR else (2 if d < PACE_MID else (3 if d < PACE_FAR else 4))
@@ -900,7 +951,7 @@ func _think(delta: float) -> void:
 		rage_t -= delta
 	if moves != null:
 		moves.tick(delta)
-	if arts != null and arts.tick(delta):
+	if arts != null and arts.tick(delta) or pack != null and pack.tick(delta):
 		return
 	var here := global_position
 	var hero := target.global_position
@@ -918,6 +969,9 @@ func _think(delta: float) -> void:
 	# Walk to the player (or cut them off if they run in circles)
 	_track_kiting(get_tree())
 	var goal := _cut_off_goal(d) if target.circling else hero
+	if _hunt_t > 0.0:
+		_hunt_t -= delta
+		goal = Vector3(hero.x + _hunt_off.x, hero.y, hero.z + _hunt_off.z)
 	if _light and target.on_open:   # both out in the open: no tunnels or climbs to think of
 		_at_foot = false
 	else:
@@ -967,7 +1021,7 @@ func _think(delta: float) -> void:
 		else:
 			dir = (dir + dir.cross(Vector3.UP) * side).normalized()
 	var chill_k := _chill_mult()
-	var move := 0.0 if (hold or _spit_wind > 0.0 or _tell_t > 0.0 or _wind_t > 0.0 or _spin_t > 0.0) else speed * chill_k * _hop_speed() * omen_speed
+	var move := 0.0 if (hold or _spit_wind > 0.0 or _tell_t > 0.0 or _wind_t > 0.0 or _spin_t > 0.0 or _tired > 0.0 or _chan_t > 0.0) else speed * chill_k * _hop_speed() * omen_speed
 	if _is_boss:
 		if _act == ACT_BOSS2 and d > BOSS2_SURGE_FROM:
 			move *= BOSS2_SURGE
@@ -981,23 +1035,29 @@ func _think(delta: float) -> void:
 			elif d > M_SURGE_FROM:
 				move *= M_SURGE
 			_tick_pools(delta)
-	if _lunge_t > 0.0:   # Pack Alpha mid-leap (or the Matriarch's charge): straight on, fast
+	if _tired > 0.0:
+		_tired -= delta
+	if _hunt_t > 0.0:   # to its place round the prey, and waits there
+		move = minf(maxf(speed, 9.5) * chill_k * omen_speed * 1.15, gd * 5.0)
+	if _lunge_t > 0.0:   # a hound jumping in (or the Matriarch's charge): straight on, fast
 		_lunge_t -= delta
 		dir = _lunge_dir
-		move = speed * (M_CHARGE_SPEED if _is_boss else MINI_LUNGE_SPEED) * chill_k * omen_speed
-		if _is_boss and not _charge_hit:
+		move = (speed * M_CHARGE_SPEED if _is_boss else HUNT_LEAP) * chill_k * omen_speed
+		if _lunge_t <= 0.0 and not _is_boss:
+			_tired = HUNT_TIRED
+		if not _charge_hit:
 			for p in Player.living(get_tree()):
 				var off: Vector3 = p.global_position - global_position
-				if Vector2(off.x, off.z).length() < hit_r + 1.0 and absf(off.y) < 2.5:
+				if Vector2(off.x, off.z).length() < hit_r + (1.0 if _is_boss else 0.6) and absf(off.y) < 2.5:
 					_charge_hit = true
-					p.add_trauma(0.6)
-					p.hurt(_hit_power() * M_CHARGE_DMG, self)
+					p.add_trauma(0.6 if _is_boss else 0.2)
+					p.hurt(_hit_power() * (M_CHARGE_DMG if _is_boss else touch_damage * 1.3), self)
 	var near_up := absf(hero.y - here.y) < 1.4
-	if near_up and _lunge_t <= 0.0 and attack_range > 0.0:   # in reach: stands and swings (fast ones ran past you, slid round you and never landed a hit; 2026-12-22)
+	if near_up and _lunge_t <= 0.0 and _hunt_t <= 0.0 and _tired <= 0.0 and attack_range > 0.0:   # in reach: stands and swings (fast ones ran past you, slid round you and never landed a hit; 2026-12-22)
 		if d < attack_range * 0.75:
 			move = 0.0
 		elif _swing_t > 0.0:
-			move *= SWING_STEP
+			move = maxf(move, SWING_STEP.get(kind, SWING_STEP_ANY) * chill_k) if _swing_t > SWING_COMMIT else move * 0.5
 	if kind == "burrower":
 		move = _burrow_move(delta, d, move)
 	_stuck_clock += delta
@@ -1035,13 +1095,13 @@ func _think(delta: float) -> void:
 	elif dir.length_squared() > 0.0001:
 		_face(atan2(dir.x, dir.z))
 	attack_cd -= delta
-	if _swing_t > 0.0 or attack_cd <= 0.0 and d < attack_range:
+	if _swing_t > 0.0 or pack == null and attack_cd <= 0.0 and d < attack_range * SWING_START and _hunt_t <= 0.0 and _lunge_t <= 0.0 and _tell_t <= 0.0 and _tired <= 0.0:
 		_melee(delta, d, 3.4 if _is_boss else (2.2 if rank == 2 else 1.6))
 	if _tell_t > 0.0:   # winding up a slam, a lunge or a volley
 		_tell_t -= delta
 		if _tell_t <= 0.0:
 			_release(_tell_act)
-	if rank == 2 and kind != "spitter":
+	if rank == 2 and kind == "grunt":
 		_mini_attacks(delta, d)
 	match _act:
 		ACT_NONE:
@@ -1062,9 +1122,16 @@ func _think(delta: float) -> void:
 				shoot_cd = SPIT_EVERY * (0.7 if rank == 2 else 1.0)
 				_spit()
 		ACT_BLOAT:
-			if rank < 2 and d < 2.2 and absf(hero.y - here.y) < 1.6:
-				die()   # bursts right next to you
-				return
+			if _wind_t > 0.0:   # blowing up
+				_wind_t -= delta
+				if _wind_t <= 0.0:
+					die()
+					return
+			elif rank < 2 and d < BLOAT_AT and absf(hero.y - here.y) < 1.6:   # (2026-12-26: burst at once, with no warning)
+				_wind_t = BLOAT_FUSE
+				act("swell")
+				Fx.warn(get_parent(), here, BURST_RADIUS, DungeonTheme.c("boss_trim"), BLOAT_FUSE)
+				Sfx.play("boss_shoot", -10.0, 2.0)
 		ACT_SHAMAN:
 			_shaman_tick(delta)
 			Ranged.shaman(self, delta, d)
@@ -1079,10 +1146,12 @@ func _melee(delta: float, d: float, reach_dy: float) -> void:
 		if _swing_t <= 0.0 and is_instance_valid(target) and not target.is_dead and d < attack_range * SWING_HOLD \
 				and absf(target.global_position.y - global_position.y) < reach_dy:
 			var before := target.hp
+			if rank == 2:
+				target.no_cover()
 			target.hurt(_hit_power() * touch_damage, self)
 			if target.hp < before:
 				_landed(target)
-	elif d < attack_range * SWING_START and attack_cd <= 0.0 and not burrowed and _erupt_t <= 0.0 and absf(target.global_position.y - global_position.y) < reach_dy:
+	elif d < attack_range * (SWING_START_BIG if _is_boss or rank == 2 else SWING_START) and attack_cd <= 0.0 and not burrowed and _erupt_t <= 0.0 and absf(target.global_position.y - global_position.y) < reach_dy:
 		_swing_t = SWING_BIG if hit_r >= 1.5 else SWING_TIME
 		attack_cd = attack_delay + _swing_t
 		_play_attack()
@@ -1227,19 +1296,30 @@ var _ring2_t := 0.0
 var _ring_off := 0.0
 
 const TELL_POSE := {"ring": "cast", "aim": "point", "m_fan": "point", "m_rain": "cast", "m_brood": "cast", "moves": "cast", "m_charge": "brace", "m_slam": "swing_both"}
+const MINI_POSE := {"alpha": "roar", "brute": "swing_both", "thorn": "cast", "bile": "cast", "prophet": "lift", "matron": "puff", "maw": "rear"}
 func _tell(act: String, secs: float) -> void:
 	_tell_t = secs
 	_tell_act = act
-	if _is_boss and TELL_POSE.has(act):
-		art_pose(TELL_POSE[act], secs)
+	if _own():
+		if arts.now == "" and (act in ["ring", "aim"] or (act == "moves" and secs > 0.5)):   # (a small thing in between doesn't break off a big blow)
+			art_pose({"ring": "ring", "aim": "volley", "moves": "root" if kind == "boss2" else "hands"}[act], maxf(secs, 1.0) if act == "moves" else secs)
+	elif _is_boss and TELL_POSE.has(act):
+		art_pose(act if _hero_skin != null and _hero_skin.has_method("has_pose") and _hero_skin.has_pose(act) else TELL_POSE[act], secs)
+	elif rank == 2 and MINI_POSE.has(variant):
+		art_pose(MINI_POSE[variant], secs)
+	if act == "spring":
+		Sfx.play("howl", -14.0, 1.7)
+	else:
+		Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), DungeonTheme.c("boss_trim").lightened(0.3), 14, 3.0, 0.12)
+		Sfx.play("boss_shoot", -9.0, 0.55)
 	var col := DungeonTheme.c("boss_trim").lightened(0.3)
-	Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), col, 14, 3.0, 0.12)
-	Sfx.play("boss_shoot", -9.0, 0.55)
 	match act:
-		"slam":   # the ring shows how far it reaches
-			Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), MINI_SLAM_RADIUS, col)
+		"slam":   # the circle stays until it lands, and is as wide as the blow
+			Fx.warn(get_parent(), get_parent().rounds.floor_at(global_position, global_position.y), MINI_SLAM_RADIUS, Moves.MINIS[variant]["color"] if Moves.MINIS.has(variant) else col, secs)
 		"ring":
 			Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 4.0, col)
+	if _own() or _hero_skin != null and _hero_skin.has_method("flash"):   # (boss_motion.gd and boss_rig.gd show it in their own way)
+		return
 	var tw := create_tween()   # swells up while it winds up
 	tw.tween_property(visual, "scale", base_scale * 1.12, secs * 0.8)
 	tw.tween_property(visual, "scale", base_scale, 0.12)
@@ -1262,11 +1342,13 @@ func _release(act: String) -> void:
 			_at_each(_shoot_aimed)
 		"slam":
 			_slam()
-		"lunge":
-			var aim := _aim_at(global_position + Vector3(0, 1.0, 0), speed * MINI_LUNGE_SPEED, 0.6)
-			_lunge_dir = Vector3(aim.x, 0, aim.z).normalized()
-			_lunge_t = MINI_LUNGE_TIME
-			Sfx.play("howl", -6.0, 1.5)
+		"spring":
+			var way := (_leap_at - global_position) * Vector3(1, 0, 1)
+			_lunge_dir = way.normalized() if way.length() > 0.1 else Vector3.BACK
+			_lunge_t = clampf((way.length() + 1.2) / HUNT_LEAP, 0.12, 0.6)
+			_charge_hit = false
+			attack_cd = _lunge_t + HUNT_TIRED + 0.2
+			_play_attack()
 		"m_fan":
 			_at_each(_m_fan)
 		"m_slam":
@@ -1377,20 +1459,31 @@ func _shoot_aimed() -> void:
 
 ## Mini bosses' own moves (the Spore Matron spits instead: _spit_fire)
 func _mini_attacks(delta: float, d: float) -> void:
-	if _tell_t > 0.0 or _lunge_t > 0.0:
+	if _tell_t > 0.0:
 		return
 	shoot_cd -= delta
-	if shoot_cd > 0.0:
-		return
-	match kind:
-		"hound":
-			if d > 3.5 and d < MINI_LUNGE_RANGE:
-				shoot_cd = MINI_LUNGE_EVERY
-				_tell("lunge", MINI_TELL)
-		"grunt":
-			if variant != "thorn" and d < MINI_SLAM_RADIUS + 1.5:
-				shoot_cd = MINI_SLAM_EVERY
-				_tell("slam", MINI_TELL + 0.15)
+	if shoot_cd <= 0.0 and variant != "thorn" and d < MINI_SLAM_RADIUS + 1.5:
+		shoot_cd = MINI_SLAM_EVERY
+		_tell("slam", MINI_TELL + 0.15)
+
+# ---- The Pack Leader's hounds (pack_leader.gd) ----
+var _hunt_t := 0.0              # >0: going to its place round the prey
+var _hunt_off := Vector3.ZERO
+var _leap_at := Vector3.ZERO
+var _tired := 0.0
+func hunt(prey: Player, off: Vector3, secs: float) -> void:
+	target = prey
+	_retarget_t = secs + 1.5
+	_hunt_off = off
+	_hunt_t = secs
+	_wait = 0
+
+## All together: down, and then right through `at`
+func spring(at: Vector3, secs: float) -> void:
+	_hunt_t = 0.0
+	_swing_t = 0.0
+	_leap_at = at
+	_tell("spring", secs)
 
 func _slam() -> void:
 	Sfx.play("boss_shoot", 0.0, 0.6)
@@ -1469,7 +1562,7 @@ func _animate(delta: float, moving: bool) -> void:
 			want = skin.get_meta("run", "")
 		if want != "" and _anim.current_animation != want:
 			_anim.play(want, 0.2)
-		_anim.speed_scale = (clampf(speed / 3.5, 0.8, 2.2) if moving else 1.0) * _own_pace
+		_anim.speed_scale = (clampf(speed / _walk_pace, 0.8, 2.2) if moving else 1.0) * _own_pace
 		return
 	_gait_t += delta * (speed / 3.5 if moving else 0.4)
 	var t := _gait_t
@@ -1507,13 +1600,7 @@ func _animate(delta: float, moving: bool) -> void:
 			visual.position.y = absf(sin(t * 5.0)) * 0.10 * bs
 			visual.rotation.x = sin(t * 5.0) * 0.09
 			visual.rotation.y = sin(t * 2.5) * 0.10
-		"sniper":   # stalks along on two legs; stands still, breathing, while it aims
-			if _legs.is_empty() and skin != null:
-				_legs = [skin.get_node_or_null("leg_l"), skin.get_node_or_null("leg_r")]
-			var swing := sin(t * 6.0) * 0.62 if moving else 0.0
-			if _legs.size() == 2 and _legs[0] != null and _legs[1] != null:
-				_legs[0].rotation.x = lerpf(_legs[0].rotation.x, swing, minf(1.0, delta * 14.0))
-				_legs[1].rotation.x = lerpf(_legs[1].rotation.x, -swing, minf(1.0, delta * 14.0))
+		"sniper":   # (the plain shapes, as below)
 			visual.position.y = (-0.07 * absf(sin(t * 6.0)) if moving else 0.012 * sin(t * 2.0)) * bs
 			visual.rotation.z = sin(t * 6.0) * 0.035 if moving else 0.0
 			visual.rotation.x = 0.07 if moving else 0.0
@@ -1537,7 +1624,6 @@ var _dance_t := float(get_instance_id() % 89) * 0.1
 func _dance_clock(delta: float) -> float:   # (_gait_t runs with its speed: too jumpy for something that floats)
 	_dance_t += delta
 	return _dance_t
-var _legs: Array = []   # the marksman's
 var _flinch_t := 0.0
 var _recoil_t := 0.0
 func _animate_frog(delta: float, moving: bool) -> void:
@@ -1595,8 +1681,16 @@ func _react() -> void:
 	if now < _react_next:   # (a crowd under fire: not more often than you can see)
 		return
 	_react_next = now + 90
+	if _own():
+		var hit := _away().rotated(Vector3.UP, -rotation.y)
+		_hero_skin.rock(Vector2(-hit.x, hit.z) * 0.14)
+		return
 	if _react_tw != null:
 		_react_tw.kill()
+	if _hero_skin != null and _hero_skin.has_method("flash"):   # (too heavy to be squeezed)
+		var at := -_away().rotated(Vector3.UP, -rotation.y)
+		_hero_skin.rock(Vector2(at.x, -at.z) * 0.14)
+		return
 	_react_tw = create_tween().set_parallel(true)
 	_react_tw.tween_property(visual, "scale", base_scale, 0.16).from(base_scale * Vector3(1.13, 0.93, 1.13))
 	if skin == null:
@@ -1605,6 +1699,8 @@ func _react() -> void:
 	var k := 0.25 if _is_boss else (0.5 if rank > 0 else 1.0)
 	if _hero_skin is MeshyRig:
 		_hero_skin.rock(Vector2(away.x, -away.z) * 0.55 * k)
+		return
+	if now < _gest_end:
 		return
 	_react_tw.tween_property(skin, "rotation", Vector3.ZERO, 0.3).from(Vector3(-away.z, 0, away.x) * 0.2 * k).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
@@ -1633,14 +1729,21 @@ func _lunge_anim() -> void:
 	_lunge_tw.tween_property(skin, "position", _skin_at, 0.25).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
 
 func _play_attack() -> void:
-	_lunge_anim()
+	if _hero_skin == null or not _hero_skin.has_method("flash"):   # (boss_rig.gd puts its own weight into it)
+		_lunge_anim()
 	net_attacks += 1   # (joined screens play it when the count goes up)
 	if kind == "spinner":
 		_dance = 0.0
 	if kind == "burrower":
-		_erupt_fx()
+		if burrowed:   # (its bites used to show the warning ring too)
+			_erupt_fx()
+			return
 	elif kind == "shaman":
 		_pulse_fx()
+		_play_clip("heal")
+	if _rigged:
+		_play_clip(skin.get_meta("attack"))
+		return
 	if _hero_skin != null:
 		if _hero_skin is MeshyRig:
 			var hit := SWING_BIG if hit_r >= 1.5 else SWING_TIME
@@ -1651,6 +1754,20 @@ func _play_attack() -> void:
 		_anim.speed_scale = 1.3
 		_anim.play(skin.get_meta("attack", ""), 0.1)
 		_attack_anim_t = 0.5
+
+## One of its own moves, here and on joined screens: aim, lob, spit, curse, rot, dive, swell
+func act(id: String) -> void:
+	_play_clip(id)
+	if _rigged and Net.is_host():
+		Net.event_all("eact", [net_id, id])
+
+func _play_clip(id: String) -> void:
+	if dead or not _rigged or not _anim.has_animation(id):
+		return
+	_anim.speed_scale = 1.0
+	_anim.play(id, 0.02 if id == "emerge" else 0.08)
+	_anim.seek(0.0)
+	_attack_anim_t = EnemySkins.HOLD.get(id, _anim.get_animation(id).length)
 
 ## Flying bug: weave toward you at cruising height, dive at your chest, pull up and away
 func _fly(delta: float) -> void:
@@ -1674,7 +1791,7 @@ func _fly(delta: float) -> void:
 	elif _dive > 0.0:
 		_dive -= delta
 		goal = aim
-		spd *= BUG_DIVE_SPEED
+		spd *= BUG_DIVE_SPEED if _dive < BUG_DIVE_TIME else 0.1   # (first it throws its wings up: you see it coming)
 		if me.distance_to(aim) < attack_range:
 			var before := target.hp
 			target.hurt(_hit_power() * touch_damage, self)
@@ -1686,11 +1803,13 @@ func _fly(delta: float) -> void:
 			attack_cd = attack_delay
 		elif _dive <= 0.0:
 			_retreat = 0.8
+			_attack_anim_t = 0.0
 	else:
 		var side_v := Vector3(-flat.y, 0, flat.x).normalized() * sin(_weave) * 2.5 if dist > 0.1 else Vector3.ZERO
 		goal = Vector3(aim.x, target.global_position.y + BUG_ALT + sin(_weave * 0.7) * 0.6, aim.z) + side_v   # cruise above you, wherever you stand
 		if dist < BUG_DIVE_RANGE and attack_cd <= 0.0:
-			_dive = 1.4
+			_dive = BUG_DIVE_TIME + BUG_DIVE_TELL
+			act("dive")
 	var tn = TunnelNet.current
 	if tn != null and (tn.underground(me) or tn.underground(target.global_position)):
 		var twp: Vector3 = tn.waypoint(me, target.global_position)   # through the holes, not the rock
@@ -1727,6 +1846,7 @@ func _hostile_shot(origin: Vector3, dir: Vector3, dmg: float, spd: float, life: 
 	var pr := Projectile.new()
 	pr.look = look
 	pr.from_enemy = self
+	pr.from_name = called()
 	pr.hostile = true
 	pr.player_ref = target
 	pr.damage = dmg * _hit_power()
@@ -1743,9 +1863,10 @@ const SPIT_WINDUP := 0.4
 var _spit_wind := -1.0
 func _spit() -> void:
 	_spit_wind = SPIT_WINDUP
-	if _anim != null and _anim.has_animation(_frog_clip("Weapon")):
-		_anim.speed_scale = 1.2
-		_anim.play(_frog_clip("Weapon"), 0.1)
+	if _anim != null and _anim.has_animation(_frog_clip("Spit")):   # (enemy_skins.gd _add_spit)
+		_anim.speed_scale = 1.0
+		_anim.play(_frog_clip("Spit"), 0.06)
+		_anim.seek(0.0)
 		_attack_anim_t = SPIT_WINDUP + 0.45
 		net_attacks += 1   # (joined screens show the wind-up too)
 	else:
@@ -1795,6 +1916,8 @@ func _summon() -> void:
 	var m := get_parent()
 	if m.has_method("_spawn_enemy"):
 		Sfx.play("howl", -6.0, 1.4)
+		if _own():
+			art_pose("call", 1.0)
 		var up := get_tree().get_nodes_in_group("enemies").filter(func(e): return e.kind == "spitter" and not e.dead).size()
 		for i in mini(2, BOSS2_BROOD_MAX - up):
 			var e = m._spawn_enemy("spitter")
@@ -1810,7 +1933,7 @@ func _burst() -> void:
 		if to.length() < BURST_RADIUS + 3.0:
 			p.add_trauma(0.35)
 		if to.length() < BURST_RADIUS and absf(to.y) < 2.0:
-			p.hurt(_hit_power() * BURST_DAMAGE)
+			p.hurt(_hit_power() * BURST_DAMAGE, null, called())   # (null: no thorns for it, it's gone)
 
 func _shoot_fan() -> void:
 	Sfx.play("boss_shoot")
@@ -1848,6 +1971,14 @@ var _nav_every := 1.0
 var _nav_goal := Vector2i(-99, -99)
 var _nav_direct := true
 var _nav_big := false   # too wide for 1 m gaps: takes nav_grid.gd's roomier routes
+
+## The way the last blow went (sparks fly along it), a little upward
+func _blow_way() -> Vector3:
+	if last_hit_by == null or not is_instance_valid(last_hit_by):
+		return Vector3.ZERO
+	var d: Vector3 = global_position - last_hit_by.global_position
+	d.y = 0.0
+	return (d.normalized() + Vector3(0, 0.45, 0)).normalized() if d.length_squared() > 0.01 else Vector3.ZERO
 
 func _take_knock() -> void:
 	var by := last_hit_by
@@ -1910,12 +2041,15 @@ func take_damage(amount: float, crit: bool = false) -> void:
 		amount = minf(_armour(amount), hp)
 		if arts != null and hp > amount:
 			arts.hurt(amount / max_hp)
+		elif pack != null and hp > amount:
+			pack.hurt(amount / max_hp)
 	hp -= amount
 	Sfx.play("hit", -6.0, 1.3 if crit else 1.0)
 	if kind == "spitter":
 		_flinch_t = 0.15
 	_show_hit(amount, crit)
-	Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), DungeonTheme.c("hit"), 6, 4.0, 0.07)
+	var way := _blow_way()
+	Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0) - way * hit_r * 0.5, DungeonTheme.c("hit"), 6, 6.5, 0.07, way)
 	_react()
 	_flash(true)
 	if hp <= 0.0:
@@ -1926,7 +2060,7 @@ func take_damage(amount: float, crit: bool = false) -> void:
 # the rim thinner and dimmer, so it helps you spot them without shouting.
 static var _outlines := {}
 static var _strength := -1.0
-const OUTLINE_WIDTH := {"hero": 0.06, "boss": 0.09, "elite": 0.06, "enemy": 0.045}   # at full strength
+const OUTLINE_WIDTH := {"hero": 0.06, "boss": 0.09, "fine": 0.02, "elite": 0.06, "enemy": 0.045}   # at full strength
 
 static func outline_strength() -> float:
 	if _strength < 0.0:
@@ -1938,8 +2072,8 @@ static func outline_strength() -> float:
 ## The hero uses stencil mark 2 and enemies 1, so overlapping hero and enemy outlines both show.
 static var _masks := {}
 static var _stencil_shaders := {}
-static func outline_mat(boss: bool = false, hero: bool = false, elite: bool = false) -> ShaderMaterial:
-	var key := "hero" if hero else ("boss" if boss else ("elite" if elite else "enemy"))
+static func outline_mat(boss: bool = false, hero: bool = false, elite: bool = false, fine := false) -> ShaderMaterial:
+	var key := "hero" if hero else ("fine" if fine else "boss" if boss else ("elite" if elite else "enemy"))
 	if not _outlines.has(key):
 		var ref := 2 if hero else 1
 		var m := ShaderMaterial.new()
@@ -1973,7 +2107,7 @@ static func _style_outline(key: String) -> void:
 	var m: ShaderMaterial = _outlines[key]
 	match key:   # colors from Settings > Visibility (bosses keep their red so they stand apart)
 		"hero": m.set_shader_parameter("color", Settings.get_value("outline_hero"))
-		"boss": m.set_shader_parameter("color", Color(1.0, 0.2, 0.15))
+		"boss", "fine": m.set_shader_parameter("color", Color(1.0, 0.2, 0.15))   # (fine: a body with candles and claws)
 		"elite": m.set_shader_parameter("color", Color(1.0, 0.75, 0.2))   # elites: gold
 		_: m.set_shader_parameter("color", Settings.get_value("outline_enemy"))
 	m.set_shader_parameter("width", OUTLINE_WIDTH[key] * lerpf(0.3, 1.0, s))
@@ -2003,18 +2137,18 @@ static func set_outlines(main: Node, on: bool) -> void:
 	for p in Player.all_heroes(main.get_tree()):
 		p.apply_outline(on)
 
-static var _flash_big: StandardMaterial3D
-static func flash_mat(big := false) -> StandardMaterial3D:
+static var _flash_big: ShaderMaterial
+static func flash_mat(big := false) -> ShaderMaterial:
 	if big:   # (a boss is under fire all the time: it stays itself)
 		if _flash_big == null:
 			_flash_big = flash_mat().duplicate()
-			_flash_big.albedo_color = Color(1.0, 0.85, 0.7, 0.13)
+			_flash_big.set_shader_parameter("color", Color(1.0, 0.85, 0.7))
+			_flash_big.set_shader_parameter("middle", 0.02)
+			_flash_big.set_shader_parameter("edge", 0.4)
 		return _flash_big
 	if _flash_mat == null:
-		_flash_mat = StandardMaterial3D.new()
-		_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_flash_mat.albedo_color = Color(1.0, 0.93, 0.82, 0.5)   # (was 0.75 white: a crowd under fire was one white blob)
+		_flash_mat = ShaderMaterial.new()
+		_flash_mat.shader = load("res://shaders/flash.gdshader")
 	return _flash_mat
 
 # Hit flash: a white overlay on the body for a few frames (visual only)
@@ -2025,8 +2159,16 @@ func _flash(on: bool) -> void:
 		if now < _flash_next:
 			return
 		_flash_next = now + 220
+		if _own():
+			_hero_skin.flash()
+			return
 	set_process(on)   # _process only counts the flash down; idle the rest of the time
-	var rest = outline_mat(is_boss() or rank == 2, false, rank == 1) if outline_strength() > 0.0 and not veiled else null
+	if _hero_skin != null and _hero_skin.has_method("flash"):   # (boss_rig.gd: by itself, the outline stays)
+		_hero_skin.flash(on)
+		if on:
+			_flash_t = 0.07
+			return
+	var rest = outline_mat(is_boss() or rank == 2, false, rank == 1, _own()) if outline_strength() > 0.0 and not veiled else null
 	for c in visual.find_children("*", "GeometryInstance3D", true, false):
 		c.material_overlay = flash_mat(_is_boss or is_boss()) if on else (rest if c is MeshInstance3D else null)
 	if on:
@@ -2044,6 +2186,8 @@ func die() -> void:
 	if Net.is_host():   # joined screens drop their copy as a corpse
 		Net.event_all("edie", [net_id])
 	dead = true
+	if pack != null:
+		pack.fallen()
 	remove_from_group("enemies")
 	# the kill goes to whoever landed the last hit (bloater bursts and the like: its target)
 	var killer: Player = last_hit_by if last_hit_by != null and is_instance_valid(last_hit_by) else target
@@ -2065,7 +2209,7 @@ func die() -> void:
 		get_parent().rounds.enemy_died(self)
 	var boom := is_boss() or rank == 2
 	Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), DungeonTheme.c("hit"),
-		45 if boom else 18, 8.0 if boom else 5.0, 0.2 if boom else 0.1)
+		45 if boom else 18, 8.0 if boom else 7.0, 0.2 if boom else 0.1, Vector3.ZERO if boom else _blow_way())
 	if boom:
 		for p in Player.all_heroes(get_tree()):   # a boss going down shakes everyone
 			p.add_trauma(0.8)
@@ -2093,7 +2237,7 @@ func die() -> void:
 			m._banner("%s is slain!" % title, 2.5)
 	else:
 		if affix == "volatile" and kind != "bloater":   # get out of the circle
-			Ranged.blast(get_parent(), global_position, BURST_RADIUS, VOLATILE_DELAY, _hit_power() * BURST_DAMAGE, AFFIXES["volatile"][0])
+			Ranged.blast(get_parent(), global_position, BURST_RADIUS, VOLATILE_DELAY, _hit_power() * BURST_DAMAGE, AFFIXES["volatile"][0], 0.0, 0.0, called())
 		elif affix == "splitting":
 			_split()
 		elif affix == SPLITLING:   # (its parent dropped the loot)
@@ -2129,6 +2273,7 @@ func die() -> void:
 
 # The body topples and sinks into the floor for a moment. Pure decoration: the enemy
 # itself (collision, group, targeting) is already gone.
+static var falls_until := 0     # a boss with a death of its own is still falling (ms; main.gd _queue_menu)
 func _leave_corpse() -> void:
 	_flash_t = 0.0
 	for c in visual.find_children("*", "GeometryInstance3D", true, false):
@@ -2137,24 +2282,42 @@ func _leave_corpse() -> void:
 		if _hero_skin != null:
 			_hero_skin.set_state("dead")
 		elif _anim != null and skin.get_meta("death", "") != "":
-			_anim.speed_scale = 1.4
+			_anim.speed_scale = 1.1 if _rigged else 1.4
 			_anim.play(skin.get_meta("death", ""), 0.05)
 		var parent0 := get_parent()
 		var xf0 := visual.global_transform
 		remove_child(visual)
 		parent0.add_child(visual)
 		visual.global_transform = xf0
+		if _own():   # it falls and comes apart by itself, right here
+			falls_until = Time.get_ticks_msec() + int(_hero_skin.death_secs * 850.0)
+			var last := visual.create_tween()
+			last.tween_interval(_hero_skin.death_secs)
+			last.tween_callback(visual.queue_free)
+			return
 		var slide := _away() * (0.0 if _is_boss else (0.35 if rank > 0 else 0.7))
 		var tws := visual.create_tween().set_parallel(true)   # knocked over by the last hit
 		tws.tween_property(visual, "global_position:x", xf0.origin.x + slide.x, 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 		tws.tween_property(visual, "global_position:z", xf0.origin.z + slide.z, 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 		tws.tween_property(visual, "scale", base_scale, 0.12)
-		tws.tween_property(skin, "rotation", Vector3(0, randf_range(-0.5, 0.5), 0), 0.3)
+		tws.tween_property(skin, "rotation", Vector3(0, 0.0 if _is_boss else randf_range(-0.5, 0.5), 0), 0.3)
 		if _skin_at != Vector3.INF:
 			tws.tween_property(skin, "position", _skin_at, 0.2)
+		var lies := visual.position.y
+		if _rigged and flyer():   # out of the air and onto the floor, then as the others
+			var ray := PhysicsRayQueryParameters3D.create(xf0.origin, xf0.origin + Vector3(0, -14.0, 0), 1)
+			var under: Dictionary = parent0.get_world_3d().direct_space_state.intersect_ray(ray) if parent0 is Node3D else {}
+			lies = (under["position"].y if not under.is_empty() else 0.0) + 0.16 * base_scale.y
+			var fall := sqrt(maxf(xf0.origin.y - lies, 0.1) / 11.0)
+			_anim.speed_scale = 0.42 / maxf(fall, 0.2)
+			tws.tween_property(visual, "position:y", lies, fall).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+			tws.tween_property(visual, "rotation:x", 0.0, fall)
 		var tw0 := visual.create_tween()
-		tw0.tween_interval(0.8)
-		tw0.tween_property(visual, "position:y", visual.position.y - 1.5 * maxf(1.0, hit_r), 0.7)
+		if _hero_skin != null and _hero_skin.has_method("death_secs"):   # (dies its own way and rots away: boss_rig.gd)
+			tw0.tween_interval(_hero_skin.death_secs())
+		else:
+			tw0.tween_interval(2.0 if rank == 2 else (1.15 if _rigged else 0.8))   # (a mini boss lies there for a moment)
+			tw0.tween_property(visual, "position:y", lies - 1.5 * maxf(1.0, hit_r), 0.7)
 		tw0.tween_callback(_done_with.bind(visual, _spare_body()))
 		return
 	var parent := get_parent()
@@ -2163,6 +2326,12 @@ func _leave_corpse() -> void:
 	parent.add_child(visual)
 	visual.global_transform = xf
 	var tw := visual.create_tween()
+	if kind == "spinner" and skin != null and skin.has_node("body"):
+		Dervish.fall(skin, visual)
+		tw.tween_interval(1.15)
+		tw.tween_property(visual, "position:y", visual.position.y - 1.0 * base_scale.y, 0.6)
+		tw.tween_callback(_done_with.bind(visual, _spare_body()))
+		return
 	tw.set_parallel(true)
 	tw.tween_property(visual, "rotation:x", visual.rotation.x - 1.4, 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_property(visual, "position:y", visual.position.y - 1.2 * base_scale.y, 0.6).set_delay(0.3)
@@ -2227,6 +2396,7 @@ var burrowed := false
 var _erupt_t := 0.0
 var _surface_t := 0.0
 var _mound: Node3D
+var _dig_tw: Tween
 var _chan_t := 0.0
 
 func _build_burrower() -> void:
@@ -2283,9 +2453,20 @@ func _build_mound() -> void:
 	_mound.visible = false
 
 func set_burrowed(on: bool) -> void:
+	var was := burrowed
 	burrowed = on
 	if visual != null:
-		visual.visible = not on
+		if _dig_tw != null:
+			_dig_tw.kill()
+		if on and not was and _rigged and visual.visible and _prepped:   # noses down into its hole first
+			_play_clip("dive")
+			_dig_tw = create_tween()
+			_dig_tw.tween_interval(0.42)
+			_dig_tw.tween_callback(func(): visual.visible = false)
+		else:
+			visual.visible = not on
+			if was and not on:
+				_play_clip("emerge")
 	if _mound != null:
 		_mound.visible = on
 	if not net_puppet:
@@ -2484,6 +2665,8 @@ func _enrage() -> void:
 	if m.has_method("_banner"):
 		var nm: String = m.boss_title if m.get("boss_title") else "The boss"
 		m._banner("%s %s!" % [nm.to_upper(), "IS ENRAGED" if _phase == 2 else "IS FRENZIED"], 2.5)
+	_tell("", 1.1)   # she rears up and wails before she goes on
+	art_pose("m_roar", 1.5)
 	speed *= 1.12
 	visual.scale = base_scale * 1.05   # swells a little each phase
 	base_scale = visual.scale
@@ -2554,4 +2737,4 @@ func _tick_pools(delta: float) -> void:
 		for p in Player.living(get_tree()):
 			var to: Vector3 = p.global_position - at
 			if bite and Vector2(to.x, to.z).length() < M_RAIN_RADIUS * 0.8 and absf(to.y) < 1.5:
-				p.hurt(_hit_power() * M_POOL_DPS * 0.5, null)
+				p.hurt(_hit_power() * M_POOL_DPS * 0.5, null, called())

@@ -243,7 +243,6 @@ func _apply_hero() -> void:
 
 const SLIDE_LEN := 0.7
 const LOOK_SPEED := 2.4   # arrow-key camera speed (radians per second)
-const BASE_FOV := 75.0
 
 var yaw: float = 0.0
 var pitch: float = -0.35
@@ -295,7 +294,7 @@ func _ready() -> void:
 	cam = Camera3D.new()
 	CharLight.follow(cam)
 	cam.position = Vector3(0, 0, 8)
-	cam.fov = BASE_FOV
+	cam.fov = Settings.fov
 	pivot.add_child(cam)
 	cam.current = is_local
 	# Smooth at high refresh rates (2026-12-20): the hero is drawn between physics ticks
@@ -436,7 +435,7 @@ func _update_anim(delta: float, moving: bool) -> void:
 	moves.look(net_anim if net_puppet else anim_now(), delta)
 	if model == null:
 		return
-	_air_t = 0.0 if is_on_floor() else _air_t + delta
+	_air_t = 0.0 if is_on_floor() or _caught_t > 0.1 else _air_t + delta
 	if is_dead:
 		model.set_state("dead")
 	elif moves.busy():
@@ -452,6 +451,8 @@ func _update_anim(delta: float, moving: bool) -> void:
 
 func add_trauma(amount: float) -> void:
 	trauma = minf(1.0, trauma + amount)
+	if is_local and Settings.BINDS.pad and Settings.rumble > 0.0:
+		Input.start_joy_vibration(0, minf(1.0, amount) * 0.5 * Settings.rumble, minf(1.0, amount) * Settings.rumble, 0.1 + 0.25 * minf(1.0, amount))
 	if net_puppet and Net.is_host() and net_peer > 1:   # their camera shakes
 		Net.event_to(net_peer, "shake", [amount], false)
 
@@ -494,7 +495,7 @@ func _physics_process(delta: float) -> void:
 		cam.h_offset = randf_range(-1.0, 1.0) * shake * 0.5
 		cam.v_offset = randf_range(-1.0, 1.0) * shake * 0.5
 		_roll = randf_range(-1.0, 1.0) * shake * 0.06
-		var fov_target := BASE_FOV + (12.0 if sliding or moves.act in ["dash", "hook"] else (5.0 if moves.busy() else 0.0)) + (6.0 if rush_time > 0.0 else 0.0)
+		var fov_target := Settings.fov + (12.0 if sliding or moves.act in ["dash", "hook"] else (5.0 if moves.busy() else 0.0)) + (6.0 if rush_time > 0.0 else 0.0)
 		cam.fov = lerpf(cam.fov, fov_target, 8.0 * delta)
 	muzzle.light_energy = maxf(0.0, muzzle.light_energy - delta * 30.0)
 	if is_dead:
@@ -576,6 +577,12 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	_unjam(delta, was_at)
 	_fall_check(was_air, delta)
+	# caught between a steep stone and a wall: falling, but going nowhere. That is standing (jumps come back)
+	_caught_t = _caught_t + delta if not is_on_floor() and velocity.y < 0.0 and global_position.y > was_at.y - 0.0005 else 0.0
+	if _caught_t > 0.1:
+		velocity.y = 0.0
+		jumps_left = max_jumps
+		_fall_top = global_position.y
 	# last resort: never outside the outer walls, whatever got you there
 	var lim := Scenery.ARENA - 0.6
 	if absf(global_position.x) > lim or absf(global_position.z) > lim:
@@ -915,6 +922,28 @@ func _update_cam() -> void:
 	var look := Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0.0)), origin)
 	var f := Engine.get_physics_interpolation_fraction()
 	cam.global_transform = look * Transform3D(Basis.from_euler(Vector3(0.0, 0.0, _roll)), Vector3(0, lerpf(_lift_was, _lift, f), lerpf(_cam_was, _cam_d, f)))
+## A big boss right behind you: the camera comes in front of it, or its back is all you see
+var _boss_room := CAM_DIST
+const BOSS_ROOM_MIN := 2.6
+func _room_to_boss(from: Vector3, back: Vector3) -> float:
+	var b = get_parent().get("boss") if get_parent() != null else null
+	if b == null or not is_instance_valid(b) or b.dead:
+		return CAM_DIST
+	var rel := Vector2(b.global_position.x - from.x, b.global_position.z - from.z)
+	var way := Vector2(back.x, back.z)
+	var r: float = b.hit_r * 0.75 + 0.4
+	var a := way.length_squared()
+	var along := rel.dot(way)
+	if a < 0.05 or along <= 0.0:   # (looking straight down, or it is in front)
+		return CAM_DIST
+	var disc := along * along - a * (rel.length_squared() - r * r)
+	if disc <= 0.0:
+		return CAM_DIST
+	var near := maxf((along - sqrt(disc)) / a - 0.3, BOSS_ROOM_MIN)
+	if from.y + back.y * near > b.global_position.y + b.center_y * 2.0:   # (over its head)
+		return CAM_DIST
+	return minf(near, CAM_DIST)
+
 func _place_camera(delta: float) -> void:
 	_cam_was = _cam_d
 	_lift_was = _lift
@@ -934,6 +963,8 @@ func _place_camera(delta: float) -> void:
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if not hit.is_empty():
 		want = maxf(from.distance_to(hit.position) - 0.4, 0.8)
+	_boss_room = lerpf(_boss_room, _room_to_boss(from, back), minf(1.0, delta * 7.0))
+	want = minf(want, _boss_room)
 	# pull in fast, ease back out
 	_cam_d = want if want < _cam_d else lerpf(_cam_d, want, minf(1.0, delta * 4.0))
 	# with the crosshair dot on, the camera rides a little higher, so the dot is over the hero's head and not on it
@@ -1049,6 +1080,7 @@ func _step_up(delta: float) -> void:
 
 ## Safety net: wedged between two rocks so tightly that no direction works, jumping included.
 ## After half a second of pushing, you're set down in the nearest open spot.
+var _caught_t := 0.0
 var _jam_t := 0.0
 func _unjam(delta: float, was_at: Vector3) -> void:
 	if move_input == Vector2.ZERO:
@@ -1087,7 +1119,7 @@ func _fall_hurt(dmg: float) -> void:
 		return
 	invuln = 0.0
 	var before := hp
-	hurt(dmg)
+	hurt(dmg, null, "a long fall")
 	Fx.burst(get_parent(), global_position + Vector3(0, 0.2, 0), Color(0.7, 0.65, 0.6), 14, 4.0, 0.08)
 	var lost := roundi(before - hp)   # what it really cost: armor counts, and Bulwark's shield can eat all of it
 	if lost > 0:
@@ -1825,7 +1857,13 @@ func on_kill(pos: Vector3 = Vector3.INF, pays: bool = true) -> void:
 const THREAT := preload("res://threat.gd")
 var slain_by := ""
 var lend := 1.0   # threat.gd: more damage while friends are far ahead (host-side)   # what took you down, for the end screen ("" = no one in particular)
-func hurt(amount: float, from = null) -> void:
+var _covered := -99   # the frame of the last hit: it keeps others off for a moment...
+## ...but not a mini boss's own bite, or its small helpers' nibbles would guard you from it (enemy.gd, pack_leader.gd)
+func no_cover() -> void:
+	if invuln > 0.0 and invuln <= 0.25 and Engine.get_physics_frames() - _covered < 16:
+		invuln = 0.0
+
+func hurt(amount: float, from = null, who := "") -> void:   # (who: what the end screen says when it wasn't somebody's blow)
 	if is_dead or invuln > 0.0 or entrance_safe > 0.0:
 		return
 	if thorns > 0.0 and from != null and is_instance_valid(from) and not from.dead:
@@ -1842,8 +1880,9 @@ func hurt(amount: float, from = null) -> void:
 		_sfx("hit", -2.0, 0.5)
 		return
 	invuln = 0.25
+	_covered = Engine.get_physics_frames()
 	amount *= THREAT.bite(self)   # (the tougher you are for this round, the harder they hit)
-	if from is Enemy and is_instance_valid(from) and from.variant == "swarm":
+	if is_instance_valid(from) and from is Enemy and from.variant == "swarm":
 		var least: float = THREAT.mob_bite(self) * (moves.RUSH_GUARD if moves.guard_t > 0.0 else 1.0)
 		amount = maxf(amount, least / dmg_taken)
 	hurt_sum += minf(hp, amount * dmg_taken * omen_frail)
@@ -1865,7 +1904,7 @@ func hurt(amount: float, from = null) -> void:
 		hp = 0.0   # (a downed teammate's health bar stays on screen in co-op)
 		is_dead = true
 		downs += 1
-		slain_by = from.called() if from is Enemy and is_instance_valid(from) else ""
+		slain_by = from.called() if is_instance_valid(from) and from is Enemy else who
 		died.emit()
 
 ## Blood bond (main.gd OMENS): the others feel part of it, but it can't take anyone down

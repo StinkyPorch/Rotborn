@@ -139,7 +139,7 @@ static func set_look(id: String, look_id: String) -> void:
 
 # ---------------- Progress used by the unlocks ----------------
 static func stat(key: String) -> int:
-	return int(_c().get_value("stats", key, 0))
+	return SAFE_CFG.whole(_c(), "stats", key)
 
 static func coin_purse() -> int:
 	return stat("purse")

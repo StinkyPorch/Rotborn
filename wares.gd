@@ -35,7 +35,7 @@ const WARES := {
 	"w_stone": {"name": "Pact of stone", "price": 40, "limit": 1, "icon": "jump", "color": Color(0.7, 0.75, 0.8),
 		"desc": "-28% damage taken\nBUT -13% move speed", "quip": "Heavy? That's the point."},
 	"w_mind": {"name": "Pact of the mind", "price": 35, "limit": 1, "icon": "rate", "color": Color(0.65, 0.55, 1.0),
-		"desc": "-40% Q cooldown\nBUT you attack 15% slower", "quip": "Think more, swing less."},
+		"desc": "-40% ability cooldown\nBUT you attack 15% slower", "quip": "Think more, swing less."},
 	"w_echo": {"name": "Echo spore", "price": 55, "limit": 2, "icon": "multi", "color": Color(0.45, 0.9, 1.0),
 		"desc": "Copy one of your upgrades\nPick 1 of 3", "quip": "Say it twice and it's twice as true."},
 	"w_banish": {"name": "Black page", "price": 40, "limit": 3, "icon": "area", "color": Color(0.75, 0.5, 0.9),
@@ -51,12 +51,11 @@ const WARES := {
 		"desc": "+1 per coin\nBUT you take 15% more", "quip": "Don't look inside. Just spend."},
 }
 const HELLO := ["Beat something big, did you? Then you can afford me.", "No bandages here, friend. Only bargains.", "Everything has a price. Some have two."]
-# picks these wares open (main.gd _pool); the host hands out one per sale (take_owed)
+# picks these wares open (main.gd _pool); the host hands out one per sale (net_world.gd owe)
 const PICKS := ["echo", "banish", "ware"]
 
 var main: Node
 var stock: Array = []     # ware ids on sale this visit
-var _owed := {}           # host: hero instance id -> {pick kind: how many they may still make}
 
 # ---------------- Stock and prices ----------------
 ## Host: four wares for this visit, leaving out what nobody could buy any more
@@ -92,7 +91,9 @@ func refusal(p, id: String) -> String:
 	if id == "w_echo" and pool("echo", p).is_empty():
 		return "Nothing to copy yet"
 	if id == "w_mind" and p.ability_cd_mult <= Player.ABILITY_CD_MIN + 0.001:
-		return "Q can't get faster"
+		return "Your ability can't get faster"
+	if id == "w_stone" and p.dmg_taken <= Player.TAKEN_MIN + 0.001:
+		return "You can't get tougher"
 	if p.coins < price(id):
 		return "Need %d more" % (price(id) - p.coins)
 	return ""
@@ -172,17 +173,7 @@ func _roll_dice(p) -> void:
 
 # ---------------- Picks that come from a ware ----------------
 func _grant(p, kind: String) -> void:
-	var o: Dictionary = _owed.get_or_add(p.get_instance_id(), {})
-	o[kind] = int(o.get(kind, 0)) + 1
 	main._offer(p, kind)
-
-## Host: a joined player sent such a pick. True if they had really bought one.
-func take_owed(p, kind: String) -> bool:
-	var o: Dictionary = _owed.get(p.get_instance_id(), {})
-	if int(o.get(kind, 0)) <= 0:
-		return false
-	o[kind] -= 1
-	return true
 
 func banished(p) -> Array:
 	return main.proto.state(p).get_or_add("banished", [])

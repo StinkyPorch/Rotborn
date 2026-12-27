@@ -74,6 +74,9 @@ const MOVE_POSES := {"roll": ["Roll", 2.8], "step": ["Sprint", 1.6], "charge": [
 ## The stance a hero takes with their weapon (others: Idle), and swings that take turns
 const STANCES := {"cleave": "Sword_Idle", "slam": "Idle_Shield"}
 const SWINGS := {"cleave": ["Sword_Regular_A", "Sword_Regular_B"], "knives": ["OverhandThrow", "OverhandThrow", "Melee_Hook"]}
+## Where in its clip a swing starts (seconds): the blow lands at once, so the slow lift before it is
+## left out (2026-12-26: the sword came round a moment after the enemies were hit)
+const LEAD := {"Sword_Regular_A": 0.11, "Sword_Regular_B": 0.14, "Sword_Attack": 0.22}
 const KAYKIT := {"idle": "Idle", "run": "Running_A", "jump": "Jump_Idle", "slide": "Dodge_Forward", "dead": "Death_A"}
 
 static var _scenes: Dictionary = {}
@@ -280,6 +283,13 @@ func _build_anim(lib: AnimationLibrary, map: Dictionary, existing: AnimationPlay
 	for i in states.size():
 		loco.add_input(states[i])
 		var an := AnimationNodeAnimation.new()
+		if map == UAL and states[i] == "dead":   # (falls quicker than the clip, and plays it back to get up)
+			an.animation = map["dead"]
+			bt.add_node("dead_clip", an)
+			bt.add_node("dead", AnimationNodeTimeScale.new())
+			bt.connect_node("dead", 0, "dead_clip")
+			_gets_up = true
+			continue
 		if MOVE_POSES.has(states[i]):
 			an.animation = MOVE_POSES[states[i]][0]
 			bt.add_node(states[i] + "_clip", an, Vector2(-200, i * 120))
@@ -306,7 +316,9 @@ func _build_anim(lib: AnimationLibrary, map: Dictionary, existing: AnimationPlay
 	bt.add_node("atk_anim", atk, Vector2(300, 500))
 	_attack_ts = AnimationNodeTimeScale.new()
 	bt.add_node("atk_speed", _attack_ts, Vector2(450, 500))
-	bt.connect_node("atk_speed", 0, "atk_anim")
+	bt.add_node("atk_from", AnimationNodeTimeSeek.new(), Vector2(380, 500))
+	bt.connect_node("atk_from", 0, "atk_anim")
+	bt.connect_node("atk_speed", 0, "atk_from")
 	var shot := AnimationNodeOneShot.new()
 	shot.fadein_time = 0.06
 	shot.fadeout_time = 0.18
@@ -389,11 +401,32 @@ func _upper_body_paths() -> Array:
 ## locomotion: idle, run, jump, slide, dead, and the moves' poses
 var _states: Array = []
 var _lean_tw: Tween
+const FALL_SPEED := 1.9        # how much faster than its clip a hero goes down...
+const RISE_SPEED := 4.4        # ...and gets up again
+const RISE_MS := 470
+var _gets_up := false
+var _rise_end := 0             # getting up until then (ms), 0 = not
 func set_state(s: String) -> void:
 	if not s in _states:   # (a model without the moves' poses)
 		s = "jump" if MOVE_POSES.has(s) else ("idle" if not _states.is_empty() else s)
+	if _gets_up and _state == "dead" and tree != null:   # (told every tick by player.gd)
+		var now := Time.get_ticks_msec()
+		if s == "dead":
+			if _rise_end > 0:
+				_rise_end = 0
+				tree.set("parameters/dead/scale", FALL_SPEED)
+			return
+		if s == "idle" or s == "run":
+			if _rise_end == 0:
+				_rise_end = now + RISE_MS
+				tree.set("parameters/dead/scale", -RISE_SPEED)
+			if now < _rise_end:
+				return
+		_rise_end = 0
 	if s == _state or tree == null:
 		return
+	if s == "dead" and _gets_up:
+		tree.set("parameters/dead/scale", FALL_SPEED)
 	_lean(s)
 	_state = s
 	tree.set("parameters/loco/transition_request", s)
@@ -488,6 +521,8 @@ func attack(period: float = 1.0) -> void:
 	if player.has_animation(anim_name):
 		len = player.get_animation(anim_name).length
 	tree.set("parameters/atk_speed/scale", clampf(len / maxf(period * 0.9, 0.05), 1.0, 4.0))
+	if motion != null and LEAD.has(anim_name):
+		tree.set("parameters/atk_from/seek_request", LEAD[anim_name])
 	tree.set("parameters/attack/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 func ability() -> void:
@@ -1247,6 +1282,8 @@ func _attach_weapons() -> void:
 		else:
 			for q in 9:
 				held[side].append(inst.transform * Vector3(0, lerpf(aabb.position.y, aabb.end.y, q / 8.0), 0))
+		if motion != null and side == "r":
+			motion.grip_y = basis.y.normalized()
 		if motion != null and weapon == "bow":
 			motion.bow_grip = basis.y.normalized()
 			motion.bow_front = -basis.x.normalized()   # the curve towards the target, the string towards Delver (was backwards)

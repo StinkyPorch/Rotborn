@@ -43,6 +43,12 @@ func _ready() -> void:
 	add_child(_ground)
 	_ground.position = Vector2.ONE * 4.0
 	_ground.size = Vector2.ONE * R * 2.0
+	var rim := Rim.new()   # (never changes: drawn once)
+	rim.show_behind_parent = true
+	rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rim.size = size
+	add_child(rim)
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 ## Marks and ground move 60 times a second, like what they stand for
 var _due := 0.0
@@ -53,13 +59,13 @@ func _process(delta: float) -> void:
 	_due -= delta
 	if _due <= 0.0 and is_visible_in_tree():
 		_due = maxf(_due + 1.0 / 60.0, 0.0)
-		if NAV.current != _grid:
+		if (NAV.current if NAV.current != null else NAV.seen) != _grid:
 			_picture()
 		queue_redraw()
 
 ## The map as the enemies know it: one dot a metre, light where nobody can walk
 func _picture() -> void:
-	_grid = NAV.current
+	_grid = NAV.current if NAV.current != null else NAV.seen
 	if _grid == null or _grid.solid.is_empty():
 		return
 	var data := PackedByteArray()
@@ -73,6 +79,30 @@ class Ground extends Control:
 	func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color.WHITE)
 
+class Rim extends Control:
+	func _draw() -> void:
+		for z: Array in [[9.0, 0.10], [5.5, 0.2], [2.5, 0.95]]:
+			draw_arc(size * 0.5, R + 1.0, 0, TAU, 72, Color(MOSS, z[1]), z[0], true)
+
+## A round dot as a picture (2026-12-27): 70 enemies drawn as real circles cost 3 ms a frame, more than
+## the enemies themselves
+const DOT := 32
+static var _dot_tex: ImageTexture
+static func dot() -> ImageTexture:
+	if _dot_tex == null:
+		var img := Image.create_empty(DOT, DOT, false, Image.FORMAT_RGBA8)
+		for y in DOT:
+			for x in DOT:
+				var d := Vector2(x + 0.5 - DOT * 0.5, y + 0.5 - DOT * 0.5).length()
+				img.set_pixel(x, y, Color(1, 1, 1, clampf((DOT * 0.5 - 2.0) - d + 0.5, 0.0, 1.0)))
+		img.generate_mipmaps()
+		_dot_tex = ImageTexture.create_from_image(img)
+	return _dot_tex
+
+func _dot(at: Vector2, r: float, col: Color) -> void:
+	var s := r * DOT / (DOT * 0.5 - 2.0)   # (the picture has a clear edge round it)
+	draw_texture_rect(_dot_tex, Rect2(at.x - s * 0.5, at.y - s * 0.5, s, s), false, col)
+
 ## World point -> radar point (centre is `me`, up is the camera's forward)
 func _to_map(me: Vector3, p: Vector3) -> Vector2:
 	var d := Vector2(p.x - me.x, p.z - me.z)
@@ -84,8 +114,6 @@ func _draw() -> void:
 	if main == null or not is_instance_valid(main) or main.player == null:
 		return
 	var c := size * 0.5
-	for z: Array in [[9.0, 0.10], [5.5, 0.2], [2.5, 0.95]]:
-		draw_arc(c, R + 1.0, 0, TAU, 72, Color(MOSS, z[1]), z[0], true)
 	var me_p: Player = main.hud_hero() if main.has_method("hud_hero") else main.player
 	var me: Vector3 = me_p.global_position
 	var cam := get_viewport().get_camera_3d()
@@ -102,6 +130,7 @@ func _draw() -> void:
 	var foes := get_tree().get_nodes_in_group("enemies")
 	var few: bool = foes.size() <= LAST_FEW and main.round_active and main.to_spawn <= 0
 	var bosses: Array = []
+	dot()
 	for e in foes:
 		if not is_instance_valid(e) or e.dead or e.burrowed:
 			continue
@@ -118,8 +147,8 @@ func _draw() -> void:
 		var near := absf(e.global_position.y - me.y) < 3.5
 		var r := 3.4 if e.rank == 1 else 2.6
 		if near:
-			draw_circle(c + v, r + 1.0, Color(0, 0, 0, 0.55), true, -1.0, true)
-		draw_circle(c + v, r, col if near else Color(col, 0.45), true, -1.0, true)
+			_dot(c + v, r + 1.0, Color(0, 0, 0, 0.55))
+		_dot(c + v, r, col if near else Color(col, 0.45))
 	# landmarks (pinned to the rim when out of range)
 	_mark_diamond(c + _pin(_to_map(me, main.ALTAR_POS)), 6.0, ALTAR)
 	if main.merchant != null and is_instance_valid(main.merchant):

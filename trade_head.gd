@@ -82,7 +82,7 @@ func refresh(coins: int, quip: String) -> void:
 	_quip.text = "\"%s\"" % quip
 
 ## The keeper: models/merchant/Keeper.glb, bobbing, and waving his right arm now and then.
-static func keeper() -> Node3D:
+static func keeper(waves := true) -> Node3D:
 	var ps := load("res://models/merchant/Keeper.glb") as PackedScene
 	if ps == null:
 		return null
@@ -95,6 +95,8 @@ static func keeper() -> Node3D:
 		if arm == null:
 			return
 		arm.rotation.z = 0.35
+		if not waves:   # (hireling.gd: his nephew throws with it)
+			return
 		var wave := arm.create_tween().set_loops()
 		wave.tween_interval(2.0)
 		for i in 3:

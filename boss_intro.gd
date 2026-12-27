@@ -20,7 +20,7 @@ const LINES := {
 	"boss2": "Light from every side. Look for the gaps",
 	"boss3": "He hides in his lanterns. Break them",
 	"king": "No two of his blows are the same. End this",
-	"alpha": "It leaps at you. Step aside",
+	"alpha": "Dash as it bites. When it howls, run for the open side",
 	"brute": "Slow and heavy. Stay out of its slam",
 	"matron": "She spits in fans. Get close",
 	"thorn": "Rings of thorns. Jump, or stay clear",
@@ -78,12 +78,12 @@ func begin(list: Array, small: bool) -> void:
 			e.set_burrowed(false)
 			e._surface_t = 2.5
 		var at: Vector3 = e.global_position
-		var look: Vector3 = at + Vector3(0, clampf(e.center_y * 1.25, 1.0, 4.0 if e.kind == "king" else 3.2), 0)
-		var far := clampf(3.4 + e.hit_r * 2.4 + e.center_y * 1.2, 6.0, 13.5 if e.kind == "king" else 10.5)
+		var look: Vector3 = at + Vector3(0, clampf(e.center_y * 1.25, 1.0, {"king": 5.2, "boss": 3.7}.get(e.kind, 3.2)), 0)
+		var far := clampf(3.4 + e.hit_r * 2.4 + e.center_y * 1.2, 6.0, {"king": 13.5, "boss": 11.5}.get(e.kind, 10.5))
 		var want: Vector3 = (hero.global_position - at) * Vector3(1, 0, 1)
 		want = want.normalized() if want.length() > 0.1 else Vector3.BACK
 		var dir := _open_side(at, want, far, e)
-		var eye := _clear_view(look, look + dir * far + Vector3(0, far * 0.12, 0), e)
+		var eye := _clear_view(look, look + dir * far + Vector3(0, -2.6 if e.kind == "king" else far * 0.12, 0), e)   # (up at the King)
 		var yaw := atan2(dir.x, dir.z)
 		var id: String = e.kind if e.is_boss() else e.variant
 		var called: String = e.title if e.rank == 2 and e.title != "" else str(main.boss_title)
@@ -148,6 +148,7 @@ func _start(a: Array) -> void:
 	_t = a[2]
 	_shown.clear()
 	_voted = false
+	Sfx.duck(true)
 	_was_cam = get_viewport().get_camera_3d()
 	if _was_cam == null:
 		_was_cam = main.player.cam
@@ -166,6 +167,10 @@ func _start(a: Array) -> void:
 	_build()
 	active = true
 	get_tree().paused = true
+	for c in main.get_children():   # (dust it came with would hang at its feet as one white lump)
+		if c is CPUParticles3D and c.emitting:
+			c.process_mode = Node.PROCESS_MODE_ALWAYS
+			_puffs.append(c)
 	_hide_labels()
 	_draw_it()
 
@@ -216,6 +221,7 @@ func press_skip() -> void:
 
 ## Floating texts (names, damage numbers) would hang in the air over the title: away while it runs
 var _labels: Array = []
+var _puffs: Array = []
 func _hide_labels(new_only := false) -> void:   # new_only: those made since (damage numbers are main's own children)
 	for l in main.get_children() if new_only else main.find_children("*", "Label3D", true, false):
 		if l is Label3D and l.visible:
@@ -226,12 +232,15 @@ func _finish() -> void:
 	if not active:
 		return
 	active = false
+	Sfx.duck(false)
 	Player.entrance_safe = SAFE
 	main.player.hush = 2   # (the skip press is a jump too)
 	for id in _shown:
 		var e = _shown[id]
 		if is_instance_valid(e) and e.visual != null:
 			e.visual.process_mode = Node.PROCESS_MODE_INHERIT
+			if e._own():
+				e._hero_skin.entered()
 	if is_instance_valid(_was_cam):
 		_was_cam.make_current()
 	_cam.queue_free()
@@ -240,6 +249,10 @@ func _finish() -> void:
 		if is_instance_valid(l):
 			l.visible = true
 	_labels.clear()
+	for c in _puffs:
+		if is_instance_valid(c):
+			c.process_mode = Node.PROCESS_MODE_INHERIT
+	_puffs.clear()
 	main.hud.visible = _hud_was
 	main.menus.visible = true
 	# a solo menu or a solo card pick still wants the game stopped
@@ -302,6 +315,10 @@ func _draw_it() -> void:
 		e.reset_physics_interpolation()
 		if e.visual != null:   # it breathes while everything else stands still
 			e.visual.process_mode = Node.PROCESS_MODE_ALWAYS
+			if e._own():
+				e._hero_skin.enter(BOSS_SECS)
+		if t < 1.0 and e._hero_skin != null and e._hero_skin.has_method("has_pose") and e._hero_skin.has_pose("hello"):   # and shows itself (boss_rig.gd)
+			e._hero_skin.pose("hello", 2.0)
 
 func _enemy(id: int):
 	for e in get_tree().get_nodes_in_group("enemies"):
@@ -317,7 +334,7 @@ func _show_votes(n: int, all: int) -> void:
 		_skip.text = _skip_text() + ("" if all <= 1 else "   %d of %d" % [n, all])
 
 func _skip_text() -> String:
-	return "%s: skip" % ("A" if main.using_pad else "Space")
+	return "%s: skip" % main.BINDS.label("jump")
 
 func _build() -> void:
 	_layer = CanvasLayer.new()

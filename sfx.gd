@@ -17,8 +17,79 @@ var music_on: bool = true
 var music_db: float = -14.0   # set from Settings (music volume)
 var fx_db: float = 0.0        # set from Settings (sound effects volume)
 
+# Two buses under Master (2026-12-26), so the music can duck behind a boss's entrance and go dull behind a menu
+# while everything else stays clear. The volume sliders still set each player (music_db, fx_db).
+var _bus_music := 0
+var _bus_fx := 0
+var _dull: AudioEffectLowPassFilter
+var _duck_tw: Tween
+func _buses() -> void:
+	for n in ["Music", "Effects"]:
+		if AudioServer.get_bus_index(n) < 0:
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(AudioServer.bus_count - 1, n)
+			AudioServer.set_bus_send(AudioServer.bus_count - 1, "Master")
+	_bus_music = AudioServer.get_bus_index("Music")
+	_bus_fx = AudioServer.get_bus_index("Effects")
+	_dull = AudioEffectLowPassFilter.new()
+	_dull.cutoff_hz = OPEN_HZ
+	AudioServer.add_bus_effect(_bus_music, _dull)
+
+const DUCK_DB := -9.0
+const OPEN_HZ := 20000.0
+const DULL_HZ := 900.0
+## The music steps back (a boss's entrance) and comes up again
+func duck(on: bool) -> void:
+	if _duck_tw != null:
+		_duck_tw.kill()
+	_duck_tw = create_tween()
+	_duck_tw.tween_method(func(db: float): AudioServer.set_bus_volume_db(_bus_music, db),
+		AudioServer.get_bus_volume_db(_bus_music), DUCK_DB if on else 0.0, 0.25 if on else 1.2)
+
+var _is_dull := false
+var _dull_tw: Tween
+func _process(_delta: float) -> void:
+	var want := get_tree().paused and mood != "title" and AudioServer.get_bus_volume_db(_bus_music) > DUCK_DB + 0.5
+	if want == _is_dull:
+		return
+	_is_dull = want
+	if _dull_tw != null:
+		_dull_tw.kill()
+	_dull_tw = create_tween()
+	_dull_tw.tween_property(_dull, "cutoff_hz", DULL_HZ if want else OPEN_HZ, 0.35).set_trans(Tween.TRANS_EXPO)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:   # Settings > Audio
+		AudioServer.set_bus_mute(0, what == NOTIFICATION_APPLICATION_FOCUS_OUT and bool(Settings.get_value("mute_away")))
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE:
+		Settings.flush()
+
+# ---------------- Menus ----------------
+## Menu sounds: "move", "press", "back", "open", "no". Only on this screen. Opening a screen picks a button too, and
+## pressing one often opens a screen: the first sound within a blink is the one you hear.
+var _ui_ms := -999
+func ui(what: String) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _ui_ms < (110 if what == "move" else 30):
+		return
+	_ui_ms = now
+	play("ui_" + what, 0.0)
+
+## Gives a button its sounds: picked, pressed, and a dull knock when it can't be pressed
+func wire(b: BaseButton, press := "press") -> void:
+	if b.has_meta("wired"):
+		return
+	b.set_meta("wired", true)
+	b.focus_entered.connect(ui.bind("move"))
+	if press != "":
+		b.pressed.connect(ui.bind(press))
+	b.gui_input.connect(func(ev: InputEvent):
+		if b.disabled and ((ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT) or (b.has_focus() and ev.is_action_pressed("ui_accept"))):
+			ui("no"))
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS   # keep working while the game is paused
+	_buses()
 	# every sound file peaks at full scale, so a busy fight (16 at once plus music) ran up to 4 dB
 	# over and crackled: the limiter catches just those peaks
 	var lim := AudioEffectHardLimiter.new()
@@ -26,10 +97,12 @@ func _ready() -> void:
 	AudioServer.add_bus_effect(0, lim)
 	for i in POOL_SIZE:
 		var p := AudioStreamPlayer.new()
+		p.bus = "Effects"
 		add_child(p)
 		pool.append(p)
 	music = AudioStreamPlayer.new()
 	music.volume_db = music_db
+	music.bus = "Music"
 	add_child(music)
 	music.finished.connect(_loop_music.bind(music))
 
@@ -48,7 +121,7 @@ func _get_stream(sound: String) -> AudioStream:
 
 ## Menu sounds stay on the screen they were made on (the rest, when hosting, is heard by
 ## the joined players too: net.gd)
-const LOCAL_ONLY := ["pick", "name", "click"]
+const LOCAL_ONLY := ["pick", "name", "click", "tick", "heart", "ui_move", "ui_press", "ui_back", "ui_open", "ui_no"]
 
 func play(sound: String, vol_db: float = 0.0, pitch: float = 1.0) -> void:
 	if Net.is_host() and not Net.quiet and not sound in LOCAL_ONLY:
@@ -107,6 +180,7 @@ func set_mood(m: String, force: bool = false) -> void:
 		return
 	if _music_b == null:
 		_music_b = AudioStreamPlayer.new()
+		_music_b.bus = "Music"
 		add_child(_music_b)
 		_music_b.finished.connect(_loop_music.bind(_music_b))
 	# the old track fades out on one player while the new one fades in on the other
@@ -171,5 +245,5 @@ func apply_settings(on: bool, music_vol: float, fx_vol: float) -> void:
 			_music_b.stop()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_M:
+	if InputMap.has_action("music") and event.is_action_pressed("music"):   # (M; binds.gd)
 		Settings.set_value("music_on", not Settings.get_value("music_on"))   # saves and applies

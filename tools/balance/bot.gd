@@ -180,6 +180,7 @@ var _hop := false
 func _event() -> bool:
 	var ev = main.get("round_ev")
 	if ev == null: return false
+	if ev.cur == "storm": return _shelter(ev)
 	var safe: Vector3 = ev.bot_goal(p)
 	if not safe.is_finite(): return false
 	var me: Vector3 = p.global_position
@@ -189,7 +190,21 @@ func _event() -> bool:
 		_hop = p.is_on_floor() and _aim.y > 0.9
 	var to: Vector3 = _aim - me
 	var flat := Vector2(to.x, to.z).length()
-	if to.y > 0.7 and to.y < 2.2 and flat < 8.6 and p.is_on_floor(): p.want_jump = true
-	elif to.y > -0.4 and to.y < 2.2 and flat < 8.6 and flat > 1.0 and not p.is_on_floor() and p.velocity.y < -1.0 and p.jumps_left > 0 and me.y > 0.5: p.want_jump = true
+	if to.y > 0.7 and to.y < 2.7 and flat < 8.6 and p.is_on_floor(): p.want_jump = true
+	elif to.y > -0.4 and to.y < 2.7 and flat < 8.6 and flat > 1.0 and not p.is_on_floor() and p.velocity.y < -1.0 and p.jumps_left > 0 and me.y > 0.5: p.want_jump = true
 	p.move_input = Vector2(to.x, to.z).normalized()
+	return true
+# Rockfall: down the nearest ramp, and fight at its foot until the roof has stopped (it used to walk out after enemies)
+var _ramp := {}
+func _shelter(ev) -> bool:
+	var me: Vector3 = p.global_position
+	if _ramp.is_empty() or me.y > -1.0: _ramp = ev._nearest_ramp(me)
+	var foot: Vector3 = _ramp["bottom"]
+	var off := Vector2(foot.x - me.x, foot.z - me.z).length()
+	if me.y < -4.0 and off < 5.0: return false
+	var to: Vector3 = foot if me.y < -1.0 else ev.steer(me, foot)
+	p.move_input = Vector2(to.x - me.x, to.z - me.z).normalized()
+	var v := Vector2(p.velocity.x, p.velocity.z).length()
+	stuck = stuck + 0.016 if v < 1.2 else 0.0
+	if stuck > 0.4: stuck = 0.0; p.want_jump = true
 	return true

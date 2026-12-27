@@ -458,6 +458,8 @@ func show_spectate(text: String) -> void:
 ## health, level and buffs). Coins and kills stay your own.
 var _round_most := 1   # the most enemies this round had at once, waiting ones included: the bar under the round
 var _round_was := -1
+var _tick_was := -1
+var _beat := 0.0   # until the next heartbeat (under a quarter of your health)
 func refresh(m: Node) -> void:
 	minimap.main = m
 	var me: Player = m.player
@@ -478,8 +480,11 @@ func refresh(m: Node) -> void:
 		_tracker.under = "next in %d" % wait if m.round_num > 0 else "starts in %d" % wait
 		_tracker.frac = 0.0
 		_tracker.alarm = wait <= 3 and wait > 0
+		if wait != _tick_was and _tracker.alarm and not m.get_tree().paused:   # 3, 2, 1
+			Sfx.play("tick", -6.0, 1.0 + 0.12 * (3 - wait))
+		_tick_was = wait
 	var c: Array = m.ready_count()
-	_tracker.key = "" if m.round_active or m.game_over or m.intermission <= 0.6 else ("R STICK" if m.using_pad else "R")
+	_tracker.key = "" if m.round_active or m.game_over or m.intermission <= 0.6 else _ready_key(m)
 	_tracker.set_go = me.ready_up
 	_tracker.ready_n = Vector2i(c[0], c[1])
 	_tracker.time = "%d:%02d" % [t / 60, t % 60]
@@ -496,6 +501,11 @@ func refresh(m: Node) -> void:
 	_plate.hp_max = p.max_hp
 	_hp.max_value = p.max_hp
 	_hp.value = maxf(0.0, p.hp)
+	if not watching and not p.is_dead and p.hp < p.max_hp * 0.25 and not m.game_over and not m.get_tree().paused:
+		_beat -= m.get_process_delta_time()
+		if _beat <= 0.0:
+			_beat = lerpf(0.65, 1.1, p.hp / maxf(p.max_hp * 0.25, 1.0))
+			Sfx.play("heart", -5.0)
 	# stamina: shows while it's being used, fades out once full again, flashes red when it ran out
 	_stam.max_value = Player.STAMINA_MAX
 	_stam.value = p.stamina
@@ -531,9 +541,24 @@ func refresh(m: Node) -> void:
 		_slots[i].visible = not ab.is_empty()
 		if ab.is_empty():
 			continue
-		_slots[i].key = (["Y", "B", "RB"] if m.using_pad else ["Q", "SHIFT", "CTRL"])[i]
+		_slots[i].key = _slot_key(m, i)
 		_slots[i].chime = not watching
 		_slots[i].set_state(ab if i == 0 else p.moves.info(i - 1), p.hero_id + ["2", "0", "1"][i], p.get_instance_id())
+
+## What is on a slot's keycap (kept: this is asked every frame)
+var _caps := {}
+func _ready_key(m: Node) -> String:
+	var l: String = m.BINDS.label("start_now")
+	var k := "hold" + l if m.using_pad else l
+	if not _caps.has(k):
+		_caps[k] = ("HOLD " if m.using_pad else "") + l.to_upper()
+	return _caps[k]
+func _slot_key(m: Node, i: int) -> String:
+	var l: String = m.BINDS.label(SLOT_ACTIONS[i])
+	if not _caps.has(l):
+		_caps[l] = l.to_upper()
+	return _caps[l]
+const SLOT_ACTIONS := ["ability", "slide", "move2"]
 
 func _set_chips(chips: Array) -> void:
 	var kids := _chips.get_children()
@@ -648,6 +673,7 @@ func show_cards(title: String, sub: String, cards: Array, extras: Array, opts: D
 			if card.modulate.a > 0.95:
 				d["action"].call())
 		_cards_row.add_child(card)
+		Sfx.wire(card, "")   # (picking an upgrade has its own sound)
 		_card_actions.append(d["action"] if not d.get("disabled", false) else Callable())
 		if first == null and not d.get("disabled", false):
 			first = card
@@ -676,6 +702,9 @@ func show_cards(title: String, sub: String, cards: Array, extras: Array, opts: D
 		b.add_theme_stylebox_override("disabled", _flat(Color(0.04, 0.05, 0.035, 0.7), Color(0.3, 0.3, 0.3, 0.6), 1))
 		b.pressed.connect(e[1])
 		_cards_extra.add_child(b)
+		Sfx.wire(b)
+	if not menu.visible:
+		Sfx.ui("open")
 	menu.show()
 	if _cards_cancel.is_valid() and _cards_extra.get_child_count() > 0:
 		first = _cards_extra.get_child(-1)
@@ -818,13 +847,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if _card_actions[idx].is_valid():
 			_card_actions[idx].call()
 		else:
-			Sfx.play("hurt", -8.0, 1.5)   # sold, or not enough coins
+			Sfx.ui("no")   # sold, or not enough coins
 
 ## Screens you can walk away from (the merchant's): E, Esc or B leaves
 func _input(event: InputEvent) -> void:
 	if not menu.visible or not _cards_cancel.is_valid() or event.is_echo():
 		return
-	if event.is_action_pressed("interact") or event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
+	if Settings.BINDS.hit(event, "interact") or event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
 		var pause_menu = get_tree().current_scene.get("menus")
 		if pause_menu != null and pause_menu.is_open():
 			return
@@ -923,7 +952,8 @@ class QuickCard extends UpgradeCard:
 		UI.shroom(self, at, Vector2(27, 29), c.lerp(c.darkened(0.4), 0.55), 0.0, 4, 0.0, 9)
 		draw_polyline(_rim_at(at, Vector2(27, 29)), Color(c.lightened(0.25), 0.9), 2.0, true)
 		_icon(at - Vector2(0, 13), 11.0, UI.CREAM if not disabled else Color(0.7, 0.7, 0.68))
-		UI.key(self, Vector2(at.x, minf(s.y - 14.0, 62.0)), str(num), 14, c.lightened(0.2))
+		if not Settings.BINDS.pad or chosen:
+			UI.key(self, Vector2(at.x, minf(s.y - 14.0, 62.0)), Settings.BINDS.label("strip_take") if Settings.BINDS.pad else str(num), 14, c.lightened(0.2))
 		var x := SIDE + 12.0
 		var nm: String = d["name"]
 		var room := s.x - x - 12.0
@@ -1035,11 +1065,11 @@ class UpgradeCard extends Button:
 			COMBO.foot(self, m, Rect2(12, s.y - 46.0 - foot, s.x - 24.0, foot), true)
 		var price: int = d.get("price", -1)
 		if price < 0:
-			UI.key(self, Vector2(mid, s.y - 24), str(num), 16, c.lightened(0.2))
+			_key_cap(Vector2(mid, s.y - 24), 16, c)
 			return
 		var note: String = d.get("note", "")   # "SOLD" or how many coins you're short
 		if note != "SOLD":
-			UI.key(self, Vector2(26, s.y - 26), str(num), 14, c.lightened(0.2))
+			_key_cap(Vector2(26, s.y - 26), 14, c)
 			var g := UI.GOLD if not disabled else Color(0.62, 0.57, 0.46)
 			var y := s.y - (26 if note == "" else 42)
 			var w := UI.wide(str(price), 23)
@@ -1052,6 +1082,12 @@ class UpgradeCard extends Button:
 			UI.box(self, Rect2(-76, -27, 152, 52), Color(1.0, 0.42, 0.34), 10, 3, 0, 0.92, Color(0.08, 0.02, 0.03))
 			UI.text(self, "SOLD", Vector2.ZERO, 32, Color(1.0, 0.42, 0.34), 0, 0)
 			draw_set_transform(Vector2.ZERO)
+	## The key that takes it; with a controller A on the one that is picked
+	func _key_cap(at: Vector2, px: int, c: Color) -> void:
+		if not Settings.BINDS.pad:
+			UI.key(self, at, str(num), px, c.lightened(0.2))
+		elif has_focus():
+			UI.key(self, at, Settings.BINDS.pad_name(JOY_BUTTON_A), px, c.lightened(0.2))
 	func _wrap(font: Font, text: String, width: float, fs: int) -> Array:
 		var out: Array = []
 		for para in text.split("\n"):

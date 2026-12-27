@@ -201,11 +201,15 @@ func _ready() -> void:
 	dev.main = self
 	if not joined:
 		dev.before_build()   # test setup: starting round and map (dev_tools.gd)
+	LOADING.begin(self)
+	set_process_input(false)   # (nobody here to take it yet)
+	set_process_unhandled_input(false)
 	WARMUP.begin()
 	for id in MeshyRig.SPECS:   # rig the Meshy enemy models now rather than mid-fight (only if one is in use)
 		if id in [EnemySkins.choice("grunt"), EnemySkins.choice("boss")] or MeshyRig.SPECS[id].has("grown"):
 			MeshyRig.prewarm(id)
 	WARMUP.finish()
+	LOADING.step(0.1, true)
 	randomize()
 	map_seed = int(Net.welcome["seed"]) if joined else (dev_seed() if dev_seed() != 0 else randi())
 	_setup_input()
@@ -214,6 +218,9 @@ func _ready() -> void:
 	scenery.fx_on = Settings.get_value("fancy_fx")
 	add_child(scenery)
 	_build_map()
+	LOADING.step(0.85, true)
+	set_process_input(true)
+	set_process_unhandled_input(true)
 	# anti-aliasing is set by Settings ("antialias"; default MSAA 4x + FXAA as before)
 	player = _add_hero(true, "")
 	for i in (0 if Net.is_client() else _bot_count()):   # test teammates (player_bot.gd)
@@ -229,6 +236,7 @@ func _ready() -> void:
 	_add_coin_markers()
 	Fx.ready_bursts(self)
 	_build_hud()
+	LOADING.step(0.92)
 	menus = GameMenus.new()
 	add_child(menus)
 	menus.setup(self)
@@ -244,6 +252,7 @@ func _ready() -> void:
 	warn = WARN.new()
 	warn.main = self
 	add_child(warn)
+	add_child(preload("res://first_tips.gd").new())
 	entrance = ENTRANCE.new()
 	entrance.main = self
 	add_child(entrance)
@@ -261,6 +270,9 @@ func _ready() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED   # restart: straight into the run
 	else:
 		menus.show_title()
+	LOADING.finish()
+	if not menus.on_title and can_pause() and LOADING.lost_focus():
+		menus.open_pause()
 	WARMUP.draw_all(self)
 	if Net.is_host() or joined:   # online co-op (net.gd): the part of the game that talks to the others
 		start_net()
@@ -268,6 +280,7 @@ func _ready() -> void:
 # ---- Online co-op (step 3) ----
 const NET_WORLD := preload("res://net_world.gd")
 const NavGrid := preload("res://nav_grid.gd")   # enemy pathing across the floor   # (by path: a new class_name needs the editor to register it)
+const LOADING := preload("res://loading.gd")
 var net_world: Node        # net_world.gd while hosting or joined, else null
 var map_seed := 0          # the map's layout comes from this, so a joined player builds the same one
 
@@ -287,18 +300,23 @@ func _build_map() -> void:
 	_build_nav()
 
 ## Enemy pathing grid (nav_grid.gd), once the new map's bodies are in the physics space.
-## Only where the enemies think (solo and the host).
+## Joined screens keep theirs apart: only the minimap draws from it (minimap.gd).
 func _build_nav() -> void:
 	if NavGrid.current != null:
 		NavGrid.current.finish()
 	NavGrid.current = null
-	if Net.is_client():
-		return
+	NavGrid.seen = null
 	var sc := scenery
-	await get_tree().physics_frame
-	await get_tree().physics_frame
+	for i in 2:
+		await get_tree().physics_frame
+		if not is_inside_tree():   # (this run is being left already)
+			return
 	if is_instance_valid(sc) and sc == scenery:
-		NavGrid.current = NavGrid.build(sc)
+		var grid := NavGrid.build(sc)
+		if Net.is_client():
+			NavGrid.seen = grid
+		else:
+			NavGrid.current = grid
 
 ## Title screen, Start run with another hero (2026-12-20): swap your hero on the map that's
 ## already built, instead of reloading the whole scene (that rebuilt the map: a 3 s stutter).
@@ -366,78 +384,10 @@ func remove_hero(p: Player) -> void:
 func is_remote(p: Player) -> bool:
 	return p != null and p.net_puppet and p.net_peer > 1
 
+## Keys, controller buttons and the player's own changes to them: binds.gd
+const BINDS := preload("res://binds.gd")
 func _setup_input() -> void:
-	# action name: list of keys that trigger it
-	var keys := {
-		"fwd": [KEY_W], "back": [KEY_S], "left": [KEY_A], "right": [KEY_D],
-		"jump": [KEY_SPACE], "slide": [KEY_SHIFT], "move2": [KEY_CTRL, KEY_C], "restart": [KEY_R], "interact": [KEY_E], "ability": [KEY_Q],
-		"look_left": [KEY_LEFT], "look_right": [KEY_RIGHT], "look_up": [KEY_UP], "look_down": [KEY_DOWN],
-	}
-	keys["pause"] = [KEY_ESCAPE]
-	keys["board"] = [KEY_TAB]
-	keys["start_now"] = []   # (Enter on the keyboard: _unhandled_input)
-	_pad_ui()
-	for action in keys:
-		if InputMap.has_action(action):
-			continue
-		InputMap.add_action(action, 0.25)   # 0.25 = stick deadzone
-		for k in keys[action]:
-			var ev := InputEventKey.new()
-			ev.physical_keycode = k
-			InputMap.action_add_event(action, ev)
-		# Controller (Xbox names; PlayStation: A=Cross, B=Circle, X=Square, Y=Triangle)
-		for j in PADS.get(action, []):
-			var jev: InputEvent
-			if j is Vector2i:   # (axis, direction)
-				jev = InputEventJoypadMotion.new()
-				jev.axis = j.x
-				jev.axis_value = float(j.y)
-			else:
-				jev = InputEventJoypadButton.new()
-				jev.button_index = j
-			jev.device = -1   # any controller
-			InputMap.action_add_event(action, jev)
-
-## Makes sure the menu actions answer to a controller (B = back, A = press)
-func _pad_ui() -> void:
-	var want := [["ui_cancel", JOY_BUTTON_B], ["ui_accept", JOY_BUTTON_A],
-		["ui_up", JOY_BUTTON_DPAD_UP], ["ui_down", JOY_BUTTON_DPAD_DOWN],
-		["ui_left", JOY_BUTTON_DPAD_LEFT], ["ui_right", JOY_BUTTON_DPAD_RIGHT],
-		["ui_up", Vector2i(JOY_AXIS_LEFT_Y, -1)], ["ui_down", Vector2i(JOY_AXIS_LEFT_Y, 1)],
-		["ui_left", Vector2i(JOY_AXIS_LEFT_X, -1)], ["ui_right", Vector2i(JOY_AXIS_LEFT_X, 1)]]
-	for pair in want:
-		var has := false
-		for ev in InputMap.action_get_events(pair[0]):
-			if pair[1] is int and ev is InputEventJoypadButton and ev.button_index == pair[1]:
-				has = true
-			elif pair[1] is Vector2i and ev is InputEventJoypadMotion and ev.axis == pair[1].x and signf(ev.axis_value) == float(pair[1].y):
-				has = true
-		if has:
-			continue
-		var jev: InputEvent
-		if pair[1] is Vector2i:
-			jev = InputEventJoypadMotion.new()
-			jev.axis = pair[1].x
-			jev.axis_value = float(pair[1].y)
-		else:
-			jev = InputEventJoypadButton.new()
-			jev.button_index = pair[1]
-		jev.device = -1
-		InputMap.action_add_event(pair[0], jev)
-
-## Controller layout: left stick moves, right stick turns the camera, A jump, B and RB the hero's two moves,
-## X interact, Y or RT ability, Start pause, Back (or Start on the game over screen) restart.
-const PADS := {
-	"fwd": [Vector2i(JOY_AXIS_LEFT_Y, -1), JOY_BUTTON_DPAD_UP], "back": [Vector2i(JOY_AXIS_LEFT_Y, 1), JOY_BUTTON_DPAD_DOWN],
-	"left": [Vector2i(JOY_AXIS_LEFT_X, -1), JOY_BUTTON_DPAD_LEFT], "right": [Vector2i(JOY_AXIS_LEFT_X, 1), JOY_BUTTON_DPAD_RIGHT],
-	"look_left": [Vector2i(JOY_AXIS_RIGHT_X, -1)], "look_right": [Vector2i(JOY_AXIS_RIGHT_X, 1)],
-	"look_up": [Vector2i(JOY_AXIS_RIGHT_Y, -1)], "look_down": [Vector2i(JOY_AXIS_RIGHT_Y, 1)],
-	"jump": [JOY_BUTTON_A], "slide": [JOY_BUTTON_B], "move2": [JOY_BUTTON_RIGHT_SHOULDER], "interact": [JOY_BUTTON_X],
-	"ability": [JOY_BUTTON_Y, Vector2i(JOY_AXIS_TRIGGER_RIGHT, 1)], "restart": [JOY_BUTTON_BACK],
-	"pause": [JOY_BUTTON_START],
-	"start_now": [JOY_BUTTON_RIGHT_STICK],   # hold it in
-	"board": [JOY_BUTTON_BACK],   # (hold; Back only restarts once the run is over)
-}
+	BINDS.setup()
 
 # ---------------- Rounds ----------------
 # ---------------- Heroes (co-op step 1, see COOP_PLAN.md) ----------------
@@ -471,7 +421,7 @@ func _add_hero(local: bool, hero_id: String, bot: bool = true, meta_levels = nul
 
 ## How to choose a card, for the hints: the controller has no number keys
 func _keys(n: int) -> String:
-	return "D-pad and A" if using_pad else "Keys 1-%d" % n
+	return "D-pad and %s" % BINDS.pad_name(JOY_BUTTON_A) if using_pad else "Keys 1-%d" % n
 
 ## Test bots: run the game with  -- --bots=N  (N = 1 to 3) after Godot's own arguments
 func _bot_count() -> int:
@@ -538,7 +488,7 @@ func hud_hero() -> Player:
 func _spectate_text() -> String:
 	if spectating == null or game_over:
 		return ""
-	var line := "Watching %s      %s: next teammate" % [spectating.display_name(), "A" if using_pad else "Space or click"]
+	var line := "Watching %s      %s: next teammate" % [spectating.display_name(), BINDS.label("jump") + ("" if using_pad else " or click")]
 	var need := player.revive_need()
 	if player.revive_progress > 0.01:
 		line += "\nA teammate is reviving you: %.1f / %d s" % [minf(player.revive_progress, need), roundi(need)]
@@ -653,7 +603,7 @@ func can_ready() -> bool:
 	return not round_active and not game_over and intermission > 0.6 and not menus.is_open() and not menu.visible
 
 func _hold_ready(delta: float) -> void:   # (held, so a bumped stick doesn't end the break)
-	if Input.is_action_pressed("start_now") and can_ready():
+	if using_pad and Input.is_action_pressed("start_now") and can_ready():
 		var was := _start_hold
 		_start_hold += delta
 		if was <= 0.6 and _start_hold > 0.6:
@@ -1420,7 +1370,7 @@ func _banner(text: String, secs: float) -> void:
 ## Only on this screen
 func _banner_local(text: String, secs: float) -> void:
 	if hud != null:
-		hud.show_banner(text.replace("{key}", "X" if using_pad else "E").replace("{start}", "hold the right stick in" if using_pad else "Enter"))   # (each screen says its own button)
+		hud.show_banner(text.replace("{key}", BINDS.label("interact")).replace("{start}", ("hold " if using_pad else "") + BINDS.label("start_now")))   # (each screen says its own button)
 		_banner_on = text != ""
 	banner_t = secs
 
@@ -1436,7 +1386,7 @@ func _build_hud() -> void:
 func _update_hud() -> void:
 	_update_spectate()
 	var pr := "" if (game_over or menu.visible) else _current_prompt()
-	prompt_label.text = pr.replace("{key}", "X" if using_pad else "E")
+	prompt_label.text = pr.replace("{key}", BINDS.label("interact"))
 	prompt_label.visible = pr != ""
 	hud.show_spectate(_spectate_text())
 	var tags := spectating != null and not game_over   # spectating: name and health over the heroes still up
@@ -1448,7 +1398,7 @@ func _update_hud() -> void:
 	hud.refresh(self)
 
 func _on_damaged() -> void:
-	flash.color.a = 0.3
+	flash.color.a = 0.3 * Settings.flash
 	create_tween().tween_property(flash, "color:a", 0.0, 0.3)
 
 ## Quitting a run pays out too: spores for the rounds you cleared and your kills. Once per run.
@@ -1539,16 +1489,13 @@ func _on_died() -> void:
 		"place": place, "spores": earned, "spores_total": Meta.spores(), "banked": player.coins,
 		"purse": Heroes.coin_purse(), "scores": HighScores.top()})
 
-## Last input came from a controller? (prompts then name controller buttons)
-var using_pad := false
-func _input(event: InputEvent) -> void:
-	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.4):
-		using_pad = true
-	elif event is InputEventKey or event is InputEventMouseButton:
-		using_pad = false
+## Last input came from a controller? (prompts then name controller buttons; menus.gd watches, also while paused)
+var using_pad: bool:
+	get: return BINDS.pad
+	set(v): BINDS.pad = v
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_R] and can_ready():   # (Enter on a card is a choice, not "ready")
+	if not event is InputEventJoypadButton and not event is InputEventJoypadMotion and event.is_action_pressed("start_now") and can_ready():   # (Enter on a card is a choice, not "ready")
 		press_ready()
 		get_viewport().set_input_as_handled()
 		return
@@ -1562,10 +1509,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		Settings.toggle_fullscreen()
 		get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F:
+	if event.is_action_pressed("effects"):
 		scenery.toggle_fx()
 		Settings.set_value("fancy_fx", scenery.fx_on)
-	elif not game_over and not menu.visible and not menus.is_open() and event.is_action_pressed("interact"):
+	elif not game_over and not menu.visible and not menus.is_open() and BINDS.hit(event, "interact"):
 		_interact()
 	elif game_over and (event.is_action_pressed("restart") or event.is_action_pressed("pause")):
 		if not Net.is_client():   # (joined: the host starts the next run)
@@ -1587,7 +1534,7 @@ func give_for(from: Player, to: Player, amount: int) -> bool:
 		return false
 	var n := from.coins if amount == -1 else amount
 	if n <= 0 or n > from.coins:
-		_sound_for(from, "hurt", -8.0, 1.5)
+		_sound_for(from, "ui_no")
 		return false
 	from.coins -= n
 	to.coins += n
@@ -1665,7 +1612,7 @@ func interact_for(p: Player) -> void:
 			p.coins -= cost
 			_revive_hero(down, p)
 		else:
-			_sound_for(p, "hurt", -8.0, 1.5)
+			_sound_for(p, "ui_no")
 		return
 	if _near_altar(p) and p.is_local:
 		_queue_menu("shop")
@@ -1767,7 +1714,7 @@ func _show_shop_strip() -> void:
 		hud.quick_highlight(_quick_sel)
 
 func _shop_hint() -> String:
-	return "LB to choose, LT to buy, X to leave" if using_pad else "1, 2, 3 to buy     E to leave"
+	return "%s to choose, %s to buy, %s to leave" % [BINDS.label("strip_next"), BINDS.label("strip_take"), BINDS.label("interact")] if using_pad else "1, 2, 3 to buy     %s to leave" % BINDS.label("interact")
 
 func _shop_signature() -> String:
 	var sig := ""
@@ -1806,7 +1753,7 @@ func _shop_take(i: int) -> void:
 	if i < 0 or i >= choices.size():
 		return
 	if choices[i].get("disabled", false):
-		Sfx.play("hurt", -8.0, 1.5)
+		Sfx.ui("no")
 		return
 	choices[i]["action"].call()
 
@@ -1878,6 +1825,8 @@ func buy_for(p: Player, what: String) -> bool:
 			p.coins -= cost
 			blessings_bought += 1   # (the team's total)
 			p.blessings += 1
+			if is_remote(p):   # (their screen has turned the shop into the pick)
+				net_world.owe(p.net_peer, "blessing")
 			_sound_for(p, "mega")
 		_:   # the travelling merchant (wares.gd)
 			return merchant != null and _near_merchant(p, 3.0) and wares.sell(p, what)
@@ -1931,7 +1880,7 @@ func _build_trade() -> void:
 		_trade_head = TradeHead.new()
 	_trade_head.refresh(player.coins, _trade_quip)
 	hud.show_cards("", _keys(4) + " to buy.  One of each per visit. No two visits are alike." if can_pause()
-		else _keys(4) + " to buy.  The break's clock is still running!", wares.cards(), [["Leave  (%s)" % ("B" if using_pad else "E"), _leave_trade, false]],
+		else _keys(4) + " to buy.  The break's clock is still running!", wares.cards(), [["Leave  (%s)" % (BINDS.pad_name(JOY_BUTTON_B) if using_pad else BINDS.label("interact")), _leave_trade, false]],
 		{"header": _trade_head, "cancel": _leave_trade})
 
 func _leave_trade() -> void:
@@ -2066,6 +2015,9 @@ func _merchant_leave(tell: bool = true) -> void:
 		return
 	if is_instance_valid(merchant):
 		Fx.burst(self, merchant.global_position + Vector3(0, 1.0, 0), DungeonTheme.c("coin"), 18, 4.0, 0.1)
+		for b in merchant.find_children("*", "StaticBody3D", true, false):   # (a hero still passing through a body that is gone: an error every step they take)
+			for h in Player.all_heroes(get_tree()):
+				h.remove_collision_exception_with(b)
 		merchant.queue_free()
 	merchant = null
 	if pending.has("merchant"):   # (co-op: the round started while you were still browsing)
@@ -2090,6 +2042,7 @@ func _offer(p: Player, kind: String) -> void:
 	if p.is_local:
 		_queue_menu(kind)
 	elif is_remote(p):   # (on their screen it's the quick strip: they keep playing, no safe time needed)
+		net_world.owe(p.net_peer, kind)
 		Net.event_to(p.net_peer, "menu", [kind])
 	else:
 		_auto_pick(p, kind)
@@ -2147,6 +2100,10 @@ func can_pause() -> bool:
 	return players.size() <= 1 and not Net.online()   # (online someone can join any time)
 
 func _queue_menu(kind: String) -> void:
+	var falls: float = (Enemy.falls_until - Time.get_ticks_msec()) * 0.001
+	if falls > 0.0 and can_pause() and not game_over and not kind in ["shop", "merchant"]:   # alone: the cards wait until the boss has come apart (they stop the game)
+		create_tween().tween_callback(_queue_menu.bind(kind)).set_delay(falls + 0.05)
+		return
 	if kind == "shop" and pending.has("shop"):   # (already open)
 		return
 	if kind == "shop" and quick_pick:   # the altar opens now; the pick waits (same three choices) behind it
@@ -2212,7 +2169,6 @@ func _show_menu() -> void:
 var quick_pick := false   # the current pick is on the strip
 var _saved_choices: Array = []   # a pick's choices kept while the altar shop is open in front of it
 var _quick_sel := 0
-var _lt_down := false
 
 func _show_quick() -> void:
 	quick_pick = true
@@ -2245,8 +2201,8 @@ func _quick_line() -> String:
 	if not using_pad:
 		return "1, 2, 3 to pick" + ("     4 to reroll (%d coins)" % cost if can else "")
 	if _quick_sel >= choices.size():
-		return "LT to reroll for %d coins, LB back to the cards" % cost
-	return "LB to choose%s, LT to take" % (" (last: reroll)" if can else "")
+		return "%s to reroll for %d coins, %s back to the cards" % [BINDS.label("strip_take"), cost, BINDS.label("strip_next")]
+	return "%s to choose%s, %s to take" % [BINDS.label("strip_next"), " (last: reroll)" if can else "", BINDS.label("strip_take")]
 
 func _quick_take(i: int) -> void:
 	if _shop_strip_open():
@@ -2271,7 +2227,7 @@ func _quick_input(event: InputEvent) -> bool:
 		if k == KEY_4 or k == KEY_KP_4:
 			_on_reroll()
 			return true
-	elif event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_LEFT_SHOULDER:
+	elif BINDS.hit(event, "strip_next"):
 		var shop := _shop_strip_open()
 		var more := 0 if shop or player.coins < reroll_cost(player) else 1
 		_quick_sel = (_quick_sel + 1) % maxi(choices.size() + more, 1)
@@ -2279,17 +2235,13 @@ func _quick_input(event: InputEvent) -> bool:
 		if not shop:
 			hud.set_quick_hint(_quick_line())
 		return true
-	elif event is InputEventJoypadMotion and event.axis == JOY_AXIS_TRIGGER_LEFT:
-		var down: bool = event.axis_value > 0.6
-		if down and not _lt_down:
-			_lt_down = true
-			if _quick_sel >= choices.size() and not _shop_strip_open():
-				_quick_sel = 0
-				_on_reroll()
-			else:
-				_quick_take(_quick_sel)
-			return true
-		_lt_down = down
+	elif BINDS.hit(event, "strip_take"):
+		if _quick_sel >= choices.size() and not _shop_strip_open():
+			_quick_sel = 0
+			_on_reroll()
+		else:
+			_quick_take(_quick_sel)
+		return true
 	return false
 
 ## Your hero, while a menu is open in co-op: hold still, and stay safe for the grace time
@@ -2427,6 +2379,8 @@ func _upgrade_pool(p: Player) -> Array:
 		skip.append("Quick hands")
 	if p.projectiles >= SHOTS_MAX:
 		skip.append("Twin " + shots)
+	if _speed_maxed(p) and p.slide_cd_mult <= Player.MOVE_CD_MIN + 0.001:
+		skip.append("Swift boots")
 	if p.crit_chance > Player.CRIT_MAX - 0.001:
 		skip.append("Lucky charm")
 	if p.ability_cd_mult <= Player.ABILITY_CD_MIN + 0.001:
@@ -2435,7 +2389,7 @@ func _upgrade_pool(p: Player) -> Array:
 		{"name": "Whetstone", "desc": "+20% damage", "apply": _up_damage.bind(p), "icon": "damage"},
 		{"name": "Quick hands", "desc": "+15% attack speed", "apply": _up_rate.bind(p), "icon": "rate"},
 		{"name": "Twin " + shots, "desc": _shots_desc(p, 1), "apply": _up_multi.bind(p), "icon": "multi"},
-		{"name": "Swift boots", "desc": "+10% move speed" + ("\n-20% Shift, Ctrl cooldown" if p.slide_cd_mult > Player.MOVE_CD_MIN + 0.001 else ""), "apply": _up_speed.bind(p), "icon": "speed"},
+		{"name": "Swift boots", "desc": "+10% move speed" + ("\n-20% hero move cooldown" if p.slide_cd_mult > Player.MOVE_CD_MIN + 0.001 else ""), "apply": _up_speed.bind(p), "icon": "speed"},
 		{"name": "Stout heart", "desc": "+25 max health\nHeal 25, then 0.5 a second", "apply": _up_health.bind(p), "icon": "health"},
 		{"name": "Lodestone", "desc": "+50% pickup range\n25%: extra coin per kill", "apply": _up_magnet.bind(p), "icon": "magnet"},
 		{"name": "Feather cloak", "desc": "+1 jump\nin the air", "apply": _up_jump.bind(p), "icon": "jump"},
@@ -2444,7 +2398,7 @@ func _upgrade_pool(p: Player) -> Array:
 		{"name": "Leech moss", "desc": "Kills heal 1\n6% of hits heal 1 too", "apply": func(): p.heal_per_kill += 1.0; p.lifesteal_chance += 0.06, "icon": "health"},
 		{"name": "Thick hide", "desc": ("-10% damage taken\nEvery hit is 2 lower too" if p.dmg_taken > Player.TAKEN_MIN + 0.001 else "Hits on you: 2 lower\nNever less than half"),
 			"apply": func(): p.dmg_taken *= 0.9; p.flat_armor += 2.0, "icon": "jump"},
-		{"name": "Focus", "desc": "-20% Q cooldown", "apply": func(): p.ability_cd_mult *= 0.8, "icon": "rate"},
+		{"name": "Focus", "desc": "-20% ability cooldown", "apply": func(): p.ability_cd_mult *= 0.8, "icon": "rate"},
 		# 2026-12-18 batch
 		{"name": "Barbed tips", "desc": "Pierce +1 enemy\n+8% damage", "apply": func(): p.pierce_bonus += 1; p.add_damage(0.08), "icon": "multi"},
 		{"name": "Executioner", "desc": "2x damage to weak enemies\nUnder 30% health" if p.execute_bonus <= 0.0 else "+100% damage to weak enemies\nUnder 30% health", "apply": func(): p.execute_bonus += 1.0, "icon": "damage"},
@@ -2460,6 +2414,9 @@ func _upgrade_pool(p: Player) -> Array:
 		{"name": FRIEND, "desc": "A friend for life\nFights with 60% of your damage", "tag": "rare find", "color": Color(0.6, 1.0, 0.5),
 			"apply": func(): p.trades["w_hire"] = 1, "icon": "star"},
 	])
+
+func _speed_maxed(p: Player) -> bool:
+	return p.speed >= float(p.hero["speed"]) * Player.SPEED_MAX - 0.001
 
 func _without(names: Array, list: Array) -> Array:
 	return list.filter(func(ch): return not ch["name"] in names)
@@ -2493,7 +2450,7 @@ func _milestone_pool(p: Player) -> Array:
 			"apply": _ms_glass.bind(p), "icon": "damage"},
 		{"name": "Second heart", "desc": "Cheat death once\nBack up with 40% health",
 			"apply": func(): p.revives += 1, "icon": "health"},
-		{"name": "Overcharge", "desc": "-50% Q cooldown",
+		{"name": "Overcharge", "desc": "-50% ability cooldown",
 			"apply": func(): p.ability_cd_mult *= 0.5, "icon": "rate"},
 		{"name": "Gilded touch", "desc": "2x coins" if p.coin_mult == 1 else "+1 per coin",
 			"apply": func(): p.coin_mult += 1, "icon": "coin"},
@@ -2510,16 +2467,19 @@ func _epic_pool(p: Player) -> Array:
 		skip.append("Hydra fangs")
 	if p.crit_chance > Player.CRIT_MAX - 0.001 and p.crit_mult >= 2.5:
 		skip.append("Assassin's eye")
+	if p.rate_up >= Player.RATE_MAX - 0.001:
+		skip.append("Berserker's rhythm")
+	var more := mini(2, SHOTS_MAX - p.projectiles)   # (the cards say what is left to get)
 	return _without(skip, [
 		{"name": "Runeforged " + DungeonTheme.s("shots"), "desc": "+60% damage", "apply": _epic_damage.bind(p), "icon": "damage"},
-		{"name": DungeonTheme.s("barrage"), "desc": _shots_desc(p, 2, "+20% damage"), "apply": _epic_multi.bind(p), "icon": "multi"},
+		{"name": DungeonTheme.s("barrage"), "desc": _shots_desc(p, more, "+20% damage") if more > 0 else "+20% damage", "apply": _epic_multi.bind(p), "icon": "multi"},
 		{"name": "Berserker's rhythm", "desc": "+50% attack speed", "apply": _epic_rate.bind(p), "icon": "rate"},
 		{"name": "Troll blood", "desc": "+60 max health\nFull heal now", "apply": _epic_health.bind(p), "icon": "health"},
-		{"name": "Boots of the gale", "desc": "+20% move speed\n+1 jump\n-30% Shift, Ctrl cooldown", "apply": _epic_speed.bind(p), "icon": "speed"},
+		{"name": "Boots of the gale", "desc": ("" if _speed_maxed(p) else "+20% move speed\n") + "+1 jump" + ("\n-30% hero move cooldown" if p.slide_cd_mult > Player.MOVE_CD_MIN + 0.001 else ""), "apply": _epic_speed.bind(p), "icon": "speed"},
 		{"name": "Dragon's hoard", "desc": "+60 coins\n2x pickup range\n+20% experience", "apply": _epic_sack.bind(p), "icon": "coin"},
 		{"name": "Assassin's eye", "desc": "+20% crit chance\nCrits deal 2.5x", "apply": _epic_crit.bind(p), "icon": "crit"},
 		{"name": "Hydra fangs", "desc": "Pierce +2 enemies\n+35% damage", "apply": _epic_hydra.bind(p), "icon": "multi"},
-		{"name": "Heart of the mountain", "desc": "-25% damage taken\n+40 max health", "apply": _epic_mountain.bind(p), "icon": "health"},
+		{"name": "Heart of the mountain", "desc": ("-25% damage taken\n" if p.dmg_taken > Player.TAKEN_MIN + 0.001 else "") + "+40 max health", "apply": _epic_mountain.bind(p), "icon": "health"},
 	])
 
 func _ms_blades(p: Player) -> void:

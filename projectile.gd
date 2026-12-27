@@ -15,6 +15,7 @@ var pierce: int = 0        # how many extra enemies it can pass through
 var homing = null          # curves toward this enemy (Emily's star bolts)
 var homing_hero: Player = null   # a shaman's curse bends toward this hero
 var from_enemy = null            # the enemy that fired it (vampiric, frost)
+var from_name := ""              # ...and what it's called, should this be your last (it may be gone by then)
 var turn: float = 7.0      # how hard it curves (radians per second, roughly)
 var on_hit: Callable       # called with the hit position (Emily's split bolts)
 var shooter: Player        # the hero who fired it: target-based upgrades (execute, boss damage, lifesteal...)
@@ -232,7 +233,7 @@ func _physics_process(delta: float) -> void:
 			var p = Crowd.heroes[i]
 			if not p.is_dead and here.distance_squared_to(p.global_position + Vector3(0, 1.0, 0)) < 0.81:
 				var before: float = p.hp
-				p.hurt(damage)
+				p.hurt(damage, null, from_name)
 				if p.hp < before and from_enemy != null and is_instance_valid(from_enemy):
 					from_enemy._landed(p)
 				queue_free()

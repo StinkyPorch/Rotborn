@@ -18,14 +18,22 @@ static func begin() -> void:
 	for kind in EnemySkins.OPTIONS:
 		var o: Array = EnemySkins.OPTIONS[kind][0]
 		for file: String in [o[2]] + ([o[4]] if o.size() > 4 else []):
-			if not file.is_empty() and (not file.begins_with("@") or file.begins_with("@fixed:")):
-				_ask(EnemySkins.DIR + file.trim_prefix("@fixed:") + ".glb")
+			if not file.is_empty() and (not file.begins_with("@") or file.begins_with("@rig:")):
+				_ask(EnemySkins.DIR + file.trim_prefix("@rig:") + ".glb")
+	for file in ["models/enemies/matriarch.glb", "models/enemies/rot_king_2.glb", "textures/boss_detail.png", "textures/boss_crust.png"]:   # (boss_rig.gd)
+		_ask("res://" + file)
+	_ask("res://models/enemies/pack_leader.glb")
+	_ask(Enemy.Moves.WEAR)
 	for s in MeshyRig.SPECS:
 		_ask(MeshyRig.SPECS[s]["file"])
 	for file in ResourceLoader.list_directory("res://shaders/"):   # (reading and compiling one: 3-7 ms)
 		if file.ends_with(".gdshader"):
 			_ask("res://shaders/" + file)
 	_ask(ItemKit.FILE)
+	for boss in ["crystal_warden", "lantern_keeper"]:
+		for path in preload("res://boss_motion.gd").ready_files(boss) + [preload("res://crystal_fx.gd").FILE]:
+			_ask(path)
+	_ask(ItemKit.SHIELD)
 	for path in ["res://models/merchant/Cart.glb", "res://models/merchant/Keeper.glb"]:
 		_ask(path)
 	for file in ResourceLoader.list_directory(Sfx.DIR):
@@ -76,9 +84,15 @@ static func draw_all(main: Node3D) -> void:
 	intro.t = 3.0
 	cover.add_child(intro)
 	var dark := ColorRect.new()
-	dark.color = ProjectSettings.get_setting("rendering/environment/defaults/default_clear_color")
+	dark.color = ProjectSettings.get_setting("application/boot_splash/bg_color")
 	dark.set_anchors_preset(Control.PRESET_FULL_RECT)
 	cover.add_child(dark)
+	var logo := TextureRect.new()   # the start picture stays up until the title is there
+	logo.texture = load("res://splash.png")
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dark.add_child(logo)
 	main.add_child(cover)
 	await main.get_tree().process_frame   # (the title's camera is in place)
 	var cam := main.get_viewport().get_camera_3d()
@@ -124,6 +138,9 @@ static func _fill(main: Node3D, stage: Node3D) -> Array:
 	beam.main = main
 	beam.o = {"at": Vector3.ZERO, "y": 0.5, "yaw": 0.0, "sweep": 0.0, "n": 2, "delay": 0.01, "secs": 9.0, "len": 3.0, "w": 0.3, "col": Color(1, 0.4, 0.2)}
 	place.call(beam)
+	var bits := Node3D.new()
+	place.call(bits)
+	preload("res://crystal_fx.gd").warm(bits)
 	for item in ItemKit.names():
 		place.call(ItemKit.make(item))
 	for glow in [false, true]:
@@ -183,6 +200,20 @@ static func _fill(main: Node3D, stage: Node3D) -> Array:
 						g.set_surface_override_material(i, mi.get_active_material(i))
 				g.transparency = 0.0 if mat != null else 0.6
 				stage.add_child(g)
+	var streak := MeshInstance3D.new()   # (the Rot King's cleaver)
+	var strip := ImmediateMesh.new()   # (made the way he makes it, or it has to be compiled again)
+	strip.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for v in [Vector2(0, 0), Vector2(0, 1), Vector2(1, 0), Vector2(1, 1)]:
+		strip.surface_set_uv(v)
+		strip.surface_add_vertex(Vector3(v.x, v.y, 0))
+	strip.surface_end()
+	streak.mesh = strip
+	streak.material_override = preload("res://boss_motion_king.gd").trail_mat()
+	place.call(streak)
+	for m in main.rounds.haven_mats():   # (the Rot King's decree)
+		var disc := Gfx.part(Gfx.shared_cyl(0.2, 0.3), Color.WHITE)
+		disc.material_override = m
+		place.call(disc)
 	# effects: they need a place in the world
 	var at := stage.global_position
 	var side := stage.global_basis.x

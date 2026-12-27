@@ -15,7 +15,10 @@ config/version="dev"
 ; written by settings.gd ("draw_thread"): Godot reads this before the drawing starts
 config/project_settings_override="user://draw_thread.cfg"
 run/main_scene="res://main.tscn"
+config/description="A horde survival roguelike in one glowing fungal cavern, for 1 to 4 players."
 config/icon="res://icon.png"
+boot_splash/bg_color=Color(0.02, 0.03, 0.018, 1)
+boot_splash/image="res://splash.png"
 config/features=PackedStringArray("4.8")
 
 [autoload]
@@ -24,12 +27,23 @@ SaveMigrate="*res://save_migrate.gd"
 Sfx="*res://sfx.gd"
 Net="*res://net.gd"
 
+[debug]
+
+file_logging/log_path="user://logs/rotborn.log"
+
 [display]
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+
+[shader_globals]
+
+warn_hot={
+"type": "color",
+"value": Color(1, 0.0220, 0.0031, 1)
+}
 
 [physics]
 

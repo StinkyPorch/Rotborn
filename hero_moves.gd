@@ -451,6 +451,7 @@ func _host_start(slot: int, from: Vector3, to: Vector3) -> void:
 	var id: String = p.hero_id
 	if SAFE[slot].has(id):
 		p.invuln = maxf(p.invuln, SAFE[slot][id])
+		p._covered = -99   # (this is a dodge, not the moment after a hit: player.gd no_cover)
 	if slot == 0:
 		if id == "emily":
 			for e in _around(from, BLINK_CHILL[0]):

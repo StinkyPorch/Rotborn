@@ -30,6 +30,27 @@ static func build() -> Node3D:
 		ItemKit.add(orbs, "dervish_orb", Vector3(cos(a), 0, sin(a)) * 0.72, Color.WHITE, 1.1)
 	return root
 
+## Killed: one last turn that runs out of strength; it sinks into its robe and its lights fly off
+static func fall(skin: Node3D, visual: Node3D) -> void:
+	var body := skin.get_node("body") as Node3D
+	var robe := skin.get_node("orbit") as Node3D
+	var orbs := skin.get_node("orbs") as Node3D
+	var tw := visual.create_tween().set_parallel(true)
+	tw.tween_property(body, "rotation:y", body.rotation.y + 9.0, 0.9).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(robe, "rotation:y", robe.rotation.y + 7.0, 1.0).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(robe, "scale", Vector3(1.3, 1.12, 1.3), 0.16).set_ease(Tween.EASE_OUT)   # thrown up by the blow...
+	tw.tween_property(robe, "scale", Vector3(1.5, 0.2, 1.5), 0.5).set_delay(0.16).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)   # ...then the air goes out of the robe
+	tw.tween_property(robe, "position:y", 0.24, 0.5).set_delay(0.16).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.tween_property(body, "position:y", 0.14, 0.16).set_ease(Tween.EASE_OUT)
+	tw.tween_property(body, "position:y", -0.95, 0.62).set_delay(0.16).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.tween_property(body, "rotation:x", 0.55, 0.5).set_delay(0.3)
+	for s in [-1.0, 1.0]:
+		tw.tween_property(body.get_node("arm_l" if s < 0.0 else "arm_r"), "rotation", Vector3(0, 0, s * 1.0), 0.3).set_ease(Tween.EASE_OUT)
+	tw.tween_property(orbs, "scale", Vector3.ONE * 2.6, 0.5).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(orbs, "position:y", 1.7, 0.5).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	for o: Node3D in orbs.get_children():
+		tw.tween_property(o, "scale", Vector3.ONE * 0.01, 0.3).set_delay(0.25)
+
 ## since: seconds since it began to wind up (enemy.gd _dance), t: its own clock
 static func tick(skin: Node3D, visual: Node3D, since: float, t: float, delta: float, moving: bool, size: float) -> void:
 	var body := skin.get_node_or_null("body") as Node3D

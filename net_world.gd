@@ -62,7 +62,13 @@ func add_remote_hero(id: int, hero_id: String, levels: Dictionary, pname: String
 	p.invuln = 2.0
 	p.player_name = pname if pname != "" else "Player %d" % main.players.size()
 	_heroes[id] = p
+	var picks: Array = _kept.get(p.player_name + "|" + p.hero_id, {}).get("_owes", [])
+	_owes[id] = []
+	_missed.erase(id)
 	if _restore(p):
+		for k in picks:
+			owe(id, k)
+		_offer_again(id, picks)
 		main._banner("%s is back, level %d." % [p.display_name(), p.level], 3.0)
 	else:
 		main._banner("%s joined the run as %s." % [p.display_name(), p.hero_name], 3.0)
@@ -100,6 +106,8 @@ func _keep(p: Player) -> void:
 		var v = p.get(n)
 		s[n] = v.duplicate(true) if v is Dictionary else v
 	s["_evo"] = main.proto.state(p).duplicate(true)
+	s["_owes"] = _owes.get(p.net_peer, []).duplicate()
+	s["_sold"] = main._sold.get(p.get_instance_id(), []).duplicate()
 	_kept[p.player_name + "|" + p.hero_id] = s
 
 func _restore(p: Player) -> bool:
@@ -109,12 +117,48 @@ func _restore(p: Player) -> bool:
 	var s: Dictionary = _kept[key]
 	_kept.erase(key)
 	main.proto.set_state(p, s["_evo"])
-	s.erase("_evo")
+	if main.merchant != null and not s["_sold"].is_empty():   # (the same visit: what they bought stays sold)
+		main._sold[p.get_instance_id()] = s["_sold"]
+	for extra in ["_evo", "_owes", "_sold"]:
+		s.erase(extra)
 	for n in s:
 		if not n in ["is_dead", "dmg_mult", "ability_time", "rush_time", "revive_progress", "ready_up"]:   # (nothing half-finished)
 			p.set(n, s[n])
 	p.hp = clampf(p.hp, p.max_hp * 0.4, p.max_hp)
 	return true
+
+# ---- Picks (2026-12-26): the host writes down each one it offers a joined player, until their choice arrives.
+# Leave with some open and they are offered again when you come back; one that was never offered counts for nothing ----
+var _owes := {}     # peer id -> kinds, oldest first
+var _missed := {}   # peer id -> choices in a row that weren't on the host's list
+func owe(id: int, kind: String) -> void:
+	_owes.get_or_add(id, []).append(kind)
+
+func _offer_again(id: int, kinds: Array) -> void:
+	if kinds.is_empty():
+		return
+	await get_tree().create_timer(1.5).timeout   # (their screen needs their hero's numbers first, or the cards are for a new one)
+	for k in kinds:
+		if is_inside_tree() and _owes.get(id, []).has(k):
+			Net.event_to(id, "menu", [k])
+
+func _picked(p: Player, id: int, kind: String, upgrade: String) -> void:
+	var k: String = "level" if kind == "blessing" or kind == "pouch" else kind
+	if not _owes.get(id, []).has(kind):
+		main.proto.tell_board(p)   # (their screen had counted it)
+		return
+	if main._apply_pick(p, k, upgrade):
+		_missed.erase(id)
+	elif int(_missed.get(id, 0)) < 2:   # their cards were a little out of date (two picks in a row, and the first one maxed it out)
+		_missed[id] = int(_missed.get(id, 0)) + 1
+		main.proto.tell_board(p)
+		main.note_for(p, "%s is at its limit. Pick again" % upgrade.left(40))
+		_offer_again(id, [kind])
+		return
+	else:
+		_missed.erase(id)
+		main._auto_pick(p, k)
+	_owes[id].erase(kind)
 
 ## Back before the host noticed the old connection was gone: that one makes way
 func _free_ghost(id: int, hero_id: String, pname: String) -> void:
@@ -159,7 +203,7 @@ func remote_hero_state(id: int, data: Array) -> void:
 	if not (data[0].is_finite() and data[1].is_finite() and is_finite(data[2]) and is_finite(data[4])):
 		return   # (one bad number would spread to every enemy that chases them)
 	_heard[id] = Time.get_ticks_msec()
-	if data.size() < 6 or data[5] == p.net_warps:   # (sent before it heard it was moved: that put it back, and the rot carried a body off three times)
+	if data.size() < 6 or data[5] is int and data[5] == p.net_warps:   # (sent before it heard it was moved: that put it back, and the rot carried a body off three times)
 		p.net_pos = data[0]
 		p.velocity = data[1]
 	p.net_body_yaw = data[2]
@@ -177,12 +221,8 @@ func on_request(id: int, kind: String, args: Array) -> void:
 		"ability":
 			p.want_ability = true
 		"pick":
-			if args.size() == 2 and args[0] in PICKS:
-				var k: String = "level" if args[0] == "blessing" or args[0] == "pouch" else args[0]
-				if k in main.WARES.PICKS and not main.wares.take_owed(p, k):   # (never bought it)
-					return
-				if not main._apply_pick(p, k, str(args[1])):
-					main._auto_pick(p, k)   # their list was a little out of date: one at random
+			if args.size() == 2 and args[0] is String and args[0] in PICKS:
+				_picked(p, id, args[0], str(args[1]))
 		"skip_intro":
 			main.entrance.vote(id)
 		"reroll":
@@ -235,8 +275,9 @@ func _pack_enemies() -> void:
 			b.encode_u8(o + 2, ki)
 			_put_pos(b, o + 3, e.global_position)
 			b.encode_u8(o + 9, int(fposmod(e.rotation.y, TAU) / TAU * 256.0) & 255)
-			b.encode_half(o + 10, clampf(e.hp, 0.0, 60000.0))
-			b.encode_half(o + 12, clampf(e.max_hp, 0.0, 60000.0))
+			var fit := minf(1.0, 60000.0 / maxf(e.max_hp, 1.0))   # (as much as fits in a half; both the same way, or a huge boss's bar stays full)
+			b.encode_half(o + 10, clampf(e.hp * fit, 0.0, 60000.0))
+			b.encode_half(o + 12, e.max_hp * fit)
 			b.encode_u8(o + 14, clampi(int(e.speed * 8.0), 0, 255))
 			b.encode_u8(o + 15, e.net_attacks & 255)
 			b.encode_u8(o + 16, int(e.burrowed) | (e.climb_state() << 1) | (int(e.shield_broke) << 3) | (int(e.veiled) << 4))   # (climb state: 1 climbing, 2 sliding down)
@@ -538,7 +579,7 @@ func on_event(kind: String, a: Array) -> void:
 			var f: Array = a[1]
 			match a[0]:
 				"burst":
-					Fx.burst(m, f[0], f[1], f[2], f[3], f[4])
+					Fx.burst(m, f[0], f[1], f[2], f[3], f[4], f[5] if f.size() > 5 else Vector3.ZERO)
 				"popup":
 					Fx.popup(m, f[0], f[1], f[2], f[3], f[4])
 				"slash":
@@ -607,6 +648,14 @@ func on_event(kind: String, a: Array) -> void:
 			_shots.erase(a[0])
 			if pr != null and is_instance_valid(pr):
 				pr.queue_free()
+		"hire":   # a hired sporeling throws (hireling.gd)
+			for h in m.players:
+				if is_instance_valid(h) and h.net_peer == a[0] and h.has_meta("hireling") and is_instance_valid(h.get_meta("hireling")):
+					h.get_meta("hireling").throw(a[1])
+		"eact":
+			var en = _enemies.get(a[0])
+			if en != null and is_instance_valid(en):
+				en._play_clip(a[1])
 		"edie":
 			var e = _enemies.get(a[0])
 			_enemies.erase(a[0])

@@ -24,21 +24,22 @@ const SPECS := {
 		"r_torso": 0.35, "r_head": 0.25, "r_arm": 0.12, "r_leg": 0.13, "lean": 0.1, "arm_fwd": 0.2},
 	# (2026-12-24) the other bosses, sculpted in Blender (tools/blender/boss_bodies.py). "grown": colour and glow
 	# in the vertices, seen in this light; UV2.x says which bone a stiff part hangs on.
-	"rot_king": {"file": "res://models/enemies/rot_king.glb", "grown": Color(1.0, 0.75, 0.6),
-		"pelvis": Vector3(0, -0.32, 0), "chest": Vector3(0, 0.12, 0), "neck": Vector3(0, 0.42, 0.05), "top": Vector3(0, 0.75, 0.1),
-		"shoulder": Vector3(0.42, 0.32, -0.03), "elbow": Vector3(0.62, -0.05, 0.0), "hand": Vector3(0.66, -0.42, 0.06), "tip": Vector3(0.67, -0.6, 0.08),
-		"hip": Vector3(0.19, -0.36, 0.0), "knee": Vector3(0.25, -0.62, 0.0), "ankle": Vector3(0.28, -0.88, 0.0),
-		"r_torso": 0.36, "r_head": 0.2, "r_arm": 0.13, "r_leg": 0.16, "lean": 0.14, "arm_fwd": 0.12, "step": 0.8},
-	"lantern_keeper": {"file": "res://models/enemies/lantern_keeper.glb", "grown": Color(0.55, 1.0, 0.8),
-		"pelvis": Vector3(0, -0.2, 0), "chest": Vector3(0, 0.1, 0), "neck": Vector3(0, 0.46, 0.03), "top": Vector3(0, 0.9, 0.05),
-		"shoulder": Vector3(0.28, 0.36, -0.02), "elbow": Vector3(0.5, 0.0, 0.0), "hand": Vector3(0.56, -0.36, 0.1), "tip": Vector3(0.56, -0.6, 0.12),
-		"hip": Vector3(0.12, -0.3, 0.0), "knee": Vector3(0.17, -0.58, 0.0), "ankle": Vector3(0.2, -0.9, 0.0),
-		"r_torso": 0.26, "r_head": 0.2, "r_arm": 0.1, "r_leg": 0.18, "lean": 0.24, "arm_fwd": 0.75, "glide": 0.09},
-	"crystal_warden": {"file": "res://models/enemies/crystal_warden.glb", "grown": Color(0.6, 0.85, 1.0),
-		"pelvis": Vector3(0, -0.3, 0), "chest": Vector3(0, 0.05, 0), "neck": Vector3(0, 0.46, 0.08), "top": Vector3(0, 0.75, 0.16),
-		"shoulder": Vector3(0.48, 0.34, 0.0), "elbow": Vector3(0.63, -0.05, 0.0), "hand": Vector3(0.68, -0.44, 0.06), "tip": Vector3(0.68, -0.62, 0.08),
-		"hip": Vector3(0.19, -0.42, 0.0), "knee": Vector3(0.245, -0.64, 0.0), "ankle": Vector3(0.27, -0.87, 0.0),
-		"r_torso": 0.36, "r_head": 0.2, "r_arm": 0.13, "r_leg": 0.14, "lean": 0.1, "arm_fwd": 0.12, "step": 0.85},
+	# (2026-12-26) three mini bosses (tools/blender/mini_bodies.py)
+	"rot_brute": {"file": "res://models/enemies/rot_brute.glb", "grown": Color(1.0, 0.65, 0.5),
+		"pelvis": Vector3(0, -0.3, 0), "chest": Vector3(0, 0.1, 0), "neck": Vector3(0, 0.42, 0.16), "top": Vector3(0, 0.62, 0.32),
+		"shoulder": Vector3(0.46, 0.35, -0.04), "elbow": Vector3(0.65, -0.04, 0.02), "hand": Vector3(0.68, -0.44, 0.08), "tip": Vector3(0.7, -0.62, 0.09),
+		"hip": Vector3(0.2, -0.38, 0.0), "knee": Vector3(0.27, -0.62, 0.03), "ankle": Vector3(0.29, -0.88, 0.0),
+		"r_torso": 0.38, "r_head": 0.16, "r_arm": 0.16, "r_leg": 0.16, "lean": 0.2, "arm_fwd": 0.15, "step": 0.85},
+	"bramble_king": {"file": "res://models/enemies/bramble_king.glb", "grown": Color(0.65, 1.0, 0.6),
+		"pelvis": Vector3(0, -0.3, 0), "chest": Vector3(0, 0.08, 0), "neck": Vector3(0, 0.46, 0.0), "top": Vector3(0, 0.85, 0.05),
+		"shoulder": Vector3(0.23, 0.37, -0.02), "elbow": Vector3(0.42, 0.05, -0.02), "hand": Vector3(0.5, -0.32, 0.06), "tip": Vector3(0.52, -0.6, 0.08),
+		"hip": Vector3(0.1, -0.33, 0.0), "knee": Vector3(0.18, -0.63, 0.03), "ankle": Vector3(0.2, -0.88, 0.0),
+		"r_torso": 0.27, "r_head": 0.16, "r_arm": 0.1, "r_leg": 0.11, "lean": 0.16, "arm_fwd": 0.5, "step": 0.95},
+	"bilemother": {"file": "res://models/enemies/bilemother.glb", "grown": Color(0.95, 1.0, 0.55),
+		"pelvis": Vector3(0, -0.35, 0), "chest": Vector3(0, 0.12, 0), "neck": Vector3(0, 0.38, 0.05), "top": Vector3(0, 0.75, 0.15),
+		"shoulder": Vector3(0.33, 0.27, -0.02), "elbow": Vector3(0.57, 0.1, 0.02), "hand": Vector3(0.68, -0.24, 0.22), "tip": Vector3(0.69, -0.42, 0.34),
+		"hip": Vector3(0.3, -0.5, -0.04), "knee": Vector3(0.38, -0.7, 0.0), "ankle": Vector3(0.4, -0.88, 0.0),
+		"r_torso": 0.48, "r_head": 0.24, "r_arm": 0.11, "r_leg": 0.15, "lean": 0.06, "arm_fwd": 0.3, "step": 0.6},
 }
 
 static var _cache: Dictionary = {}   # id -> [ArrayMesh, Skin, rests(Array of Vector3 global)]

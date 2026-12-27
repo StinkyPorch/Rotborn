@@ -20,6 +20,8 @@ func on_net(what: String, a: Array) -> void:
 			_show_wave(a[0], a[1], a[2], a[3], a[4])
 		"beam":
 			_show_beam(a[0])
+		"bit":
+			_show_bit(a[0], a[1], a[2], a[3])
 		"beams_off":
 			beams_off()
 		"grown":   # (threat.gd, for the Tab board)
@@ -76,6 +78,7 @@ func floor_at(pos: Vector3, y: float) -> Vector3:
 	return Vector3(pos.x, main.scenery.ground_y(pos.x, pos.z) if y > -1.0 and y < 5.0 else y, pos.z)
 
 # ---------------- The bosses' beams (boss_beam.gd, fired by boss_arts.gd) ----------------
+const CRYSTAL_FX := preload("res://crystal_fx.gd")
 const BEAM := preload("res://boss_beam.gd")
 var _beams: Array = []
 
@@ -133,6 +136,20 @@ func _tick_havens(delta: float) -> void:
 
 const LOOKS := preload("res://ring_looks.gd")
 const HAVEN_COL := Color(1.0, 0.86, 0.42)
+## Kept for good: made anew each time, the graphics card had to compile them again at every decree
+static var _lit: Array = []
+static func haven_mats() -> Array:
+	if _lit.is_empty():
+		for a in [0.22, 0.07]:
+			var m := StandardMaterial3D.new()
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+			m.albedo_color = Color(HAVEN_COL, a)
+			_lit.append(m)
+	return _lit
+
 func _show_haven(spots: Array, r: float, c: Vector3, far: float, secs: float, col: Color) -> void:
 	var q: bool = Net.quiet   # (each screen draws its own)
 	Net.quiet = true
@@ -144,6 +161,7 @@ func _show_haven(spots: Array, r: float, c: Vector3, far: float, secs: float, co
 	tw.tween_method(func(k: float): m.set_shader_parameter("grow", k), 0.05, 0.99, secs)
 	tw.tween_method(func(k: float): m.set_shader_parameter("fade", k), 1.0, 0.0, 0.2)
 	tw.tween_callback(burn.queue_free)
+	var mats := haven_mats()
 	for s: Vector3 in spots:
 		var n := Node3D.new()
 		main.add_child(n)
@@ -153,16 +171,10 @@ func _show_haven(spots: Array, r: float, c: Vector3, far: float, secs: float, co
 		LOOKS.beam(n, HAVEN_COL, 16.0)
 		var disc := Node3D.new()
 		n.add_child(disc)
-		for part: Array in [[Gfx.cyl(r, 0.05), 0.22, 0.12], [Gfx.cyl(r, 3.2), 0.07, 1.6]]:   # a lit floor, and light standing on it
+		for part: Array in [[Gfx.cyl(r, 0.05), mats[0], 0.12], [Gfx.cyl(r, 3.2), mats[1], 1.6]]:   # a lit floor, and light standing on it
 			var mi := MeshInstance3D.new()
 			mi.mesh = part[0]
-			var lit := StandardMaterial3D.new()
-			lit.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			lit.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			lit.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-			lit.cull_mode = BaseMaterial3D.CULL_DISABLED
-			lit.albedo_color = Color(HAVEN_COL, part[1])
-			mi.material_override = lit
+			mi.material_override = part[1]
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.position.y = part[2]
 			disc.add_child(mi)
@@ -184,6 +196,15 @@ func zone(at: Vector3, r: float, delay: float, dmg: float, o: Dictionary = {}) -
 	var spot := floor_at(at, at.y)
 	Fx.warn(main, spot, r, o.get("col", Color(1.0, 0.4, 0.2)), delay)
 	_zones.append({"at": spot, "r": r, "t": delay, "dmg": dmg, "o": o, "pool": false, "tick": 0.0})
+	if o.get("bit", "") != "":
+		_tell("bit", [o["bit"], spot, r, delay])
+		_show_bit(o["bit"], spot, r, delay)
+
+## What comes up out of a circle when it goes off (crystal_fx.gd): a hand of bone, a row of crystals
+func _show_bit(id: String, at: Vector3, r: float, delay: float) -> void:
+	var tw := create_tween()
+	tw.tween_interval(maxf(delay - 0.05, 0.01))
+	tw.tween_callback(CRYSTAL_FX.grow.bind(id, at, r * (0.62 if id == "ridge" else 0.72), randf() * TAU, 0.08, 0.7 if id == "ridge" else 0.28))
 
 var _zone_snd := 0.0
 func _tick_zones(delta: float) -> void:

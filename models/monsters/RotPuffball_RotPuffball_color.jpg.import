@@ -2,13 +2,10 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b2epvfnkcq678"
+uid="uid://dq1v0ret3mrkk"
 path="res://.godot/imported/RotPuffball_RotPuffball_color.jpg-d1dc4e0ca63f6c136d570e9df40b2faf.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "4f5d246aa49f88ea8ef2fa036c649615"
 }
 
 [deps]
@@ -27,7 +24,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5

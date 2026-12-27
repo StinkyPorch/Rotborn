@@ -5,8 +5,10 @@ extends Node3D
 ##
 ## o: at (where the boss stands), y (height it leaves from), yaw, sweep (radians it turns, all in all), n (beams
 ## round the circle), delay, secs, len, w (half its width), col, back (true: sweeps back again), flip (turns
-## back at this share of the way), from (starts this far from the middle), post (true: out of a crystal)
+## back at this share of the way), from (starts this far from the middle), post (true: out of a crystal),
+## who (net id of a boss that aims it itself: its light leaves his lance or lantern, and he turns with it)
 
+const CrystalFx := preload("res://crystal_fx.gd")
 var _from := 1.7         # starts this far from the middle
 const AGAIN := 0.7       # hits the same hero no more often than this (s)
 const TALL := 2.4        # reaches this high over the ground
@@ -22,6 +24,8 @@ var _lamp: OmniLight3D
 var _ball: MeshInstance3D
 var _snd := 0.0
 var _post: MeshInstance3D
+var _rig = null          # the boss who aims it (boss_motion.gd), on this screen
+var _fired := false
 static var _tube: CylinderMesh
 static var _flat: PlaneMesh
 static var _wall: QuadMesh
@@ -81,21 +85,13 @@ func _ready() -> void:
 	_lamp.position.y = o["y"]
 	add_child(_lamp)
 	if o.get("post", false):   # the crystal it comes out of
-		var glass := StandardMaterial3D.new()   # (its own colour, only a little light of its own: it was plain white)
-		glass.albedo_color = col.darkened(0.35)
-		glass.roughness = 0.2
-		glass.emission_enabled = true
-		glass.emission = col.darkened(0.3)
-		glass.emission_energy_multiplier = 0.55
-		var six := CylinderMesh.new()
-		six.top_radius = 0.0
-		six.bottom_radius = 0.5
-		six.height = 2.3
-		six.radial_segments = 6
-		six.rings = 0
-		_post = _part(six, glass, self)
-		_post.position.y = 0.0
-		_ball.position.y = o["y"]
+		_post = _part(CrystalFx.mesh("post"), CrystalFx.mat(true), self)
+		_post.rotation.y = randf() * TAU
+		CrystalFx.dust(global_position + Vector3(0, 0.2, 0), 7, 3.0)
+	if o.has("who"):
+		for en in get_tree().get_nodes_in_group("enemies"):
+			if en.net_id == int(o["who"]) and en._own():
+				_rig = en._hero_skin
 	_place(0.0)
 
 func _yaw(u: float) -> float:
@@ -136,10 +132,27 @@ func _process(delta: float) -> void:
 		return
 	_place(u)
 	if _post != null:
-		_post.position.y = lerpf(-1.1, 0.95, minf(1.0, _t / 0.25)) - 2.0 * end
+		var up := 1.0 - pow(1.0 - minf(1.0, _t / 0.22), 3.0)
+		_post.scale = Vector3.ONE * (0.4 + 0.6 * up) * (1.0 + 0.10 * clampf(_t / delay, 0.0, 1.0) * absf(sin(_t * 26.0)))
+		_post.position.y = lerpf(-2.4, 0.0, up)
+		_post.visible = end <= 0.0
+		if end > 0.0 and not _fired:   # spent: it bursts
+			_fired = true
+			CrystalFx.shards(global_position + Vector3(0, 1.1, 0), 12, 6.0, 0.8)
 	var w: float = o["w"]
 	var col_k := 1.0 - end
-	_ball.scale = Vector3.ONE * (0.5 if _post != null else 1.0) * maxf(0.02, (0.25 + 0.55 * clampf(_t / delay, 0.0, 1.0) + (0.25 if live else 0.0)) * col_k)
+	var out := Vector3(0, o["y"], 0)
+	if is_instance_valid(_rig):
+		var dir := Vector3(sin(_yaw(u)), 0, cos(_yaw(u)))
+		if o.get("aim", true):
+			_rig.follow(_yaw(u))
+		out = to_local(_rig.beam_from(not o.get("aim", true)))
+		if int(o["n"]) == 1:   # (never far beside the line that burns)
+			var side := dir.cross(Vector3.UP)
+			out = dir * clampf(out.dot(dir), 0.4, 4.2) + side * clampf(out.dot(side), -0.5, 0.5) + Vector3(0, clampf(out.y, 1.0, 5.5), 0)
+	_ball.position = out
+	_lamp.position = out
+	_ball.scale = Vector3.ONE * (0.5 if _post != null else (0.36 if _rig != null and int(o["n"]) == 1 else 1.0)) * maxf(0.02, (0.25 + 0.55 * clampf(_t / delay, 0.0, 1.0) + (0.25 if live else 0.0)) * col_k)
 	_lamp.light_energy = (3.5 if live else 1.2 * clampf(_t / delay, 0.0, 1.0)) * col_k
 	for a: Array in _arms:
 		var far: float = a[5]
@@ -153,10 +166,13 @@ func _process(delta: float) -> void:
 		for k in [1, 2, 3]:
 			a[k].visible = true
 		var fat := w * 0.62 * (0.92 + 0.08 * sin(_t * 47.0)) * col_k * minf(1.0, (_t - delay) / 0.07 + 0.2)
-		var p0 := Vector3(0, o["y"], 0.4)
+		var p0: Vector3 = a[0].transform.affine_inverse() * out
+		if p0.z < 0.4:
+			p0 = Vector3(p0.x, p0.y, 0.4)
 		var p1 := Vector3(0, 0.45, far)
 		var d := p1 - p0
-		a[1].transform = Transform3D(Basis(Vector3.RIGHT * fat, d, d.normalized().cross(Vector3.RIGHT).normalized() * -fat), (p0 + p1) * 0.5)
+		var side := d.cross(Vector3.UP).normalized()
+		a[1].transform = Transform3D(Basis(side * fat, d, side.cross(d.normalized()) * fat), (p0 + p1) * 0.5)
 		a[2].position = Vector3(0, 0.08, mid)
 		a[2].scale = Vector3(w * 2.2 * col_k, 1.0, far - _from)
 		a[3].position = Vector3(0, 0.8, mid)

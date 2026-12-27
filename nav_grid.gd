@@ -25,6 +25,7 @@ const OVER_MULT := 1.5                   # climbs straight over when the way rou
 const OVER_ADD := 5.0                     # ...plus this many metres
 
 static var current = null   # the grid for the map now built (or null)
+static var seen: RefCounted = null   # joined screens: only for the minimap's picture (no enemy thinks there)
 
 var astar := AStarGrid2D.new()
 var half := 0                 # cells from the middle to the edge
