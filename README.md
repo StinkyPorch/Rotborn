@@ -93,9 +93,9 @@ Done in five phases; a copy of the build after each phase is in dungeon-reskin/o
    spheres' bent normals, the mirror-smooth pool and a glowing disc that touched the edge of the big
    mushroom's cap; all three are fixed.
 2. HUD (hud.gd; mush_ui.gd has the shared mushroom look). The round on a mushroom cap top centre with a
-   bar for how much is left (hud_top.gd), day, weather, coins and kills beside it, the boss bar with its
+   bar for how much is left (hud_top.gd), coins, kills, day and weather in the left corner, the boss bar with its
    stance bar under it (hud_boss.gd), your hero bottom centre with level, health and experience
-   (hud_plate.gd), abilities next to it, and a minimap drawn from the walking grid (minimap.gd).
+   (hud_plate.gd), abilities over it, and a minimap drawn from the walking grid (minimap.gd).
    Upgrade, chest, relic and altar menus are cards: a mushroom with an icon, keys 1-3.
 3. Map (cavern_flora.gd). Eight kinds of cavern "tree" mixed at random: stalagmites, giant umbrella
    mushrooms, mushroom clusters, dead trees with shelf fungus, twisted trees with glowing fronds,
@@ -129,7 +129,7 @@ Ultimate Monsters, Animated Animals and Stylized Nature MegaKit. License notes a
 - Collision added to the cavern wall bulges, the big boulders at the walls and the crystal clusters there.
 - Enemy pathing: when blocked they slide along the obstacle, and if they barely moved for 0.6 s they switch sides and detour, backing off first when really wedged (enemy._check_stuck).
 - Mushroom fountain: fountain.gd, shaders/fountain.gdshader; `tools/blender/cavern_fountain.py` makes `fountain.glb`. Its caps are solid, its pool is normal ground.
-- Title screen: slow orbiting camera around your hero, menu on the left over a dark gradient, letterbox bars, drifting spores, fade-in. The logo is drawn live by rot_logo.gd (also the loading screen and the intro; `intro` picks one of three).
+- Title screen: your hero up close with the cavern out of focus behind, menu on the left over a dark gradient (mush_button.gd). The logo is drawn live by rot_logo.gd (also the loading screen and the intro; `intro` picks one of three).
 - Music: 9 CC0 tracks from OpenGameArt in music/ (credits in music/CREDITS.txt): title, a playlist for runs (another from round 9 on), boss, Rot King, end screen. Crossfades between them (sfx.gd set_mood).
 
 ## Roadmap batch (2026-12-17)
