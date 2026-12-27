@@ -1,5 +1,11 @@
 # Patch notes
 
+## Next update
+- All seven heroes are new, sculpted from scratch: real armour, cloth, leather, fur and bone instead of one flat colour each
+- Sellsword and Bulwark are solid now. No more balloon bellies wobbling about: they move like one heavy body
+- New weapons to match: bow, dagger, claymore, hammer, shield, star wand and scythe
+- Starcap wears midnight blue and gold, so nobody mixes her up with the Spore Witch
+
 ## 0.9.0 (December 27, 2026)
 - The cavern watches your build. When you are strong or broken, enemies hit harder and more of them come, faster. When you are behind, it eases off
 - In co-op it counts everyone: each extra broken hero makes it a lot worse for the team

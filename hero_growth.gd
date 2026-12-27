@@ -8,7 +8,7 @@ extends RefCounted
 const DIR := "res://models/heroes/growth/"
 ## look id -> [height, chest, arms, head, hands, calves], 1 = as modelled
 const BUILD := {"delver": [1.0, 1.0, 1.0, 1.02, 1.05, 1.03], "huntress": [0.98, 0.96, 0.98, 1.02, 1.0, 1.0],
-	"sellsword": [1.06, 1.12, 1.12, 0.92, 1.3, 1.0], "witch": [0.97, 0.96, 0.96, 1.05, 1.02, 1.0],
+	"sellsword": [1.06, 1.06, 1.06, 1.0, 1.25, 1.0], "witch": [0.97, 0.96, 0.96, 1.05, 1.02, 1.0],
 	"bulwark": [1.06, 1.12, 1.12, 0.92, 1.3, 1.0], "emily": [0.93, 0.95, 0.95, 1.07, 1.02, 1.0], "reaper": [1.05, 0.98, 0.98, 1.0, 1.05, 0.98]}
 
 const HEAVY := preload("res://hero_heavy.gd")   # Sellsword and Bulwark, the strongmen
@@ -36,7 +36,9 @@ static func dress(hm: HeroModel) -> void:
 		_size(sk, "upperarm" + s, Vector3.ONE * (b[2] / b[1]))
 		_size(sk, "hand" + s, Vector3.ONE * (b[4] / b[2]))
 		_size(sk, "calf" + s, Vector3(b[5], 1.0, b[5]))
-	for mi: MeshInstance3D in hm._outfit_meshes + hm._hair_meshes:
+	for mi: MeshInstance3D in hm._outfit_meshes if forged(id) else []:
+		mi.material_override = forged_mat(id, col)
+	for mi: MeshInstance3D in [] if forged(id) else hm._outfit_meshes + hm._hair_meshes:
 		for i in mi.mesh.get_surface_count():
 			var src := mi.get_active_material(i) as StandardMaterial3D
 			if src != null and src.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED:
@@ -55,7 +57,7 @@ static func dress(hm: HeroModel) -> void:
 		var n := MeshInstance3D.new()
 		n.mesh = mi.mesh
 		n.material_override = _growth(id, col)
-		var moved := Transform3D(Basis(), GROWN.get(id, Vector3.ZERO) if heavy and mi.name == "spine_03" else (Vector3(0.03, -0.025, 0) if heavy else Vector3.ZERO))
+		var moved := Transform3D(Basis(), GROWN.get(id, Vector3.ZERO) if heavy and mi.name == "spine_03" else ((Vector3(0.0, -0.085, 0) if id == "bulwark" else Vector3(0.03, -0.025, 0)) if heavy else Vector3.ZERO))
 		n.transform = sk.get_bone_global_rest(bone).affine_inverse() * moved * to_root.affine_inverse()
 		att.add_child(n)
 	g.free()
@@ -85,10 +87,40 @@ static func _paint(src: StandardMaterial3D, id: String, col: Color) -> ShaderMat
 		_mats[key] = m
 	return _mats[key]
 
+## Has this hero a body made by tools/blender/hero_forge.py?
+static func forged(id: String) -> bool:
+	return ResourceLoader.exists("res://models/heroes/forged/%s.glb" % id)
+
+## A weapon made the same way (tools/blender/hero_weapons.py), or null
+static func weapon(file: String, look: String) -> Node3D:
+	var path := "res://models/heroes/forged/w_%s.glb" % file
+	if not ResourceLoader.exists(path):
+		return null
+	var n: Node3D = (load(path) as PackedScene).instantiate()
+	for mi: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+		mi.material_override = forged_mat("w_" + file, Heroes.data(look).get("color", Color.WHITE))
+	return n
+
+static func forged_mat(id: String, col: Color) -> ShaderMaterial:
+	var key := "forged_" + id
+	if not _mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/hero_forged.gdshader")
+		for w in [["tex", "color"], ["relief", "normal"], ["mask", "mask"]]:
+			for e in [".webp", ".png"]:
+				var file: String = "res://textures/heroes/%s_%s%s" % [id, w[1], e]
+				if ResourceLoader.exists(file):
+					m.set_shader_parameter(w[0], load(file))
+					break
+		m.set_shader_parameter("hero", col)
+		_mats[key] = m
+	return _mats[key]
+
 static func _growth(id: String, col: Color) -> ShaderMaterial:
 	if not _mats.has(id):
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/hero_grown.gdshader")
 		m.set_shader_parameter("hero", col)
+		m.set_shader_parameter("tone", 0.62 if id == "bulwark" else 0.85)   # (louder than the clothes otherwise)
 		_mats[id] = m
 	return _mats[id]

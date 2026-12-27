@@ -11,6 +11,7 @@ uniform float metal = 0.0;
 uniform float rough = 0.86;
 uniform float em = 0.0;
 uniform vec3 hero : source_color = vec3(1.0);
+uniform float tone = 1.0;   // below 1: a calmer colour
 
 void fragment() {
 	// (a single broken pixel glows like a floodlight: nothing below zero into pow, no normal without a length)
@@ -35,6 +36,7 @@ void fragment() {
 	float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 	vec3 up = (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
 	f *= 0.35 + 0.65 * clamp(dot(NORMAL, up) * 0.5 + 0.5, 0.0, 1.0);
+	c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 0.4 + 0.6 * tone) * tone;
 	ALBEDO = c;
 	METALLIC = metal;
 	ROUGHNESS = rough;

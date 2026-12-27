@@ -134,16 +134,17 @@ func setup(p_look: String, p_weapon: String, p_map: Dictionary = {}, p_attack: S
 			mi.get_parent().remove_child(mi)
 			mi.free()
 	# outfit and hair: move their skinned meshes onto our skeleton (skins bind by bone name)
-	var extra: Array = L["hair"].duplicate()
-	if L["outfit"] != "":
-		extra.push_front(L["outfit"])
+	var outfit: String = "forged/" + look_id if GROWTH.forged(look_id) else L["outfit"]
+	var extra: Array = [] if GROWTH.forged(look_id) else L["hair"].duplicate()
+	if outfit != "":
+		extra.push_front(outfit)
 	for f in extra:
 		var eps := _scene(f)
 		if eps == null:
 			continue
 		var e: Node = eps.instantiate()
 		for mi in e.find_children("*", "MeshInstance3D", true, false):
-			if f == L["outfit"]:
+			if f == outfit:
 				_outfit_meshes.append(mi)
 			elif f in L["hair"]:
 				_hair_meshes.append(mi)
@@ -156,11 +157,11 @@ func setup(p_look: String, p_weapon: String, p_map: Dictionary = {}, p_attack: S
 		_tint_mannequin()
 	if L.has("tint"):
 		_tint_outfit(L["tint"], L["outfit"])
-	if L.has("robe"):
+	if L.has("robe") and not GROWTH.forged(look_id):
 		_add_robe(L["robe"])
 	_fit_and_face(HEIGHT * (GROWTH.height(look_id) if _custom_map.is_empty() else 1.0))
 	var hat: Color = hat_color if hat_color.a > 0.0 else L.get("hat", hat_color)
-	if hat.a > 0.0:
+	if hat.a > 0.0 and not GROWTH.forged(look_id):   # (theirs is sculpted)
 		_add_hat(hat)
 	_add_gear(gear, L)
 	_build_anim(_ual_lib(), UAL if _custom_map.is_empty() else _custom_map)
@@ -1194,6 +1195,14 @@ static func _star_shape(r: float) -> Mesh:
 ## Built along +Y (like the weapon models) so the hand code can size and grip it.
 static func _wand() -> Node3D:
 	var w := Node3D.new()
+	var made := GROWTH.weapon("Wand", "emily")
+	if made != null:
+		w.add_child(made)
+		var end := Node3D.new()   # bolts leave from here (muzzle_pos)
+		end.name = "Tip"
+		end.position.y = 0.6
+		w.add_child(end)
+		return w
 	var rod := CylinderMesh.new()
 	rod.top_radius = 0.012
 	rod.bottom_radius = 0.018
@@ -1259,7 +1268,9 @@ func _attach_weapons() -> void:
 		if w.has("tilt"):
 			basis = basis.rotated(basis.z, -float(w["tilt"]))
 		var inst: Node3D = _wand() if w.has("proc") else ps.instantiate()
-		var nicer := ItemKit.weapon(w.get("file", ""))
+		var nicer := GROWTH.weapon(w.get("file", ""), look_id)
+		if nicer == null:
+			nicer = ItemKit.weapon(w.get("file", ""))
 		if nicer != null:
 			inst.free()
 			inst = nicer
