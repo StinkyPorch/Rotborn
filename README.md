@@ -27,8 +27,9 @@ Press E to use them:
 
 All prices are guesses and live at the top of main.gd (shop).
 
-Rounds: every 5th round is a hound round (fast, fragile, drops a treasure chest: full heal + free upgrade).
-Every 10th round is a boss (drops a relic: pick 1 of 3 mega upgrades).
+Rounds: every 5th round is a big one, in a fixed order (main.gd BIG_ORDER): 5 Pack Leader, 10 Spore Matron, 15 Deep Maw,
+20 Lantern Keeper, 25 Spore Matriarch, 30 Crystal Warden, 35 Rot King, then from the start again.
+Mini bosses lead a hound round (fast, fragile, drops a treasure chest: full heal + free upgrade). Bosses drop a relic: pick 1 of 3 mega upgrades.
 Round numbers and boss health are tuned by the constants at the top of main.gd.
 
 Files:
@@ -289,9 +290,10 @@ Update 2026-12-20 (later):
 - Enemies in snapshots are 17 bytes each, in parts that fit a packet (net_world.gd _pack_enemies); in crowds of 60+ the far ones think every 2nd or 3rd tick (enemy.gd _glide).
 
 ## No end, and enemies that grow with you (2026-12-24)
-- There is no win: rounds go on without end. The Rot King comes every 30 rounds (main.gd KING_EVERY); `king_fell` pays meta.gd KING_SPORES the first time in a run.
+- There is no win: rounds go on without end. The Rot King comes last in main.gd BIG_ORDER (rounds 35, 70...); `king_fell` pays meta.gd KING_SPORES the first time in a run.
 - threat.gd is the answer to strong builds. `power` and `tough` sum up what a hero has gained, `normal_power` and `normal_tough` say what is usual by that round (from whole bot runs, tools/balance). Enemy health follows the team average (`hp_scale`), damage taken follows the hero's own toughness (`bite`), heroes behind the team hit harder (`lend`), and `blow` caps what one hit can take from an ordinary enemy or elite. A new upgrade that adds damage or toughness must be counted in there.
-- Rounds 10 and 20 draw from three main bosses in an order set by the run's seed (main.gd BOSS_ORDERS, `boss_of`): the Matriarch ("boss"), the Warden ("boss2"), the Lantern Keeper ("boss3").
+- How hard and how many (2026-12-27): `heat` turns a rating (power next to normal) into a step, 0 normal, 1 broken; `team` sums a team up and adds EACH_BROKEN for every broken hero after the first. `struck` (damage), `count_scale`, `pace_scale` and `crowd_scale` (main.gd) follow it, and ease off below 0.8.
+- Ids: the Matriarch ("boss"), the Warden ("boss2"), the Lantern Keeper ("boss3").
 - boss_tricks.gd is the brain of the Keeper and the King. At two points of their health they hide (enemy.gd `veiled`, sent to co-op friends as a bit) and nothing hurts them until their lanterns (soul_lantern.gd) are broken; then they are stunned.
 - boss_arts.gd: the heavy attacks of all four (sweep, lances, cross, leap, combo) and the stance break. The host decides; beams (boss_beam.gd) and poses (meshy_rig.gd POSES) are "rounds" events that every screen plays itself.
 - enemy.gd `_armour`: only so much of a boss's health can go in a second (PACE), more while it is spent or on its knees. Bodies: tools/blender/boss_bodies.py, walked by meshy_rig.gd.

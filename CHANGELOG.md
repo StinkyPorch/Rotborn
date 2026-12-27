@@ -1,5 +1,13 @@
 # Patch notes
 
+## Next update
+- The cavern watches your build. When you are strong or broken, enemies hit harder and more of them come, faster. When you are behind, it eases off
+- In co-op it counts everyone: each extra broken hero makes it a lot worse for the team
+- The Tab board shows how much stronger the enemies are right now
+- New boss order, one every 5 rounds: Pack Leader, Spore Matron, Deep Maw, Lantern Keeper, Spore Matriarch, Crystal Warden, Rot King. Then it starts over
+- The other mini bosses can turn up in between, in any order
+- Fixed the Bilemother floating above the ground (the Deep Maw and the others did too, a little)
+
 ## 0.8.0 (December 27, 2026)
 **Bosses**
 - All four bosses are rebuilt from scratch, with real walks, their own wind-ups and their own way to die
