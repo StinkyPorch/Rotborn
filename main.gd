@@ -883,6 +883,10 @@ func _kind_of(n: int) -> String:
 func big_of(n: int) -> String:
 	return BIG_ORDER[(n / BIG_EVERY - 1) % BIG_ORDER.size()] if n > 0 and n % BIG_EVERY == 0 else ""
 
+## Its name
+func big_name(id: String) -> String:
+	return Enemy.boss_name(id) if Enemy.BOSSES.has(id) else str(Enemy.Moves.MINIS[id]["name"])
+
 ## The boss of a boss round (one started by hand in any round: the next one due)
 func boss_of(n: int) -> String:
 	while not Enemy.BOSSES.has(big_of(n)):

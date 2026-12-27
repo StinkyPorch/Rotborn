@@ -1,16 +1,19 @@
 extends Control
-## Your hero at the bottom of the screen (2026-12-24): level on a mushroom in the hero's colour, health with its
-## number on it, and experience right under it. hud.gd builds and fills it (the bars are its own HudBars).
+## Your hero at the bottom of the screen (2026-12-27, "slim"): the level in a ring of the hero's colour next to a thin
+## health bar with its number, experience under it. No panel. hud.gd builds and fills it (the bars are its HudBars).
 
 const UI := preload("res://mush_ui.gd")
-var who := ""
+const RED := Color(1.0, 0.25, 0.22)
+const AT := Vector2(22, 24)    # the middle of the level's ring
+const R := 19.0
 var level := 1
+var who := 0             # which hero: a new one is no level up
 var col := UI.MOSS
 var hp := 1.0
 var hp_max := 1.0
-var xp := 0.0           # share of the way to the next level
+var bar := Rect2()       # where the health bar is
 var _t := 0.0
-var _up := 0.0          # just levelled up
+var _up := 0.0           # just levelled up
 var _hit := 0.0
 var _shown := []
 var _was_hp := -1.0
@@ -36,19 +39,15 @@ func _process(delta: float) -> void:
 	_hit = maxf(0.0, _hit - delta * 4.0)
 
 func _draw() -> void:
-	var beat := 0.5 + 0.5 * sin(_t * 7.0) if low() else 0.0
-	var edge := col.lerp(Color(1.0, 0.25, 0.22), maxf(beat, _hit))
-	UI.box(self, Rect2(34, 6, size.x - 34, size.y - 6), Color(edge, 0.7 + 0.3 * maxf(beat, _hit)), 20, 2, 7 + int(8.0 * maxf(beat, _hit)))
-	UI.text(self, who, Vector2(92, 21), UI.fit(who, 16, size.x - 230), col.lightened(0.45), -1, 4)
-	# the level, on its mushroom
-	var at := Vector2(43, 46)
+	var hot := maxf(0.5 + 0.5 * sin(_t * 7.0) if low() else 0.0, _hit)
+	if hot > 0.0:   # hit, or nearly dead: the bar glows red
+		UI.box(self, bar.grow(2), Color(RED, hot), 11, 2, 6 + int(10.0 * hot), 0.0)
 	if _up > 0.0:
-		draw_circle(at - Vector2(0, 14), 42.0 + 26.0 * (1.0 - _up), Color(col.lightened(0.4), 0.35 * _up), true, -1.0, true)
-	var R := Vector2(42, 38)
-	UI.shroom(self, at, R, col.lerp(col.darkened(0.45), 0.55), 34.0, 6, -0.05, 6, 0.3, 1.0 + 0.18 * _up)
-	UI.glow_rim(self, at, R, col.lightened(0.35), 0.5 + 0.5 * _up)
-	UI.text(self, str(level), at + Vector2(0, -16), UI.fit(str(level), 27, 50.0), Color.WHITE, 0, 8)
+		draw_circle(AT, R + 26.0 * (1.0 - _up), Color(col.lightened(0.4), 0.4 * _up), true, -1.0, true)
+	draw_circle(AT, R, Color(0.012, 0.025, 0.028, 0.92), true, -1.0, true)
+	draw_arc(AT, R - 1.0, 0, TAU, 40, col.lerp(Color.WHITE, _up), 2.5 + 1.5 * _up, true)
+	UI.text(self, str(level), AT, int(UI.fit(str(level), 18, 28.0) * (1.0 + 0.3 * _up)), Color.WHITE, 0, 5)
 
 ## Over the health bar (hud.gd draws the bar as a child, then this)
 func number(on: CanvasItem, at: Vector2) -> void:
-	UI.text(on, "%d / %d" % [ceili(maxf(0.0, hp)), int(hp_max)], at, 16, Color(1, 0.97, 0.95), 0, 5)
+	UI.text(on, "%d / %d" % [ceili(maxf(0.0, hp)), int(hp_max)], at, 13, Color(1, 0.97, 0.95), 0, 5)

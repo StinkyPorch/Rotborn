@@ -11,6 +11,9 @@
 - Enemies keep their feet planted, walk in eight different ways and fall away from the blow that killed them.
 - All new sound effects, recorded instead of synthesized. Each weapon and each enemy sounds different.
 - New music for the title, runs, late rounds, bosses, the Rot King and the end screen.
+- New title screen: your hero up close with the cavern behind, and the grey mist is gone
+- A slimmer HUD: no panels, your health and moves in one small strip, coins and kills in the corner
+- The pause menu shows your run: your hero, stats, upgrades, how close each combo is and the next boss
 
 ## 0.9.0 (December 27, 2026)
 - The cavern watches your build. When you are strong or broken, enemies hit harder and more of them come, faster. When you are behind, it eases off

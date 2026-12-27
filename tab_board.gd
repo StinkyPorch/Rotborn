@@ -218,12 +218,20 @@ func _build(heroes: Array) -> void:
 			if p != main.player:
 				_gift_buttons(c)
 		c.alone = heroes.size() < 2
-		c.picks = main.proto.picks_list(p)
-		for id in p.trades:
-			if main.WARES.WARES.has(id) and id != "w_hire":   # (he is on the list as a card)
-				c.picks.append([main.WARES.WARES[id]["name"], int(p.trades[id]), Color(0.55, 0.85, 1.0)])
+		c.picks = picks_of(main, p)
 		_row.add_child(c)
 		_cards.append(c)
+
+## What hero p took this run: upgrades and the merchant's wares (the pause menu's card has it too)
+static func picks_of(m: Node, p) -> Array:
+	var out: Array = m.proto.picks_list(p)
+	for id in p.trades:
+		if m.WARES.WARES.has(id) and id != "w_hire":   # (he is on the list as a card)
+			out.append([m.WARES.WARES[id]["name"], int(p.trades[id]), Color(0.55, 0.85, 1.0)])
+	return out
+
+static func grade_of(m: float) -> String:
+	return "S" if m >= 1.5 else "A" if m >= 1.1 else "B" if m >= 0.75 else "C" if m >= 0.45 else "D"
 
 func _wide(heroes: Array) -> float:
 	return [440.0, 330.0, 300.0, 284.0][clampi(heroes.size(), 1, 4) - 1]
@@ -282,7 +290,7 @@ func _judge() -> void:
 		c.place = order.find(p)
 		c.picked = p == _pick and n > 2
 		var m: float = marks[p] if n > 1 else p.rating * 0.75
-		c.grade = "B" if n > 1 and total["dealt"] < 1.0 else "S" if m >= 1.5 else "A" if m >= 1.1 else "B" if m >= 0.75 else "C" if m >= 0.45 else "D"
+		c.grade = "B" if n > 1 and total["dealt"] < 1.0 else grade_of(m)
 		c.titles = _titles(p, ps) if n > 1 else []
 		c.buttons.visible = p != main.player and not main.game_over
 		for b in c.buttons.get_children():

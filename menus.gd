@@ -32,7 +32,7 @@ var hero_sel := "delver"
 var stack: Array = []        # open screens, top one is shown
 var first_focus := {}        # screen -> control that gets keyboard focus
 var on_title := false
-var pause_stats: Label
+var pause_sheet: Control     # run_sheet.gd (= pause_panel)
 var fps_label: Label
 var show_fps := false
 
@@ -106,17 +106,18 @@ func show_title() -> void:
 func open_pause() -> void:
 	if on_title or is_open() or main.game_over:
 		return
-	var p = main.player
-	pause_stats.text = "Round %d    Level %d    Kills %d    Coins %d" % [main.round_num, p.level, p.kills, p.coins]
+	var note := ""
 	if Net.is_host():   # where friends connect (net.gd, with the UPnP result)
-		pause_stats.text += "\n\n" + Net.status
+		note = Net.status
 	if main.can_pause():   # alone: the game stops. With teammates it goes on (your hero stands still).
 		get_tree().paused = true
 	else:
-		pause_stats.text += "\nThe game keeps going while this menu is open."
+		note += "\nThe game keeps going while this menu is open."
+	pause_sheet.note.text = note.strip_edges()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	dim.color = Color(0, 0, 0, 0.6)
+	dim.color = Color(SHADE, 0.8)
 	dim.show()
+	main.hud.hush(true)
 	pause_again.visible = not Net.online()   # (with friends the host starts the next one, after this one)
 	stack = [pause_panel]
 	_show(pause_panel)
@@ -125,6 +126,7 @@ func resume() -> void:
 	stack.clear()
 	_hide_all()
 	dim.hide()
+	main.hud.hush(false)
 	if main.menu.visible:
 		main.hud.focus_cards()   # (the pause menu had the keys / controller)
 		return   # an upgrade menu is still waiting, leave the game paused
@@ -180,9 +182,10 @@ func _arrive(screen: Control) -> void:
 		_arrive_tw.custom_step(1.0)   # (to its end)
 	var inner: Control = screen.get_child(0)
 	inner.pivot_offset = inner.size * 0.5
+	var full := inner.scale   # (the run sheet is smaller in a small window)
 	_arrive_tw = create_tween().set_parallel(true).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_arrive_tw.tween_property(screen, "modulate:a", 1.0, 0.12).from(0.0)
-	_arrive_tw.tween_property(inner, "scale", Vector2.ONE, 0.16).from(Vector2(0.96, 0.96))
+	_arrive_tw.tween_property(inner, "scale", full, 0.16).from(full * 0.96)
 
 func _hide_all() -> void:
 	for s in screens:
@@ -389,20 +392,19 @@ func _one_pick(b) -> void:
 	dress.call(b.has_focus())
 
 func _build_title() -> void:
-	# Left-aligned menu over a slow cinematic camera (see _title_tick), with a dark
-	# gradient on the left for the text, letterbox bars, drifting spores and a
-	# breathing glow on the logo.
+	# (2026-12-27) Your hero close up on the right (_build_title_stage), the menu on the left over a dark
+	# gradient: three big signs with mushrooms, the rest small in a row under them (mush_button.gd).
 	title_panel = Control.new()
 	title_panel.visible = false
 	screens.append(title_panel)
 	title_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(title_panel)
 	title_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	title_panel.draw.connect(_draw_title)
 
 	var ver := Label.new()   # build version (set by the release workflow from the git tag)
 	var vs := str(ProjectSettings.get_setting("application/config/version", "dev"))
 	ver.text = "dev build" if vs == "dev" else "v" + vs
-	ver.z_index = 10   # (over the letterbox bars added below)
 	ver.add_theme_font_size_override("font_size", 14)
 	ver.modulate = Color(1, 1, 1, 0.45)
 	ver.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -411,142 +413,85 @@ func _build_title() -> void:
 	ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
-	var shade := TextureRect.new()   # black on the left fading out by the middle of the screen
-	var g := Gradient.new()
-	g.set_color(0, Color(0, 0, 0, 0.85))
-	g.set_color(1, Color(0, 0, 0, 0.0))
-	g.add_point(0.45, Color(0, 0, 0, 0.55))
-	var gt := GradientTexture2D.new()
-	gt.gradient = g
-	gt.fill_to = Vector2(0.75, 0.0)
-	gt.width = 256
-	gt.height = 4
-	shade.texture = gt
-	shade.stretch_mode = TextureRect.STRETCH_SCALE
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_panel.add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for top in [true, false]:   # letterbox bars
-		var bar := ColorRect.new()
-		bar.color = Color(0, 0, 0, 0.92)
-		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		title_panel.add_child(bar)
-		bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE if top else Control.PRESET_BOTTOM_WIDE)
-		bar.custom_minimum_size = Vector2(0, 54)
-		if not top:
-			bar.offset_top = -54
-	var hang: Control = FUNGAL_UI.new()   # vines hanging from the top bar (fungal_ui.gd)
-	hang.mode = "hang"
-	_title_hang = hang
-	title_panel.add_child(hang)
-	hang.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	hang.offset_top = 52
-	hang.offset_bottom = 160
-
-	var spores := CPUParticles2D.new()   # slow glowing motes drifting up the screen
-	spores.amount = 60
-	spores.lifetime = 9.0
-	spores.preprocess = 9.0
-	spores.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	spores.emission_rect_extents = Vector2(1100, 20)
-	spores.position = Vector2(960, 1120)
-	spores.direction = Vector2(0, -1)
-	spores.spread = 25.0
-	spores.gravity = Vector2(6, -4)
-	spores.initial_velocity_min = 40.0
-	spores.initial_velocity_max = 110.0
-	spores.texture = Gfx.dot_texture()   # 32 px soft dot (was a hard 1 px square scaled up)
-	spores.scale_amount_min = 0.15
-	spores.scale_amount_max = 0.45
-	var sg := Gradient.new()
-	sg.set_color(0, Color(1, 1, 1, 0))
-	sg.set_color(1, Color(1, 1, 1, 0))
-	sg.add_point(0.2, Color(1, 1, 1, 0.8))
-	sg.add_point(0.8, Color(1, 1, 1, 0.5))
-	spores.color_ramp = sg
-	spores.color = DungeonTheme.c("motes").lightened(0.2)
-	var mat := CanvasItemMaterial.new()
-	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	spores.material = mat
-	title_panel.add_child(spores)
-	title_panel.resized.connect(func():
-		spores.position = Vector2(title_panel.size.x * 0.5, title_panel.size.y + 20)
-		spores.emission_rect_extents = Vector2(title_panel.size.x * 0.6, 20))
-
 	# The column is placed by hand (_fit_title) and scaled down when the window is too
 	# short for it, so the menu always fits whatever the window size.
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 8)
+	col.add_theme_constant_override("separation", 14)
 	title_panel.add_child(col)
 	_title_col = col
 	title_panel.resized.connect(_fit_title)
 	col.minimum_size_changed.connect(_fit_title)
 
-	var accent: Color = Color(0.56, 0.8, 0.36).lightened(0.25)   # mossy green (2026-12-21)
 	_title_logo = ROT_LOGO.new()
-	_title_logo.small(400.0)
+	_title_logo.small(350.0)
 	_title_logo.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	col.add_child(_title_logo)
-	var sub := Label.new()
-	sub.text = "How many rounds can you last?"
-	sub.add_theme_font_size_override("font_size", 22)
-	sub.add_theme_color_override("font_color", Color(0.85, 0.82, 0.78))
-	sub.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	sub.add_theme_constant_override("outline_size", 8)
-	col.add_child(sub)
-	var best := HighScores.best()
-	var best_label := Label.new()
-	best_label.text = ("Best run:  " + HighScores.format(best)) if not best.is_empty() else "No runs yet"
-	best_label.add_theme_font_size_override("font_size", 18)
-	best_label.add_theme_color_override("font_color", DungeonTheme.c("coin"))
-	best_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	best_label.add_theme_constant_override("outline_size", 6)
-	col.add_child(best_label)
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 16)
+	gap.custom_minimum_size = Vector2(0, 8)
 	col.add_child(gap)
-	var row := HBoxContainer.new()   # a vine runs down beside the buttons (fungal_ui.gd "rail")
-	row.add_theme_constant_override("separation", 6)
-	row.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	col.add_child(row)
-	var rail: Control = FUNGAL_UI.new()
-	rail.mode = "rail"
-	rail.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	row.add_child(rail)
-	var buttons := VBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 8)
-	buttons.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	row.add_child(buttons)
 	# Play solo opens the hero screen (2026-12-20: it was a separate "Heroes" button): read about
 	# each hero, change their look, see your best with them, then start the run from there
-	_button(buttons, "Play solo", _open_heroes, title_panel)
-	_button(buttons, "Play together (online)", func(): _push(coop_panel))
-	upgrades_title_btn = _button(buttons, "Upgrades (%d spores)" % Meta.spores(), func():
+	var best := HighScores.best()
+	var play := _title_button(col, "Play solo", UI.GLOW, _open_heroes)
+	play.tell("Best: round %d" % int(best["round"]) if not best.is_empty() else "How many rounds can you last?")
+	first_focus[title_panel] = play
+	_title_button(col, "Play together", UI.CYAN, func(): _push(coop_panel)).tell("Online, up to %d" % Net.MAX_PLAYERS)
+	upgrades_title_btn = _title_button(col, "Upgrades", UI.SPORE, func():
 		_refresh_upgrades()
 		_push(upgrades_panel))
-	# (2026-12-21: no Dungeon picker any more: every run starts in the Fungal Caverns and stays there)
-	_button(buttons, "Settings", func(): _push(settings_panel))
-	_button(buttons, "Controls", _open_controls)
-	_button(buttons, "Credits", _open_credits)
+	upgrades_title_btn.tell(_spores_text())
+	gap = Control.new()
+	gap.custom_minimum_size = Vector2(0, 6)
+	col.add_child(gap)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	col.add_child(row)
+	var small := [["Settings", func(): _push(settings_panel)], ["Controls", _open_controls], ["Credits", _open_credits], ["Quit", get_tree().quit]]
 	if main.DEV_TOOLS.enabled():   # (not in release exports)
-		_button(buttons, "Testing tools", func(): main.dev.open(true))   # dev_tools.gd (F1 or ` in a run)
-	_button(buttons, "Quit", get_tree().quit)
+		small.append(["Tools", func(): main.dev.open(true)])   # dev_tools.gd (F1 or ` in a run)
+	for it: Array in small:
+		var b := MUSH_BUTTON.make(it[0], 84, 38, 14, UI.MOSS)
+		b.middle = true
+		b.pressed.connect(it[1])
+		row.add_child(b)
+		_one_pick.call_deferred(b)
 	_trouble = Label.new()   # a damaged save: say so, once (safe_cfg.gd)
 	_trouble.add_theme_font_size_override("font_size", 15)
 	_trouble.add_theme_color_override("font_color", Color(1.0, 0.78, 0.5))
 	_trouble.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_trouble.z_index = 10
 	title_panel.add_child(_trouble)
 	_trouble.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
 	_trouble.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_trouble.text = _trouble_text()
-	rail.buttons = buttons.get_children()
-	for b in buttons.get_children():   # mossy panels, and the picked one nudges right (_one_pick)
-		var btn: Button = b
-		_moss_button(btn)
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.focus_entered.connect(func(): _nudge(btn, true))
-		btn.focus_exited.connect(func(): _nudge(btn, false))
+
+func _title_button(to: Container, say: String, c: Color, action: Callable) -> Button:
+	var b := MUSH_BUTTON.make(say, 338, 60, 24, c, c)
+	b.cap = true
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	b.pressed.connect(action)
+	to.add_child(b)
+	_one_pick.call_deferred(b)
+	return b
+
+func _spores_text() -> String:
+	return "%d spores to spend" % Meta.spores()
+
+## Behind the menu: dark on the left and along the foot, and who your hero is
+const SHADE := Color(0.012, 0.025, 0.028)
+func _draw_title() -> void:
+	var v := title_panel.size
+	var fade := func(r: Rect2, a: Color, b: Color, down: bool):
+		title_panel.draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
+			PackedColorArray([a, a, b, b] if down else [a, b, b, a]))
+	fade.call(Rect2(0, 0, maxf(v.x * 0.6, 620.0), v.y), Color(SHADE, 0.94), Color(SHADE, 0.0), false)
+	fade.call(Rect2(0, v.y - 160, v.x, 160), Color(SHADE, 0.0), Color(SHADE, 0.9), true)
+	var p = main.player
+	if p == null or not is_instance_valid(p) or v.x < 900.0:
+		return
+	var run := Heroes.best_run(p.hero_id)
+	var k: Color = p.hero.get("color", UI.MOSS)
+	UI.text(title_panel, p.hero_name.to_upper(), Vector2(v.x - 40, v.y - 84), 30, k.lightened(0.3), 1, 7)
+	UI.text(title_panel, "Your hero. Best: round %d" % int(run["round"]) if not run.is_empty() else "Your hero", Vector2(v.x - 40, v.y - 54), 14, UI.SOFT, 1, 4)
 
 var _trouble: Label
 const SAVE_NAMES := {"settings.cfg": "settings", "highscores.cfg": "high scores", "heroes.cfg": "heroes", "meta.cfg": "spores and upgrades", "player.cfg": "player name"}
@@ -558,13 +503,12 @@ func _trouble_text() -> String:
 	return "\n".join(out)
 
 var _title_col: VBoxContainer
-var _title_hang: Control
 var _title_logo: Control
 var _title_cam: Camera3D
+var _title_soft: CameraAttributesPractical
 var _title_t := 0.0
 
-## Keep the title menu inside the window: centered vertically between the letterbox
-## bars, shrunk to fit when the window is short (it never grows past full size).
+## Keep the title menu inside the window: centered vertically, shrunk to fit when the window is short (it never grows past full size).
 func _fit_title() -> void:
 	if _title_col == null or title_panel == null:
 		return
@@ -572,19 +516,19 @@ func _fit_title() -> void:
 	if view.y < 10.0:
 		return
 	var need := _title_col.get_combined_minimum_size()
-	var bars := 54.0
-	var room := view.y - bars * 2.0 - 24.0
+	var room := view.y - 72.0
 	var k := clampf(room / maxf(need.y, 1.0), 0.4, 1.0)
 	_title_col.size = need
 	_title_col.scale = Vector2(k, k)
 	var left := clampf(view.x * 0.08, 24.0, 110.0)
-	_title_col.position = Vector2(left, maxf(bars + 12.0, (view.y - need.y * k) * 0.5))
-	_title_hang.clear = Vector2(left - 30.0, left + _title_logo.custom_minimum_size.x * k + 30.0)   # (none in front of the logo)
+	_title_col.position = Vector2(left, maxf(24.0, (view.y - need.y * k) * 0.44))
 
 const FUNGAL_UI := preload("res://fungal_ui.gd")
 const ROT_LOGO := preload("res://rot_logo.gd")
+const MUSH_BUTTON := preload("res://mush_button.gd")
+const RUN_SHEET := preload("res://run_sheet.gd")
 
-## Title buttons: dark bark-green panels with a moss edge on the left that brightens and
+## The co-op lobby's buttons: dark bark-green panels with a moss edge on the left that brightens and
 ## thickens when hovered or focused
 func _moss_button(b: Button) -> void:
 	var moss := Color(0.56, 0.8, 0.36)
@@ -608,12 +552,8 @@ func _moss_button(b: Button) -> void:
 	b.add_theme_color_override("font_hover_color", moss.lightened(0.5))
 	b.add_theme_color_override("font_focus_color", moss.lightened(0.5))
 
-func _nudge(b: Button, on: bool) -> void:
-	var tw := b.create_tween()
-	tw.tween_property(b, "position:x", 14.0 if on else 0.0, 0.12).set_trans(Tween.TRANS_QUAD)
-
-## Title background: a camera that circles the hero slowly with a little drift, while
-## the hero idles (its animation keeps running although the game is paused).
+## Title background: a camera close to the hero that drifts a little, while the hero
+## idles (its animation keeps running although the game is paused).
 func _start_title_scene() -> void:
 	var p = main.player
 	if p == null:
@@ -621,7 +561,12 @@ func _start_title_scene() -> void:
 	if _title_cam == null:
 		_title_cam = Camera3D.new()
 		CharLight.follow(_title_cam)
-		_title_cam.fov = 50.0
+		_title_cam.fov = 42.0
+		_title_soft = CameraAttributesPractical.new()   # what's behind the hero is out of focus (_title_tick)
+		_title_soft.dof_blur_far_enabled = true
+		_title_soft.dof_blur_far_transition = 6.0
+		_title_soft.dof_blur_amount = 0.09
+		_title_cam.attributes = _title_soft
 		_title_cam.process_mode = Node.PROCESS_MODE_ALWAYS
 		main.add_child(_title_cam)
 	_title_cam.current = true
@@ -629,6 +574,8 @@ func _start_title_scene() -> void:
 		p.model.process_mode = Node.PROCESS_MODE_ALWAYS
 	_bare.call_deferred(p)
 	_build_title_stage(p)
+	if main.proto != null:   # the game's own light and colours (it waits while the game is paused: the title was all grey mist)
+		main.proto._tick_look()
 	_title_t = 0.0
 	_title_tick(0.0)
 	_fit_title.call_deferred()
@@ -666,7 +613,6 @@ func _end_title_scene() -> void:
 	if _stage != null:
 		_stage.queue_free()
 		_stage = null
-		_stage_heroes.clear()
 		if p != null:
 			p.body.rotation.y = _stage_old_yaw
 
@@ -674,26 +620,22 @@ func _title_tick(delta: float) -> void:
 	if _title_cam == null or not is_instance_valid(main.player):
 		return
 	_title_t += delta
-	var focus: Vector3 = main.player.global_position + Vector3(0, 1.35, 0)
-	# (2026-12-21) a slow cinematic drift in front of the stage, never round the back of it:
-	# swings ±20 degrees, pushes in and out, rises and falls
-	var a := _stage_yaw + 0.35 * sin(_title_t * 0.06)
-	var r := 6.4 + 0.9 * sin(_title_t * 0.09 + 0.6)
-	var h := 0.9 + 0.5 * sin(_title_t * 0.071 + 1.0)
-	var fwd := Vector3(sin(a), 0, cos(a))
-	_title_cam.global_position = focus + fwd * r + Vector3(0, h, 0)
-	# frame the hero right of center so the menu on the left has room
-	var left := fwd.cross(Vector3.UP).normalized()
-	_title_cam.look_at(focus + left * 1.7 + Vector3(0, 0.6, 0), Vector3.UP)
-	_title_cam.fov = 46.0 + 2.0 * sin(_title_t * 0.17)
+	# a slow drift in front of the hero, who stands right of the middle so the menu on the left has room
+	var at: Vector3 = main.player.global_position
+	var turn := Basis(Vector3.UP, _stage_yaw + 0.10 * sin(_title_t * 0.11))
+	var wide := clampf(title_panel.size.x / maxf(title_panel.size.y, 1.0) / 1.778, 0.7, 1.35)   # (a narrow window: further over)
+	var off := 0.95 * wide
+	_title_cam.global_position = at + turn * Vector3(-off + 0.4, 1.55 + 0.08 * sin(_title_t * 0.17), 3.6 + 0.18 * sin(_title_t * 0.13))
+	_title_cam.look_at(at + turn * Vector3(-off, 1.36, 0), Vector3.UP)
+	_title_cam.fov = 42.0
+	_title_soft.dof_blur_far_distance = 5.0
 	if _intro >= 0.0:
 		_intro_tick(delta)
-	_stage_tick(delta)
 
 # ---------------- Intro (2026-12-21) ----------------
 # The first time the title comes up in a launch: the loading screen's mushroom gets its crown and its word
-# (rot_logo.gd pose), stands a moment, then the flat ground behind it clears onto the cover shot (the heroes
-# under the archway), and the logo goes to its place on the menu while the camera glides to the usual drift.
+# (rot_logo.gd pose), stands a moment, then the flat ground behind it clears onto the cover shot (the hero
+# before the tower), and the logo goes to its place on the menu while the camera glides in close.
 # Any key or click hurries it along.
 const INTRO_BLEND := 2.0
 const INTRO_RUSH := 5.0     # times as fast once a key is pressed
@@ -747,6 +689,7 @@ func _intro_tick(delta: float) -> void:
 	var drift_xf := _title_cam.global_transform
 	_title_cam.global_transform = cover.interpolate_with(drift_xf, k)
 	_title_cam.fov = lerpf(48.0, _title_cam.fov, k)
+	_title_soft.dof_blur_far_distance = lerpf(30.0, 5.0, k)
 	_intro_logo.state = ROT_LOGO.pose(ROT_LOGO.intro, _intro)
 	_intro_logo.state["tip"] = 1.0 - smoothstep(0.0, 0.3, _intro)
 	_intro_logo.backdrop = 1.0 - smoothstep(hold, hold + INTRO_BLEND * 0.7, _intro)
@@ -767,25 +710,16 @@ func _intro_tick(delta: float) -> void:
 		_intro_layer = null
 		_intro_logo = null
 
-# ---------------- Title stage (2026-12-21) ----------------
-# A first impression: the hero stands in a glowing rune circle at the foot of a pillared hall,
-# a grand archway behind them with banners and braziers, three more heroes posed round them
-# (they swing their weapons now and then), spores drifting through a shaft of light, and the
-# beacon tower glowing far off through the arch. Built round the hero; gone when play starts.
+# ---------------- Title stage (2026-12-27) ----------------
+# Your hero faces the camera with the tower and the cavern behind, lit from the front and with a coloured edge
+# from either side. Lights only: gone when play starts.
 var _stage: Node3D
-var _stage_heroes: Array = []
 var _stage_yaw := 0.0       # the direction the camera looks from (hero -> camera)
 var _stage_old_yaw := 0.0
-var _stage_swing := 2.5
-var _flames: Array = []
-const STAGE_STONE := Color(0.5, 0.47, 0.42)
-const STAGE_TRIM := Color(0.95, 0.72, 0.32)
 
 func _build_title_stage(p) -> void:
 	if _stage != null:
 		_stage.queue_free()
-	_stage_heroes.clear()
-	_flames.clear()
 	var at: Vector3 = p.global_position
 	var back: Vector3 = Vector3(0, 0, -20) - at   # behind the hero: toward the beacon tower
 	back.y = 0.0
@@ -796,268 +730,45 @@ func _build_title_stage(p) -> void:
 	_stage = Node3D.new()
 	_stage.process_mode = Node.PROCESS_MODE_ALWAYS
 	main.add_child(_stage)
-	_stage.global_position = Vector3(at.x, at.y, at.z)
-	_stage.rotation.y = _stage_yaw   # local +Z points at the camera, -Z into the hall
+	_stage.global_position = at
+	_stage.rotation.y = _stage_yaw   # local +Z points at the camera, -Z at the tower
 	_stage_old_yaw = p.body.rotation.y
-	p.body.rotation.y = _stage_yaw   # the hero faces the camera
-	var glow := Color(0.56, 0.8, 0.36)
-	# a rune circle round the hero
-	for k in 3:
-		var ring := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = 1.25 + k * 0.45
-		tm.outer_radius = tm.inner_radius + (0.06 if k != 1 else 0.03)
-		tm.rings = 48
-		ring.mesh = tm
-		ring.position.y = 0.03
-		ring.scale.y = 0.15
-		ring.material_override = _glow_mat(glow if k != 1 else STAGE_TRIM, 1.1)
-		_stage.add_child(ring)
-	for k in 12:   # rune marks between the rings
-		var a := k * TAU / 12.0
-		var mk := _sbox(Vector3(0.08, 0.02, 0.28), Vector3(cos(a) * 1.92, 0.035, sin(a) * 1.92), _glow_mat(glow, 1.0))
-		mk.rotation.y = -a
-		_stage.add_child(mk)
-	# the hall: flagstone floor, three pairs of pillars, the archway at the back
-	# (no floor slab of its own: it stood 6 cm proud and swallowed the hero's feet; the hall
-	# stands on the map's cobbles)
-	for z: float in [-1.5, -5.0, -8.5]:
-		for sx: float in [-1.0, 1.0]:
-			_pillar(Vector3(sx * 4.2, 0, z), 6.2)
-	var arch_z := -6.0
-	for sx: float in [-1.0, 1.0]:   # the archway's own piers
-		_stage.add_child(_sbox(Vector3(1.3, 5.4, 1.3), Vector3(sx * 2.7, 2.7, arch_z), _stone()))
-		_stage.add_child(_sbox(Vector3(1.6, 0.35, 1.6), Vector3(sx * 2.7, 5.55, arch_z), _stone()))
-		_stage.add_child(_sbox(Vector3(1.6, 0.5, 1.6), Vector3(sx * 2.7, 0.25, arch_z), _stone()))
-		var banner := _sbox(Vector3(1.0, 3.2, 0.06), Vector3(sx * 2.7, 3.4, arch_z + 0.7), Gfx.material(Color(0.16, 0.3, 0.12), false))
-		_stage.add_child(banner)   # mossy banners with a gold border and a cap sigil
-		_stage.add_child(_sbox(Vector3(1.08, 0.1, 0.07), Vector3(sx * 2.7, 4.98, arch_z + 0.7), _glow_mat(STAGE_TRIM, 0.6)))
-		_stage.add_child(_sbox(Vector3(0.1, 3.2, 0.07), Vector3(sx * 2.7 - 0.5, 3.4, arch_z + 0.71), _glow_mat(STAGE_TRIM, 0.4)))
-		_stage.add_child(_sbox(Vector3(0.1, 3.2, 0.07), Vector3(sx * 2.7 + 0.5, 3.4, arch_z + 0.71), _glow_mat(STAGE_TRIM, 0.4)))
-		var sig := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.32
-		sm.height = 0.32
-		sm.is_hemisphere = true
-		sig.mesh = sm
-		sig.material_override = _glow_mat(STAGE_TRIM, 1.2)
-		sig.position = Vector3(sx * 2.7, 3.9, arch_z + 0.74)
-		sig.rotation.x = PI * 0.5
-		sig.scale = Vector3(1.0, 0.3, 0.7)
-		_stage.add_child(sig)
-		_stage.add_child(_sbox(Vector3(0.12, 0.4, 0.07), Vector3(sx * 2.7, 3.55, arch_z + 0.74), _glow_mat(STAGE_TRIM, 1.0)))
-	var n := 13
-	for i in n:   # the arch: wedge stones on a half circle, a glowing keystone
-		var a := PI * (i + 0.5) / n
-		var w := _sbox(Vector3(0.75, 0.55, 1.3), Vector3(cos(a) * 2.7, 5.7 + sin(a) * 2.2, arch_z), _stone() if i != n / 2 else _glow_mat(glow, 1.4))
-		w.rotation.z = a - PI * 0.5
-		_stage.add_child(w)
-	_brazier(Vector3(-2.7, 5.9, arch_z + 0.2))
-	_brazier(Vector3(2.7, 5.9, arch_z + 0.2))
-	# spores drifting through the hall (the old cone of light drew a hard wedge on the floor)
-	var motes := CPUParticles3D.new()
-	motes.amount = 90
-	motes.lifetime = 7.0
-	motes.preprocess = 7.0
-	motes.position = Vector3(0, 2.5, -2.5)
-	motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	motes.emission_box_extents = Vector3(4.5, 2.5, 4.0)
-	motes.gravity = Vector3(0.05, 0.08, 0)
-	motes.initial_velocity_min = 0.05
-	motes.initial_velocity_max = 0.2
-	motes.direction = Vector3(0, 1, 0)
-	motes.spread = 180.0
-	var mm := SphereMesh.new()
-	mm.radius = 0.025
-	mm.height = 0.05
-	mm.radial_segments = 4
-	mm.rings = 2
-	mm.material = _glow_mat(Color(0.8, 1.0, 0.6), 2.5)
-	motes.mesh = mm
-	_stage.add_child(motes)
-	# lights (2026-12-21 redo): a warm key from the front, a pool of light from above on the
-	# hero, a pale backlight for a bright edge round them, a cool fill from the far side, and a
-	# soft green glow deep in the hall. (A strong green rim tinted everything muddy before.)
-	var key := SpotLight3D.new()
-	key.light_color = Color(1.0, 0.86, 0.68)
-	key.light_energy = 4.0
-	key.spot_range = 16.0
-	key.spot_angle = 24.0
-	key.spot_angle_attenuation = 1.8
-	key.shadow_enabled = true
-	key.shadow_blur = 2.0
-	key.position = Vector3(2.5, 4.5, 6.0)
-	_stage.add_child(key)
-	key.look_at(_stage.to_global(Vector3(0, 1.1, 0)), Vector3.UP)
-	var top := SpotLight3D.new()
-	top.light_color = Color(1.0, 0.95, 0.82)
-	top.light_energy = 3.0
-	top.spot_range = 10.0
-	top.spot_angle = 16.0
-	top.spot_angle_attenuation = 2.5
-	top.shadow_enabled = true
-	top.position = Vector3(0.3, 7.5, 0.6)
-	_stage.add_child(top)
-	top.look_at(_stage.to_global(Vector3(0, 0, 0)), Vector3.FORWARD)
-	var backlight := SpotLight3D.new()
-	backlight.light_color = Color(0.85, 1.0, 0.85)
-	backlight.light_energy = 3.5
-	backlight.spot_range = 8.0
-	backlight.spot_angle = 22.0
-	backlight.position = Vector3(-0.5, 3.2, -3.0)
-	_stage.add_child(backlight)
-	backlight.look_at(_stage.to_global(Vector3(0, 1.3, 0)), Vector3.UP)
-	var fill := OmniLight3D.new()
-	fill.light_color = Color(0.6, 0.7, 1.0)
-	fill.light_energy = 0.6
-	fill.omni_range = 9.0
-	fill.position = Vector3(-4.0, 2.0, 3.5)
-	_stage.add_child(fill)
-	var deep := OmniLight3D.new()
-	deep.light_color = glow
-	deep.light_energy = 1.2
-	deep.omni_range = 7.0
-	deep.position = Vector3(0, 2.5, -8.0)
-	_stage.add_child(deep)
-	# glowing mushrooms at the pillar feet and along the hall
-	var pal := [glow, Color(0.4, 0.85, 1.0), Color(0.85, 0.5, 1.0)]
-	for k in 14:
-		var sx := -1.0 if k % 2 == 0 else 1.0
-		var pos := Vector3(sx * randf_range(3.3, 3.8), 0, randf_range(-9.0, -5.0))   # (behind the heroes at the sides, not on them)
-		var mu := CavernFlora.placed(["Mushroom_Common", "Mushroom_RedCap", "Mushroom_Oyster"][k % 3], randf_range(0.4, 0.9), pos, randf() * TAU)
-		if mu != null:
-			CavernFlora.glow_model(mu, pal[k % 3], 0.8)
-			_stage.add_child(mu)
-	# the other heroes, posed round the hall
-	var others: Array = Heroes.ids().filter(func(id): return id != p.hero_id)
-	others.shuffle()
-	var spots := [[Vector3(-3.1, 0, -2.6), 0.55], [Vector3(3.2, 0, -3.1), -0.5], [Vector3(-0.9, 0, -8.2), 0.15]]
-	for i in mini(3, others.size()):
-		var d: Dictionary = Heroes.data(others[i])
-		var hm := HeroModel.new()
-		hm.process_mode = Node.PROCESS_MODE_ALWAYS
-		hm.hat_color = d.get("hat", Color(0, 0, 0, 0))
-		hm.gear = d.get("gear", {})
-		var holder := Node3D.new()
-		holder.position = spots[i][0]
-		holder.rotation.y = spots[i][1]
-		_stage.add_child(holder)
-		holder.add_child(hm)
-		if not hm.setup(Heroes.look(others[i]), d.get("weapon", "")):
-			holder.queue_free()
-			continue
-		_stage_heroes.append(hm)
-
-func _stone() -> Material:
-	return Gfx.material(STAGE_STONE, false)
-
-func _glow_mat(c: Color, energy: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.emission_enabled = true
-	m.emission = c
-	m.emission_energy_multiplier = energy
-	return m
-
-func _sbox(size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
-	mi.material_override = mat
-	mi.position = pos
-	return mi
-
-## A fluted column: base, shaft of rings, capital, a little moss and a hanging vine
-func _pillar(pos: Vector3, h: float) -> void:
-	_stage.add_child(_sbox(Vector3(1.4, 0.45, 1.4), pos + Vector3(0, 0.22, 0), _stone()))
-	var shaft := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.48
-	cm.bottom_radius = 0.55
-	cm.height = h - 1.0
-	cm.radial_segments = 12
-	shaft.mesh = cm
-	shaft.material_override = _stone()
-	shaft.position = pos + Vector3(0, 0.45 + cm.height * 0.5, 0)
-	_stage.add_child(shaft)
-	for y: float in [1.2, h - 1.3]:
-		var band := MeshInstance3D.new()
-		var bc := CylinderMesh.new()
-		bc.top_radius = 0.6
-		bc.bottom_radius = 0.6
-		bc.height = 0.16
-		bc.radial_segments = 12
-		band.mesh = bc
-		band.material_override = _glow_mat(STAGE_TRIM, 0.35) if y < 2.0 else _stone()
-		band.position = pos + Vector3(0, y, 0)
-		_stage.add_child(band)
-	_stage.add_child(_sbox(Vector3(1.45, 0.4, 1.45), pos + Vector3(0, h - 0.35, 0), _stone()))
-	var moss := _sbox(Vector3(1.5, 0.08, 1.5), pos + Vector3(0, h - 0.1, 0), Gfx.material(Color(0.2, 0.34, 0.12), false))
-	_stage.add_child(moss)
-	for k in 2:
-		var v := _sbox(Vector3(0.05, randf_range(1.0, 2.4), 0.05), Vector3.ZERO, Gfx.material(Color(0.15, 0.3, 0.1), false))
-		var bm := v.mesh as BoxMesh
-		v.position = pos + Vector3(randf_range(-0.6, 0.6), h - 0.2 - bm.size.y * 0.5, 0.72 * (1 if k == 0 else -1))
-		_stage.add_child(v)
-
-func _brazier(pos: Vector3) -> void:
-	var bowl := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.42
-	cm.bottom_radius = 0.22
-	cm.height = 0.35
-	bowl.mesh = cm
-	bowl.material_override = Gfx.material(Color(0.2, 0.17, 0.15), false)
-	bowl.position = pos
-	_stage.add_child(bowl)
-	var fire := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.3
-	sm.height = 0.75
-	fire.mesh = sm
-	fire.material_override = _glow_mat(Color(1.0, 0.6, 0.2), 4.0)
-	fire.position = pos + Vector3(0, 0.4, 0)
-	_stage.add_child(fire)
-	var l := OmniLight3D.new()
-	l.light_color = Color(1.0, 0.65, 0.3)
-	l.light_energy = 2.0
-	l.omni_range = 7.0
-	l.position = pos + Vector3(0, 0.6, 0)
-	_stage.add_child(l)
-	_flames.append([fire, l, randf() * 10.0])
-
-## Flicker the braziers; now and then one of the posed heroes swings its weapon
-func _stage_tick(delta: float) -> void:
-	for f in _flames:
-		f[2] += delta
-		var k: float = 0.5 + 0.25 * sin(f[2] * 9.0) + 0.25 * sin(f[2] * 13.7 + 1.0)
-		(f[1] as OmniLight3D).light_energy = 1.6 + 0.8 * k
-		(f[0] as Node3D).scale = Vector3(1.0 - 0.1 * k, 0.9 + 0.25 * k, 1.0 - 0.1 * k)
-	_stage_swing -= delta
-	if _stage_swing <= 0.0 and not _stage_heroes.is_empty():
-		_stage_swing = randf_range(2.5, 4.5)
-		var hm = _stage_heroes.pick_random()
-		if is_instance_valid(hm):
-			hm.attack(0.8)
+	p.body.rotation.y = _stage_yaw - 0.3   # the hero faces the camera, a little towards the menu
+	for l: Array in [[Vector3(2.5, 4.0, 5.0), Color(1.0, 0.86, 0.68), 4.5, 26.0], [Vector3(-3.0, 3.4, -3.0), Color(0.75, 0.6, 1.0), 6.0, 30.0],
+			[Vector3(3.0, 2.4, -3.0), Color(0.4, 1.0, 0.95), 4.0, 30.0]]:
+		var s := SpotLight3D.new()
+		s.light_color = l[1]
+		s.light_energy = l[2]
+		s.spot_range = 22.0
+		s.spot_angle = l[3]
+		s.light_volumetric_fog_energy = 0.0   # (it lit up the mist: everything went grey)
+		s.shadow_enabled = l[0].z > 0.0
+		_stage.add_child(s)
+		s.position = l[0]
+		s.look_at(_stage.to_global(Vector3(0, 1.4, 0)), Vector3.UP)
 
 func _build_pause() -> void:
-	var s := _screen("Paused")
-	pause_panel = s[0]
-	var col: VBoxContainer = s[1]
-	pause_stats = Label.new()
-	pause_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pause_stats.add_theme_color_override("font_color", Color(0.8, 0.78, 0.72))
-	col.add_child(pause_stats)
-	_button(col, "Resume", resume, pause_panel)
-	_button(col, "Settings", func(): _push(settings_panel))
-	_button(col, "Controls", _open_controls)
-	pause_again = _button(col, "Restart run", _ask_quit.bind("again"))
-	_button(col, "Quit to title", _ask_quit.bind("title"))
-	_button(col, "Quit game", _ask_quit.bind("game"))
-	s = _screen("Quit this run?")
+	pause_sheet = RUN_SHEET.new()   # the run sheet (run_sheet.gd)
+	pause_sheet.main = main
+	pause_sheet.visible = false
+	pause_panel = pause_sheet
+	screens.append(pause_panel)
+	root.add_child(pause_panel)
+	pause_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var red := Color(1.0, 0.5, 0.4)
+	for it: Array in [["Resume", resume, UI.MOSS], ["Settings", func(): _push(settings_panel), UI.MOSS], ["Controls", _open_controls, UI.MOSS],
+			["Restart run", _ask_quit.bind("again"), red], ["Quit to title", _ask_quit.bind("title"), red], ["Quit game", _ask_quit.bind("game"), red]]:
+		var b := MUSH_BUTTON.make(it[0], 290, 48, 21, it[2])
+		b.pressed.connect(it[1])
+		pause_sheet.buttons.add_child(b)
+		_one_pick.call_deferred(b)
+		if it[0] == "Resume":
+			first_focus[pause_panel] = b
+		elif it[0] == "Restart run":
+			pause_again = b
+	var s := _screen("Quit this run?")
 	quit_panel = s[0]
-	col = s[1]
+	var col: VBoxContainer = s[1]
 	quit_text = Label.new()
 	quit_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(quit_text)
@@ -1136,7 +847,7 @@ func _refresh_upgrades() -> void:
 	mine.add_theme_color_override("font_color", Color(0.78, 0.84, 0.74))
 	upgrades_list.add_child(mine)
 	if upgrades_title_btn != null:
-		upgrades_title_btn.text = "Upgrades (%d spores)" % Meta.spores()
+		upgrades_title_btn.tell(_spores_text())
 	first_focus[upgrades_panel] = cards.get_child(0) if cards.get_child_count() > 0 else upgrades_back
 
 # ---------------- Credits ----------------

@@ -8,7 +8,7 @@ const UI := preload("res://mush_ui.gd")
 var accent := Color.WHITE
 var icon := ""            # hero id + slot: "delver0" (Shift), "delver1" (Ctrl), "delver2" (Q)
 var key := "Q"            # (the controller's button after controller input, like the prompts)
-var name_size := 12
+var name_size := 12      # 0: no name
 var name_width := 78.0    # room for the name (long ones are set smaller)
 var chime := true
 var _name := ""
@@ -111,6 +111,8 @@ func _draw() -> void:
 	sb.set_corner_radius_all(4)
 	draw_style_box(sb, cap)
 	_text(Vector2(c.x, cap.position.y + 13.0), key, 13, col.lightened(0.45), 2)
+	if name_size <= 0:
+		return
 	var fs := name_size
 	var lines := [_name.to_upper()]
 	if _name.contains(" ") and font.get_string_size(lines[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > name_width:   # (two lines rather than tiny letters)

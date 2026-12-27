@@ -144,6 +144,10 @@ func build() -> void:
 	_build_quick()
 	_build_spectate()
 
+## The pause menu has the screen to itself
+func hush(on: bool) -> void:
+	root.modulate.a = 0.0 if on else 1.0
+
 ## Shows a banner (first line big, the rest small under it) with a quick punch-in, or fades the
 ## current one out when text is "". main.gd decides how long it stays.
 var _banner_box: VBoxContainer
@@ -207,7 +211,6 @@ func _fit_root() -> void:
 	var room := root.size.x - 2.0 * (264.0 if not _party_rows.is_empty() else 184.0)
 	_center_width(_banner_box, minf(1120.0, room))
 	_center_width(_boss_box, minf(600.0, room))
-	_fit_bottom()
 
 func _center_width(c: Control, w: float) -> void:
 	c.offset_left = -w * 0.5
@@ -237,7 +240,7 @@ func _build_tracker() -> void:
 	_tracker = HUD_TOP.new()
 	root.add_child(_tracker)
 	_tracker.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_tracker.offset_bottom = 80.0
+	_tracker.offset_bottom = 104.0
 
 # ---------------- Party list (HUD G1, co-op) ----------------
 # Your teammates down the left, like an MMO party frame: a dot in their hero's colour, their
@@ -249,7 +252,7 @@ func _build_party() -> void:
 	_party = VBoxContainer.new()
 	_party.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_party.add_theme_constant_override("separation", 6)
-	_party.position = Vector2(22, 96)
+	_party.position = Vector2(22, 112)
 	root.add_child(_party)
 
 func _party_row() -> Array:
@@ -331,23 +334,24 @@ func _refresh_party(m: Node) -> void:
 		if down:
 			rv.value = clampf(p.revive_progress / maxf(p.revive_need(), 0.01), 0.0, 1.0)
 
-const PLATE_W := 420.0
+const PLATE_W := 372.0
 func _build_hero_plate() -> void:
-	_plate = HUD_PLATE.new()
+	_plate = HUD_PLATE.new()   # bottom centre, the abilities over it
 	root.add_child(_plate)
-	_plate.anchor_top = 1.0   # bottom centre, the abilities just right of it
+	_plate.anchor_top = 1.0
 	_plate.anchor_bottom = 1.0
 	_plate.anchor_left = 0.5
 	_plate.anchor_right = 0.5
-	_plate.offset_left = -257
-	_plate.offset_right = -257 + PLATE_W
-	_plate.offset_top = -106
-	_plate.offset_bottom = -20
+	_plate.offset_left = -PLATE_W * 0.5 - 16.0   # (the bar in the middle, the level left of it)
+	_plate.offset_right = PLATE_W * 0.5 - 16.0
+	_plate.offset_top = -62
+	_plate.offset_bottom = -14
 	_hp = HudBar.new()
 	_hp.fill = Color(0.93, 0.17, 0.24)
-	_hp.segments_every = 25.0
-	_hp.position = Vector2(90, 34)
-	_hp.size = Vector2(314, 25)
+	_hp.segments = 0
+	_hp.position = Vector2(42, 14)
+	_hp.size = Vector2(320, 17)
+	_plate.bar = Rect2(_hp.position, _hp.size)
 	_plate.add_child(_hp)
 	var num := Control.new()   # (the number, over the bar)
 	num.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -359,22 +363,29 @@ func _build_hero_plate() -> void:
 	_xp = HudBar.new()
 	_xp.fill = DungeonTheme.c("xp")
 	_xp.ghost_enabled = false
-	_xp.position = Vector2(90, 64)
-	_xp.size = Vector2(314, 9)
+	_xp.position = Vector2(46, 33)
+	_xp.size = Vector2(312, 6)
 	_plate.add_child(_xp)
 	_stam = HudBar.new()
 	_stam.fill = Color(1.0, 0.8, 0.3)
 	_stam.ghost_enabled = false
-	_stam.position = Vector2(96, 75)
-	_stam.size = Vector2(302, 5)
+	_stam.position = Vector2(52, 42)
+	_stam.size = Vector2(300, 5)
 	_stam.max_value = Player.STAMINA_MAX
 	_stam.value = Player.STAMINA_MAX
 	_stam.modulate.a = 0.0
 	_plate.add_child(_stam)
-	_chips = HBoxContainer.new()   # buffs, over the plate
+	_chips = HBoxContainer.new()   # buffs, over the abilities
+	_chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_chips.add_theme_constant_override("separation", 6)
-	_chips.position = Vector2(92, -22)
-	_plate.add_child(_chips)
+	root.add_child(_chips)
+	_chips.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_chips.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_chips.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_chips.offset_left = 0.0
+	_chips.offset_right = 0.0
+	_chips.offset_top = -118.0
+	_chips.offset_bottom = -118.0
 
 func _build_boss() -> void:
 	_boss_box = HUD_BOSS.new()
@@ -383,38 +394,26 @@ func _build_boss() -> void:
 	_boss_box.anchor_right = 0.5
 	_boss_box.offset_left = -300
 	_boss_box.offset_right = 300
-	_boss_box.offset_top = 84   # (under the round's cap)
+	_boss_box.offset_top = 84   # (under the round)
 	_boss_box.offset_bottom = 136
 	root.add_child(_boss_box)
 
 func _build_ability() -> void:
-	for i in 3:   # Q, Shift, Ctrl
+	for i in 3:   # Q, Shift, Ctrl, in a row over the health bar
 		var s = ABILITY_SLOT.new()
 		s.accent = accent
+		s.name_size = 0   # (just the icon and its key)
 		root.add_child(s)
 		s.anchor_left = 0.5
 		s.anchor_right = 0.5
 		s.anchor_top = 1.0
 		s.anchor_bottom = 1.0
+		s.offset_left = (i - 1) * 66.0 - 22.0
+		s.offset_right = s.offset_left + 44.0
+		s.offset_top = -112.0
+		s.offset_bottom = -68.0
 		s.visible = false
 		_slots.append(s)
-
-const SLOT_X := [[179.0, 257.0], [271.0, 341.0], [355.0, 425.0]]   # from the middle of the screen
-const SLOT_BOTTOM := -38.0
-## The hero plate and the three slots sit together at the bottom. With a big HUD on a small or
-## narrow screen the row moves left as far as it must, so Ctrl stays on screen.
-func _fit_bottom() -> void:
-	if _slots.is_empty() or _plate == null:
-		return
-	var half := root.size.x * 0.5
-	var shift := minf(maxf(0.0, SLOT_X[2][1] + 20.0 - half), maxf(0.0, half - 262.0))
-	_plate.offset_left = -257.0 - shift
-	_plate.offset_right = -257.0 + 420.0 - shift
-	for i in 3:
-		_slots[i].offset_left = SLOT_X[i][0] - shift
-		_slots[i].offset_right = SLOT_X[i][1] - shift
-		_slots[i].offset_bottom = SLOT_BOTTOM
-		_slots[i].offset_top = SLOT_BOTTOM - (SLOT_X[i][1] - SLOT_X[i][0])
 
 ## Spectating (co-op, down and watching a teammate): who you watch, the keys and how you get
 ## back up, in a box low on the screen so it's out of the way (it used to sit under the middle)
@@ -443,7 +442,7 @@ func _build_spectate() -> void:
 	_spectate_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_spectate_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
-const SPECTATE_Y := -122.0   # bottom edge: just above the hero plate row
+const SPECTATE_Y := -144.0   # bottom edge: just above the buffs
 func show_spectate(text: String) -> void:
 	_spectate_box.visible = text != ""
 	if _spectate_box.text != text:
@@ -494,7 +493,7 @@ func refresh(m: Node) -> void:
 	_tracker.coins = me.coins
 	_tracker.kills = me.kills
 	_refresh_party(m)
-	_plate.who = ("WATCHING  " + p.display_name() + ("  (%s)" % p.hero_name if p.display_name() != p.hero_name else "")).to_upper() if watching else p.hero_name.to_upper()
+	_plate.who = p.get_instance_id()
 	_plate.level = p.level
 	_plate.col = p.hero.get("color", accent) if not p.hero.is_empty() else accent
 	_plate.hp = maxf(0.0, p.hp)
@@ -750,8 +749,8 @@ func _build_quick() -> void:
 	box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	box.offset_left = -430.0
 	box.offset_right = 430.0
-	box.offset_top = -232.0
-	box.offset_bottom = -122.0
+	box.offset_top = -252.0
+	box.offset_bottom = -142.0
 	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	box.grow_horizontal = Control.GROW_DIRECTION_BOTH   # (2026-12-21: four cards overflowed to the right only)
 	quick = box

@@ -142,7 +142,7 @@ func _draw_clear(w: float, h: float, full: float) -> void:
 	var u := full * SMALL
 	var o := _out()
 	_flash(0.0, CAP.lightened(0.75), 0.4, 0.2)
-	var y0 := maxf(178 * u, 150 * full * SMALL)
+	var y0 := (106 + 150 * SMALL) * full   # (under your coins, kills and the clock)
 	_cap_with_title(Vector2(258 * u, y0), u, o)
 	var n := mods.size()
 	if n > 0:

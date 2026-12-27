@@ -1,17 +1,12 @@
 extends Control
-## Fungal decorations for the title screen (2026-12-21), drawn in code. Loaded by path
-## (preload("res://fungal_ui.gd")) and set up with one of three modes:
+## Fungal decorations for the menus (2026-12-21), drawn in code. Loaded by path
+## (preload("res://fungal_ui.gd")) and set up with a mode:
 ##   "logo" - the word, in moss green with a glow, vines growing across it as the menu fades in,
 ##            glowing mushrooms sprouting from three letters, spores dripping off the bottom
-##   "rail" - a vine down the left of the menu buttons: a bulb beside each button, which lights
-##            up and sprouts a little mushroom while that button is hovered or focused
-##   "hang" - vines hanging from the top letterbox bar, swaying
 
 var mode := "logo"
-var clear := Vector2.ZERO   # "hang": no vines from here to there
 var text := "ROTBORN"
 var font_size := 92
-var buttons: Array = []        # "rail": the buttons it runs beside
 var _t := 0.0
 var redraw_hz := 0.0           # 0 = every frame; the co-op lobby uses 30 (it has a lot to draw)
 var _due := 0.0
@@ -33,8 +28,6 @@ func _ready() -> void:
 		var sz := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 		custom_minimum_size = sz + PAD * 2.0 + Vector2(40, 0)   # (room for the chunkier, wobbly letters)
 		size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	elif mode == "rail":
-		custom_minimum_size = Vector2(30, 0)
 
 func _process(delta: float) -> void:
 	_t += delta
@@ -53,8 +46,6 @@ func _draw() -> void:
 		"toad_dots": _toad_dots()
 		"amanita_face": _draw_amanita_face()
 		"amanita_dots": _draw_amanita_dots()
-		"rail": _draw_rail()
-		"hang": _draw_hang()
 
 # ---------------- pieces ----------------
 func _leaf(at: Vector2, ang: float, s: float, col: Color) -> void:
@@ -489,52 +480,3 @@ func _grow_poly(pts: PackedVector2Array, d: float) -> PackedVector2Array:
 	for p in pts:
 		out.append(p + (p - c).normalized() * d)
 	return out
-
-# ---------------- rail beside the buttons ----------------
-func _draw_rail() -> void:
-	if buttons.is_empty():
-		return
-	var top := 4.0
-	var bottom := size.y - 4.0
-	var pts := PackedVector2Array()
-	for i in 50:
-		var u := float(i) / 49.0
-		pts.append(Vector2(14.0 + sin(u * TAU * 3.0 + _t * 0.5) * 4.0, lerpf(top, bottom, u)))
-	_vine(pts, clampf(_t / 2.5, 0.0, 1.0), 2.5, 5, 1)
-	for b in buttons:
-		if not is_instance_valid(b) or not b.visible:
-			continue
-		var c: Control = b
-		var y := c.global_position.y - global_position.y + c.size.y * 0.5
-		y /= maxf(get_global_transform().get_scale().y, 0.001)
-		var on: bool = c.has_focus()   # (the mouse moves the focus too: menus.gd _one_pick)
-		var col: Color = MOSS.lightened(0.45) if on else Color(0.35, 0.55, 0.25)
-		if on:
-			draw_circle(Vector2(14, y), 11.0, Color(MOSS, 0.25))
-			_mushroom(Vector2(14, y - 5), 0.8, CAPS[0], 1.0)
-		else:
-			draw_circle(Vector2(14, y), 4.5, col)
-			draw_circle(Vector2(14, y), 7.0, Color(col, 0.2))
-
-# ---------------- vines hanging from the top bar ----------------
-func _draw_hang() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = _seed
-	var w := size.x
-	var n := int(w / 70.0)
-	for k in n:
-		var x := (k + rng.randf_range(0.1, 0.9)) * (w / n)
-		var len := rng.randf_range(18.0, 95.0)
-		if rng.randf() < 0.35:
-			continue
-		if x > clear.x and x < clear.y:
-			continue
-		var pts := PackedVector2Array()
-		var ph := rng.randf() * TAU
-		for i in 12:
-			var u := float(i) / 11.0
-			pts.append(Vector2(x + sin(u * 2.5 + _t * 0.9 + ph) * 5.0 * u, u * len))
-		_vine(pts, 1.0, 1.6, 3, k)
-		if rng.randf() < 0.3:   # a glowing bulb at the tip
-			draw_circle(pts[pts.size() - 1], 3.0, Color(CAPS[k % 3], 0.9))
-			draw_circle(pts[pts.size() - 1], 7.0, Color(CAPS[k % 3], 0.18))
