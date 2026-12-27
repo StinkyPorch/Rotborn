@@ -47,7 +47,7 @@ Files:
 - gfx.gd            helpers that build shapes in code
 - sfx.gd            sound player (autoload): Sfx.play("name")
 
-Sound: the files are in sounds/, made by tools/make_sounds.py.
+Sound: the files are in sounds/, mixed from CC0 recordings by tools/blender/make_sounds2.py (sounds/CREDITS.txt).
 
 Graphics: needs the Forward+ renderer (the default) for glow, ambient occlusion and volumetric fog.
 If it runs slowly, press F in game, or turn off FANCY_FX / FLOOR_SHADER at the top of scenery.gd.
@@ -74,8 +74,7 @@ high scores (scores.gd) and the coin uses (altar shop). The title screen shows t
 - Player model in Fungal Caverns: KayKit Adventurers "Rogue_Hooded" (CC0, models/kaykit/) holding the
   1-handed crossbow, with Idle / Running / Jump / Dodge (slide) / Shoot / Death animations. Other looks keep
   the block figures. If the model file is missing the block figure is used.
-- Sounds and music: tools/make_sounds.py synthesizes all 22 sounds/*.wav (cave-flavored) plus a 48 s
-  looping cave ambience. Needs Python 3 + numpy. Re-run it after editing.
+- Sounds: takes of the same sound are name_1.ogg, name_2.ogg...; sfx.gd ROUTES says what the older names play.
 - Game feel: enemies flash white when hit, and topple and sink when they die instead of vanishing.
 - Upgrades kept between runs (meta.gd): each run pays Spores (3 per round reached + 1 per 10 kills).
   Spend them on the title screen > Upgrades: three on offer at a time, a new three after you take one.
@@ -131,7 +130,7 @@ Ultimate Monsters, Animated Animals and Stylized Nature MegaKit. License notes a
 - Enemy pathing: when blocked they slide along the obstacle, and if they barely moved for 0.6 s they switch sides and detour, backing off first when really wedged (enemy._check_stuck).
 - Mushroom fountain: fountain.gd, shaders/fountain.gdshader; `tools/blender/cavern_fountain.py` makes `fountain.glb`. Its caps are solid, its pool is normal ground.
 - Title screen: slow orbiting camera around your hero, menu on the left over a dark gradient, letterbox bars, drifting spores, fade-in. The logo is drawn live by rot_logo.gd (also the loading screen and the intro; `intro` picks one of three).
-- Music: 5 CC0 tracks from OpenGameArt in music/ (credits in music/CREDITS.txt). Title track, a 3-track playlist during runs, a boss track. Crossfades between them (sfx.gd set_mood).
+- Music: 9 CC0 tracks from OpenGameArt in music/ (credits in music/CREDITS.txt): title, a playlist for runs (another from round 9 on), boss, Rot King, end screen. Crossfades between them (sfx.gd set_mood).
 
 ## Roadmap batch (2026-12-17)
 - Bigger crowds (merged from prototypes/crowd): enemies no longer collide with each other in the physics engine; a shared grid pushes them apart instead (enemy._separation). Alive cap 30 -> 80 (main.CROWD_CAP), growing 2 per round. 300 enemies went from about 46 ms to 13 ms a frame in the prototype test.

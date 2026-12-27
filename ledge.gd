@@ -95,8 +95,28 @@ func _build_side(i: int) -> void:
 	Looks.crags(self, i, -LEDGE_HALF, LEDGE_HALF, H, ARENA - FLOOR)   # behind the ledge (these are solid: you can stand by them)
 	_rock(i, -LEDGE_HALF, LEDGE_HALF, H)
 	Looks.ledge_top(self, i, LEDGE_HALF, _top_mat)
+	_build_rim(i)
 	for a in [-8.0, 0.0, 8.0]:
 		safe_spots.append(side_point(i, a, 5.0, H + 0.1))
+
+## The ragged edge juts out over the drop, and what stands up there is solid (tools/blender/cavern_ledges.py)
+const RIM := 1.5
+const RIMS := [[[-1.0, 6.4, 2.6]], [[-3.4, 4.6, 1.6], [4.2, 3.6, 0.9]], [[1.2, 5.2, 1.8], [-4.0, 3.2, 0.6]], [[0.0, 8.2, 5.0]]]   # circles: along, radius, depth
+const STANDING := [   # along, depth, radius, height
+	[[-9.6, 8.0, 0.75, 7.0], [-7.0, 10.3, 0.75, 7.0], [-3.6, 11.2, 0.75, 7.0], [3.6, 11.2, 0.75, 7.0], [7.0, 10.3, 0.75, 7.0], [9.8, 7.6, 0.75, 2.6], [-5.7, -1.0, 0.7, 2.3], [4.4, -0.2, 0.7, 1.5]],
+	[[-9.3, 9.2, 0.95, 7.0], [9.4, 9.6, 0.85, 6.0], [-5.4, 11.2, 0.5, 4.0], [5.8, 11.4, 0.5, 4.0]],
+	[[-9.6, 8.4, 1.3, 3.0], [9.8, 8.8, 1.3, 3.0], [-5.2, 11.2, 0.9, 2.0], [5.4, 11.3, 0.9, 2.0]],
+	[[0.0, 11.2, 2.7, 1.5], [-3.2, 9.4, 1.9, 0.75], [2.9, 9.3, 1.7, 0.55], [-9.6, 8.6, 0.5, 5.0], [9.8, 9.2, 0.55, 5.0]]]
+
+func _build_rim(i: int) -> void:
+	if not Looks.Models.has_places():
+		return
+	var strip := Vector3(LEDGE_HALF * 2.0, 1.2, RIM) if i % 2 == 0 else Vector3(RIM, 1.2, LEDGE_HALF * 2.0)
+	solid_box(side_point(i, 0.0, -RIM * 0.5, H - 0.6), strip)
+	for c in RIMS[i]:
+		solid_cyl(side_point(i, c[0], c[2], H - 0.6), c[1], 1.2)
+	for c in STANDING[i]:
+		solid_cyl(side_point(i, c[0], c[1], H + c[3] * 0.5), c[2], c[3])
 
 ## Solid cliff along a side from a0 to a1, h high
 func _rock(side: int, a0: float, a1: float, h: float) -> void:

@@ -98,7 +98,10 @@ static func landmarks(sc: Node3D, wall: float) -> void:
 			continue
 		mi.set_meta("own_colors", true)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		sc.add_child(mi)
+		if i == 2 and CavernKit.has("Place_2"):   # (the whole ledge is a geode now)
+			mi.free()
+		else:
+			sc.add_child(mi)
 		var l := OmniLight3D.new()
 		l.light_color = tint[i]
 		l.light_energy = 3.0
@@ -108,7 +111,7 @@ static func landmarks(sc: Node3D, wall: float) -> void:
 		l.set_meta("own_colors", true)
 		sc.add_child(l)
 		if i == 3:
-			_water(sc, pos + OUT[i] * 1.5, OUT[i], y - 12.5)
+			_water(sc, pos + OUT[i] * 1.5, OUT[i], y - (14.2 if CavernKit.has("Place_3") else 12.5))
 
 ## The spring's water: three moving sheets, one in front of the other
 static func _water(sc: Node3D, top: Vector3, out: Vector3, drop: float) -> void:

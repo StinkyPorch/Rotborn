@@ -7,6 +7,11 @@ shader_type spatial;
 // hero's and an enemy's outlines still show where they overlap.
 render_mode unshaded, depth_test_disabled, depth_draw_never, cull_disabled, shadows_disabled, blend_mix;
 stencil_mode write, compare_always, 1;
+#include "res://shaders/hero_sway.gdshaderinc"
+
+void vertex() {
+	VERTEX = swayed(VERTEX, UV2.x, MODEL_MATRIX);
+}
 
 void fragment() {
 	ALBEDO = vec3(0.0);

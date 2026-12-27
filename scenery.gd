@@ -100,6 +100,8 @@ func build() -> void:
 		for mi in get_children():
 			if mi is MeshInstance3D and mi.has_meta("skin") and mi.material_override != veil_mat:
 				fit(mi, face)
+		if ledge != null:
+			Ledge.Looks.Models.place_rock(self, _rock_mat, face)
 	Loading.step(0.78, true)
 	Regions.landmarks(self, ARENA)
 	_haze_high()
@@ -1663,6 +1665,9 @@ func _build_overgrowth() -> void:
 					f.rotation.y = atan2(out.x, out.z)
 					if randf() < 0.5:
 						CavernFlora.glow_model(f, col, 0.5)
+					if absf(ca) < Ledge.LEDGE_HALF + 1.5 and cy > 7.0 and Ledge.Looks.Models.has_places():   # (that rock juts out now: they'd come up through the floor)
+						f.free()
+						continue
 					root.add_child(f)
 	# a few strands down the watchtower
 	var tp := Vector3(0, 0, -20)

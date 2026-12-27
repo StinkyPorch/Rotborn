@@ -42,6 +42,23 @@ const SPECS := {
 		"r_torso": 0.48, "r_head": 0.24, "r_arm": 0.11, "r_leg": 0.15, "lean": 0.06, "arm_fwd": 0.3, "step": 0.6},
 }
 
+## Ways to walk (2026-12-27). lean: how far it stoops, low: how deep it goes in the knees, sway and twist: of the
+## body with each step, arm: [how far up in front, out to the side, elbow] left and right, swing: of the arms, stiff:
+## of one leg (it drags), lift: of the feet, head: how far up it looks, loll: of the head to one side
+const STYLES := {
+	"plain": {"lean": 1.0, "low": 0.03, "sway": 0.06, "twist": 0.18, "arm": [[0.0, 0.0, 0.35], [0.0, 0.0, 0.35]], "swing": 0.55, "stiff": 0.0, "lift": 1.0, "head": 0.8, "loll": 0.0},
+	"shambler": {"lean": 1.0, "low": 0.04, "sway": 0.09, "twist": 0.12, "arm": [[1.25, 0.05, 0.25], [0.95, 0.1, 0.55]], "swing": 0.16, "stiff": 0.15, "lift": 0.75, "head": 0.6, "loll": 0.22},
+	"dragger": {"lean": 1.3, "low": 0.05, "sway": 0.17, "twist": 0.26, "arm": [[0.15, 0.05, 0.12], [0.75, 0.28, 0.9]], "swing": 0.35, "stiff": 1.0, "lift": 0.8, "head": 0.7, "loll": 0.3},
+	"prowler": {"lean": 3.0, "low": 0.15, "sway": 0.07, "twist": 0.2, "arm": [[0.75, 0.22, 0.55], [0.75, 0.22, 0.55]], "swing": 0.5, "stiff": 0.0, "lift": 1.15, "head": 1.0, "loll": 0.0},
+	"runner": {"lean": 1.9, "low": 0.07, "sway": 0.05, "twist": 0.3, "arm": [[-0.55, 0.3, 0.25], [-0.55, 0.3, 0.25]], "swing": 0.3, "stiff": 0.0, "lift": 1.35, "head": 1.0, "loll": 0.0},
+	"clawer": {"lean": 1.4, "low": 0.08, "sway": 0.06, "twist": 0.2, "arm": [[1.0, 0.45, 1.5], [1.35, 0.5, 1.3]], "swing": 0.2, "stiff": 0.0, "lift": 1.0, "head": 0.9, "loll": -0.18},
+	"loose": {"lean": 0.3, "low": 0.03, "sway": 0.15, "twist": 0.42, "arm": [[0.1, 0.02, 0.1], [0.1, 0.02, 0.1]], "swing": 1.0, "stiff": 0.35, "lift": 1.1, "head": 0.1, "loll": 0.4},
+	"rot_brute": {"lean": 1.4, "low": 0.04, "sway": 0.12, "twist": 0.3, "arm": [[0.15, 0.12, 0.3], [0.15, 0.12, 0.3]], "swing": 0.5, "stiff": 0.0, "lift": 0.9, "head": 0.9, "loll": 0.0},
+	"bramble_king": {"lean": 0.7, "low": 0.02, "sway": 0.04, "twist": 0.13, "arm": [[0.35, 0.15, 0.7], [0.1, 0.1, 0.35]], "swing": 0.3, "stiff": 0.0, "lift": 0.8, "head": 0.9, "loll": 0.0},
+	"bilemother": {"lean": 0.4, "low": 0.02, "sway": 0.16, "twist": 0.24, "arm": [[0.35, 0.3, 0.6], [0.35, 0.3, 0.6]], "swing": 0.35, "stiff": 0.0, "lift": 1.2, "head": 0.5, "loll": 0.0},
+}
+const CROWD_STYLES := ["shambler", "shambler", "dragger", "prowler", "runner", "clawer", "loose", "plain"]
+
 static var _cache: Dictionary = {}   # id -> [ArrayMesh, Skin, rests(Array of Vector3 global)]
 static var _cannot := {}             # ids that couldn't be built (no GPU: headless)
 
@@ -61,12 +78,24 @@ var _hunch := 1.0
 var _loll := 0.0
 var _reach_l := 1.0
 var _reach_r := 1.0
+var _style: Dictionary = STYLES["plain"]
+var _side := 1.0             # which side its bad leg, raised arm and so on is
+var _blow := Vector2.ZERO    # where the last hit came from
 var _falls := 0
+var _going := 0.0            # 0 stands, 1 on its way
+var _vel := Vector3.ZERO     # its way over the floor, as it stands
+var _yaw := INF
+var _life := 0.0
+var _turning := 0.0          # how fast it turns
+var _up := 0.0
+var _slam := 0.0
+var _dangle := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])   # how each arm hangs (left, right) and how fast it goes
+var _foot := 1.0             # 1: the feet stay where they are set down, 0: a pose has the legs
+var _from: Array[Quaternion] = []
 var _hit_at := 0.22          # the swing lands this long after it starts (enemy.gd SWING_TIME)
-var _swipe := 0.0            # 0 both arms, 1 left, -1 right
+var _swipe := 0.0            # 0 both arms, 1 left, -1 right, 2 its teeth
 var _kick := Vector2.ZERO
 var _kick_v := Vector2.ZERO
-var _float := 0.0
 
 ## Builds a model's skinned mesh ahead of time (the giant takes a moment), so the first
 ## spawn doesn't stutter. Safe to call more than once.
@@ -236,29 +265,52 @@ static func _build(s: Dictionary) -> Array:
 		skin.add_named_bind(BONES[b], Transform3D(Basis(), rests[b]).affine_inverse())
 	return [out, skin, rests]
 
-## Down it goes: the knees give first, then it drops backwards, on its face or on its side
+## Down it goes, away from the blow: on its back, its face or its side, or its knees give and it folds up
 func _fall(h: float) -> void:
-	var b := smoothstep(0.0, 0.25, _dead_t)
-	var k := clampf((_dead_t - 0.08) / 0.5, 0.0, 1.0)
+	var b := smoothstep(0.0, 0.2, _dead_t)
+	var late := 0.2 if _falls >= 4 else 0.04      # (on its knees first)
+	var k := clampf((_dead_t - late) / 0.42, 0.0, 1.0)
 	k = k * k
-	var rest := clampf((_dead_t - 0.58) / 0.25, 0.0, 1.0)
-	var bump := sin(rest * PI) * 0.06   # it bounces once
-	var a := (k - bump) * 1.45
+	var rest := clampf((_dead_t - late - 0.42) / 0.24, 0.0, 1.0)
+	var bump := sin(rest * PI) * 0.07   # it bounces once
+	var a := (k - bump) * 1.48
+	var knees := b * (1.0 - k) * (1.0 if _falls >= 4 else 0.45)
 	match _falls:
-		0: _root.rotation = Vector3(a, 0, 0.2 * k)
-		1: _root.rotation = Vector3(-0.5 * a, 0, 0.85 * a)
-		2: _root.rotation = Vector3(-0.5 * a, 0, -0.85 * a)
-		_: _root.rotation = Vector3(-a, 0, 0)
-	_root.position.y = 0.95 * h / 1.9 * (1.0 - 0.14 * b * (1.0 - k) - 0.75 * k)
-	var limp := b * (1.0 - 0.5 * k)
-	_rot(7, Vector3(-0.7 * limp, 0, 0.12 * k))
-	_rot(8, Vector3(1.3 * limp, 0, 0))
-	_rot(9, Vector3(-0.45 * limp, 0, -0.12 * k))
-	_rot(10, Vector3(1.0 * limp, 0, 0))
-	_rot(1, Vector3((0.35 if _falls == 0 else -0.3) * b * (1.0 - k), 0, 0))
-	_rot(2, Vector3((0.5 if _falls == 0 else -0.5) * b * (1.0 - 0.6 * k), 0, _loll))
-	_rot(3, Vector3(-1.1 * b * (1.0 - 0.9 * k), 0, 0.7 * k))
-	_rot(5, Vector3(-0.9 * b * (1.0 - 0.9 * k), 0, -0.7 * k))
+		0, 4: _root.rotation = Vector3(a, 0, 0.2 * k * _side)
+		1: _root.rotation = Vector3(-0.4 * a, 0.5 * k, 0.9 * a)
+		2: _root.rotation = Vector3(-0.4 * a, -0.5 * k, -0.9 * a)
+		5: _root.rotation = Vector3(0.75 * a, 1.9 * k * _side, 0.5 * a * _side)   # spun round by it
+		_: _root.rotation = Vector3(-a, 0, -0.15 * k * _side)
+	_root.position.y = 0.95 * h / 1.9 * (1.0 - 0.36 * knees - 0.77 * k + 0.1 * bump)
+	var fwd := _falls in [0, 4, 5]
+	var limp := b * (1.0 - 0.6 * k)
+	var fold := 1.6 if _falls >= 4 else 0.9
+	skeleton.set_bone_pose_position(0, skeleton.get_bone_pose_position(0).lerp(skeleton.get_bone_rest(0).origin, b))
+	_rot(0, Vector3(0.1 * b * (1.0 - k) * (1.0 if fwd else -1.0), 0, 0))
+	_rot(1, Vector3((0.4 if fwd else -0.35) * b * (1.0 - 0.8 * k), 0.25 * k * _side, 0))
+	_rot(2, Vector3((0.55 if fwd else -0.55) * b * (1.0 - 0.7 * k) - 0.25 * bump, 0.5 * k * _side, _loll))
+	_rot(3, Vector3((-1.0 if fwd else 0.7) * b * (1.0 - k) - 1.1 * k * maxf(_side, 0.0), 0, (0.8 + 0.9 * maxf(_side, 0.0)) * k))
+	_rot(4, Vector3(-0.35 - 0.5 * k, 0, 0))
+	_rot(5, Vector3((-0.8 if fwd else 0.6) * b * (1.0 - k) - 1.1 * k * maxf(-_side, 0.0), 0, (-0.8 - 0.9 * maxf(-_side, 0.0)) * k))
+	_rot(6, Vector3(-0.35 - 0.3 * k, 0, 0))
+	_rot(7, Vector3(-0.75 * fold * limp - 0.3 * k * maxf(_side, 0.0), 0, 0.15 * k))
+	_rot(8, Vector3(1.5 * fold * limp + 0.5 * k * maxf(_side, 0.0), 0, 0))
+	_rot(9, Vector3(-0.55 * fold * limp - 0.3 * k * maxf(-_side, 0.0), 0, -0.15 * k))
+	_rot(10, Vector3(1.2 * fold * limp + 0.5 * k * maxf(-_side, 0.0), 0, 0))
+	if _dead_t < 0.2 and not _from.is_empty():   # from however it stood
+		for i in BONES.size():
+			skeleton.set_bone_pose_rotation(i, _from[i].slerp(skeleton.get_bone_pose_rotation(i), b))
+
+func _die_how() -> void:
+	_from.clear()
+	for i in BONES.size():
+		_from.append(skeleton.get_bone_pose_rotation(i))
+	if spec.get("r_torso", 0.0) > 0.3 or _blow.length_squared() < 0.0001:
+		return
+	if absf(_blow.x) > absf(_blow.y) * 1.2:
+		_falls = [1 if _blow.x > 0.0 else 2, 1 if _blow.x > 0.0 else 2, 5].pick_random()
+	else:
+		_falls = [3, 3, 3, 4, 5].pick_random() if _blow.y < 0.0 else [0, 0, 4].pick_random()
 
 func set_state(st: String) -> void:
 	if st == _state:
@@ -266,6 +318,8 @@ func set_state(st: String) -> void:
 	_state = st
 	if st == "dead":
 		_dead_t = 0.0
+		if not spec.is_empty() and not _style.is_empty():
+			_die_how()
 
 ## Worn by another enemy from now on (enemy_skins.gd give_back; its nodes are already back in place)
 func reuse() -> void:
@@ -282,6 +336,14 @@ func reuse() -> void:
 	_acc = 0.0
 	_kick = Vector2.ZERO
 	_kick_v = Vector2.ZERO
+	_blow = Vector2.ZERO
+	_going = 0.0
+	_vel = Vector3.ZERO
+	_yaw = INF
+	_turning = 0.0
+	_up = 0.0
+	_slam = 0.0
+	_foot = 1.0
 	_own_way()
 
 # ---- Poses for the bosses' big moves (enemy.gd art_pose): [bone, turn] on top of how it stands ----
@@ -334,10 +396,11 @@ func _strike(delta: float) -> void:
 	for i in _add.size():
 		_add[i] = (_add[i] as Vector3).lerp(want.get(i, Vector3.ZERO), k)
 	_low = lerpf(_low, LOW.get(id, 0.0), k)
+	_foot = lerpf(_foot, 0.0 if want.has(7) else 1.0, k)
 
 func attack(period: float = 0.6, hit_at: float = 0.22) -> void:
 	_hit_at = hit_at
-	_swipe = [0.0, 1.0, -1.0][randi() % 3]
+	_swipe = [0.0, 1.0, -1.0, 1.0, -1.0, 2.0][randi() % 6] if spec.get("r_torso", 0.0) < 0.3 else [0.0, 1.0, -1.0][randi() % 3]
 	_attack_len = clampf(period, 0.3, 1.2)
 	_attack_t = _attack_len
 
@@ -359,81 +422,168 @@ func _process(delta: float) -> void:
 	delta = _acc
 	_acc = 0.0
 	var gp := global_position
-	var v := Vector2(gp.x - _last_pos.x, gp.z - _last_pos.z).length() / maxf(delta, 0.001)
+	var gone := gp - _last_pos
 	_last_pos = gp
-	_speed = lerpf(_speed, minf(v, 12.0), minf(1.0, delta * 6.0))
+	gone.y = 0.0
 	var h: float = _root.scale.y * 1.9
 	if _dead_t >= 0.0:
 		_dead_t += delta
 		_fall(h)
 		return
-	var moving := _state == "run" and _speed > 0.3
-	# one stride ~1.1 body heights; legs cycle with ground speed so feet don't skate as much
-	_phase += delta * (TAU * _speed / maxf(h * 1.1 * float(spec.get("step", 1.0)), 0.5) if moving else 1.6)
-	var ph := _phase + _limp * 0.45 * sin(_phase)   # a limp: one step quicker than the other
+	var big := maxf(_root.global_basis.y.length(), 0.01)      # metres to one of its own
+	var way := global_basis.inverse() * gone * (global_basis.y.length() / maxf(delta, 0.001) / big)
+	if way.length() > 14.0:   # (put somewhere else)
+		way = _vel
+	_vel = _vel.lerp(way, 1.0 - exp(-delta * 14.0))
+	_speed = _vel.length() * big
+	var yaw := global_rotation.y
+	if _yaw == INF:
+		_yaw = yaw
+	_turning = lerpf(_turning, clampf(wrapf(yaw - _yaw, -PI, PI) / maxf(delta, 0.001), -6.0, 6.0), 1.0 - exp(-delta * 7.0))
+	_yaw = yaw
+	var moving := _speed > 0.25 * big
+	_going = lerpf(_going, 1.0 if moving else 0.0, 1.0 - exp(-delta * 9.0))
+	var amt := _going
 	if spec.get("r_torso", 0.0) > 0.25:
 		_strike(delta)
+	_kick_v += (-_kick * 190.0 - _kick_v * 15.0) * minf(delta, 0.04)
+	_kick = (_kick + _kick_v * minf(delta, 0.04)).limit_length(0.6)
+	# a stride as long as its legs allow: a walk when it is slow, a run with both feet off the floor when it's fast
+	var hip: Vector3 = spec["hip"]
+	var ankle: Vector3 = spec["ankle"]
+	var leg := hip.y - ankle.y
+	var sp := _vel.length()
+	var g := smoothstep(1.6, 4.2, sp / maxf(leg / 0.63, 0.5))
+	var long := leg * lerpf(1.7, 3.1, g)
+	var duty := lerpf(0.62, 0.42, g)
+	_phase = fposmod(_phase + delta * (sp / long if moving else 0.0) * TAU, TAU * 64.0)
+	_life += delta
+	var u := _phase / TAU
+	var ph := _phase - duty * PI          # (0: over its left leg)
 	var s := sin(ph)
 	var c := cos(ph)
-	var amt := clampf(_speed / 3.0, 0.0, 1.0) if moving else 0.0
-	_kick_v += (-_kick * 210.0 - _kick_v * 16.0) * minf(delta, 0.04)
-	_kick = (_kick + _kick_v * minf(delta, 0.04)).limit_length(0.6)
-	var lean: float = spec["lean"] * amt * _hunch
-	var arm_fwd: float = spec["arm_fwd"]
-	# a swing: the arms go up and back, come down hard as the hit lands, hang there, and drop
+	var st := _style
+	var stiff: float = st["stiff"]
+	var lean: float = spec["lean"] * float(st["lean"]) * _hunch * lerpf(0.55, 1.0, amt)
+	# a swing: it draws back, comes down hard as the hit lands, hangs there, and drops
 	var up := 0.0
 	var slam := 0.0
 	if _attack_t > 0.0:
 		_attack_t -= delta
-		var t := _attack_len - _attack_t
-		up = smoothstep(0.0, _hit_at * 0.75, t) * (1.0 - smoothstep(_hit_at * 0.8, _hit_at * 1.12, t))
-		slam = smoothstep(_hit_at * 0.8, _hit_at * 1.12, t) * (1.0 - smoothstep(_hit_at * 1.12 + 0.1, _attack_len, t))
-	_rot(0, Vector3(lean * 0.4 + 0.1 * slam, s * 0.14 * amt, c * 0.07 * amt + _limp * 0.05 * s * amt))
-	_rot(1, Vector3(lean + 0.03 * sin(_phase * 2.0) - 0.28 * up + 0.5 * slam + _kick.y, -sin(ph - 0.4) * 0.2 * amt + (0.35 * up - 0.45 * slam) * _swipe, -c * 0.05 * amt + _kick.x))
-	# the head follows late and lolls to one side
-	_rot(2, Vector3(-lean * 0.5 + 0.06 * sin(_phase * 0.7) + 0.09 * amt * sin(2.0 * ph - 1.2) - 0.25 * slam + _kick.y * 0.8, 0.1 * sin(ph - 1.0) * amt, _loll + 0.08 * cos(ph - 0.8) * amt + _kick.x * 0.8))
-	# legs: thigh swings, shin folds on the back swing (negative x angle = forward)
-	var weak := 1.0 - 0.45 * _limp
-	_rot(7, Vector3(-s * 0.62 * amt, 0, 0))
-	_rot(8, Vector3(maxf(0.0, c) * 0.95 * amt + 0.12 * slam, 0, 0))
-	_rot(9, Vector3(s * 0.62 * amt * weak, 0, 0))
-	_rot(10, Vector3(maxf(0.0, -c) * 0.95 * amt * weak + 0.12 * slam, 0, 0))
-	# arms: reach forward a bit (shambling), each in its own way, and swing against the legs
+		var t := _attack_len - _attack_t + 0.02
+		up = smoothstep(0.0, _hit_at * 0.7, t) * (1.0 - smoothstep(_hit_at * 0.78, _hit_at * 1.08, t))
+		slam = smoothstep(_hit_at * 0.78, _hit_at * 1.08, t) * (1.0 - smoothstep(_hit_at * 1.1 + 0.12, _attack_len, t))
+	var quick := 1.0 - exp(-delta * 45.0)
+	_up = lerpf(_up, up, quick)
+	_slam = lerpf(_slam, slam, quick)
+	up = _up
+	slam = _slam
+	var bite := _swipe == 2.0
+	var arm_side := 0.0 if bite else _swipe
+	var breath := sin(_life * 1.7 + _limp * 9.0)
+	var idle := 1.0 - amt
+	# hips: over the foot that stands, down as the feet are far apart, forward with a blow
+	var sway: float = st["sway"]
+	var twist: float = st["twist"] * amt
+	var bob := cos(2.0 * ph) * lerpf(0.022, -0.04, g) * amt * leg / 0.63
+	var sink: float = (float(st["low"]) + 0.03 * g * amt + 0.03 * slam + 0.02 * up) * leg / 0.63
+	var limping := stiff * maxf(0.0, -c * _side) * amt
+	var hips := Vector3((c * 0.045 + 0.02 * sin(_life * 0.8) * idle) * (1.0 + sway * 3.0) * (amt + idle) * leg / 0.63 + _kick.x * -0.1,
+			bob - sink - 0.05 * limping + 0.006 * breath * idle, -0.09 * up + 0.12 * slam + 0.02 * g * amt + _kick.y * 0.14)
+	var pel := Vector3(lean * 0.35 - 0.08 * up + 0.14 * slam, -s * twist * 0.8 + arm_side * (0.2 * up - 0.25 * slam), -c * sway * 0.55 * amt - _turning * 0.022 * amt + 0.03 * sin(_life * 0.8) * idle)
+	_rot(0, pel)
+	var qh := Quaternion.from_euler(pel + (_add[0] if not _add.is_empty() else Vector3.ZERO))
+	var rest0: Vector3 = spec["pelvis"]
+	skeleton.set_bone_pose_position(0, rest0 + hips)
+	_rot(1, Vector3(lean * 0.9 + 0.025 * breath - 0.3 * up + (0.62 if bite else 0.45) * slam + _kick.y + 0.05 * cos(2.0 * ph - 0.6) * amt * (0.4 + g),
+			s * twist * 1.5 + (0.4 * up - 0.55 * slam) * arm_side + _turning * 0.05, c * sway * 0.9 * amt + _kick.x - _turning * 0.02 * amt - 0.12 * limping * _side))
+	# the head keeps its eyes on you, a little late, and lolls to one side
+	var look: float = st["head"]
+	_rot(2, Vector3(-lean * 1.2 * look + 0.05 * sin(_life * 0.9) + 0.07 * cos(2.0 * ph - 1.4) * amt - 0.15 * up + (0.35 * up - 0.3 * slam if bite else -0.15 * slam) + _kick.y * 0.9,
+			(-s * twist * 0.6 + 0.1 * _turning) * look + 0.12 * sin(_life * 0.55) * idle, _loll + 0.1 * sin(ph - 0.9) * amt * (1.0 + absf(_loll) * 2.0) + _kick.x * 0.9))
+	# legs: a foot that is down stays where it is
+	for i in 2:
+		var sd := 1.0 - 2.0 * i
+		var bad := stiff * maxf(0.0, sd * _side)
+		var w := fposmod(u + 0.5 * i, 1.0)
+		var along := 0.0
+		var high := 0.0
+		var reach := duty * long * 0.5
+		if w < duty:
+			var q := w / duty
+			along = reach * (1.0 - 2.0 * q)
+			high = 0.07 * smoothstep(0.72, 1.0, q)      # (up on its toes)
+		else:
+			var q := (w - duty) / (1.0 - duty)
+			along = reach * (2.0 * q * q * (3.0 - 2.0 * q) - 1.0)
+			high = (sin(q * PI) * lerpf(0.13, 0.26, g) * float(st["lift"]) + 0.07 * (1.0 - smoothstep(0.0, 0.3, q))) * (1.0 - 0.75 * bad)
+		var dir := _vel / sp if sp > 0.05 else Vector3.BACK
+		var goal := Vector3(ankle.x * sd, ankle.y, ankle.z + (0.05 * sd * _side) * idle) + (dir * along + Vector3(0, high * leg / 0.63, 0)) * amt
+		_put_foot(7 + i * 2, qh, rest0 + hips, goal, Vector3(sd, 1, 1))
+	# arms: hang from the shoulders by a spring, so they swing on when it stops and fly up when it is hit
 	var in_z := 0.25   # left arm hangs out to +x: a negative z turn brings it in
-	var ul := up * (1.0 if _swipe >= 0.0 else 0.25)
-	var ur := up * (1.0 if _swipe <= 0.0 else 0.25)
-	var dl := slam * (1.0 if _swipe >= 0.0 else 0.25)
-	var dr := slam * (1.0 if _swipe <= 0.0 else 0.25)
-	_rot(3, Vector3(-arm_fwd * _reach_l * amt + sin(ph - 0.3) * 0.45 * amt - ul * 2.5 - dl * 0.75, 0, -in_z - 0.3 * dl * absf(_swipe) + _kick.x * 0.5))
-	_rot(4, Vector3(-0.35 - 0.3 * amt - 0.7 * ul + 0.3 * dl, 0, 0))
-	_rot(5, Vector3(-arm_fwd * _reach_r * amt - sin(ph - 0.3) * 0.45 * amt - ur * 2.5 - dr * 0.75, 0, in_z + 0.3 * dr * absf(_swipe) + _kick.x * 0.5))
-	_rot(6, Vector3(-0.35 - 0.3 * amt - 0.7 * ur + 0.3 * dr, 0, 0))
-	if spec.has("glide"):   # it floats: the robe trails behind and sways, the arms reach
-		var w := _phase if not moving else Time.get_ticks_msec() * 0.0021
-		_float = lerpf(_float, amt, minf(1.0, delta * 3.0))
-		_rot(0, Vector3(lean * 0.5 + 0.1 * slam, sin(w * 0.7) * 0.06, sin(w) * 0.035))
-		for k in 2:
-			_rot(7 + k * 2, Vector3(0.22 * _float + 0.07 * sin(w + k * 1.3), 0, 0.05 * sin(w * 0.8 + k)))
-			_rot(8 + k * 2, Vector3(0.42 * _float + 0.13 * sin(w - 0.9 + k * 1.3), 0, 0.06 * sin(w * 0.8 - 0.7 + k)))
-		_rot(3, Vector3(-0.25 - arm_fwd * _float + 0.07 * sin(w * 0.9) - ul * 2.3 - dl * 0.75, 0, -in_z * 0.4))
-		_rot(5, Vector3(-0.35 - arm_fwd * _float + 0.07 * sin(w * 0.9 + 1.7) - ur * 2.3 - dr * 0.75, 0, in_z * 0.4))
-		_root.position.y = 0.95 * h / 1.9 + (float(spec["glide"]) + 0.018 * sin(w * 1.3) - _low) * h
-		return
-	_root.position.y = 0.95 * h / 1.9 + (absf(s) * 0.025 - maxf(0.0, -s) * 0.02 * _limp) * h * amt - _low * h
+	var arms: Array = st["arm"]
+	for i in 2:
+		var sd := 1.0 - 2.0 * i
+		var pose: Array = arms[i if _side > 0.0 else 1 - i]
+		var share := 1.0 if arm_side == 0.0 or arm_side == sd else 0.25
+		var ua := up * share
+		var da := slam * share
+		if bite:   # both thrown back
+			ua = -0.25 * up - 0.1 * slam
+			da = 0.0
+		var ready := lerpf(0.45, 1.0, amt)
+		var want: float = -(float(pose[0]) * ready + float(spec["arm_fwd"]) * 0.25 * amt) * (_reach_l if i == 0 else _reach_r) \
+				- sd * s * float(st["swing"]) * lerpf(0.7, 1.0, g) * amt + lean * 0.6 - ua * 2.5 - da * 0.7
+		var tight := lerpf(130.0, 900.0, clampf((up + slam) * 1.5, 0.0, 1.0))
+		var dt := minf(delta, 0.04)
+		_dangle[i + 2] = (_dangle[i + 2] + (want - _dangle[i]) * tight * dt) / (1.0 + sqrt(tight) * 1.15 * dt + tight * dt * dt)
+		_dangle[i] += _dangle[i + 2] * dt
+		var lag := clampf(_dangle[i + 2] * 0.035, -0.5, 0.5)
+		_rot(3 + i * 2, Vector3(_dangle[i], 0, sd * (-in_z + float(pose[1]) * ready + 0.5 * absf(_kick.x) - 0.3 * da * absf(arm_side)) + _kick.x * 0.5))
+		_rot(4 + i * 2, Vector3(-0.2 - float(pose[2]) * ready + 0.12 * sin(_life * 1.3 + i * 2.0) * float(pose[2]) - 0.7 * maxf(ua, 0.0) + 0.3 * da + lag - 0.25 * g * amt, 0, 0))
+	_root.position.y = 0.95 * h / 1.9 - _low * h
+
+## Bends a leg so that its ankle comes to `goal`; qh, at: how the hips are turned, and where they are
+func _put_foot(b: int, qh: Quaternion, at: Vector3, goal: Vector3, m: Vector3) -> void:
+	var u: Vector3 = (spec["knee"] - spec["hip"]) * m
+	var v: Vector3 = (spec["ankle"] - spec["knee"]) * m
+	var t: Vector3 = qh.inverse() * (goal - at) - (spec["hip"] - spec["pelvis"]) * m
+	var a := u.y * v.y + u.z * v.z
+	var k := u.z * v.y - u.y * v.z
+	var far := sqrt(a * a + k * k)
+	var c := clampf((t.length_squared() - u.length_squared() - v.length_squared()) * 0.5 - u.x * v.x, -far * 0.6, far * 0.996)
+	var bend := atan2(k, a) + acos(c / far)
+	var q2 := Quaternion(Vector3.RIGHT, bend)
+	var q1 := Quaternion((u + q2 * v).normalized(), t.normalized())
+	if _foot < 0.99:   # (a pose of its own)
+		q1 = Quaternion.from_euler(_add[b]).slerp(q1, _foot)
+		q2 = Quaternion.from_euler(_add[b + 1]).slerp(q2, _foot)
+	skeleton.set_bone_pose_rotation(b, q1)
+	skeleton.set_bone_pose_rotation(b + 1, q2)
 
 ## How this one carries itself: no two in a crowd walk the same
 func _own_way() -> void:
 	var big: bool = spec.get("r_torso", 0.0) > 0.3
-	_limp = 0.0 if big else maxf(0.0, randf_range(-0.6, 1.0))
-	_hunch = randf_range(0.8, 1.7) if not big else 1.0
-	_loll = randf_range(-0.28, 0.28) if not big else 0.0
-	_reach_l = randf_range(0.2, 2.2) if not big else 1.0
-	_reach_r = randf_range(0.2, 2.2) if not big else 1.0
+	_style = STYLES[CROWD_STYLES.pick_random()] if spec.get("file", "").contains("miner") else {}
+	for id: String in STYLES:
+		if _style.is_empty() and String(spec.get("file", "")).contains(id):
+			_style = STYLES[id]
+	if _style.is_empty():
+		_style = STYLES["plain"]
+	_side = 1.0 if randf() < 0.5 else -1.0
+	_limp = randf()
+	_hunch = randf_range(0.8, 1.25) if not big else 1.0
+	_loll = float(_style["loll"]) * _side * randf_range(0.4, 1.2) + (randf_range(-0.1, 0.1) if not big else 0.0)
+	_reach_l = randf_range(0.75, 1.2) if not big else 1.0
+	_reach_r = randf_range(0.75, 1.2) if not big else 1.0
 	_phase = randf() * TAU
-	_falls = randi() % 4
+	_life = randf() * 20.0
+	_falls = randi() % 5
 
 ## Rocked by a hit: x = to its side, y = backwards or forwards (radians, about)
 func rock(k: Vector2) -> void:
+	_blow = k
 	_kick_v += k * 11.0
 
 func _rot(i: int, e: Vector3) -> void:

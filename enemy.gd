@@ -1615,6 +1615,18 @@ func _animate(delta: float, moving: bool) -> void:
 			visual.rotation.z = sin(t * 3.5) * 0.07
 			visual.rotation.x = 0.06 if moving else 0.0
 
+## It leans into its turns (crowd.gd, each time its clip moves on)
+var _bank_yaw := INF
+func bank(dt: float) -> void:
+	if _bank_yaw == INF:
+		_bank_yaw = rotation.y
+	var r := clampf(wrapf(rotation.y - _bank_yaw, -PI, PI) / maxf(dt, 0.001), -6.0, 6.0)
+	_bank_yaw = rotation.y
+	var want := -r * (0.085 if _flies else (0.07 if kind == "hound" else 0.03))
+	var z := lerpf(visual.rotation.z, want, 1.0 - exp(-dt * 6.0))
+	if absf(z - visual.rotation.z) > 0.002:
+		visual.rotation.z = z
+
 ## Spitter frog: hops instead of running (a jump clip plus a real arc), squashes on landing,
 ## puffs up before spitting, flinches when hit. Its average speed is unchanged (_hop_speed).
 var _hop := 0.0
@@ -2044,7 +2056,9 @@ func take_damage(amount: float, crit: bool = false) -> void:
 		elif pack != null and hp > amount:
 			pack.hurt(amount / max_hp)
 	hp -= amount
-	Sfx.play("hit", -6.0, 1.3 if crit else 1.0)
+	Sfx.play("hit_stone" if kind == "boss2" else (HIT_SOUND.get(last_hit_by.weapon, "hit") if last_hit_by != null and is_instance_valid(last_hit_by) else "hit"), -6.0)
+	if crit:
+		Sfx.play("crit", -8.0)
 	if kind == "spitter":
 		_flinch_t = 0.15
 	_show_hit(amount, crit)
@@ -2180,6 +2194,10 @@ func _process(delta: float) -> void:
 		if _flash_t <= 0.0:
 			_flash(false)
 
+const HIT_SOUND := {"bow": "hit_arrow", "knives": "hit_blade", "cleave": "hit_cleave", "slam": "hit_hammer", "spin": "hit_scythe",
+	"orbs": "hit_magic", "stars": "hit_magic"}
+const DIE_SOUND := {"grunt": "die_grunt", "hound": "die_hound", "spitter": "die_toad", "bloater": "die_puff", "mortar": "die_puff", "bug": "die_bug",
+	"spitfly": "die_bug", "burrower": "die_grub", "shaman": "die_man", "sniper": "die_man", "spinner": "die_man"}
 func die() -> void:
 	if dead:   # (a bloater shot in the frame it reached you used to die, pay out and burst twice)
 		return
@@ -2202,7 +2220,8 @@ func die() -> void:
 		for p in Player.living(get_tree()):
 			if p != killer:
 				p.add_xp(orbs * XP_SHARE * p.xp_mult * Player.xp_scale)
-	Sfx.play("boss_die" if is_boss() else ("hound_die" if kind == "hound" else "enemy_die"))
+	Sfx.play("boss_die" if is_boss() else ("die_big" if rank == 2 else DIE_SOUND.get(kind, "die_grunt")), 0.0 if is_boss() or rank == 2 else -3.0,
+		1.0 if is_boss() or rank == 2 else (0.85 if rank == 1 else (1.2 if base_scale.x < 0.9 else 1.0)))
 	if kind == "bloater" and rank < 2:
 		_burst()
 	if get_parent().get("rounds") != null:   # modifiers that do something when one dies
@@ -2295,7 +2314,8 @@ func _leave_corpse() -> void:
 			last.tween_interval(_hero_skin.death_secs)
 			last.tween_callback(visual.queue_free)
 			return
-		var slide := _away() * (0.0 if _is_boss else (0.35 if rank > 0 else 0.7))
+		var light := rank == 0 and not _is_boss and not flyer()
+		var slide := _away() * (0.0 if _is_boss else (0.35 if rank > 0 else randf_range(0.5, 1.25)))
 		var tws := visual.create_tween().set_parallel(true)   # knocked over by the last hit
 		tws.tween_property(visual, "global_position:x", xf0.origin.x + slide.x, 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 		tws.tween_property(visual, "global_position:z", xf0.origin.z + slide.z, 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
@@ -2304,6 +2324,11 @@ func _leave_corpse() -> void:
 		if _skin_at != Vector3.INF:
 			tws.tween_property(skin, "position", _skin_at, 0.2)
 		var lies := visual.position.y
+		if light:   # off its feet for a moment
+			var toss := visual.create_tween()
+			toss.tween_property(visual, "position:y", lies + randf_range(0.06, 0.32), 0.13).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+			toss.tween_property(visual, "position:y", lies, 0.18).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+			tws.tween_property(visual, "rotation:z", 0.0, 0.2)
 		if _rigged and flyer():   # out of the air and onto the floor, then as the others
 			var ray := PhysicsRayQueryParameters3D.create(xf0.origin, xf0.origin + Vector3(0, -14.0, 0), 1)
 			var under: Dictionary = parent0.get_world_3d().direct_space_state.intersect_ray(ray) if parent0 is Node3D else {}

@@ -1,11 +1,13 @@
 Music in this folder. All tracks are CC0 (public domain dedication) on OpenGameArt.org.
-Credit is not required, but here it is. Files were re-encoded to OGG and loudness-normalized.
+Credit is not required, but here it is. Files were trimmed, levelled and re-encoded to OGG (tools/blender/make_music.py).
 
-title_mossy_grotto.ogg      "Lush, Mossy Grotto" by Tarush Singhal     https://opengameart.org/content/lush-mossy-grotto
-run_cave_theme.ogg          "Cave Theme" by HaelDB                     https://opengameart.org/content/cave-theme
-run_deeper_caverns.ogg      "The Deeper Caverns" by Tsorthan Grove     https://opengameart.org/content/the-deeper-caverns
-run_into_the_caves.ogg      "Into the Caves" by Umplix                 https://opengameart.org/content/into-the-caves
-boss_cavern_and_blade.ogg   "Cavern and Blade" by zesona               https://opengameart.org/content/cavern-and-blade
+title_cathedral_in_the_forest.ogg   "Cathedral in the Forest"
+run_dark_forest.ogg                 "Dark Forest Theme" by cynicmusic
+run_evil_approach.ogg               "Evil Approach"
+run_determined_pursuit.ogg          "Determined Pursuit" by Emma_MA
+run_battlegrounds.ogg               "Fantasy Battlegrounds" by Doge
+run_choir.ogg, king_choir.ogg       from "Fantasy Choir" (3 orchestral pieces)
+boss_battle.ogg                     "Boss Battle Music" by Juhani Junkala (SubspaceAudio)
+over_sinister.ogg                   "Sinister Boss Appears"
 
-Downloaded from the zuujis-cc0 GitHub mirror of OpenGameArt's CC0 music (github.com/zuujis-cc0).
 To swap a track, replace the file with another of the same name, or edit MUSIC in sfx.gd.

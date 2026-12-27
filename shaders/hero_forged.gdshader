@@ -4,6 +4,7 @@
 // as there is little round them to mirror.
 shader_type spatial;
 render_mode cull_back;
+#include "res://shaders/hero_sway.gdshaderinc"
 
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D relief : hint_normal, filter_linear_mipmap_anisotropic;
@@ -12,6 +13,10 @@ uniform vec3 hero : source_color = vec3(1.0);
 uniform float glow = 1.0;
 
 varying float metal;
+
+void vertex() {
+	VERTEX = swayed(VERTEX, UV2.x, MODEL_MATRIX);
+}
 
 void fragment() {
 	if (!(dot(NORMAL, NORMAL) > 0.25)) {   // (a single broken pixel glows like a floodlight)

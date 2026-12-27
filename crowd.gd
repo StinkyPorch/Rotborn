@@ -194,6 +194,7 @@ func _process(delta: float) -> void:
 			else:
 				if e.can_process():
 					m.advance(_acc[i])
+					e.bank(_acc[i])
 				_acc[i] = 0.0
 				_due[i] = gap(cam, eye, e.position)
 			if Time.get_ticks_usec() > stop:

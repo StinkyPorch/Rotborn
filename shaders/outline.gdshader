@@ -9,11 +9,13 @@ shader_type spatial;
 render_mode unshaded, cull_front, shadows_disabled, depth_draw_never;
 stencil_mode read, compare_not_equal, 1;
 
+#include "res://shaders/hero_sway.gdshaderinc"
 uniform vec4 color : source_color = vec4(1.0, 0.5, 0.25, 1.0);
 uniform float width = 0.035;   // in world units, whatever the model's scale
 uniform float brightness = 1.0;   // Settings > Outline strength dims it as well as thinning it
 
 void vertex() {
+	VERTEX = swayed(VERTEX, UV2.x, MODEL_MATRIX);
 	float s = max(length(MODEL_MATRIX[0].xyz), 0.0001);
 	VERTEX += normalize(NORMAL) * (width / s);
 }

@@ -126,7 +126,7 @@ class Hero:
         if mat not in s.mats: s.mats.append(mat)
         vs = [V(p) for p in vs]
         W = [{w: 1.0}] * len(vs) if isinstance(w, str) else [w] * len(vs) if isinstance(w, dict) else [w.at(p) for p in vs] if isinstance(w, Skin) else w if isinstance(w, list) else [w(p) for p in vs]
-        s.parts.append(dict(v=vs, f=fs, m=mat, w=W, c=[tint(i, p) for i, p in enumerate(vs)] if callable(tint) else [tint] * len(vs), t=[t(i, p) for i, p in enumerate(vs)] if callable(t) else [t] * len(vs), uv=uv, soft=soft))
+        s.parts.append(dict(v=vs, y=[0.0] * len(vs), f=fs, m=mat, w=W, c=[tint(i, p) for i, p in enumerate(vs)] if callable(tint) else [tint] * len(vs), t=[t(i, p) for i, p in enumerate(vs)] if callable(t) else [t] * len(vs), uv=uv, soft=soft))
         return s.parts[-1]
     def flesh_from(s, which, mat_of, move=None, tint=(1, 1, 1), hair=None):
         """faces of the ready-made model: which(centre, material name) -> bool, mat_of(material name) -> what it is painted as"""
@@ -346,13 +346,14 @@ class Hero:
         if not wrap:
             for j in range(nv): x = j * a; fs.append((x, x + a, x + a + k, x + k)); x += nu; fs.append((x, x + k, x + a + k, x + a))
         W = [w(*uv[i], vs[i]) for i in range(len(vs))] if callable(w) and not isinstance(w, Skin) else w
-        s.add(vs, fs, mat, W, (lambda i, p: tint(*uv[i])) if callable(tint) else tint, (lambda i, p: t(*uv[i])) if callable(t) else t)
+        hang = sum(P[0][i].z - P[nv][i].z for i in range(nu + 1)) / (nu + 1); hang = hang * {"cloth": .30, "rag": .42, "silk": .36, "leaf": .25, "mail": .05}.get(mat, 0) if hang > .10 and thick < .02 else 0.0   # (hero_sway.gdshaderinc: how far it swings)
+        s.add(vs, fs, mat, W, (lambda i, p: tint(*uv[i])) if callable(tint) else tint, (lambda i, p: t(*uv[i])) if callable(t) else t)["y"] = [hang * uv[i][1] ** 1.7 for i in range(len(vs))]
         if rim:
             for e in sides:
                 L = [P[0 if e == "v" else nv][i] for i in range(nu + 1)] if e in "vV" else [P[j][0 if e == "u" else nu] for j in range(nv + 1)]
                 E = [(i / nu, 0.0 if e == "v" else 1.0) for i in range(nu + 1)] if e in "vV" else [(0.0 if e == "u" else 1.0, j / nv) for j in range(nv + 1)]
                 q = s.even(L, max(6, len(L))); we = [w(*E[int(i / (len(q) - 1) * (len(E) - 1))], q[i]) for i in range(len(q)) for _ in range(6)] if callable(w) and not isinstance(w, Skin) else w
-                s.tube(q, rim[0], rim[1], we, rim[2] if len(rim) > 2 else (1, 1, 1), seg=6)
+                s.tube(q, rim[0], rim[1], we, rim[2] if len(rim) > 2 else (1, 1, 1), seg=6)["y"] = [hang * E[int(i / (len(q) - 1) * (len(E) - 1))][1] ** 1.7 for i in range(len(q)) for _ in range(6)]
     def dome(s, at, out, fwd, size, mat, w, arc=(1.25, 1.45), lames=3, step=0.75, thick=0.012, tint=(1, 1, 1), rim=None, flare=0.0, nu=16, nv=6, ridge=0.0):
         """a shoulder plate: a cap over `at` bulging along `out`, then lames down from it. size: (across, up, deep)"""
         o = V(out).normalized(); f = V(fwd); f = (f - o * f.dot(o)).normalized(); u = f.cross(o); at = V(at)
@@ -372,7 +373,7 @@ class Hero:
         """a lock of hair or fur: thick near the root, a point at the end"""
         p = V(p); d = V(d).normalized(); b = V(bend); sd = d.cross(V(up) if up else V((0, 0, 1))); sd = sd.normalized() if sd.length > 1e-4 else V((1, 0, 0))
         pts = [p + d * l * k / n + b * l * (k / n) ** 2 + sd * wave * l * math.sin(k / n * 5) for k in range(n + 1)]; R = [r * (0.55 + 0.45 * math.sin(min(1, k / n * 2.2) * math.pi / 2)) * (1 - (k / n) ** 2.2) + 0.0008 for k in range(n + 1)]
-        return s.tube(pts, R, mat, w, tint, lambda k: k, seg, flat=flat, up=up)
+        o = s.tube(pts, R, mat, w, tint, lambda k: k, seg, flat=flat, up=up); o["y"] = [(.30 if mat in ("fur", "leaf") else .15) * l * (i // seg / n) ** 1.6 if l > .05 else 0.0 for i in range(len(o["v"]))]; return o
     def tuft(s, pts, l, r, d, mat="fur", w=None, tint=(1, 1, 1), spread=0.5, seed=1, bend=(0, 0, -0.3), jit=0.35, tones=None, **k):
         """locks at pts; d(position) -> which way"""
         q = random.Random(seed)
@@ -403,7 +404,7 @@ class Hero:
         way = [bool(p.get("way")) or p["m"].startswith("tex:") for p in s.parts for _ in p["f"]]; me.attributes.new("way", 'BOOLEAN', 'FACE').data.foreach_set("value", way)
         for m in s.mats: x = bpy.data.materials.new(m); x.use_nodes = True; me.materials.append(x)
         me.polygons.foreach_set("material_index", [idx[m] for m in fm])
-        me.attributes.new("t", 'FLOAT', 'POINT').data.foreach_set("value", [float(x) for x in t]); me.color_attributes.new("tint", 'FLOAT_COLOR', 'POINT').data.foreach_set("color", [y for x in c for y in (*x, 1.0)])
+        me.attributes.new("sway", 'FLOAT', 'POINT').data.foreach_set("value", [float(x) for p in s.parts for x in p["y"]]); me.attributes.new("t", 'FLOAT', 'POINT').data.foreach_set("value", [float(x) for x in t]); me.color_attributes.new("tint", 'FLOAT_COLOR', 'POINT').data.foreach_set("color", [y for x in c for y in (*x, 1.0)])
         sl = me.uv_layers.new(name="src").data
         for p, u in zip(me.polygons, uv):
             if u:
@@ -455,7 +456,8 @@ class Hero:
             im.filepath_raw = os.path.join(PICS, "%s_%s.png" % (s.name, what)); im.file_format = 'PNG'; im.save()
         print("  baked, %.0f s" % (time.time() - t0), flush=True)
         me.uv_layers.remove(me.uv_layers["src"]); me.materials.clear(); me.materials.append(bpy.data.materials.new("body")); me.polygons.foreach_set("material_index", [0] * len(me.polygons))
-        for a in ("t", "tint", "way"): me.attributes.remove(me.attributes[a])
+        sw = [x.value for x in me.attributes["sway"].data]; print("  swings up to %.2f m" % max(sw)); u2 = me.uv_layers.new(name="UV2"); u2.data.foreach_set("uv", [y for l in me.loops for y in (sw[l.vertex_index], 0.0)]); me.uv_layers.active_index = 0; me.uv_layers[0].active_render = True
+        for a in ("t", "tint", "way", "sway"): me.attributes.remove(me.attributes[a])
         p = os.path.join(od, s.name + ".glb")
         if thing: ob.vertex_groups.clear(); me.transform(Matrix.Scale(thing, 4)); s.arm.select_set(False)
         else: s.arm.animation_data_clear(); ob.parent = s.arm; md = ob.modifiers.new("arm", 'ARMATURE'); md.object = s.arm; s.arm.select_set(True)
@@ -482,6 +484,7 @@ def paint_cloth(k, edges=0.45):
     wv = k.m('MULTIPLY', w[0].outputs[1], w[1].outputs[1]); v = k.m('ADD', 0.80, k.m('ADD', k.m('MULTIPLY', a, 0.32), k.m('MULTIPLY', wv, 0.10)))
     c = _tint(k, _grey(k, v)); c = k.mix(k.m('MULTIPLY', e, edges), c, k.mix(0.45, k.attr("tint", "Color"), (0.95, 0.9, 0.8)))
     return _out(k, c), 0.0, 0.92, 0.0, k.m('ADD', k.m('MULTIPLY', wv, 0.05), k.m('MULTIPLY', a, 0.4)), 0.004, 0.004
+def paint_rag(k): return paint_cloth(k, 0.10)
 def paint_leather(k):
     p = k.pos(); a = k.noise(p, 7, 6, 0.62); ce = k.cells(k.warped(p, 20, 0.02), 95); f = k.noise(p, 34, 4); e = k.edge(0.008); worn = k.m('MULTIPLY', k.m('MULTIPLY', e, k.step(0.3, 0.6, f)), 0.7)
     c = _tint(k, _grey(k, k.m('ADD', 0.62, k.m('MULTIPLY', a, 0.75)))); c = k.mix(k.m('MULTIPLY', worn, 0.6), c, k.mix(0.55, k.attr("tint", "Color"), (0.78, 0.52, 0.30)))
@@ -521,12 +524,16 @@ def paint_wood(k):
     g = k.noise(k.warped(k.pos((9, 9, 1.4)), 2.5, 0.2), 6, 6, 0.6); e = k.edge(0.006); c = _tint(k, k.mix(k.step(0.3, 0.7, g), (0.06, 0.03, 0.016), (0.26, 0.14, 0.07))); c = k.mix(k.m('MULTIPLY', e, 0.5), c, (0.5, 0.32, 0.18)); return _out(k, c), 0.0, 0.8, 0.0, g, 0.006, 0.004
 def paint_leaf(k):
     p = k.pos(); v = k.noise(k.pos((1, 1, 1)), 30, 4); t = k.attr("t"); c = _tint(k, _grey(k, k.m('ADD', 0.55, k.m('ADD', k.m('MULTIPLY', t, 0.45), k.m('MULTIPLY', v, 0.3))))); return _out(k, c, 1.0, 0.8), 0.0, 0.7, 0.0, v, 0.004, 0.0
+def paint_mail(k):
+    """rings of iron, dark between them"""
+    p = k.pos(); d = k.cells(p, 62); a = k.noise(p, 9, 5); ring = k.m('MULTIPLY', k.step(0.10, 0.26, d), k.step(0.62, 0.46, d)); c = _tint(k, _grey(k, k.m('ADD', 0.55, k.m('MULTIPLY', a, 0.6)))); c = k.mix(ring, (0.014, 0.012, 0.012), c)
+    return _out(k, c, 1.0, 0.7), 0.0, 0.42, k.m('MULTIPLY', ring, 0.9), ring, 0.006, 0.0
 def paint_glow(k): return k.attr("tint", "Color"), 1.0, 0.35, 0.0, 0.0, 0.0, 0.0
 def paint_cap(k):
     """a mushroom's skin; t > 0: the pale spots"""
     p = k.pos(); a = k.noise(p, 8, 5); t = k.attr("t"); c = _tint(k, _grey(k, k.m('ADD', 0.72, k.m('MULTIPLY', a, 0.5)))); c = k.mix(t, c, (0.80, 0.72, 0.60)); return _out(k, c, 1.0, 0.85), 0.0, 0.62, 0.0, a, 0.006, 0.004
 def paint_black(k): return k.attr("tint", "Color"), 0.0, 0.95, 0.0, 0.0, 0.0, 0.0
-PAINT = {"cloth": paint_cloth, "silk": paint_silk, "quilt": paint_quilt, "leather": paint_leather, "steel": paint_steel, "brass": paint_brass, "bone": paint_bone, "fur": paint_fur, "flesh": paint_flesh, "face": paint_face, "eye": paint_eye, "wood": paint_wood, "leaf": paint_leaf, "glow": paint_glow, "cap": paint_cap, "black": paint_black}
+PAINT = {"cloth": paint_cloth, "silk": paint_silk, "quilt": paint_quilt, "leather": paint_leather, "steel": paint_steel, "brass": paint_brass, "bone": paint_bone, "fur": paint_fur, "flesh": paint_flesh, "face": paint_face, "eye": paint_eye, "wood": paint_wood, "leaf": paint_leaf, "glow": paint_glow, "cap": paint_cap, "black": paint_black, "mail": paint_mail, "rag": paint_rag}
 
 # ---- what every hero needs
 def side(bone_or_x, s): return bone_or_x + ("_l" if s > 0 else "_r")
@@ -561,19 +568,19 @@ def boots(h, z, tint, trim, sole=(.018, .012, .01), toe=None, straps=(), knee=No
         k = lambda c, s=s: c.x * s > 0 and c.z < z + .15; ca = side("calf", s)
         h.coat([((0, 0, z), UP)], lambda p: .014 + cuff * sstep(z - .07, z, p.z), mat, tint=tint, keep=k, smooth=8, share=.30, rim=(.008, "leather", trim), fold=lambda p, n: .004 * nz(V((p.x, p.y, p.z * 2.2)), 14) * bump(p.z, .15, .09), inside=(.01, .008, .008))
         h.coat([((0, 0, .030), UP)], .018, "leather", tint=sole, keep=k, smooth=8, share=.3, hem=.016)
-        if toe: h.coat([((0, -.085, 0), V((0, 1, .35))), ((0, 0, .028), DN)], .016, toe[0], tint=toe[1], keep=k, smooth=8, share=.4, w=side("ball", s), rim=(.005, "brass"))
+        if toe: h.coat([((0, -.085, 0), V((0, 1, .35))), ((0, 0, .028), DN)], .022, toe[0], tint=toe[1], keep=k, smooth=8, share=.4, w=side("ball", s), rim=(.005, "brass"))
         tr = h._all(half=s)
         for q in straps:
             h.hoop(ca, (h.b[ca].z - q) / (h.b[ca].z - h.b[side("foot", s)].z), .024, "leather", .006, band or trim, n=20, tree=tr); r = tr.ray_cast(V((s * .30, .03, q)), V((-s, 0, 0)))
             if r[0]: h.buckle(r[0] + V((s * .006, 0, 0)), (s, 0, 0), (0, 1, 0), (.017, .017), buckle, w=ca)
         lt = lambda m: (m, (.10, .055, .035)) if m == "leather" else (m,)
         if knee: r = tr.ray_cast(V((s * .114, -.4, h.b[ca].z - .012)), V((0, 1, 0))); pad = r[0] + V((0, .048, 0)); h.dome(pad, (0, -1, .15), (s, 0, 0), (.066, .060, .072), knee[0], ca, (1.15, 1.3), 1, .4, .009, knee[1], (.005,) + lt(knee[2]), nu=10, nv=5)
-def bracers(h, x0, x1, tint, trim, mat="leather", straps=(.1, .5, .9), off=.008, flare=.010, plates=None, rim=None):
+def bracers(h, x0, x1, tint, trim, mat="leather", straps=(.1, .5, .9), off=.008, flare=.010, plates=None, rim=None, inside=None):
     """on the forearms from x0 to x1. plates: (material, tint, trim) splints on top"""
     z = h.z
     for s in (1, -1):
         l = side("lowerarm", s); k = lambda c, s=s: c.x * s > .25; a, b = h.b[l].x * s, h.b[side("hand", s)].x * s
-        h.coat([((s * x0, 0, 0), -X(s)), ((s * x1, 0, 0), X(s))], lambda p, s=s: off + flare * sstep(x0 + .06, x0, p.x * s), mat, tint=tint, keep=k, smooth=4, share=.4, rim=rim or (.006, "leather", trim), hem=.012); tr = h._all()
+        h.coat([((s * x0, 0, 0), -X(s)), ((s * x1, 0, 0), X(s))], lambda p, s=s: off + flare * sstep(x0 + .06, x0, p.x * s), mat, tint=tint, keep=k, smooth=4, share=.4, rim=rim or (.006, "leather", trim), hem=.012, inside=inside); tr = h._all()
         for q in straps: h.hoop(l, (lerp(x0, x1, q) - a) / (b - a), .020, "leather", .005, trim, n=20, tree=tr)
         if plates:
             for a_ in (-.7, 0, .7):

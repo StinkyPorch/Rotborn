@@ -167,6 +167,7 @@ func setup(p_look: String, p_weapon: String, p_map: Dictionary = {}, p_attack: S
 	_build_anim(_ual_lib(), UAL if _custom_map.is_empty() else _custom_map)
 	if _custom_map.is_empty():
 		GROWTH.dress(self)
+		LIFE.give(self)
 	CharLight.mark(self)
 	return true
 
@@ -276,7 +277,8 @@ func _build_anim(lib: AnimationLibrary, map: Dictionary, existing: AnimationPlay
 	tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
 	var bt := AnimationNodeBlendTree.new()
 	var loco := AnimationNodeTransition.new()
-	loco.xfade_time = 0.18
+	loco.xfade_time = 0.24
+	loco.xfade_curve = _ease()
 	var states := ["idle", "run", "jump", "slide", "dead"]
 	if map == UAL:
 		states.append_array(MOVE_POSES.keys())
@@ -322,7 +324,8 @@ func _build_anim(lib: AnimationLibrary, map: Dictionary, existing: AnimationPlay
 	bt.connect_node("atk_speed", 0, "atk_from")
 	var shot := AnimationNodeOneShot.new()
 	shot.fadein_time = 0.06
-	shot.fadeout_time = 0.18
+	shot.fadeout_time = 0.28
+	shot.fadeout_curve = _ease()
 	shot.filter_enabled = true
 	for p in filter:
 		shot.set_filter_path(p, true)
@@ -334,7 +337,8 @@ func _build_anim(lib: AnimationLibrary, map: Dictionary, existing: AnimationPlay
 	bt.add_node("ab_anim", ab, Vector2(600, 600))
 	var shot2 := AnimationNodeOneShot.new()
 	shot2.fadein_time = 0.08
-	shot2.fadeout_time = 0.2
+	shot2.fadeout_time = 0.3
+	shot2.fadeout_curve = _ease()
 	shot2.filter_enabled = true
 	for p in filter:
 		shot2.set_filter_path(p, true)
@@ -357,6 +361,8 @@ func _build_anim(lib: AnimationLibrary, map: Dictionary, existing: AnimationPlay
 			motion = null
 	_attach_weapons()
 
+const LIFE := preload("res://hero_life.gd")
+var life = null              # stance, habits, swings, cloth (null: enemies)
 const MOTION := preload("res://hero_motion.gd")
 var motion = null            # leans, turning legs, landings, the bow (null: enemies)
 var paced := false
@@ -378,6 +384,14 @@ func _paced_run(bt: AnimationNodeBlendTree) -> void:
 	bt.add_node("run", mix)
 	bt.connect_node("run", 0, "run_jog")
 	bt.connect_node("run", 1, "run_sprint")
+
+static var _curve: Curve
+static func _ease() -> Curve:   # slow in, slow out
+	if _curve == null:
+		_curve = Curve.new()
+		_curve.add_point(Vector2(0, 0), 0, 0)
+		_curve.add_point(Vector2(1, 1), 0, 0)
+	return _curve
 
 ## Spine and everything above it, as animation track paths
 func _upper_body_paths() -> Array:
@@ -510,6 +524,8 @@ func attack(period: float = 1.0) -> void:
 		return
 	if motion != null:
 		motion.shot(period)
+		if life != null:
+			life.swing()
 		if weapon == "bow":   # (drawn by hero_motion.gd)
 			return
 		if weapon == "spin":

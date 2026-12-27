@@ -766,7 +766,7 @@ func _start_round() -> void:
 			var bname := Enemy.boss_name(who)
 			boss_title = bname
 			boss = _spawn_enemy(who)
-			Sfx.set_mood("boss")
+			Sfx.set_mood("king" if who == "king" else "boss")
 		"swarm":
 			rounds.swarm_round()
 			spawn_cd = warn.SECS
@@ -1447,6 +1447,7 @@ func _on_died() -> void:
 		Net.event_all("over")
 	if not Net.is_client():   # (a joined screen hears the host's)
 		Sfx.play("game_over")
+		Sfx.set_mood("over")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_run_paid = true
 	var t := int(elapsed)

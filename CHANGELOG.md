@@ -5,6 +5,12 @@
 - Sellsword and Bulwark are solid now. No more balloon bellies wobbling about: they move like one heavy body
 - New weapons to match: bow, dagger, claymore, hammer, shield, star wand and scythe
 - Starcap wears midnight blue and gold, so nobody mixes her up with the Spore Witch
+- Sellsword resculpted: eyepatch, darker armor and a rack of red caps on his iron shoulder.
+- The four high places are rebuilt into the cavern: a temple balcony, a mushroom hollow, a crystal cave and spring terraces.
+- Every hero stands, runs and jumps their own way. Cloth swings, and poses no longer snap.
+- Enemies keep their feet planted, walk in eight different ways and fall away from the blow that killed them.
+- All new sound effects, recorded instead of synthesized. Each weapon and each enemy sounds different.
+- New music for the title, runs, late rounds, bosses, the Rot King and the end screen.
 
 ## 0.9.0 (December 27, 2026)
 - The cavern watches your build. When you are strong or broken, enemies hit harder and more of them come, faster. When you are behind, it eases off

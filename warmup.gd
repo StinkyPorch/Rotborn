@@ -37,7 +37,7 @@ static func begin() -> void:
 	for path in ["res://models/merchant/Cart.glb", "res://models/merchant/Keeper.glb"]:
 		_ask(path)
 	for file in ResourceLoader.list_directory(Sfx.DIR):
-		if file.ends_with(".wav"):
+		if file.ends_with(".ogg"):
 			_ask(Sfx.DIR + file)
 	for mood in Sfx.MUSIC:
 		for path in Sfx.MUSIC[mood]:

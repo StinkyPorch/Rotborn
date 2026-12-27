@@ -6,13 +6,15 @@ extends RefCounted
 const HEAD := "[font_size=22][color=#b8e39a]%s[/color][/font_size]\n"
 const ROWS := [
 	["Game", ["[b]Rotborn[/b] by StinkyPorch.", "Copyright (c) 2026 StinkyPorch."]],
-	["Music", ["\"Lush, Mossy Grotto\" by Tarush Singhal", "\"Cave Theme\" by HaelDB", "\"The Deeper Caverns\" by Tsorthan Grove",
-		"\"Into the Caves\" by Umplix", "\"Cavern and Blade\" by zesona", "[color=#9aa]All from OpenGameArt.org, CC0 1.0.[/color]"]],
+	["Music", ["\"Boss Battle Music\" by Juhani Junkala", "\"Determined Pursuit\" by Emma_MA", "\"Dark Forest Theme\" by cynicmusic",
+		"\"Fantasy Battlegrounds\" by Doge", "\"Cathedral in the Forest\", \"Evil Approach\", \"Fantasy Choir\", \"Sinister Boss Appears\"",
+		"[color=#9aa]All from OpenGameArt.org, CC0 1.0.[/color]"]],
 	["Models", ["[b]Quaternius[/b] (quaternius.com): heroes, outfits, hair, weapons, animations, several enemies, plants and rocks. CC0 1.0.",
 		"[b]Kay Lousberg[/b] (kaylousberg.com): KayKit Adventurers. CC0 1.0.",
 		"Fungal miner and fungal giant models made with Meshy (meshy.ai), CC BY 4.0. Remade in Blender for this game.",
 		"[color=#9aa]Everything else was made for Rotborn, with some of the above changed to fit.[/color]"]],
-	["Sound effects", ["Made for Rotborn."]],
+	["Sound effects", ["Mixed for Rotborn from recordings by rubberduck, StarNinjas, Independent NU and others.",
+		"[color=#9aa]All from OpenGameArt.org, CC0 1.0.[/color]"]],
 	["Lettering", ["[b]Titan One[/b] by Rodrigo Fuenzalida, SIL Open Font License 1.1."]],
 	["Engine", ["Made with [b]Godot Engine[/b] (godotengine.org), MIT license."]],
 	["Licenses in full", ["CC0 1.0: creativecommons.org/publicdomain/zero/1.0", "CC BY 4.0: creativecommons.org/licenses/by/4.0",

@@ -1,12 +1,29 @@
 extends Node
 ## Autoload (registered in project.godot). Call Sfx.play("name") from anywhere.
-## Sounds are .wav files in res://sounds/. Replace any file with your own using the same name.
+## Sounds are .ogg files in res://sounds/, mixed from recordings (tools/blender/make_sounds2.py). name_1, name_2...
+## are takes of the same sound: a different one each time. Replace any file with your own using the same name.
 ## Press M in game to toggle the music.
 
 const DIR := "res://sounds/"
-const POOL_SIZE := 16
+const POOL_SIZE := 24
 # Minimum milliseconds between repeats of the same sound, so rapid events don't turn to mush
-const MIN_GAP := {"xp": 40, "coin": 40, "hit": 50, "shoot": 60, "enemy_die": 60, "hound_die": 40}
+const MIN_GAP := {"xp": 40, "coin": 40, "hit": 50, "hit_arrow": 50, "hit_blade": 45, "hit_cleave": 60, "hit_hammer": 60, "hit_scythe": 55,
+	"hit_magic": 70, "hit_stone": 60, "crit": 90, "bow": 60, "throw": 60, "die_grunt": 60, "die_hound": 45, "die_bug": 45, "die_puff": 60,
+	"swish": 30, "spit": 40, "spit_small": 40, "thud": 40, "quake": 60, "growl": 40}
+# One recording doesn't stretch from a whisper to an earthquake: what the older names mean, by how low or high they
+# are asked for (2026-12-27). name -> [up to this pitch, the sound, the pitch at which that one sounds as it is]
+const ROUTES := {
+	"howl": [[0.5, "roar_deep", 0.45], [0.88, "growl", 0.7], [1.22, "howl_long", 1.05], [9.0, "screech", 1.45]],
+	"boss_shoot": [[0.65, "boom", 0.55], [1.0, "cast", 0.8], [1.55, "spit", 1.3], [9.0, "spit_small", 1.8]],
+	"boss_roar": [[0.75, "roar_deep", 0.6], [1.1, "roar", 0.95], [9.0, "roar_beast", 1.3]],
+	"mega": [[0.65, "quake", 0.55], [0.9, "slam_big", 0.78], [9.0, "mega", 1.0]],
+	"slide": [[0.65, "drag", 0.55], [1.2, "whoosh", 0.9], [9.0, "swish", 1.4]],
+	"shoot": [[0.8, "bow", 0.75], [9.0, "bow", 1.0]],
+	"jump": [[0.9, "land", 0.8], [1.5, "jump", 1.0], [9.0, "blink", 1.8]],
+	"hit": [[0.62, "thud", 0.55], [0.95, "slab", 0.78], [1.4, "hit", 1.0], [9.0, "hit_magic", 1.7]],
+	"enemy_die": [[0.7, "die_puff", 0.55], [9.0, "die_grunt", 1.0]],
+	"hound_die": [[0.7, "roar_beast", 0.5], [9.0, "die_hound", 1.0]],
+}
 
 var cache: Dictionary = {}
 var last_ms: Dictionary = {}
@@ -49,7 +66,7 @@ func duck(on: bool) -> void:
 var _is_dull := false
 var _dull_tw: Tween
 func _process(_delta: float) -> void:
-	var want := get_tree().paused and mood != "title" and AudioServer.get_bus_volume_db(_bus_music) > DUCK_DB + 0.5
+	var want := get_tree().paused and not mood in ["title", "over"] and AudioServer.get_bus_volume_db(_bus_music) > DUCK_DB + 0.5
 	if want == _is_dull:
 		return
 	_is_dull = want
@@ -109,15 +126,35 @@ func _ready() -> void:
 func _exit_tree() -> void:   # (the game closes: this node lives as long as it runs)
 	EnemySkins.clear_pool()
 
+## One of a sound's takes, not the one you heard last
+var _took := {}
 func _get_stream(sound: String) -> AudioStream:
 	if not cache.has(sound):
-		var path := DIR + sound + ".wav"
-		if ResourceLoader.exists(path):
-			cache[sound] = load(path)
-		else:
-			push_warning("Missing sound: " + path)
-			cache[sound] = null
-	return cache[sound]
+		var takes: Array = []
+		for ext in [".ogg", ".wav"]:
+			if takes.is_empty() and ResourceLoader.exists(DIR + sound + ext):
+				takes.append(load(DIR + sound + ext))
+			for i in range(1, 9):
+				if not ResourceLoader.exists(DIR + "%s_%d%s" % [sound, i, ext]):
+					break
+				takes.append(load(DIR + "%s_%d%s" % [sound, i, ext]))
+		if takes.is_empty():
+			push_warning("Missing sound: " + sound)
+		cache[sound] = takes
+	var all: Array = cache[sound]
+	if all.size() < 2:
+		return null if all.is_empty() else all[0]
+	var i: int = (int(_took.get(sound, randi() % all.size())) + 1 + randi() % (all.size() - 1)) % all.size()
+	_took[sound] = i
+	return all[i]
+
+## Reads the sounds of a fight ahead of time (warmup.gd), so the first of each doesn't stutter
+func ready_fight() -> void:
+	for id: String in MIN_GAP:
+		_get_stream(id)
+	for id: String in ROUTES:
+		for r: Array in ROUTES[id]:
+			_get_stream(r[1])
 
 ## Menu sounds stay on the screen they were made on (the rest, when hosting, is heard by
 ## the joined players too: net.gd)
@@ -126,6 +163,11 @@ const LOCAL_ONLY := ["pick", "name", "click", "tick", "heart", "ui_move", "ui_pr
 func play(sound: String, vol_db: float = 0.0, pitch: float = 1.0) -> void:
 	if Net.is_host() and not Net.quiet and not sound in LOCAL_ONLY:
 		Net.sound_all(sound, vol_db, pitch)
+	for r: Array in ROUTES.get(sound, []):
+		if pitch <= r[0]:
+			sound = r[1]
+			pitch = clampf(pitch / float(r[2]), 0.75, 1.3)
+			break
 	var now := Time.get_ticks_msec()
 	if now - int(last_ms.get(sound, -9999)) < int(MIN_GAP.get(sound, 0)):
 		return
@@ -149,13 +191,17 @@ func play(sound: String, vol_db: float = 0.0, pitch: float = 1.0) -> void:
 # ---------------- Music ----------------
 # Real tracks (CC0, OpenGameArt; credits in music/CREDITS.txt) picked by mood:
 # "title" on the title screen, "run" during a run (a playlist, next track when one
-# ends), "boss" during boss rounds. Tracks crossfade. If the music folder is missing,
-# the old generated sounds/music.wav loops instead.
+# ends; from round HARD on it's "late"), "boss" during boss rounds, "king" for the Rot King, "over" on the
+# end screen. Tracks crossfade.
 const MUSIC := {
-	"title": ["res://music/title_mossy_grotto.ogg"],
-	"run": ["res://music/run_cave_theme.ogg", "res://music/run_deeper_caverns.ogg", "res://music/run_into_the_caves.ogg"],
-	"boss": ["res://music/boss_cavern_and_blade.ogg"],
+	"title": ["res://music/title_cathedral_in_the_forest.ogg"],
+	"run": ["res://music/run_dark_forest.ogg", "res://music/run_evil_approach.ogg", "res://music/run_determined_pursuit.ogg"],
+	"late": ["res://music/run_battlegrounds.ogg", "res://music/run_choir.ogg", "res://music/run_determined_pursuit.ogg"],
+	"boss": ["res://music/boss_battle.ogg"],
+	"king": ["res://music/king_choir.ogg"],
+	"over": ["res://music/over_sinister.ogg"],
 }
+const HARD := 9
 const MUSIC_BASE_DB := -6.0   # the tracks are normalized to about -16 LUFS
 const FADE := 1.5
 var mood := "run"
@@ -204,6 +250,10 @@ func set_mood(m: String, force: bool = false) -> void:
 func _next_track() -> AudioStream:
 	var list: Array = MUSIC.get(mood, [])
 	var path := ""
+	if mood == "run":
+		var main := get_tree().current_scene
+		if main != null and int(main.get("round_num") if main.get("round_num") != null else 0) >= HARD:
+			list = MUSIC["late"]
 	if not list.is_empty():
 		if mood == "run":
 			_run_i = randi() % list.size() if _run_i < 0 else (_run_i + 1) % list.size()
@@ -213,8 +263,9 @@ func _next_track() -> AudioStream:
 	if path != "" and ResourceLoader.exists(path):
 		if not cache.has(path):
 			cache[path] = load(path)
+			cache[path].loop = mood != "run"   # (over its own seam; the playlist goes on to the next)
 		return cache[path]
-	return _get_stream("music")
+	return null
 
 func _loop_music(who: AudioStreamPlayer) -> void:
 	if not music_on or who != music:   # a track that was fading out just ended
@@ -228,8 +279,7 @@ func _loop_music(who: AudioStreamPlayer) -> void:
 
 ## Called by Settings. Volumes are 0..1.
 func apply_settings(on: bool, music_vol: float, fx_vol: float) -> void:
-	var base := MUSIC_BASE_DB if ResourceLoader.exists(MUSIC["run"][0]) else -14.0
-	music_db = base + linear_to_db(maxf(music_vol, 0.001))
+	music_db = MUSIC_BASE_DB + linear_to_db(maxf(music_vol, 0.001))
 	fx_db = linear_to_db(maxf(fx_vol, 0.001))
 	if _fade != null and _fade.is_running():   # (it would carry on to the old volume)
 		_fade.kill()

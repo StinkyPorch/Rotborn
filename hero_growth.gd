@@ -43,7 +43,7 @@ static func dress(hm: HeroModel) -> void:
 			var src := mi.get_active_material(i) as StandardMaterial3D
 			if src != null and src.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED:
 				mi.set_surface_override_material(i, _paint(src, id, col))
-	if not ResourceLoader.exists(DIR + id + ".glb"):
+	if id == "sellsword" or not ResourceLoader.exists(DIR + id + ".glb"):   # (his caps are part of his model)
 		return
 	var g: Node = (load(DIR + id + ".glb") as PackedScene).instantiate()
 	var to_root := hm._to_root(sk)

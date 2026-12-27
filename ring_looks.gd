@@ -50,12 +50,16 @@ static func _lamp(into: Node3D, at: Vector3, col: Color, energy: float, reach: f
 
 static func ledge_top(into: Ledge, side: int, half: float, mat: Material) -> void:
 	var w := Ledge.ARENA - Ledge.FLOOR
-	var top := MeshInstance3D.new()
-	top.mesh = Gfx.box(Vector3(half * 2.0, 0.1, w) if side % 2 == 0 else Vector3(w, 0.1, half * 2.0))
-	top.material_override = mat
-	top.layers = 1 | Scenery.FLOOR_DECAL_LAYER
-	top.position = Ledge.side_point(side, 0, w * 0.5, Ledge.H + 0.01)
-	into.add_child(top)
+	var made := Models.has_places()
+	if made:
+		Models.place(into, side, mat)
+	else:
+		var top := MeshInstance3D.new()
+		top.mesh = Gfx.box(Vector3(half * 2.0, 0.1, w) if side % 2 == 0 else Vector3(w, 0.1, half * 2.0))
+		top.material_override = mat
+		top.layers = 1 | Scenery.FLOOR_DECAL_LAYER
+		top.position = Ledge.side_point(side, 0, w * 0.5, Ledge.H + 0.01)
+		into.add_child(top)
 	Models.ledge_edge(into.fixed, side, half)
 	var col: Color = CAPS[side].lightened(0.35)
 	_lamp(into, Ledge.side_point(side, -7.0, 7.0, Ledge.H + 3.5), col, 1.8, 13.0)
@@ -63,7 +67,9 @@ static func ledge_top(into: Ledge, side: int, half: float, mat: Material) -> voi
 	for k in 5:   # a few things against the back wall
 		var p := Ledge.side_point(side, randf_range(-11.0, 11.0), randf_range(10.5, 12.0), Ledge.H)
 		var m := CavernFlora.placed(["Mushroom_Common", "Mushroom_RedCap", "Rock_Medium_2"][k % 3], randf_range(1.0, 2.6), p, randf() * TAU)
-		if m != null:
+		if m != null and made:   # (rolled all the same: every screen's dice must agree)
+			m.free()
+		elif m != null:
 			if k % 3 < 2:
 				CavernFlora.glow_model(m, col, 0.5)
 			into.fixed.add_child(m)

@@ -371,7 +371,7 @@ func _howl() -> void:
 	_end = 1.5
 	e.art_pose("howl", 1.5)
 	_at(0.3, func():
-		Sfx.play("howl", 2.0, 0.72)
+		Sfx.play("howl", 2.0, 0.95)
 		Fx.shockwave(_main(), e.global_position + Vector3(0, 0.1, 0), 9.0, _col()))
 	_at(0.65, func():
 		Fx.shockwave(_main(), e.global_position + Vector3(0, 0.1, 0), 13.0, _col())

@@ -32,16 +32,95 @@ static func cap(into: Node, at: Vector3, r: float, area: int, stem: bool) -> boo
 		_put(into, "WalkStem", CavernKit.fungus(TINT[area]), Vector3(at.x, 0, at.z), Vector3(sr, at.y - r * 0.24, sr), turn)
 	return true
 
+# ---------------- The four high places (models/caverns/ledges.glb, tools/blender/cavern_ledges.py) ----------------
+const BASINS := [[0.0, 11.2, 2.5, 1.5], [-3.2, 9.4, 1.7, 0.75], [2.9, 9.3, 1.5, 0.55]]   # (as in cavern_ledges.py)
+
+static func has_places() -> bool:
+	return CavernKit.has("PlaceRock_3")
+
+## The ground up there and what stands on it
+static func place(into: Ledge, side: int, floor_mat: Material) -> void:
+	var at := Ledge.side_point(side, 0.0, 0.0, Ledge.H)
+	var ground := _put(into, "PlaceFloor_%d" % side, floor_mat, at, Vector3.ONE, _facing(side))
+	ground.layers = 1 | Scenery.FLOOR_DECAL_LAYER
+	_put(into.fixed, "Place_%d" % side, CavernKit.fungus(TINT[side]), at, Vector3.ONE, _facing(side))
+	if side == 3:
+		_brook(into, at)
+
+## The cliff they are cut out of. Added when the rest of the rock is up: heroes and the camera meet its real shape
+static func place_rock(sc: Node3D, mat: Material, face: StaticBody3D) -> void:
+	for side in 4:
+		var mi := _put(sc, "PlaceRock_%d" % side, mat, Ledge.side_point(side, 0.0, 0.0, Ledge.H), Vector3.ONE, _facing(side))
+		if mi != null:
+			sc.fit(mi, face)
+
+static func _stream(t: float) -> Vector2:
+	return Vector2(-1.9 + 1.7 * sin(t * 2.6) - 0.1 * t, lerpf(8.6, -3.45, t))
+
+## Glow Marsh: water from basin to basin, across the terrace and over the rim down to the marsh
+static func _brook(into: Ledge, at: Vector3) -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/cavern_water.gdshader")
+	mat.set_shader_parameter("noises", load("res://textures/caverns/noises.png"))
+	var turn := Basis(Vector3.UP, _facing(3))
+	var still := ShaderMaterial.new()
+	still.shader = load("res://shaders/water.gdshader")
+	still.set_shader_parameter("water_color", Color(0.12, 0.72, 0.80))
+	still.set_shader_parameter("glow", 1.3)
+	for b: Array in BASINS:
+		var w := MeshInstance3D.new()
+		w.mesh = Gfx.cyl(b[2] * 0.98, 0.05)
+		var m: ShaderMaterial = still.duplicate()
+		m.set_shader_parameter("edge_radius", b[2] * 0.98)
+		w.material_override = m
+		w.position = at + turn * Vector3(b[0], b[3] - 0.12, -b[1])
+		w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		into.add_child(w)
+	var paths: Array = [[Vector3(-1.5, 1.42, -9.6), Vector3(-1.75, 1.2, -9.25), Vector3(-1.9, 0.75, -9.1)], [Vector3(1.4, 1.42, -9.6), Vector3(1.6, 1.2, -9.3), Vector3(1.75, 0.5, -9.15)],
+		[Vector3(-2.2, 0.68, -8.4), Vector3(-2.1, 0.5, -8.0), Vector3(-1.9, 0.09, -7.8)]]
+	var run: Array = []
+	for k in 25:
+		var q := _stream(k / 24.0)
+		run.append(Vector3(q.x, 0.085, -q.y))
+	for k in range(1, 13):
+		var t := k / 12.0
+		run.append(Vector3(run[24].x, 0.085 - 12.9 * t * t * 0.55 - 12.9 * t * 0.45, 3.45 + 1.9 * sqrt(t)))
+	paths.append(run)
+	for i in paths.size():
+		var p: Array = paths[i]
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+		var far := 0.0
+		for k in p.size():
+			if k > 0:
+				far += (p[k] as Vector3).distance_to(p[k - 1])
+			var d: Vector3 = p[mini(k + 1, p.size() - 1)] - p[maxi(k - 1, 0)]
+			var across := Vector3(d.z, 0, -d.x).normalized() if Vector2(d.x, d.z).length() > 0.2 and i < 3 or k < 24 and i == 3 else Vector3(1, 0, 0)
+			if across.x < 0.0:
+				across = -across
+			var w := 0.55 if i < 3 else (1.05 if k < 24 else 1.05 + 0.5 * (k - 24) / 12.0)
+			for s: float in [-1.0, 1.0]:
+				st.set_uv(Vector2(s * w + i * 5.0, far))
+				st.set_color(Color((s + 1.0) * 0.5, (k - 24) / 12.0 if i == 3 and k > 24 else 0.0, 0))
+				st.set_normal(Vector3.UP if i == 3 and k < 24 else Vector3(0, 0, 1))
+				st.add_vertex(p[k] + across * (s * w))
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = mat
+		mi.transform = Transform3D(turn, at)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		into.add_child(mi)
+
 ## The edge of a ledge: rounded stones with moss and roots over the drop, brackets and roots under it
 static func ledge_edge(into: Node, side: int, half: float) -> void:
 	if not ok():
 		return
 	var mat := CavernKit.fungus(TINT[side])
-	var n := int(half * 2.0 / 2.4)
+	var n := 0 if has_places() else int(half * 2.0 / 2.4)
 	for k in n:
 		var a := -half + (k + 0.5) * half * 2.0 / n
 		_put(into, "Lip", mat, Ledge.side_point(side, a, -0.75, Ledge.H + 0.02), Vector3.ONE, _facing(side))
-	for a: float in [-9.6, -3.4, 3.2, 9.4]:
+	for a: float in ([] if has_places() else [-9.6, -3.4, 3.2, 9.4]):
 		_put(into, "Corbel", mat, Ledge.side_point(side, a, -0.85, Ledge.H - 0.05), Vector3.ONE, _facing(side))
 	# growth on the bare cliff either side of it, where the ring used to run
 	var rng := RandomNumberGenerator.new()
@@ -126,7 +205,7 @@ static func job(into: Node3D, kind: String, at: Vector3, side: int, col: Color) 
 		return
 	match kind:
 		"ambush":
-			for q: Array in [[0.0, 10.2, 1.15], [-4.2, 9.6, 0.85], [4.0, 9.8, 0.9]]:
+			for q: Array in [[-6.4, 8.4, 1.1], [6.3, 8.2, 0.95], [-7.8, 6.2, 0.85]]:
 				_put(into, "Grave", CavernKit.fungus(col), Ledge.side_point(side, q[0], q[1], at.y), Vector3.ONE * q[2], _facing(side) + q[0] * 0.05)
 		"run":
 			_put(into, "RunArch", CavernKit.fungus(col), Ledge.side_point(side, 6.0, 4.6, at.y), Vector3.ONE, _facing(side) + PI * 0.5)

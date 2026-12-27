@@ -215,6 +215,10 @@ const ARMS := {
 	"hook": [Vector3(0.70, 0.60, -0.05), Vector3(0.70, 0.60, -0.05), Vector3(0.70, 0.60, -0.05)],
 	"over": [Vector3(-0.05, 0.82, 0.30), Vector3(0.0, 0.92, 0.15), Vector3(0.22, 0.88, 0.05)]}   # the strongmen's weapon
 const BENDS := {"jump": [-0.06, 0.16, 0.10], "leap": [0.26, 0.20, 0.12], "hook": [0.1, 0.1, 0.1], "over": [-0.26, -0.18, 0.12]}   # forward
+# How each of them flies: added to where the left and the right hand go in a jump
+const JUMPS := {"delver": [Vector3(0.30, -0.30, -0.30), Vector3(0.0, 0.0, 0.0)], "huntress": [Vector3(-0.55, -0.25, -0.35), Vector3(-0.55, -0.25, -0.35)],
+	"witch": [Vector3(0.10, 0.28, -0.10), Vector3(0.10, 0.28, -0.10)], "sellsword": [Vector3(0.20, -0.35, -0.12), Vector3(-0.25, -0.35, -0.15)],
+	"emily": [Vector3(-0.10, 0.45, -0.15), Vector3(0.0, 0.0, 0.0)], "reaper": [Vector3(-0.35, -0.20, -0.10), Vector3(0.30, -0.35, -0.30)]}
 const SLAM_TIME := 0.5
 
 func _fly(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
@@ -239,7 +243,8 @@ func _fly(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
 		if (s == "r" and (model.arm != null or way == "hook")) or (s == "l" and model.weapon == "slam"):   # (Emily's wand arm, the arm with the bow, the shield)
 			continue
 		var h: Array = ARMS["over" if over else way]
-		_reach(sk, s, up, fwd, left if s == "l" else -left, h[0] * rise + h[1] * top + h[2] * fall, w if over else free)
+		var mine: Vector3 = JUMPS.get(model.look_id, [Vector3.ZERO, Vector3.ZERO])[0 if s == "l" else 1] if way == "jump" else Vector3.ZERO
+		_reach(sk, s, up, fwd, left if s == "l" else -left, h[0] * rise + h[1] * top + h[2] * fall + mine, w if over else free)
 	if over:
 		_hand(sk, (up * (0.55 + 0.4 * fall) - fwd * (0.85 - 0.6 * fall)).normalized(), w)
 

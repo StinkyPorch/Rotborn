@@ -697,6 +697,7 @@ func _read_local_input(delta: float) -> void:
 var hush := 0   # physics ticks in which button presses don't count (menus.gd, main.gd)
 
 ## The "just pressed" flags only count for one physics frame
+const HURT_VOICE := {"huntress": 1.22, "witch": 1.28, "emily": 1.25, "delver": 1.04, "reaper": 0.96, "sellsword": 0.86, "bulwark": 0.8}
 func _clear_wants() -> void:
 	want_jump = false
 	want_slide = false
@@ -1372,7 +1373,7 @@ func _shoot(list: Array) -> void:
 		pr.dir = d
 		get_parent().add_child(pr)
 		pr.global_position = origin
-	_sfx("shoot", -8.0, 1.25 if knives else 1.0)
+	_sfx("throw" if knives else "bow", -5.0)
 
 func _cleave(yaw_dir: float, radius: float, arc: float, amount: float) -> void:
 	var fwd := Vector3(sin(yaw_dir), 0, cos(yaw_dir))
@@ -1382,7 +1383,7 @@ func _cleave(yaw_dir: float, radius: float, arc: float, amount: float) -> void:
 		if to.length() < 0.8 or fwd.angle_to(to) < arc * 0.5:
 			_hit(e, amount)
 	Fx.slash(get_parent(), global_position + Vector3(0, 1.0, 0), yaw_dir, radius, arc, hero["color"])
-	_sfx("slide", -6.0, 1.6)
+	_sfx("swing_sword", -4.0)
 
 func _slam(radius: float, amount: float) -> void:
 	for e in _enemies_in(radius):
@@ -1393,13 +1394,13 @@ func _slam(radius: float, amount: float) -> void:
 			e.shove(push.normalized() * 0.7)   # stops at walls instead of shoving through
 	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), radius, hero["color"])
 	add_trauma(0.12)
-	_sfx("hit", -2.0, 0.6)
+	_sfx("swing_hammer", -5.0)
 
 func _spin(radius: float, amount: float) -> void:
 	for e in _enemies_in(radius):
 		_hit(e, amount)
 	Fx.slash(get_parent(), global_position + Vector3(0, 1.0, 0), _aim_yaw, radius, TAU, hero["color"])
-	_sfx("slide", -6.0, 1.3)
+	_sfx("swing_scythe", -4.0)
 
 # ---------------- Emily, the Starweaver ----------------
 # Basic attack: homing star bolts (every 4th bursts into 3 little stars on impact).
@@ -1479,7 +1480,7 @@ func _cast_stars(list: Array) -> void:
 		get_parent().add_child(pr)
 		pr.global_position = origin
 	Fx.burst(get_parent(), origin, _emily_color().lightened(0.3), 9, 2.5, 0.04)
-	_sfx("shoot", -10.0, 1.6)
+	_sfx("cast_star", -7.0)
 
 func _star_split(pos: Vector3, amount: float) -> void:
 	var near := get_tree().get_nodes_in_group("enemies").filter(
@@ -1892,7 +1893,7 @@ func hurt(amount: float, from = null, who := "") -> void:   # (who: what the end
 	add_trauma(0.45)
 	damaged.emit()
 	if hp > 0.0:
-		_sfx("hurt")
+		_sfx("hurt", 0.0, HURT_VOICE.get(hero_id, 1.0))
 	if hp <= 0.0 and revives > 0:   # Second heart
 		revives -= 1
 		hp = max_hp * 0.4

@@ -1,104 +1,144 @@
-"""Sellsword: an old mercenary built like a barrel. Bare arms, a fighter's girdle, one great steel shoulder, fur."""
-import os, sys
+"""Sellsword: an old warlord for hire. One eye, a braided beard, a wolf's fur, a riveted brigandine over mail, black iron."""
+import os
 exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "hero_forge.py"), encoding="utf-8").read(), "hero_forge.py", "exec"))
 h = Hero("sellsword", "Superhero_Male", "rot/Sellsword"); B = h.b
-RUST = hexc("8c4327"); DARK = hexc("49362c"); BROWN = hexc("75492e"); TAN = hexc("a0764b"); STEEL = hexc("8a919c"); FUR = [hexc("7d6650"), hexc("a08a70"), hexc("5e4a3b"), hexc("8c7660")]; CREAM = hexc("c4b293"); GOLD = hexc("c98a2e")
+IRON = hexc("70757e"); BLACK = hexc("4d5159"); OX = hexc("4a3226"); RUST = hexc("5e2413"); OXD = hexc("33140b"); DARK = hexc("2a1e17"); BROWN = hexc("5a3823"); TAN = hexc("8d6540"); NAVY = hexc("2c2a2e"); CREAM = hexc("b09f83")
+WOLF = [hexc("3a322c"), hexc("4d433a"), hexc("665a4e"), hexc("2a2522"), hexc("7d7064")]; HAIR = [hexc("55504c"), hexc("6b6661"), hexc("3f3b38"), hexc("8a857e")]
 skin = skin_tone(h)
 def move(p, w):
-    s = 1 if p.x > 0 else -1; q = p.copy(); L = lambda n: B[side(n, s)]
-    up, lo, ha = of(w, "upperarm"), of(w, "lowerarm"), of(w, "hand", "thumb", "index", "middle", "ring", "pinky")
-    if up + lo > 0.01 and abs(p.x) > 0.19:
-        k = 1 + 0.52 * bump(abs(p.x), 0.33, 0.13) + 0.50 * bump(abs(p.x), 0.535, 0.09) + 0.16 * bump(abs(p.x), 0.66, 0.06); q = p.lerp(radial(p, L("upperarm"), L("hand"), k), min(1, up + lo))
-    th, ca = of(w, "thigh"), of(w, "calf")
-    if th + ca > 0.01: q = q.lerp(radial(q, L("thigh"), L("foot"), 1 + 0.24 * bump(p.z, 0.75, 0.2) + 0.20 * bump(p.z, 0.36, 0.12)), min(1, th + ca))
-    bo = of(w, "spine", "pelvis", "clavicle")
-    if bo > 0.01: q = q.lerp(V((q.x * 1.18, 0.02 + (q.y - 0.02) * 1.22, q.z)), bo * sstep(0.9, 1.05, p.z))
+    s = 1 if p.x > 0 else -1; q = p.copy(); a = of(w, "upperarm", "lowerarm"); t = of(w, "thigh", "calf"); b = of(w, "spine", "pelvis", "clavicle")
+    if a > .01 and abs(p.x) > .19: q = p.lerp(radial(p, B[side("upperarm", s)], B[side("hand", s)], 1 + .55 * bump(abs(p.x), .33, .13) + .52 * bump(abs(p.x), .54, .10) + .2 * bump(abs(p.x), .66, .06)), a)
+    if t > .01: q = q.lerp(radial(q, B[side("thigh", s)], B[side("foot", s)], 1 + .34 * bump(p.z, .75, .2) + .32 * bump(p.z, .36, .13)), t)
+    if b > .01: q = q.lerp(V((q.x * 1.20, .02 + (q.y - .02) * 1.20, q.z)), b * sstep(.9, 1.05, p.z))
     return q
-C = "spine_03"; meat = [((0, -0.055, 1.135), (0.255, 0.225, 0.20), None, {"spine_01": .55, "spine_02": .45}), ((0, -0.035, 1.03), (0.225, 0.185, 0.11), None, {"pelvis": .6, "spine_01": .4}), ((0, 0.0, 1.33), (0.255, 0.175, 0.17), None, {"spine_02": .35, C: .65}), ((0, 0.03, 1.575), (0.085, 0.085, 0.10), None, "neck_01")]
+C = "spine_03"; meat = [((0, -.030, 1.12), (.262, .215, .22), None, {"spine_01": .55, "spine_02": .45}), ((0, -.02, 1.02), (.225, .180, .11), None, {"pelvis": .6, "spine_01": .4}), ((0, .005, 1.35), (.285, .195, .16), None, {"spine_02": .3, C: .7}), ((0, .03, 1.575), (.092, .092, .10), None, "neck_01")]
 for s in (1, -1):
     c, u, l = side("clavicle", s), side("upperarm", s), side("lowerarm", s)
-    meat += [((s * .115, -.115, 1.365), (.125, .075, .085), (0, 0, s * .25), {C: .8, c: .2}), ((s * .13, .05, 1.525), (.135, .07, .055), (0, s * .38, 0), {C: .5, c: .5}), ((s * .265, .06, 1.475), (.095, .098, .098), None, {u: .6, c: .4}),
-             ((s * .20, .09, 1.29), (.09, .09, .15), None, C), ((s * .36, .035, 1.475), (.085, .06, .055), None, u), ((s * .36, .10, 1.445), (.09, .055, .06), None, u), ((s * .53, .055, 1.465), (.085, .062, .06), None, l),
-             ((s * .118, -.035, .05), (.066, .155, .058), None, {side("foot", s): .5, side("ball", s): .5}), ((s * .116, .07, .075), (.06, .08, .08), None, side("foot", s))]
-h.grow(move, meat, 0.0115)
-up, dn = V((0, 0, 1)), V((0, 0, -1)); X = lambda s: V((s, 0, 0))
-nz = lambda p, f, o=0.0: noise.noise(p * f + V((o, o * 2, -o)))
-# skin: the arms, the neck
-h.flesh_from(lambda c, m: (c.z > 1.535 and abs(c.x) < 0.2 and "outfit" not in m and "fungus" not in m) or (abs(c.x) > 0.695 and "outfit" not in m and "fungus" not in m), lambda m: "eye" if "Eye" in m else "face")
+    meat += [((s * .110, -.075, 1.375), (.150, .095, .100), (0, 0, s * .25), {C: .8, c: .2}), ((s * .13, .05, 1.53), (.14, .08, .062), (0, s * .38, 0), {C: .5, c: .5}), ((s * .268, .06, 1.475), (.105, .105, .105), None, {u: .6, c: .4}), ((s * .20, .09, 1.31), (.10, .095, .15), None, C),
+             ((s * .118, -.035, .055), (.070, .158, .062), None, {side("foot", s): .5, side("ball", s): .5}), ((s * .116, .07, .08), (.064, .082, .085), None, side("foot", s))]
+h.grow(move, meat, .0115)
+# the face, one eye under a patch; gloves
+h.flesh_from(lambda c, m: c.z > 1.535 and abs(c.x) < .2 and "outfit" not in m and "fungus" not in m, lambda m: "eye" if "Eye" in m else "face")
+rr = random.Random(7); BEARD = [hexc("77716b"), hexc("948d86"), hexc("57524d"), hexc("b0a9a1")]
 for p in h.parts:
-    if p["m"] == "fur": p["c"] = [hexc("b9b4ab")] * len(p["v"])
-for s in (1, -1): h.coat([((s * .215, 0, 0), -X(s)), ((s * .715, 0, 0), X(s))], 0.0, "flesh", tint=skin, keep=lambda c, s=s: c.x * s > .1 and c.z > 1.2, hem=0, smooth=1, share=.20)
-h.coat([((0, 0, 1.40), dn), ((0, 0, 1.60), up)], 0.0, "flesh", tint=skin, keep=lambda c: abs(c.x) < .24, hem=0, smooth=2, share=.2)
-# trousers, with folds over the boots and behind the knee
-fold = lambda p, n: 0.010 * max(0, nz(V((p.x * .6, p.y * .6, p.z * 1.0)), 15)) * (bump(p.z, .52, .10) + .5 * bump(p.z, .92, .08)) + .006 * nz(p, 7)
-h.coat([((0, 0, .36), dn), ((0, 0, 1.06), up)], lambda p: .012 + .020 * bump(p.z, .50, .06), "cloth", tint=DARK, keep=lambda c: abs(c.x) < .4, smooth=5, share=.22, fold=fold)
-# boots
-for s in (1, -1):
-    k = lambda c, s=s: c.x * s > 0 and c.z < .6
-    h.coat([((0, 0, .425), up)], lambda p: .014 + .018 * sstep(.36, .43, p.z), "leather", tint=BROWN, keep=k, smooth=9, share=.34, rim=(.011, "leather", DARK), fold=lambda p, n: .005 * nz(V((p.x, p.y, p.z * 2.2)), 13) * bump(p.z, .15, .09))
-    h.coat([((0, 0, .035), up)], .024, "leather", tint=hexc("241a16"), keep=k, smooth=9, share=.3, hem=.02)
-    h.coat([((0, -.085, 0), V((0, 1, .35))), ((0, 0, .03), dn)], .021, "steel", tint=STEEL, keep=k, smooth=8, share=.4, w=side("ball", s), rim=(.006, "brass"))
-    for z in (.18, .255, .33): h.hoop(side("calf", s), (B["calf_l"].z - z) / (B["calf_l"].z - B["foot_l"].z), .030, "leather", .007, DARK, n=22)
-    for z in (.18, .255, .33): h.buckle((s * (.114 + .085), .06, z), (s, -.2, 0), (0, 1, 0), (.02, .02), w=side("calf", s))
-    kn = V((s * .116, -.034, .525)); h.dome(kn + V((0, .02, 0)), (0, -1, .25), (s, 0, 0), (.086, .075, .080), "steel", side("calf", s), (1.2, 1.3), 1, .4, .010, STEEL, (.006, "brass"), nu=12, nv=5)
-# padded jerkin, open down the front, over a cream shirt
-h.coat([((.225, 0, 0), X(1)), ((-.225, 0, 0), X(-1)), ((0, 0, 1.0), dn), ((0, 0, 1.485), up)], .006, "cloth", tint=CREAM, smooth=5, share=.25, fold=lambda p, n: .004 * nz(p, 11))
-
-h.coat([((.245, 0, 0), X(1)), ((-.245, 0, 0), X(-1)), ((0, 0, 1.0), dn), ((0, 0, 1.50), up), ], .020, "quilt", tint=RUST, smooth=5, taut=14, share=.3, rim=(.011, "leather", DARK),
-       keep=lambda c: not (c.y < 0 and abs(c.x) < .028 + max(0, c.z - 1.30) * .75), stay=False)
-# a strap over the chest, under the girdle; the girdle: broad, ribbed; and the belt
+    if "MI_Ha" in p["m"]: p["c"] = [(.22, .20, .19)] * len(p["v"])
+    if p["m"] == "fur": p["c"] = [HAIR[0]] * len(p["v"])
+h.coat([((0, 0, 1.46), DN), ((0, 0, 1.60), UP)], 0.0, "flesh", tint=skin, keep=lambda c: abs(c.x) < .24, hem=0, smooth=2, share=.2)
+face = BVHTree.FromPolygons(*(lambda ps: ([v for p in ps for v in p["v"]], [tuple(i + o for i in f) for p, o in zip(ps, [sum(len(q["v"]) for q in ps[:k]) for k in range(len(ps))]) for f in p["f"]]))([p for p in h.parts if p["m"].startswith("tex:")]))
+hd = B["Head"]; ez = hd.z + .085
+def on_face(x, z, o=.004): r = face.ray_cast(V((x, -.6, z)), V((0, 1, 0))); return (r[0] + V((0, -o, 0)), r[1]) if r[0] else (V((x, hd.y - .09, z)), V((0, -1, 0)))
+h.hands(.69, "leather", DARK, .007)
+trousers(h, NAVY, .40, 1.04)
+boots(h, .46, BROWN, DARK, toe=("steel", BLACK), straps=(.13,), cuff=.016, band=DARK)
+for s in (1, -1):   # greaves over the boots, a knee, a plate on the thigh
+    ca = side("calf", s); th = side("thigh", s); k = lambda c, s=s: c.x * s > 0 and c.z < .7
+    h.coat([((0, 0, .165), DN), ((0, 0, .435), UP), ((0, .055, 0), V((0, 1, 0)))], .032, "steel", tint=BLACK, keep=k, smooth=6, taut=3, share=.45, w=ca, rim=(.006, "brass"), fold=lambda p, n, s=s: .010 * bump(p.x * s, .116, .016) * (n.y < 0))
+    tr = h._all(half=s)
+    for z in (.225, .375): h.hoop(ca, (B[ca].z - z) / (B[ca].z - B[side("foot", s)].z), .026, "leather", .006, DARK, tree=tr, n=22)
+    r = tr.ray_cast(V((s * .115, -.5, .525)), V((0, 1, 0))); h.dome(r[0] + V((0, .058, 0)), (0, -1, .15), (s, 0, 0), (.096, .084, .098), "steel", ca, (1.25, 1.35), 1, .4, .012, IRON, (.006, "brass"), nu=12, nv=5, ridge=.12)
+    h.coat([((0, 0, .60), DN), ((0, 0, .80), UP), ((0, .045, 0), V((0, 1, 0))), ((s * .03, 0, 0), -X(s))], .024, "leather", tint=BROWN, keep=lambda c, s=s: c.x * s > 0 and abs(c.x) < .3, smooth=7, taut=4, share=.35, w=th, rim=(.006, "leather", DARK))
+# mail: a shirt with sleeves to the elbow and a skirt to the thighs
+for s in (1, -1): h.coat([((s * .19, 0, 0), -X(s)), ((s * .455, 0, 0), X(s))], .012, "mail", tint=IRON, keep=lambda c, s=s: c.x * s > .1 and c.z > 1.2, smooth=4, taut=2, share=.35, rim=(.006, "leather", DARK), fold=lambda p, n: .004 * nz(p, 13))
+def mfn(u, v):
+    a = TAU * u; wv = math.sin(a * 9) * .008 * v; r = .238 + .050 * v + wv; return (math.sin(a) * r * 1.05, -math.cos(a) * r * .95 + .012, 1.03 - v * .285 - .020 * abs(math.sin(a * 4.5)) * v)
+h.sheet(mfn, 72, 9, "mail", lambda u, v, p: legw(p, .85), .009, IRON, sides="V", wrap=True, rim=(.005, "mail", IRON))
+# the brigandine: ox-blood leather over plates, sewn in rows, riveted, buckled down the front
+bw = {"front": 0}
+rowz = [1.10, 1.17, 1.24, 1.31, 1.38, 1.45]
+def seam(p, n): return .0085 * abs(math.sin((p.z - 1.10) / .07 * math.pi)) ** .5 - .002 + .010 * bump(p.x, 0, .03) * (n.y < 0)
+h.coat([((.235, 0, 1.36), V((1, 0, .1))), ((-.235, 0, 1.36), V((-1, 0, .1))), ((0, 0, 1.055), DN), ((0, 0, 1.50), UP)], .030, "leather", tint=OX, smooth=8, taut=26, share=.5, rim=(.010, "leather", DARK), hem=.02, fold=seam)
 t = h._all()
-h.strap([(.17, -.02, 1.55), (.12, -.17, 1.42), (-.02, -.26, 1.29), (-.14, -.26, 1.19), (-.20, -.2, 1.12)], .046, "leather", .008, None, DARK, 34, tree=t)
-h.strap([(.17, .08, 1.55), (.10, .20, 1.42), (-.04, .23, 1.27), (-.15, .22, 1.17), (-.21, .15, 1.10)], .046, "leather", .008, None, DARK, 34, tree=t); q = h._all().ray_cast(V((.06, -.7, 1.35)), V((0, 1, 0))); h.buckle(q[0], q[1], (-.8, 0, -.6), (.036, .03), w=C)
-h.coat([((0, 0, .985), dn), ((0, 0, 1.205), up)], .030, "leather", tint=BROWN, keep=lambda c: abs(c.x) < .36, smooth=9, taut=6, share=.4, rim=(.012, "brass"), hem=.02)
-t = h._all()
-for i in range(5):
-    a = (i - 2) * .52; h.strap([(math.sin(a) * .36, -math.cos(a) * .36, z) for z in (1.0, 1.06, 1.12, 1.19)], .034, "leather", .010, None, DARK, 10, tree=t)
-h.belt(1.055, .072, "leather", .016, DARK, (0, .0), .012, 0, tree=t); bp = h._all().ray_cast(V((0, -.6, 1.045)), V((0, 1, 0)))[0]
-h.buckle(bp, (0, -1, 0), (1, 0, 0), (.068, .056), w={"pelvis": .4, "spine_01": .6}, kind="round", mat="steel", tint=STEEL); h.buckle(bp + V((0, -.006, 0)), (0, -1, 0), (1, 0, 0), (.076, .064), w={"pelvis": .4, "spine_01": .6}, kind="ring")
-t = h._all()
-for i in range(9):
-    a = .42 + i * .13
-    for s in (1, -1):
-        r = t.ray_cast(V((math.sin(a) * s * .7, -math.cos(a) * .7, 1.055 + .012 * math.cos(a) * -1)), V((-math.sin(a) * s, math.cos(a), 0)))[0]
-        if r and i % 2 == 0: h.rivets([r], .008, "brass", {"pelvis": .4, "spine_01": .6})
-# skirts of leather at the hips, cloth in front and behind
-def leg(p, k=.75): s = 1 if p.x > 0 else -1; f = sstep(1.0, .72, p.z) * k; m = sstep(.0, .09, abs(p.x)); return {"pelvis": 1 - f, side("thigh", s): f * (.5 + .5 * m), side("thigh", -s): f * .5 * (1 - m)}
+for i, z in enumerate(rowz):
+    for j in range(26):
+        a = TAU * (j + .5 * (i % 2)) / 26; d = V((math.sin(a), -math.cos(a), 0)); o = V((0, .01, z)); r = t.ray_cast(o + d * .7, -d)
+        if r[0] and abs(r[0].x) < .245 and abs(r[0].x) > .035 and r[0].z < 1.47: h.rivets([r[0] + r[1] * .001], .0072, "brass", h.under.at(r[0]))
+for z in (1.14, 1.24, 1.34):   # the three straps in front
+    q = [t.ray_cast(V((x, -.7, z)), V((0, 1, 0))) for x in (-.075, -.03, .03, .075)]; h.strap([r[0] for r in q], .030, "leather", .008, None, DARK, 10, tree=t); r = q[1]; h.buckle(r[0], r[1], (1, 0, 0), (.022, .021), w=h.under.at(r[0]))
+# a baldric over the shoulder to the hip
+t = h._all(); h.strap([(.15, .02, 1.60), (.125, -.17, 1.45), (.02, -.27, 1.32), (-.12, -.27, 1.19), (-.24, -.16, 1.07), (-.27, .02, 1.02)], .058, "leather", .009, None, BROWN, 40, tree=t); h.strap([(.15, .06, 1.60), (.11, .20, 1.45), (0, .25, 1.30), (-.14, .22, 1.16), (-.24, .13, 1.06), (-.27, .02, 1.02)], .058, "leather", .009, None, BROWN, 36, tree=t)
+r = h._all().ray_cast(V((.075, -.7, 1.385)), V((0, 1, 0))); h.buckle(r[0], r[1], (-.75, 0, -.65), (.042, .036), w=C)
+# three hoops of black iron under it, two belts, a round buckle
+for i in range(3): h.belt(1.075 - i * .040, .056, "steel", .009, BLACK if i % 2 == 0 else IRON, tilt=.010, tree=h.under.tree, lift=.026, n=48, w=h.under)
+t = h._all(); h.belt(1.045, .050, "leather", .013, BROWN, tree=t, tilt=.010); h.belt(.985, .040, "leather", .012, DARK, tree=t, tilt=.03, roll=.030)
+r = h._all().ray_cast(V((0, -.7, 1.035)), V((0, 1, 0)))[0]; h.buckle(r, (0, -1, 0), (1, 0, 0), (.058, .048), w={"pelvis": .5, "spine_01": .5}, kind="round", mat="steel", tint=IRON); h.buckle(r + V((0, -.006, 0)), (0, -1, 0), (1, 0, 0), (.066, .056), w={"pelvis": .5, "spine_01": .5}, kind="ring"); star(h, r + V((0, -.034, 0)), (0, -1, 0), .034, "brass", {"pelvis": .5, "spine_01": .5}, (1, 1, 1), .004, 4, .3)
+# plates on the hips, and torn ox-blood cloth before and behind
 for s in (1, -1):
-    for j, a0 in enumerate((.55, 1.15, 1.75, 2.35)):
-        def fn(u, v, a0=a0, j=j): a = a0 + (u - .5) * .60; r = .235 + .055 * v - .012 * abs(u - .5) * 2; return (s * math.sin(a) * r * 1.02, -math.cos(a) * r * .95 + .01, 1.035 - v * (.25 - .035 * (1 - (2 * u - 1) ** 2) * -1))
-        h.sheet(fn, 7, 6, "leather", lambda u, v, p: leg(p, .9), .014, BROWN if j % 2 else DARK, rim=(.007, "brass"), sides="uUV")
-        h.rivets([V(fn(.5, v)) + V((fn(.5, v)[0], fn(.5, v)[1], 0)).normalized() * .009 for v in (.35, .8)], .010, "brass", leg)
-for y, l in ((-1, .46), (1, .52)):
-    def fn(u, v): x = (u - .5) * 2; w_ = .105 + .02 * v; return (x * w_, y * (.215 + .05 * v + .010 * math.sin(x * 7 + v * 2) * v), 1.03 - v * l - .055 * v * (1 - abs(x)))
-    h.sheet(fn, 14, 12, "cloth", lambda u, v, p: leg(p, .6), .008, lambda u, v: RUST if v < .87 else hexc("d9922e"), rim=(.005, "cloth", hexc("d9922e")), sides="uUV")
-# straps to the shoulder plate, and the plate: three lames, brass edges, a boss
-SH = {"clavicle_l": .55, "upperarm_l": .45}
-h.dome((.265, .055, 1.475), (.52, -.05, .85), (0, -1, 0), (.165, .150, .175), "steel", SH, (1.35, 1.45), 3, .75, .014, STEEL, (.009, "brass"), .03, 18, 6, .05)
-h.lathe([(.045, 0), (.043, .012), (.026, .026), (.012, .055), (.001, .075)], aim(V((.265, .055, 1.475)) + V((.52, -.05, .85)).normalized() * .150, (.52, -.05, .85)), "brass", SH, 14)
-# a leather cap on the other shoulder
-h.dome((-.262, .055, 1.472), (-.5, -.05, .85), (0, -1, 0), (.135, .122, .15), "leather", {"clavicle_r": .5, "upperarm_r": .5}, (1.3, 1.4), 2, .7, .013, BROWN, (.007, "leather", DARK), .02, 14, 5)
-# fur round the neck, falling over the shoulders
-pts = []; tr = h.under.tree; q = random.Random(4)
-for ring_, (rx, ry) in enumerate(((.105, .10), (.13, .12), (.155, .14), (.18, .157), (.205, .172))):
-    for i in range(24 + ring_ * 6):
-        a = TAU * (i + q.random() * .6) / (24 + ring_ * 6)
-        if ring_ > 3 and math.cos(a) > .85: continue
-        p = V((math.sin(a) * rx, .025 - math.cos(a) * ry, 1.585)); r = tr.ray_cast(p, dn)
-        if r[0] and r[0].z > 1.30: pts.append(r[0] + r[1] * .018)
-def out(p): d = V((p.x, p.y - .03, 0)).normalized(); return d + V((0, 0, .45))
-h.tuft(pts, .085, .024, out, "fur", None, FUR[0], .38, 3, (0, 0, -.95), .3, FUR, flat=.6, n=4, seg=5)
-h.tuft([h.under.tree.find_nearest(V((s * x, y, z)))[0] + V((0, 0, .012)) for s in (1, -1) for x, y, z in ((.12, .02, 1.57), (.12, .07, 1.57), (.10, .11, 1.57), (.05, .13, 1.55), (.0, .14, 1.55), (.13, -.03, 1.54))], .08, .028, out, "fur", None, FUR[0], .3, 8, (0, 0, -.6), .3, FUR, flat=.6, n=4, seg=5)
-# bracers: leather, a steel splint, straps; wrapped wrists
+    for j, a0 in enumerate((.80, 1.40, 2.0)):
+        for i in range(2):
+            def fn(u, v, a0=a0, i=i): a = a0 + (u - .5) * .56; r = .262 + .018 * i + .040 * v - .012 * abs(u - .5) * 2; return (s * math.sin(a) * r * 1.03, -math.cos(a) * r * .97 + .01, .985 - i * .085 - v * .115 - .018 * (1 - abs(u - .5) * 2))
+            h.sheet(fn, 6, 4, "steel" if i == 0 else "leather", lambda u, v, p: legw(p, .9), .011, BLACK if i == 0 else BROWN, rim=(.0055, "brass"), sides="uUV"); q = V(fn(.5, .55)); h.rivets([q + V((q.x, q.y, 0)).normalized() * .010], .010, "brass", lambda p: legw(p, .9))
+rt = random.Random(11)
+for y, l in ((-1, .50), (1, .58)):
+    for k in range(3):
+        cx = (k - 1) * .070; ln = l * rt.uniform(.86, 1.05)
+        def fn(u, v, cx=cx, ln=ln, k=k): x = (u - .5) * 2; nar = 1 if v < .72 else 1 - .55 * ((v - .72) / .28); return (cx * (1 + .35 * v) + x * .046 * nar, y * (.262 + .080 * v + .006 * (k == 1) + .008 * math.sin(x * 3 + v * 5 + k) * v), .985 - v * ln - .03 * v * (1 - abs(x)))
+        h.sheet(fn, 7, 12, "rag", lambda u, v, p: legw(p, .85), .008, lambda u, v, k=k: tuple(c * (1.15 if k == 1 else .9) * (1 - .45 * sstep(.75, 1, v)) for c in RUST), rim=(.0045, "rag", OXD), sides="uUV")
+# the great shoulder: four lames of black iron with brass edges and two short spikes; mail and a leather cap on the other
+SH = {"clavicle_l": .55, "upperarm_l": .45}; o = V((.55, -.05, .83)).normalized(); c = V((.275, .055, 1.475)); h.dome(c, o, (0, -1, 0), (.190, .175, .205), "steel", SH, (1.35, 1.45), 4, .85, .015, BLACK, (.0095, "brass"), .04, 20, 6, .07)
+for a in (-.55, 0, .55): d = (o + V((0, a, -.10))).normalized(); h.lathe([(.032, -.01), (.030, .010), (.018, .020), (.012, .050), (.001, .082)], aim(c + V((d.x * .172, d.y * .182, d.z * .172)), d), "steel", SH, 12, IRON)
+def guard(u, v): a = lerp(-1.0, 1.15, u); return (.150 + .030 * v - .018 * math.cos(a), .045 - math.sin(a) * (.125 + .01 * v), 1.560 + .075 * v - .040 * a * a)
+h.sheet(guard, 14, 4, "steel", {C: .3, "clavicle_l": .7}, .012, BLACK, rim=(.008, "brass"), sides="uUV")
+h.dome((-.272, .055, 1.472), (-.5, -.05, .85), (0, -1, 0), (.150, .135, .165), "leather", {"clavicle_r": .5, "upperarm_r": .5}, (1.3, 1.4), 3, .7, .013, OX, (.007, "leather", DARK), .03, 16, 5)
+for i in range(5): a = lerp(-.9, .9, i / 4); d = V((-.5, -a * .8, .75)).normalized(); r = h._all().ray_cast(V((-.272, .055, 1.472)) + d * .4, -d); h.rivets([r[0]] if r[0] else [], .010, "brass", {"clavicle_r": .5, "upperarm_r": .5})
+# forearms: long steel vambraces, an elbow cup; plates on the backs of the hands
+bracers(h, .505, .70, BLACK, DARK, mat="steel", straps=(.22, .72), flare=.026, off=.014, rim=(.007, "brass"), inside=(.01, .009, .009))
 for s in (1, -1):
-    l = side("lowerarm", s); k = lambda c, s=s: c.x * s > .3
-    h.coat([((s * .515, 0, 0), -X(s)), ((s * .695, 0, 0), X(s))], lambda p, s=s: .010 + .010 * sstep(.56, .515, p.x * s), "leather", tint=DARK, keep=k, smooth=5, share=.4, rim=(.008, "leather", BROWN), hem=.014)
-    for x in (.05, .5, .85): h.hoop(l, lerp(.27, .93, x), .026, "leather", .007, BROWN, n=22)
-    for a in (-.75, 0, .75):
-        def fn(u, v, a=a): x = lerp(.527, .682, v); r = lerp(.082, .058, v); b = a + (u - .5) * .55; return (s * x, .066 - s * 0 - math.sin(b) * r, 1.458 + math.cos(b) * r + .004)
-        h.sheet(fn, 5, 6, "steel", l, .010, STEEL, rim=(.004, "brass"))
-    h.coat([((s * .690, 0, 0), -X(s)), ((s * .735, 0, 0), X(s))], .010, "cloth", tint=CREAM, keep=k, smooth=3, share=.5, w={side("hand", s): .7, l: .3}, hem=.006)
-# what hangs on the belt: a pouch, a flask
-h.lathe([(.03, 0), (.056, .012), (.062, .05), (.05, .085), (.03, .10), (.038, .115)], T((-.235, -.125, .935)), "leather", {"pelvis": .75, "thigh_r": .25}, 14, TAN, 0, (1, .75))
-h.lathe([(.02, 0), (.05, .01), (.058, .05), (.046, .085), (.02, .105), (.018, .13), (.024, .134), (.022, .145)], T((-.275, -.02, .92)), "brass", {"pelvis": .75, "thigh_r": .25}, 14, (1, 1, 1), 0, (.6, 1))
-h.make(2048)
+    l, ha = side("lowerarm", s), side("hand", s); h.dome((s * .463, .088, 1.456), (0, 1, .25), (s, 0, 0), (.085, .080, .092), "steel", l, (1.25, 1.35), 0, 1, .012, IRON, (.006, "brass"), nu=12, nv=5, ridge=.12); t = h._all()
+    for i in range(3):
+        def fn(u, v, i=i): x = .715 + i * .026 + v * .034; y = .066 + (u - .5) * (.092 - .006 * i); r = t.ray_cast(V((s * x, y, 1.62)), DN); return (s * x, y, (r[0].z if r[0] and r[0].z > 1.42 else 1.466) + .007 + .004 * (1 - abs(u - .5) * 2) + .003 * (2 - i))
+        h.sheet(fn, 6, 3, "steel", ha, .006, IRON if i % 2 else BLACK, rim=(.003, "brass"), sides="V")
+# the wolf: thick, close fur round the neck and over the shoulders, dark at the root
+pts = []; tr = h._all(); q = random.Random(4)
+for ring_, (rx, ry) in enumerate(((.100, .098), (.118, .112), (.136, .128), (.155, .143), (.175, .158), (.196, .172), (.216, .184))):
+    m = 38 + ring_ * 8
+    for i in range(m):
+        a = TAU * (i + q.random() * .7) / m
+        if math.cos(a) > (.90 if ring_ < 2 else .80 if ring_ < 5 else .66): continue   # (open in front: the beard lies there)
+        r = tr.ray_cast(V((math.sin(a) * rx, .030 - math.cos(a) * ry, 1.66)), DN)
+        if r[0] and r[0].z > 1.33: pts.append(r[0] + r[1] * .010)
+def out(p): d = V((p.x, (p.y - .03) * 1.1, 0)).normalized(); return d + V((0, 0, .30))
+fw = lambda p: (lambda s, k: {C: 1 - k * .7, side("clavicle", s): k * .7})(1 if p.x > 0 else -1, sstep(.08, .22, abs(p.x)))
+for p in pts:
+    d = out(p) + V((q.uniform(-1, 1), q.uniform(-1, 1), q.uniform(-1, 1))) * .30; n_ = out(p); h.lock(p, d, .088 * q.uniform(.7, 1.35), .0125 * q.uniform(.8, 1.25), "fur", fw(p), q.choice(WOLF), (0, 0, -.90), .5, n_, n=4, seg=5)
+# hair swept back over the skull into a tail; brows; a beard in two layers and a braid with brass rings
+def skull(x, z): r = face.ray_cast(V((x, -.5, z)), V((0, 1, 0))); return r[0]
+hairp = [p for p in h.parts if p["m"] == "fur"]; scalp = BVHTree.FromPolygons([v for p in hairp for v in p["v"]], [tuple(i + sum(len(q_["v"]) for q_ in hairp[:k]) for i in f) for k, p in enumerate(hairp) for f in p["f"]]) if hairp else face
+for i in range(17):   # combed close over the skull, from the brow back to the tail
+    x = lerp(-.070, .070, i / 16); path = []
+    for k in range(9):
+        a = lerp(-.95, 1.75, k / 8); d = V((x / .10 * (1 - .55 * max(0, k - 4) / 4), math.sin(a), math.cos(a))).normalized(); c_ = V((0, hd.y + .020, hd.z + .085)); r = scalp.ray_cast(c_ + d * .4, -d)
+        if r[0] and (r[0] - c_).length > .07: path.append(r[0] + d * .003)
+    if len(path) > 4: h.tube(spline(path, 12), [.0115 * (1 - .5 * (j / 12) ** 2) for j in range(13)], "fur", "Head", rr.choice(HAIR), lambda k: .25 + .5 * k, 6, flat=.55, up=lambda p: p - V((0, hd.y + .02, hd.z + .085)))
+for i in range(9): h.lock((lerp(-.03, .03, rr.random()), hd.y + .105, hd.z + .13 - .012 * i), (rr.uniform(-.3, .3), .55, -.55), .17 * rr.uniform(.8, 1.1), .020, "fur", "Head", rr.choice(HAIR), (0, -.1, -.6), .6, (0, 1, 0), n=6, seg=6)
+h.lathe([(.020, 0), (.026, .004), (.026, .018), (.020, .022)], aim((0, hd.y + .135, hd.z + .075), (0, .45, -.8)), "brass", "Head", 14)
+for lay, (z0, l, wd) in enumerate(((-.005, .105, .062), (-.022, .120, .050), (.012, .075, .072))):
+    for i in range(13):
+        x = lerp(-wd, wd, i / 12); p, n_ = on_face(x, hd.z + z0 + .55 * abs(x) ** 1.1 * (1 if lay != 2 else 1.3), -.006); h.lock(p, V((x * 2.5, -.45, -.85)), l * (1.15 - 3.2 * abs(x)) * rr.uniform(.9, 1.12), .0165, "fur", "Head", rr.choice(BEARD), (-x * 3.0, .12, -.35), .55, (0, -1, 0), n=6, seg=6)
+for s in (1, -1):   # moustache, brow
+    for i in range(4): p, n_ = on_face(s * (.006 + .008 * i), hd.z + .040 - .002 * i, -.003); h.lock(p, (s * .85, -.35, -.40), .068 - .006 * i, .0105, "fur", "Head", BEARD[(i + 1) % 4], (s * -.05, .25, -.55), .6, (0, -1, 0), n=6, seg=6)
+bp = V((0, hd.y - .112, hd.z - .075)); br = [bp + V((math.sin(k * 1.3) * .004, -.016 - .016 * math.sin(k * .35), -k * .0170)) for k in range(9)]
+for a in range(3): h.tube([p + V((math.sin(i * 1.05 + a * TAU / 3) * .014, math.cos(i * 1.05 + a * TAU / 3) * .010, 0)) for i, p in enumerate(spline(br, 18))], [.0145 * (1 - .35 * i / 18) for i in range(19)], "fur", "Head", BEARD[a], .5, 6)
+for k in (1, 7): h.lathe([(.022, -.008), (.028, -.004), (.028, .010), (.022, .014)], T(br[k]), "brass", "Head", 14)
+h.lock(br[-1], (0, -.05, -1), .045, .012, "fur", "Head", BEARD[1], (0, 0, -.2), .8, n=4, seg=6)
+# the patch over his left eye, its strap round the head
+ex = .032; pp = [on_face(ex + .021 * math.cos(TAU * i / 14) * (1.1 if math.sin(TAU * i / 14) > 0 else 1), ez + .021 * math.sin(TAU * i / 14) + .009, .009)[0] for i in range(14)]; h.plate(pp, (0.25, -1, 0), .003, "leather", "Head", hexc("1c1410"), bulge=.004)
+sp = []
+for i in range(30):
+    a = TAU * i / 30; d = V((math.sin(a), -math.cos(a), 0)); x_ = math.sin(a) * .088; z = ez + .012 + (ex - x_) * (1.0 if x_ < ex else .35); c_ = V((0, hd.y + .012, z)); r = h._all(["leather"] + [p["m"] for p in h.parts if p["m"].startswith("tex:")]).ray_cast(c_ + d * .3, -d) if i == 0 else fr.ray_cast(c_ + d * .3, -d)
+    if i == 0: fr = BVHTree.FromPolygons(*(lambda ps: ([v for p in ps for v in p["v"]], [tuple(j + o for j in f) for p, o in zip(ps, [sum(len(q["v"]) for q in ps[:k]) for k in range(len(ps))]) for f in p["f"]]))([p for p in h.parts if p["m"].startswith("tex:")])); r = fr.ray_cast(c_ + d * .3, -d)
+    sp.append((r[0] if r[0] else c_ + d * .1) + d * .004)
+hair = h._all(["fur"])
+for i, p in enumerate(sp):   # (over the hair, not through it)
+    c_ = V((0, hd.y + .012, p.z)); d = (p - c_).normalized(); r = hair.ray_cast(c_ + d * .16, -d, .16)
+    if r[0] and (r[0] - c_).length > (p - c_).length - .004: sp[i] = r[0] + d * .003
+sp = [(sp[i - 1] + sp[i] * 2 + sp[(i + 1) % 30]) * .25 for i in range(30)]
+h.tube(sp, .0045, "leather", "Head", DARK, closed=True, seg=6, flat=.5, up=lambda p: V((p.x, p.y - hd.y, 0)))
+# what the cavern gave him: three red caps on the back of the iron shoulder
+for (x, y, z), r, tl in (((.190, .165, 1.590), .062, (.10, .42, 1)), ((.262, .200, 1.560), .044, (.35, .55, 1)), ((.140, .205, 1.545), .036, (-.2, .7, 1))):
+    a = V(tl).normalized(); p = V((x, y, z)); W = {C: .5, "clavicle_l": .5}; h.lathe([(r * .30, -r * 1.3), (r * .24, -r * .3), (r * .26, r * .25)], aim(p, a), "bone", W, 12, hexc("cdbfa4"))
+    h.lathe([(r * .24, r * .02), (r * .80, -r * .02), (r * 1.0, r * .02), (r * 1.02, r * .13), (r * .90, r * .40), (r * .62, r * .66), (r * .30, r * .80), (.001, r * .84)], aim(p, a), "cap", W, 24, hexc("8e2417"))
+    for k in range(7): b = k * 2.4 + x * 40; q_ = .34 + .5 * (k % 3) / 3; M_ = aim(p, a); h.rivets([M_ @ V((math.cos(b) * r * q_ * 1.05, math.sin(b) * r * q_ * 1.05, r * (.84 - .62 * q_ * q_)))], r * .10, "bone", W)
+# at the belt: a coin purse, a flask, a sheathed knife
+h.lathe([(.03, 0), (.056, .012), (.062, .05), (.05, .085), (.03, .10), (.038, .115)], T((-.262, -.135, .875)), "leather", {"pelvis": .7, "thigh_r": .3}, 14, TAN, 0, (1, .75))
+h.tube([(.300, .02, 1.0), (.312, .05, .90), (.318, .075, .80), (.316, .09, .74)], [.022, .022, .018, .008], "leather", {"pelvis": .6, "thigh_l": .4}, DARK, seg=8, flat=.55, up=(1, 0, 0)); h.tube([(.298, .015, 1.005), (.290, -.01, 1.09)], .012, "wood", {"pelvis": .8, "thigh_l": .2}, (1, 1, 1), seg=8); h.lathe([(.018, -.004), (.022, .004), (.012, .014)], aim((.290, -.012, 1.092), (-.1, -.3, 1)), "brass", {"pelvis": .8, "thigh_l": .2}, 10)
+h.make(2048, 56000)
