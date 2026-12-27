@@ -1,16 +1,16 @@
 # Patch notes
 
-## Next update
+## 0.10.0 (December 27, 2026)
 - All seven heroes are new, sculpted from scratch: real armour, cloth, leather, fur and bone instead of one flat colour each
 - Sellsword and Bulwark are solid now. No more balloon bellies wobbling about: they move like one heavy body
 - New weapons to match: bow, dagger, claymore, hammer, shield, star wand and scythe
 - Starcap wears midnight blue and gold, so nobody mixes her up with the Spore Witch
-- Sellsword resculpted: eyepatch, darker armor and a rack of red caps on his iron shoulder.
-- The four high places are rebuilt into the cavern: a temple balcony, a mushroom hollow, a crystal cave and spring terraces.
-- Every hero stands, runs and jumps their own way. Cloth swings, and poses no longer snap.
-- Enemies keep their feet planted, walk in eight different ways and fall away from the blow that killed them.
-- All new sound effects, recorded instead of synthesized. Each weapon and each enemy sounds different.
-- New music for the title, runs, late rounds, bosses, the Rot King and the end screen.
+- Sellsword resculpted: eyepatch, darker armor and a rack of red caps on his iron shoulder
+- The four high places are rebuilt into the cavern: a temple balcony, a mushroom hollow, a crystal cave and spring terraces
+- Every hero stands, runs and jumps their own way. Cloth swings, and poses no longer snap
+- Enemies keep their feet planted, walk in eight different ways and fall away from the blow that killed them
+- All new sound effects, recorded instead of synthesized. Each weapon and each enemy sounds different
+- New music for the title, runs, late rounds, bosses, the Rot King and the end screen
 - New title screen: your hero up close with the cavern behind, and the grey mist is gone
 - A slimmer HUD: no panels, your health and moves in one small strip, coins and kills in the corner
 - The pause menu shows your run: your hero, stats, upgrades, how close each combo is and the next boss
