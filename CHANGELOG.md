@@ -1,6 +1,6 @@
 # Patch notes
 
-## Next update
+## 0.8.0 (December 27, 2026)
 **Bosses**
 - All four bosses are rebuilt from scratch, with real walks, their own wind-ups and their own way to die
 - The Rot King towers over you now: broken royal armor, a molten greatsword and one giant arm. His armor bursts off and his cracks open as he gets weaker
