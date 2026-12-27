@@ -271,7 +271,7 @@ func _ready() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED   # restart: straight into the run
 	else:
 		menus.show_title()
-	LOADING.finish()
+	LOADING.finish(menus._intro < 0.0)   # (the intro takes over from it, or it fades)
 	if not menus.on_title and can_pause() and LOADING.lost_focus():
 		menus.open_pause()
 	WARMUP.draw_all(self)

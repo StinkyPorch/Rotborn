@@ -8,6 +8,7 @@ extends Control
 ##   "hang" - vines hanging from the top letterbox bar, swaying
 
 var mode := "logo"
+var clear := Vector2.ZERO   # "hang": no vines from here to there
 var text := "ROTBORN"
 var font_size := 92
 var buttons: Array = []        # "rail": the buttons it runs beside
@@ -525,6 +526,8 @@ func _draw_hang() -> void:
 		var x := (k + rng.randf_range(0.1, 0.9)) * (w / n)
 		var len := rng.randf_range(18.0, 95.0)
 		if rng.randf() < 0.35:
+			continue
+		if x > clear.x and x < clear.y:
 			continue
 		var pts := PackedVector2Array()
 		var ph := rng.randf() * TAU

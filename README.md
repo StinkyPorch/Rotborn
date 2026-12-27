@@ -130,7 +130,7 @@ Ultimate Monsters, Animated Animals and Stylized Nature MegaKit. License notes a
 - Collision added to the cavern wall bulges, the big boulders at the walls and the crystal clusters there.
 - Enemy pathing: when blocked they slide along the obstacle, and if they barely moved for 0.6 s they switch sides and detour, backing off first when really wedged (enemy._check_stuck).
 - Mushroom fountain: fountain.gd, shaders/fountain.gdshader; `tools/blender/cavern_fountain.py` makes `fountain.glb`. Its caps are solid, its pool is normal ground.
-- Title screen: slow orbiting camera around your hero, menu on the left over a dark gradient, letterbox bars, drifting spores, breathing logo glow, fade-in.
+- Title screen: slow orbiting camera around your hero, menu on the left over a dark gradient, letterbox bars, drifting spores, fade-in. The logo is drawn live by rot_logo.gd (also the loading screen and the intro; `intro` picks one of three).
 - Music: 5 CC0 tracks from OpenGameArt in music/ (credits in music/CREDITS.txt). Title track, a 3-track playlist during runs, a boss track. Crossfades between them (sfx.gd set_mood).
 
 ## Roadmap batch (2026-12-17)
@@ -322,7 +322,7 @@ Update 2026-12-20 (later):
 - binds.gd owns every input action; write prompts with `BINDS.label("action")`. osk.gd is the keyboard on screen, first_tips.gd the first-run tips, credits.gd the credits: anything new from someone else needs a line there.
 - New warning shaders take their colour from the global `warn_hot` (Settings > Comfort).
 - `player.hurt(amount, from, who)`: give `who` when no enemy is passed, for the end screen's "what got you".
-- loading.gd draws the loading screen while main.gd `_ready` builds the cave, straight to the screen without nodes. scenery.gd `build` tells it how far it is.
+- loading.gd draws the loading screen (the logo's mushroom filling up) while main.gd `_ready` builds the cave, straight to the screen without nodes. scenery.gd `build` tells it how far it is.
 - crowd.gd BUDGET limits how much enemy animation runs in one frame; the rest go first in the next. minimap.gd: draw dots with `_dot()`, not `draw_circle`. Keep see-through materials in a static variable, or their shader is compiled again.
 - tools/balance/run.gd: `LEVEL=36 FROM=30 TO=30` starts the bots ahead.
 - net_world.gd `_owes`: the host writes down every pick it offers a joined player until the choice arrives, and offers the open ones again after a reconnect.

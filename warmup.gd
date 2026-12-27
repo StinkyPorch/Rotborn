@@ -67,6 +67,7 @@ static func finish() -> void:
 # a cover the colour of the loading screen.
 const FRAMES := 5
 static var _drawn := false
+static var covering: CanvasLayer   # while it is there (the intro waits for it)
 
 static func draw_all(main: Node3D) -> void:
 	if _drawn or DisplayServer.get_name() == "headless":
@@ -83,17 +84,9 @@ static func draw_all(main: Node3D) -> void:
 	intro.mods = ["good", "bad", "curse"].map(func(h): return {"id": h, "name": "Abcdefghijklmnopqr", "line": "stuvwxyz .,", "how": h})
 	intro.t = 3.0
 	cover.add_child(intro)
-	var dark := ColorRect.new()
-	dark.color = ProjectSettings.get_setting("application/boot_splash/bg_color")
-	dark.set_anchors_preset(Control.PRESET_FULL_RECT)
-	cover.add_child(dark)
-	var logo := TextureRect.new()   # the start picture stays up until the title is there
-	logo.texture = load("res://splash.png")
-	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	logo.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dark.add_child(logo)
+	cover.add_child(preload("res://rot_logo.gd").cover())   # the loading screen's last picture stays up until the title is there
 	main.add_child(cover)
+	covering = cover
 	await main.get_tree().process_frame   # (the title's camera is in place)
 	var cam := main.get_viewport().get_camera_3d()
 	if cam == null:

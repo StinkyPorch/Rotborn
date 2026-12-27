@@ -7,6 +7,8 @@
 - New boss order, one every 5 rounds: Pack Leader, Spore Matron, Deep Maw, Lantern Keeper, Spore Matriarch, Crystal Warden, Rot King. Then it starts over
 - The other mini bosses can turn up in between, in any order
 - Fixed the Bilemother floating above the ground (the Deep Maw and the others did too, a little)
+- New logo: a crowned mushroom. It fills with colour while the game loads, then gets its crown and lands on the title screen
+- The loading screen fades softly into the game
 
 ## 0.8.0 (December 27, 2026)
 **Bosses**
