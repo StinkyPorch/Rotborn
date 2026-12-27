@@ -1,6 +1,6 @@
 # Patch notes
 
-## Next update
+## 0.9.0 (December 27, 2026)
 - The cavern watches your build. When you are strong or broken, enemies hit harder and more of them come, faster. When you are behind, it eases off
 - In co-op it counts everyone: each extra broken hero makes it a lot worse for the team
 - The Tab board shows how much stronger the enemies are right now
