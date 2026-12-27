@@ -383,8 +383,8 @@ func _resize(s: float) -> void:
 	for c in get_children():
 		if c is CollisionShape3D and c.shape is CapsuleShape3D:
 			var cap: CapsuleShape3D = c.shape.duplicate()
-			cap.radius *= s
-			cap.height *= s
+			cap.height = c.shape.height * s   # (first: a radius over half the height stretches the height, and
+			cap.radius = c.shape.radius * s   # the Bilemother floated 0.9 m up on what that added)
 			c.shape = cap
 			c.position *= s
 

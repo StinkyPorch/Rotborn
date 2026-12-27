@@ -101,11 +101,12 @@ func round_over() -> void:
 		return
 	_drop_all()
 	var n: int = main.round_num + 1
-	if n % main.BOSS_EVERY == 0:
+	var kind: String = main._kind_of(n)
+	if kind == "boss":
 		next("kind", {"name": "Boss round", "line": "Spend your coins first"})
-	elif n % main.HOUND_EVERY == 0:
+	elif kind == "hounds":
 		next("kind", {"name": DungeonTheme.s("hounds"), "line": "Fast, and a mini boss leads them"})
-	elif n % main.SWARM_EVERY == 0:
+	elif kind == "swarm":
 		next("kind", {"name": "Swarm round", "line": "Weak, but far too many"})
 	for o in main.omens.keys() + main.plan.get("omens", {}).keys():   # (still running, then new)
 		next("omen:" + str(o), omen_item(o))

@@ -8,12 +8,14 @@ const ROUND_GROWTH := 3.0       # extra enemies per round (2026-12-22: was 2; ro
 # really are: more enemies and more heroes don't mean faster upgrades (_start_round, Enemy.loot).
 const LOOT_BASE := 4.0
 const LOOT_GROWTH := 2.0
-const HOUND_EVERY := 5          # every 5th round is a hound round
-const BOSS_EVERY := 10          # every 10th round is a boss round (wins over hounds)
+# Every 5th round somebody big comes, in this order (the user's, 2026-12-27), and then all over again: mini bosses
+# (with a hound pack) first, then the bosses. The other mini bosses come in between, in any order.
+const BIG_EVERY := 5
+const BIG_ORDER := ["alpha", "matron", "maw", "boss3", "boss", "boss2", "king"]   # rounds 5, 10, 15, 20, 25, 30, 35
 const BOSS_HP_BASE := 50.0      # (2026-12-22: was 80 + 12 a round: bosses died in 3-10 seconds)
 const BOSS_HP_PER_ROUND := 10.0
 const BOSS_POWER := 0.56         # bosses hit this much softer now that they last ten times longer (2026-12-22)
-const KING_EVERY := 30          # the Rot King: the hardest boss. He comes back, and a run never ends by winning
+
 const SPITTER_FROM := 3         # spitters join normal rounds from this round...
 const SPITTER_CHANCE := 0.2     # ...as this share of spawns
 const BURROWER_FROM := 7       # (2026-12-21) burrowers: tunnel under the floor and erupt by you
@@ -31,8 +33,7 @@ const SWARM_EVERY := 4          # every 4th round (unless it's a hound or boss r
 # kind with its own moves (enemy.gd MINI_*) and a rich drop. Those rounds are all hound or
 # boss rounds already: on hound rounds (5, 15, 25...) it leads the pack from the start; on
 # boss rounds (10, 20, 30...) it joins once the boss is down to MINI_AT_BOSS_HP of its health.
-const MINI_EVERY := 5
-const MINI_FIRST := "alpha"      # round 5; after that they come in random order, each once before any comes again (mini_moves.gd MINIS)
+const MINI_EVERY := BIG_EVERY
 const MINI_ROAM_FROM := 7       # from here a mini boss can also turn up in an ordinary round...
 const MINI_ROAM := 0.16          # ...this often
 const MINI_TOGETHER := [1, 1, 2, 2]   # how many come together, by heroes in the run...
@@ -690,7 +691,7 @@ func _round_count() -> int:
 		n = base   # (small ones; the big packs come on top: rounds_extra.gd)
 	if round_kind != "boss" and has_rule("elites", true):
 		n = int(n * 0.7)
-	return int(n * (minf(_team(TEAM_COUNT), BOSS_ADDS_TEAM) if round_kind == "boss" else _team(TEAM_COUNT)))
+	return int(n * Player.THREAT.count_scale() * (minf(_team(TEAM_COUNT), BOSS_ADDS_TEAM) if round_kind == "boss" else _team(TEAM_COUNT)))
 
 ## How much each enemy of this round pays out (coins, potions, pouches and experience)
 func _set_loot() -> void:
@@ -741,7 +742,7 @@ func _start_round() -> void:
 	if not Net.is_client() and (plan.get("round") != round_num or plan.get("kind") != round_kind):   # (round 1, or changed by hand)
 		plan = _plan_round(round_num, round_kind)
 	if not Net.is_client():
-		rounds._tell("grown", [Player.THREAT.hp_scale(players)])
+		rounds._tell("grown", [Player.THREAT.hp_scale(players), Player.THREAT.team_heat])
 	to_spawn = _round_count()
 	_set_loot()
 	_round_team = _team(TEAM_COUNT)
@@ -850,7 +851,7 @@ func _roll_omens() -> void:
 ## New omens for round n: name -> rounds they last
 func _pick_omens(n: int, kind: String) -> Dictionary:
 	var got := {}
-	if n < OMEN_FROM or (kind == "boss" and (n < OMEN_BOSS_FROM or n % KING_EVERY == 0)):   # (the King is enough)
+	if n < OMEN_FROM or (kind == "boss" and (n < OMEN_BOSS_FROM or big_of(n) == "king")):   # (the King is enough)
 		return got
 	for k in STACK_FROM.size():
 		if omens.size() + got.size() > k:   # (one still running counts)
@@ -874,20 +875,19 @@ func _pick_omens(n: int, kind: String) -> Dictionary:
 var plan := {}
 
 func _kind_of(n: int) -> String:
-	if n % BOSS_EVERY == 0:
-		return "boss"
-	if n % HOUND_EVERY == 0:
-		return "hounds"
+	if n % BIG_EVERY == 0:
+		return "boss" if Enemy.BOSSES.has(big_of(n)) else "hounds"
 	return "swarm" if n % SWARM_EVERY == 0 else "normal"
 
-## Who a boss round brings. The King every 30th; the others in an order that differs from run to run
-## (never the Warden first), so a run always meets two of the three before him
-const BOSS_ORDERS := [["boss", "boss3", "boss2"], ["boss3", "boss2", "boss"], ["boss", "boss2", "boss3"], ["boss3", "boss", "boss2"]]
+## Who round n is about (BIG_ORDER), "" for most rounds
+func big_of(n: int) -> String:
+	return BIG_ORDER[(n / BIG_EVERY - 1) % BIG_ORDER.size()] if n > 0 and n % BIG_EVERY == 0 else ""
+
+## The boss of a boss round (one started by hand in any round: the next one due)
 func boss_of(n: int) -> String:
-	if n % KING_EVERY == 0:
-		return "king"
-	var nth := n / BOSS_EVERY - n / KING_EVERY - 1   # how many came before (not counting Kings)
-	return BOSS_ORDERS[absi(map_seed) % BOSS_ORDERS.size()][nth % 3]
+	while not Enemy.BOSSES.has(big_of(n)):
+		n += 1
+	return big_of(n)
 
 func _plan_round(n: int, kind: String) -> Dictionary:
 	var quiet: bool = kind == "normal" and round_ev.event_of(n) != ""   # (rising rot or rockfall: that's enough)
@@ -1023,17 +1023,21 @@ var _round_team := 1.0   # TEAM_COUNT when this round's count was set
 
 var _mini_due := 0       # mini bosses still to come this round (off boss and hound rounds)
 var _mini_bag: Array = []
+var _led := 0            # the last round whose own mini boss (BIG_ORDER) has come
 func _peek_mini(n: int) -> String:   # who comes next
+	if _led != n and Enemy.Moves.MINIS.has(big_of(n)):
+		return big_of(n)
 	if _mini_bag.is_empty():
-		if n <= MINI_EVERY:
-			return MINI_FIRST
-		_mini_bag = Enemy.Moves.MINIS.keys()
+		_mini_bag = Enemy.Moves.MINIS.keys().filter(func(id): return not id in BIG_ORDER)   # (those have rounds of their own)
 		_mini_bag.shuffle()
 	return _mini_bag.back()
 
 func _next_mini() -> String:
 	var id := _peek_mini(round_num)
-	_mini_bag.pop_back()   # (nothing to take on round 5)
+	if id == big_of(round_num):
+		_led = round_num
+	else:
+		_mini_bag.pop_back()
 	return id
 
 ## How many mini bosses come together now
@@ -1111,7 +1115,7 @@ func _pick_normal_kind() -> String:
 	return "grunt"
 
 func _alive_cap() -> int:
-	var t: float = _team(TEAM_COUNT)
+	var t: float = _team(TEAM_COUNT) * Player.THREAT.crowd_scale()
 	if has_rule("rush"):
 		return CROWD_CAP
 	if round_kind == "swarm":
@@ -1120,10 +1124,10 @@ func _alive_cap() -> int:
 		return int((16 + round_num) * t)
 	if round_kind == "boss":
 		return int((4 + round_num * 0.2) * minf(t, BOSS_ADDS_TEAM)) + 1   # boss counts as one
-	return mini(int((8 + round_num * 2.0) * minf(t, 2.2)), CROWD_CAP)   # (2026-12-20: was 6 + 2 a round; first: 6 + round_num, up to 30)
+	return mini(int((8 + round_num * 2.0) * minf(t, 2.2 * Player.THREAT.crowd_scale())), CROWD_CAP)   # (2026-12-20: was 6 + 2 a round; first: 6 + round_num, up to 30)
 
 func _spawn_interval() -> float:
-	var g: float = _team(TEAM_GAP)
+	var g: float = _team(TEAM_GAP) * Player.THREAT.pace_scale()
 	if has_rule("rush"):
 		g *= 0.35
 	if round_kind == "swarm":
@@ -1131,7 +1135,7 @@ func _spawn_interval() -> float:
 	if round_kind == "hounds":
 		return 0.7 * g
 	if round_kind == "boss":
-		return 5.0 * maxf(g, 0.55)
+		return 5.0 * maxf(g, 0.4)
 	var gap_floor := maxf(SPAWN_GAP_FLOOR - LATE_GAP * _late_rounds(), SPAWN_GAP_LATE_MIN)
 	return maxf(gap_floor, 1.5 - round_num * 0.06) * (NIGHT_SPAWN_MULT if is_night else 1.0) * g
 
@@ -1160,7 +1164,7 @@ func _round_clear() -> void:
 	if round_kind == "boss":
 		for e in get_tree().get_nodes_in_group("enemies"):
 			e.vanish()   # leftover grunts vanish with their boss
-		var king := round_num % KING_EVERY == 0
+		var king: bool = boss_title == Enemy.boss_name("king")
 		warn.cleared("%s DEFEATED%s" % [boss_title.to_upper(), "  +%d SPORES" % Meta.KING_SPORES if king and not king_slain else ""])
 		if king:
 			king_fell()

@@ -26,6 +26,7 @@ func on_net(what: String, a: Array) -> void:
 			beams_off()
 		"grown":   # (threat.gd, for the Tab board)
 			Player.THREAT.hp_now = a[0]
+			Player.THREAT.team_heat = a[1]
 		"haven":
 			_show_haven(a[0], a[1], a[2], a[3], a[4], a[5])
 		"stance":

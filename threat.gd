@@ -67,10 +67,70 @@ static func hp_scale(heroes: Array) -> float:
 	if all.is_empty():
 		return 1.0
 	hp_now = answer(sum / all.size())
+	team_heat = team(all.map(func(a): return a[1] / normal_power(round_num)))
 	for a in all:
 		a[0].rating = a[1] / normal_power(round_num)
 		a[0].lend = clampf(pow(hp_now / answer(a[1]), LEND), 1.0, LEND_MOST)
 	return hp_now
+
+# ---- How hard and how many (2026-12-27) ----
+# The same words as on the Tab board (hero_card.gd build_word): BEHIND under 0.8 times normal, BROKEN from 3 times.
+# Whoever runs away is hit harder and gets more enemies, faster; whoever is behind gets hit softer. More than one
+# broken hero in a team adds to it, so three of them meet far worse than one does. Nothing changes in between.
+const BROKEN := 3.0
+const EACH_BROKEN := 0.3         # on top for every broken hero after the first
+const HEAT_MOST := 2.6
+const HIT_MORE := 0.45           # harder hits for each step of heat (a hero who is just BROKEN is at 1)...
+const HIT_LESS := 0.3            # ...softer ones for whoever is behind
+const HIT_OWN := 0.55            # how much of it is your own build; the rest is the team's
+const HIT_ROOM := 0.45           # what is added never takes a blow past this share of full health
+const COUNT_MORE := 0.32         # more enemies in a round...
+const PACE_MORE := 0.55          # ...quicker after each other...
+const CROWD_MORE := 0.25         # ...and more alive at once
+const EASE_FROM := 3.0           # being behind counts from here (nobody has much before)...
+const EASE_FULL := 7.0           # ...in full from here
+static var team_heat := 0.0      # this moment, -1 (all far behind) .. HEAT_MOST (joined screens hear it with hp_now)
+
+## -1 far behind, 0 normal, 1 broken, 2 four times that
+static func heat(r: float) -> float:
+	if r < 0.8:
+		return -clampf((0.8 - r) / 0.4, 0.0, 1.0) * clampf((round_num - EASE_FROM) / (EASE_FULL - EASE_FROM), 0.0, 1.0)
+	if r <= 1.2:
+		return 0.0
+	if r < BROKEN:
+		return log(r / 1.2) / log(BROKEN / 1.2)
+	return 1.0 + minf(1.0, log(r / BROKEN) / log(4.0))
+
+static func team(ratings: Array) -> float:
+	if ratings.is_empty():
+		return 0.0
+	var sum := 0.0
+	var broken := 0
+	for r: float in ratings:
+		sum += heat(r)
+		broken += int(r >= BROKEN)
+	return clampf(sum / ratings.size() + EACH_BROKEN * maxi(0, broken - 1), -1.0, HEAT_MOST)
+
+## How much harder (or softer) hero p is hit for how the builds are doing
+static func hit(p) -> float:
+	var own := heat(p.rating)
+	if own < 0.0:   # (behind: a strong friend doesn't make it worse)
+		return 1.0 + HIT_LESS * own
+	return 1.0 + HIT_MORE * maxf(0.0, own * HIT_OWN + maxf(0.0, team_heat) * (1.0 - HIT_OWN) * minf(1.0, 0.35 + own))
+
+## A blow of this size on hero p, with that in it
+static func struck(p, amount: float) -> float:
+	var k := hit(p)
+	if k <= 1.0:
+		return amount * k
+	return maxf(amount, minf(amount * k, p.max_hp * HIT_ROOM / maxf(0.05, p.dmg_taken)))
+
+static func count_scale() -> float:
+	return 1.0 + (COUNT_MORE * team_heat if team_heat > 0.0 else 0.2 * team_heat)
+static func pace_scale() -> float:
+	return 1.0 / (1.0 + PACE_MORE * team_heat) if team_heat > 0.0 else 1.0 - 0.3 * team_heat
+static func crowd_scale() -> float:
+	return 1.0 + CROWD_MORE * team_heat if team_heat > 0.0 else 1.0 + 0.15 * team_heat
 
 static func answer(strong: float) -> float:
 	return clampf(pow(maxf(1.0, strong / normal_power(round_num)), HP_ANSWER), 1.0, HP_MOST)

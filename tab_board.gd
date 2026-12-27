@@ -180,8 +180,14 @@ func _refresh() -> void:
 		_build(heroes)
 	_judge()
 	var more := roundi((Player.THREAT.hp_now - 1.0) * 100.0)
-	_grown.visible = more >= 5
-	_grown.text = "The cavern grows with you:  enemies have %d%% more health" % more
+	var harder := roundi((Player.THREAT.hit(main.player) - 1.0) * 100.0)
+	var faster := roundi((1.0 / Player.THREAT.pace_scale() - 1.0) * 100.0)
+	var said: Array = []
+	for part in [["health", more], ["damage to you", harder], ["spawn speed", faster]]:
+		if absi(part[1]) >= 5:
+			said.append("%+d%% %s" % [part[1], part[0]])
+	_grown.visible = not said.is_empty()
+	_grown.text = "%s:  enemies have %s" % ["The cavern goes easy on you" if more < 5 and harder <= 0 and faster <= 0 else "The cavern grows with you", ",  ".join(said)]
 	_hint.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45) if main._banner_on else DIM)
 	if main._banner_on:   # (news, like "You gave Ana 50 coins": the banner itself is behind the board)
 		_hint.text = main.hud.center_label.text

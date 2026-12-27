@@ -1881,7 +1881,7 @@ func hurt(amount: float, from = null, who := "") -> void:   # (who: what the end
 		return
 	invuln = 0.25
 	_covered = Engine.get_physics_frames()
-	amount *= THREAT.bite(self)   # (the tougher you are for this round, the harder they hit)
+	amount = THREAT.struck(self, amount * THREAT.bite(self))   # (the tougher you are for this round, the harder they hit; and the stronger your build)
 	if is_instance_valid(from) and from is Enemy and from.variant == "swarm":
 		var least: float = THREAT.mob_bite(self) * (moves.RUSH_GUARD if moves.guard_t > 0.0 else 1.0)
 		amount = maxf(amount, least / dmg_taken)
