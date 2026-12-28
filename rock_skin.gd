@@ -92,7 +92,13 @@ func _at(d: PackedFloat32Array, c: int, r: int, gc: int, gr: int) -> float:
 	return s / maxf(w, 1.0)
 
 const VEIL_FROM := 17.0   # the haze (shaders/sky_veil.gdshader) lies on the faces above this
-func build(parent: Node3D, mat: Material, grottos: Array = [], veil: Material = null) -> void:
+## start(): works it out on another core while the rest of the map is built; build(): puts it in
+var _job := -1
+var _made: Array = []   # per chunk: [arrays, the triangles under the haze]
+func start(grottos: Array = []) -> void:
+	_job = WorkerThreadPool.add_task(_work.bind(grottos), true)
+
+func _work(grottos: Array) -> void:
 	var chunks: Array = []
 	for i in 4:
 		var d := _fronts(i)
@@ -145,6 +151,16 @@ func build(parent: Node3D, mat: Material, grottos: Array = [], veil: Material = 
 		arr[Mesh.ARRAY_VERTEX] = vs
 		arr[Mesh.ARRAY_NORMAL] = ns
 		arr[Mesh.ARRAY_INDEX] = ix
+		var hazy := PackedInt32Array()
+		for k in range(0, ix.size(), 3):
+			if maxf(vs[ix[k]].y, maxf(vs[ix[k + 1]].y, vs[ix[k + 2]].y)) > VEIL_FROM:
+				hazy.append_array(ix.slice(k, k + 3))
+		_made.append([arr, hazy])
+
+func build(parent: Node3D, mat: Material, veil: Material = null) -> void:
+	WorkerThreadPool.wait_for_task_completion(_job)
+	for made: Array in _made:
+		var arr: Array = made[0]
 		var am := ArrayMesh.new()
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		var mi := MeshInstance3D.new()
@@ -154,10 +170,7 @@ func build(parent: Node3D, mat: Material, grottos: Array = [], veil: Material = 
 		parent.add_child(mi)
 		if veil == null:
 			continue
-		var hazy := PackedInt32Array()
-		for k in range(0, ix.size(), 3):
-			if maxf(vs[ix[k]].y, maxf(vs[ix[k + 1]].y, vs[ix[k + 2]].y)) > VEIL_FROM:
-				hazy.append_array(ix.slice(k, k + 3))
+		var hazy: PackedInt32Array = made[1]
 		if hazy.is_empty():
 			continue
 		arr[Mesh.ARRAY_INDEX] = hazy

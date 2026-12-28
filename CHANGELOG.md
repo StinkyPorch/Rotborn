@@ -1,5 +1,11 @@
 # Patch notes
 
+## Next update
+- The title screen glows: your hero stands on a rune stone in their colour, in a ring of glowing mushrooms with spores drifting up
+- The mushrooms hop as you move through the menu. Click your hero and they show off
+- Cleaner heroes up close: trims, stars and skirts no longer cut through each other, and steel, skin and white cloth look right in bright light
+- The game starts a few seconds faster
+
 ## 0.10.0 (December 27, 2026)
 - All seven heroes are new, sculpted from scratch: real armour, cloth, leather, fur and bone instead of one flat colour each
 - Sellsword and Bulwark are solid now. No more balloon bellies wobbling about: they move like one heavy body

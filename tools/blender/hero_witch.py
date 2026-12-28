@@ -19,17 +19,18 @@ for i in range(9):
     h.sheet(lambda u, v, d=d, b=b: b + d.cross(UP) * (u - .5) * .085 * math.sin(math.pi * min(1, .25 + v * .72)) + (UP * .105 + d * (.055 + .06 * v)) * v, 4, 5, "silk", {"spine_03": .8, "neck_01": .2}, .005, VIO, lambda u, v: v ** 3)
 r = t.ray_cast(V((0, -.6, 1.435)), V((0, 1, 0))); a, b = ico(.016, 2, (1, .6, 1.2)); h.add([V(r[0]) + V((0, -.006, 0)) + v for v in a], b, "glow", "spine_03", GLOW); h.buckle(r[0], (0, -1, 0), (1, 0, 0), (.022, .026), w="spine_03", kind="ring")
 # the skirt: three rows of torn petals, open in front
+# petals lie over each other like roof tiles (lean), and at one height all rows swing alike: they cut through each other (2026-12-27)
 def row(z, r0, r1, l, skip):
-    def fn(a, v, i): return (math.sin(a) * (r0 + (r1 - r0) * v ** .8) * 1.03, -math.cos(a) * (r0 + (r1 - r0) * v ** .8) * .95 + .02, z - l * v * (1 - .22 * math.cos(a) ** 2 * (math.cos(a) > 0)) + .010 * math.sin(a * 5))
+    def fn(a, v, lean): r = r0 + (r1 - r0) * v ** .8 + lean * (.012 + .010 * v); return (math.sin(a) * r * 1.03, -math.cos(a) * r * .95 + .02, z - l * v * (1 - .22 * math.cos(a) ** 2 * (math.cos(a) > 0)) + .010 * math.sin(a * 5))
     return fn
 def skirt(fn, n, tint, seed, gap):
     rr = random.Random(seed)
     for i in range(n):
         a = lerp(gap, TAU - gap, (i + .5) / n); ln = rr.uniform(.86, 1.14); wd = (TAU - 2 * gap) / n * .78; tw = rr.uniform(-.10, .10)
-        h.sheet(lambda u, v, a=a, ln=ln, wd=wd, tw=tw: fn(a + (u - .5) * 2 * wd * (1 if v < .55 else 1 - .94 * ((v - .55) / .45) ** 1.5) + tw * v * v, v * ln, i), 5, 9, "silk", lambda u, v, p: legw(p, .85, calf=.35), .006, tint, lambda u, v: sstep(.62, 1.0, v))
-skirt(row(1.02, .155, .30, .62, 0), 12, PLUM, 1, .55); skirt(row(1.025, .162, .27, .40, 0), 12, VIO, 2, .48); skirt(row(1.03, .170, .235, .20, 0), 13, hexc("8553a8"), 3, .30)
-h.belt(1.025, .046, "leather", .012, BROWN, tree=h.under.tree, lift=.040, roll=.012); r = h._all().ray_cast(V((0, -.6, 1.025)), V((0, 1, 0))); h.buckle(r[0], (0, -1, 0), (1, 0, 0), (.030, .030), w="pelvis", kind="ring"); a, b = ico(.021, 2, (1, .5, 1)); h.add([V(r[0]) + V((0, -.012, 0)) + v for v in a], b, "glow", "pelvis", GLOW)
-for x, y, k in ((.20, -.09, 1), (.225, -.03, .8), (-.205, -.085, .9)):   # jars of spores and a pouch
+        h.sheet(lambda u, v, a=a, ln=ln, wd=wd, tw=tw: (lambda o: fn(a + o, v * ln, o * n / (TAU - 2 * gap)))((u - .5) * 2 * wd * (1 if v < .55 else 1 - .94 * ((v - .55) / .45) ** 1.5) + tw * v * v), 5, 9, "silk", lambda u, v, p: legw(p, .85, calf=.35), .006, tint, lambda u, v: sstep(.62, 1.0, v), swing=lambda p: .223 * (max(0, 1.02 - p.z) / .62) ** 1.7)
+skirt(row(1.02, .150, .30, .62, 0), 12, PLUM, 1, .55); skirt(row(1.025, .163, .290, .40, 0), 12, VIO, 2, .48); skirt(row(1.03, .176, .262, .20, 0), 13, hexc("8553a8"), 3, .30)
+h.belt(1.025, .046, "leather", .012, BROWN, tree=h.under.tree, lift=.046, roll=.012); r = h._all().ray_cast(V((0, -.6, 1.025)), V((0, 1, 0))); h.buckle(r[0], (0, -1, 0), (1, 0, 0), (.030, .030), w="pelvis", kind="ring"); a, b = ico(.021, 2, (1, .5, 1)); h.add([V(r[0]) + V((0, -.012, 0)) + v for v in a], b, "glow", "pelvis", GLOW)
+for x, y, k in ((.226, -.102, 1), (.254, -.034, .8), (-.232, -.096, .9)):   # jars of spores and a pouch
     w = {"pelvis": .7, side("thigh", x): .3}; q = T((x, y, .925)); h.lathe([(.018 * k, 0), (.026 * k, .006), (.027 * k, .045 * k), (.014 * k, .062 * k)], q, "glow", w, 12, GLOW if x > 0 else (.4, 1, .85)); h.lathe([(.015 * k, .058 * k), (.016 * k, .078 * k), (.010 * k, .082 * k)], q, "wood", w, 10, (1.8, 1.6, 1.4)); h.lathe([(.0285 * k, .018), (.030 * k, .020), (.030 * k, .027), (.0285 * k, .029)], q, "brass", w, 12)
 bracers(h, .455, .632, PLUM, BLACK, straps=(.1, .5, .9), rim=(.0045, "brass"))
 # the cap: bent over a little, pale spots, gills underneath, a ring of dew

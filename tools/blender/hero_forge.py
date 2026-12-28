@@ -328,8 +328,8 @@ class Hero:
         out = [V(p) for p in out]; n = V(n).normalized(); m = len(out); c = sum(out, V()) / m; vs = [p - n * thick for p in out] + list(out) + [p.lerp(c, 0.12) + n * thick * 0.6 for p in out] + [p.lerp(c, 0.55) + n * (thick * 0.6 + bulge * 0.75) for p in out] + [c + n * (thick * 0.6 + bulge)]; fs = [tuple(reversed(range(m)))]
         for r in range(3): fs += [(r * m + i, r * m + (i + 1) % m, (r + 1) * m + (i + 1) % m, (r + 1) * m + i) for i in range(m)]
         fs += [(3 * m + i, 3 * m + (i + 1) % m, 4 * m) for i in range(m)]; return s.add(vs, fs, mat, w, tint, t)
-    def sheet(s, fn, nu, nv, mat, w, thick=0.01, tint=(1, 1, 1), t=0.0, rim=None, sides="uUvV", wrap=False):
-        """fn(u, v) -> position; closed at its edges. tint, t: may be functions (u, v). rim: (radius, material, tint) along `sides`"""
+    def sheet(s, fn, nu, nv, mat, w, thick=0.01, tint=(1, 1, 1), t=0.0, rim=None, sides="uUvV", wrap=False, swing=None):
+        """swing(p): how far each spot swings, in place of the usual. fn(u, v) -> position; closed at its edges. tint, t: may be functions (u, v). rim: (radius, material, tint) along `sides`"""
         P = [[V(fn(i / nu, j / nv)) for i in range(nu + 1)] for j in range(nv + 1)]; vs, uv = [], []; NN = []
         for j in range(nv + 1):
             r = []
@@ -347,7 +347,7 @@ class Hero:
             for j in range(nv): x = j * a; fs.append((x, x + a, x + a + k, x + k)); x += nu; fs.append((x, x + k, x + a + k, x + a))
         W = [w(*uv[i], vs[i]) for i in range(len(vs))] if callable(w) and not isinstance(w, Skin) else w
         hang = sum(P[0][i].z - P[nv][i].z for i in range(nu + 1)) / (nu + 1); hang = hang * {"cloth": .30, "rag": .42, "silk": .36, "leaf": .25, "mail": .05}.get(mat, 0) if hang > .10 and thick < .02 else 0.0   # (hero_sway.gdshaderinc: how far it swings)
-        s.add(vs, fs, mat, W, (lambda i, p: tint(*uv[i])) if callable(tint) else tint, (lambda i, p: t(*uv[i])) if callable(t) else t)["y"] = [hang * uv[i][1] ** 1.7 for i in range(len(vs))]
+        s.add(vs, fs, mat, W, (lambda i, p: tint(*uv[i])) if callable(tint) else tint, (lambda i, p: t(*uv[i])) if callable(t) else t)["y"] = [swing(p) if swing else hang * uv[i][1] ** 1.7 for i, p in enumerate(vs)]
         if rim:
             for e in sides:
                 L = [P[0 if e == "v" else nv][i] for i in range(nu + 1)] if e in "vV" else [P[j][0 if e == "u" else nu] for j in range(nv + 1)]

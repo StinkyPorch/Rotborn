@@ -11,10 +11,20 @@ static var _asked: Array = []
 static var _kept: Array = []     # (loaded files stay loaded while something holds them)
 static var _done := false
 
-## Starts reading the files, on other threads
+## Starts reading the files, on other threads. The first time from save_migrate.gd, before the game's scene is there
+static var _begun := false
+static var _soon: Array = []     # asked for as well, but whoever needs one first waits for it
 static func begin() -> void:
-	if _done:
+	if _begun:
 		return
+	_begun = true
+	for dir in ["res://models/caverns/", "res://models/altar/", "res://models/tunnel/"]:   # (what the map is made of)
+		for file in ResourceLoader.list_directory(dir):
+			if file.ends_with(".glb") and ResourceLoader.load_threaded_request(dir + file) == OK:
+				_soon.append(dir + file)
+	var hero := "res://models/heroes/forged/%s.glb" % Heroes.current()
+	if ResourceLoader.exists(hero) and ResourceLoader.load_threaded_request(hero) == OK:
+		_soon.append(hero)
 	for kind in EnemySkins.OPTIONS:
 		var o: Array = EnemySkins.OPTIONS[kind][0]
 		for file: String in [o[2]] + ([o[4]] if o.size() > 4 else []):
@@ -70,6 +80,9 @@ static var _drawn := false
 static var covering: CanvasLayer   # while it is there (the intro waits for it)
 
 static func draw_all(main: Node3D) -> void:
+	for path in _soon:
+		_kept.append(ResourceLoader.load_threaded_get(path))
+	_soon.clear()
 	if _drawn or DisplayServer.get_name() == "headless":
 		return
 	_drawn = true

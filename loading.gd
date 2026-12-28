@@ -57,6 +57,8 @@ static func _back(size: Vector2) -> void:
 
 ## How far it is, 0..1. `listen`: also answer Windows (only while nothing that takes input is there yet)
 static func step(k: float, listen := false) -> void:
+	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
+		print("load: %.2f at %d ms" % [k, Time.get_ticks_msec()])
 	if _layer == null or not is_instance_valid(_layer):
 		return
 	var size := _layer.get_viewport().get_visible_rect().size

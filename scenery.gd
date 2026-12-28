@@ -79,6 +79,8 @@ func build() -> void:
 	Loading.step(0.42, true)
 	_build_grass_moss()
 	var skin := _skin()
+	if skin != null:
+		skin.start()
 	_texture_rock(self)
 	Regions.paint(self, T.get("palette", []), [ground_body, ledge, weather, tunnels, healing, finds, toys, fountain])
 	weather.build_vents(_spore_spots())   # (before the merge below: it looks for the mushrooms)
@@ -95,7 +97,7 @@ func build() -> void:
 	_merge_halos()
 	_find_deep()
 	if skin != null:
-		skin.build(self, _rock_mat, [], veil_mat)
+		skin.build(self, _rock_mat, veil_mat)
 		var face := hero_body(self)
 		for mi in get_children():
 			if mi is MeshInstance3D and mi.has_meta("skin") and mi.material_override != veil_mat:
@@ -126,6 +128,7 @@ func build() -> void:
 func _haze_high() -> void:
 	var from := RockSkin.VEIL_FROM + 1.0
 	var sides := [PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
+	var todo: Array = []
 	for mi: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
 		if mi.has_meta("skin") or mi.mesh == null:
 			continue
@@ -136,15 +139,28 @@ func _haze_high() -> void:
 		var m := mi.material_override
 		if m is ShaderMaterial and (m.shader.resource_path.get_file() in ["aurora.gdshader", "cloud.gdshader", "sky.gdshader", "light_beam.gdshader"]):
 			continue
-		var xf := mi.global_transform
-		var f := mi.mesh.get_faces()
-		for k in range(0, f.size(), 3):
-			var p := xf * f[k]
+		var arrs: Array = Gfx.fresh.get(mi.mesh, [])
+		if arrs.is_empty():
+			todo.append([mi.global_transform, mi.mesh.get_faces(), null])
+		for arr: Array in arrs:
+			todo.append([mi.global_transform, arr[Mesh.ARRAY_VERTEX], arr[Mesh.ARRAY_INDEX]])
+	var got: Array = []
+	got.resize(todo.size())
+	Gfx.spread(func(i: int) -> void:
+		var f: PackedVector3Array = todo[i][0] * (todo[i][1] as PackedVector3Array)
+		var out := [PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
+		var ix = todo[i][2]   # (null: three points in a row are a face)
+		var n: int = f.size() if ix == null else ix.size()
+		for k in range(0, n, 3):
+			var p := f[k if ix == null else ix[k]]
 			if p.y > from and (absf(p.x) > FLOOR - 6.0 or absf(p.z) > FLOOR - 6.0):
 				var s: int = (0 if p.x > 0.0 else 1) if absf(p.x) > absf(p.z) else (2 if p.z > 0.0 else 3)
-				sides[s].append(p)
-				sides[s].append(xf * f[k + 1])
-				sides[s].append(xf * f[k + 2])
+				for j in 3:
+					out[s].append(f[k + j if ix == null else ix[k + j]])
+		got[i] = out, todo.size())
+	for out: Array in got:
+		for s in 4:
+			sides[s].append_array(out[s])
 	for v: PackedVector3Array in sides:
 		if v.is_empty():
 			continue
@@ -678,8 +694,8 @@ func fit(mi: MeshInstance3D, onto: StaticBody3D) -> void:
 		_surface[mi.mesh] = sh
 	var cs := CollisionShape3D.new()
 	cs.shape = sh
+	cs.transform = (onto.global_transform.affine_inverse() if onto.is_inside_tree() else Transform3D.IDENTITY) * mi.global_transform
 	onto.add_child(cs)
-	cs.transform = onto.global_transform.affine_inverse() * mi.global_transform
 
 static func hero_body(into: Node3D) -> StaticBody3D:
 	var b := StaticBody3D.new()
@@ -692,6 +708,7 @@ static func hero_body(into: Node3D) -> StaticBody3D:
 func _fit_heroes(skip: Array) -> void:
 	_surface.clear()
 	var body := hero_body(self)
+	remove_child(body)   # (in the map every added piece builds the whole body anew: 1 s of loading. It stands at the origin)
 	for mi: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
 		if mi.mesh == null or mi.has_meta("fits"):
 			continue
@@ -720,6 +737,7 @@ func _fit_heroes(skip: Array) -> void:
 			if b != self and not b.is_in_group(WRAPS) and not ledge.is_ancestor_of(b) and _plain(b):
 				b.add_to_group(WRAPS)
 				_core(b, body)
+	add_child(body)
 
 ## Models whose plain box or post stood out past them (you hung in the air beside a crystal): heroes get their
 ## surface instead, and only a slim core of the old shape, so nothing can throw them inside
@@ -749,8 +767,8 @@ func _core(from: StaticBody3D, onto: StaticBody3D) -> void:
 			continue
 		var cs := CollisionShape3D.new()
 		cs.shape = s
+		cs.transform = (onto.global_transform.affine_inverse() if onto.is_inside_tree() else Transform3D.IDENTITY) * c.global_transform
 		onto.add_child(cs)
-		cs.transform = onto.global_transform.affine_inverse() * c.global_transform
 
 var hull_faces := 0    # exact triangles added this map (for checking the cost)
 var hull_points := 0   # wrap points added this map
@@ -2380,15 +2398,23 @@ func _hill(pos: Vector3, radius: float, height: float, flat: bool) -> void:
 		var dh := (_hill_height(r + e, radius, height, flat) - _hill_height(maxf(r - e, 0.0), radius, height, flat)) / (2.0 * e)
 		var dirv := Vector2(v.x, v.z).normalized() if r > 0.001 else Vector2.ZERO
 		return Vector3(-dirv.x * dh, 1.0, -dirv.y * dh).normalized()
+	var pts := PackedVector3Array()   # (every point once: they were worked out twelve times each)
+	var ns := PackedVector3Array()
+	for ri in rings + 1:
+		for si in segs + 1:
+			pts.append(pt.call(ri, si))
+			ns.append(nrm.call(pts[-1]))
+	var w := segs + 1
 	for ri in rings:
 		for si in segs:
-			var a: Vector3 = pt.call(ri, si)
-			var b: Vector3 = pt.call(ri + 1, si)
-			var c: Vector3 = pt.call(ri + 1, si + 1)
-			var d: Vector3 = pt.call(ri, si + 1)
-			for v in [a, c, b, a, d, c, a, b, c, a, c, d]:
-				st.set_normal(nrm.call(v))
-				st.add_vertex(v)
+			var k: int = ri * w + si
+			var a := pts[k]
+			var b := pts[k + w]
+			var c := pts[k + w + 1]
+			var d := pts[k + 1]
+			for i: int in [k, k + w + 1, k + w, k, k + 1, k + w + 1, k, k + w, k + w + 1, k, k + w + 1, k + 1]:
+				st.set_normal(ns[i])
+				st.add_vertex(pts[i])
 			for v in ([a, c, b, a, d, c] if ri > 0 else [a, c, b]):   # (at the peak the second one has no area, and bodies caught on it)
 				faces.append(v)
 	var shape := ConcavePolygonShape3D.new()

@@ -25,9 +25,10 @@ void fragment() {
 	vec3 c = texture(tex, UV).rgb;
 	vec3 m = texture(mask, UV).rgb;
 	NORMAL_MAP = texture(relief, UV).rgb;
-	NORMAL_MAP_DEPTH = 1.0;
 	metal = m.b;
+	NORMAL_MAP_DEPTH = mix(1.0, 0.45, metal);   // (the dents of hammered steel looked like melted tin up close)
 	float l = dot(c, vec3(0.3, 0.55, 0.15));
+	c *= 1.0 - 0.34 * smoothstep(0.35, 0.95, l) * (1.0 - metal);   // pale skin, bone and white cloth keep their shapes in strong light
 	vec3 up = (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
 	float high = dot(NORMAL, up) * 0.5 + 0.5;
 	float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0) * (0.25 + 0.75 * high);

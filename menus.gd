@@ -250,6 +250,11 @@ func _pad_helpers(event: InputEvent) -> bool:
 	return false
 
 func _unhandled_input(event: InputEvent) -> void:
+	if on_title and _stage != null and stack.size() == 1 and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if main.get_viewport().get_mouse_position().x > title_panel.size.x * 0.48:   # (the hero)
+			_stage.cheer(main.player)
+			Sfx.play("coin", -14.0, 0.8)
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_F11:   # (here too: main.gd's F11 sleeps while the game is paused, so it did nothing in menus)
 			Settings.toggle_fullscreen()
@@ -469,6 +474,7 @@ func _title_button(to: Container, say: String, c: Color, action: Callable) -> Bu
 	b.cap = true
 	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b.pressed.connect(action)
+	b.focus_entered.connect(_title_hop)
 	to.add_child(b)
 	_one_pick.call_deferred(b)
 	return b
@@ -576,6 +582,7 @@ func _start_title_scene() -> void:
 	_build_title_stage(p)
 	if main.proto != null:   # the game's own light and colours (it waits while the game is paused: the title was all grey mist)
 		main.proto._tick_look()
+		main.scenery.env.glow_intensity *= TITLE_GLOW
 	_title_t = 0.0
 	_title_tick(0.0)
 	_fit_title.call_deferred()
@@ -594,7 +601,10 @@ func _bare(p) -> void:
 		for c in p.body.find_children("*", "MeshInstance3D", true, false):
 			c.material_overlay = null
 
+const TITLE_GLOW := 1.4   # the title glows more than the game
 func _end_title_scene() -> void:
+	if main.proto != null:
+		main.proto._look_age = 999   # (the game's own glow comes back at once)
 	if _intro_layer != null:   # (play pressed mid-intro)
 		_intro_layer.queue_free()
 		_intro_layer = null
@@ -615,20 +625,25 @@ func _end_title_scene() -> void:
 		_stage = null
 		if p != null:
 			p.body.rotation.y = _stage_old_yaw
+			if p.has_meta("lifted"):
+				p.body.position.y = p.get_meta("lifted")
+				p.remove_meta("lifted")
 
 func _title_tick(delta: float) -> void:
 	if _title_cam == null or not is_instance_valid(main.player):
 		return
 	_title_t += delta
+	if _stage != null and _stage.who != main.player:   # (another hero now: onto the stone, in their colour)
+		_build_title_stage(main.player)
 	# a slow drift in front of the hero, who stands right of the middle so the menu on the left has room
 	var at: Vector3 = main.player.global_position
 	var turn := Basis(Vector3.UP, _stage_yaw + 0.10 * sin(_title_t * 0.11))
 	var wide := clampf(title_panel.size.x / maxf(title_panel.size.y, 1.0) / 1.778, 0.7, 1.35)   # (a narrow window: further over)
-	var off := 0.95 * wide
-	_title_cam.global_position = at + turn * Vector3(-off + 0.4, 1.55 + 0.08 * sin(_title_t * 0.17), 3.6 + 0.18 * sin(_title_t * 0.13))
-	_title_cam.look_at(at + turn * Vector3(-off, 1.36, 0), Vector3.UP)
+	var off := 1.1 * wide
+	_title_cam.global_position = at + turn * Vector3(-off + 0.4, 1.55 + 0.08 * sin(_title_t * 0.17), 4.45 + 0.15 * sin(_title_t * 0.13))
+	_title_cam.look_at(at + turn * Vector3(-off, 1.30, 0), Vector3.UP)
 	_title_cam.fov = 42.0
-	_title_soft.dof_blur_far_distance = 5.0
+	_title_soft.dof_blur_far_distance = 6.2
 	if _intro >= 0.0:
 		_intro_tick(delta)
 
@@ -689,7 +704,7 @@ func _intro_tick(delta: float) -> void:
 	var drift_xf := _title_cam.global_transform
 	_title_cam.global_transform = cover.interpolate_with(drift_xf, k)
 	_title_cam.fov = lerpf(48.0, _title_cam.fov, k)
-	_title_soft.dof_blur_far_distance = lerpf(30.0, 5.0, k)
+	_title_soft.dof_blur_far_distance = lerpf(30.0, 6.2, k)
 	_intro_logo.state = ROT_LOGO.pose(ROT_LOGO.intro, _intro)
 	_intro_logo.state["tip"] = 1.0 - smoothstep(0.0, 0.3, _intro)
 	_intro_logo.backdrop = 1.0 - smoothstep(hold, hold + INTRO_BLEND * 0.7, _intro)
@@ -712,7 +727,8 @@ func _intro_tick(delta: float) -> void:
 
 # ---------------- Title stage (2026-12-27) ----------------
 # Your hero faces the camera with the tower and the cavern behind, lit from the front and with a coloured edge
-# from either side. Lights only: gone when play starts.
+# from either side (title_stage.gd: the stone, the ring of mushrooms, the lights): gone when play starts.
+const TITLE_STAGE := preload("res://title_stage.gd")
 var _stage: Node3D
 var _stage_yaw := 0.0       # the direction the camera looks from (hero -> camera)
 var _stage_old_yaw := 0.0
@@ -727,25 +743,22 @@ func _build_title_stage(p) -> void:
 		back = Vector3(0, 0, -1)
 	back = back.normalized()
 	_stage_yaw = atan2(-back.x, -back.z)
-	_stage = Node3D.new()
-	_stage.process_mode = Node.PROCESS_MODE_ALWAYS
-	main.add_child(_stage)
-	_stage.global_position = at
+	_stage = TITLE_STAGE.new()
+	_stage.who = p
+	_stage.tint = p.hero.get("color", UI.MOSS)
+	_stage.position = main.to_local(at)
 	_stage.rotation.y = _stage_yaw   # local +Z points at the camera, -Z at the tower
+	main.add_child(_stage)
 	_stage_old_yaw = p.body.rotation.y
 	p.body.rotation.y = _stage_yaw - 0.3   # the hero faces the camera, a little towards the menu
-	for l: Array in [[Vector3(2.5, 4.0, 5.0), Color(1.0, 0.86, 0.68), 4.5, 26.0], [Vector3(-3.0, 3.4, -3.0), Color(0.75, 0.6, 1.0), 6.0, 30.0],
-			[Vector3(3.0, 2.4, -3.0), Color(0.4, 1.0, 0.95), 4.0, 30.0]]:
-		var s := SpotLight3D.new()
-		s.light_color = l[1]
-		s.light_energy = l[2]
-		s.spot_range = 22.0
-		s.spot_angle = l[3]
-		s.light_volumetric_fog_energy = 0.0   # (it lit up the mist: everything went grey)
-		s.shadow_enabled = l[0].z > 0.0
-		_stage.add_child(s)
-		s.position = l[0]
-		s.look_at(_stage.to_global(Vector3(0, 1.4, 0)), Vector3.UP)
+	if not p.has_meta("lifted"):
+		p.set_meta("lifted", p.body.position.y)
+	p.body.position.y = p.get_meta("lifted") + TITLE_STAGE.HIGH - (0.02 if p.model != null and p.model.look_id == "bulwark" else 0.0)   # on the stone
+
+## The picked button changed, or the hero was clicked: the stage joins in
+func _title_hop() -> void:
+	if _stage != null and _intro < 0.0:
+		_stage.hop()
 
 func _build_pause() -> void:
 	pause_sheet = RUN_SHEET.new()   # the run sheet (run_sheet.gd)

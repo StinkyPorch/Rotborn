@@ -178,7 +178,9 @@ static func bake(root: Node3D, chunk: float = 0.0, skip: Array = []) -> Array:
 			groups[key]["parts"].append([mi.mesh, si, xf, col] if own == null else [mi.mesh, si, xf, col, own])
 		to_free.append(mi)
 	# one ArrayMesh per (cell, shadow mode), one surface per material
+	# (2026-12-27: worked out on every core at once, then made into meshes here, in the same order)
 	var meshes := {}
+	var jobs: Array = []   # [mesh key, material, parts, with tangents, with LODs]
 	var casters := {}   # cell -> the parts whose shadow a simple stand-in casts
 	for key in groups:
 		var g: Dictionary = groups[key]
@@ -191,13 +193,25 @@ static func bake(root: Node3D, chunk: float = 0.0, skip: Array = []) -> Array:
 		var mkey := "%s|%d" % [g["cell"], g["shadow"]]
 		if not meshes.has(mkey):
 			meshes[mkey] = {"mesh": ArrayMesh.new(), "shadow": g["shadow"], "under": g["cell"].y == UNDER}
-		var am: ArrayMesh = meshes[mkey]["mesh"]
+		var tan := g["mat"] is BaseMaterial3D and (g["mat"] as BaseMaterial3D).normal_enabled
+		jobs.append([mkey, g["mat"], g["parts"], tan, chunk > 0.0])
+		for p in g["parts"]:   # (only this thread may ask the renderer)
+			_mesh_arrays(p[0], p[1])
+			if not (p[0] is PrimitiveMesh):
+				_lod_edges(p[0], p[1])
+	var made: Array = []
+	made.resize(jobs.size())
+	spread(func(i: int) -> void:
+		var arrays := _merge_arrays(jobs[i][2], jobs[i][3])
+		made[i] = [arrays, _merge_lods(jobs[i][2], arrays[Mesh.ARRAY_INDEX].size()) if jobs[i][4] else {}], jobs.size())
+	for i in jobs.size():
+		var am: ArrayMesh = meshes[jobs[i][0]]["mesh"]
 		if am.get_surface_count() >= RenderingServer.MAX_MESH_SURFACES:
 			continue   # never hit in this game; parts would just stay unmerged
-		var tan := g["mat"] is BaseMaterial3D and (g["mat"] as BaseMaterial3D).normal_enabled
-		var arrays := _merge_arrays(g["parts"], tan)
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], _merge_lods(g["parts"], arrays[Mesh.ARRAY_INDEX].size()) if chunk > 0.0 else {})
-		am.surface_set_material(am.get_surface_count() - 1, g["mat"])
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, made[i][0], [], made[i][1])
+		am.surface_set_material(am.get_surface_count() - 1, jobs[i][1])
+		if chunk > 0.0:
+			fresh.get_or_add(am, []).append(made[i][0])
 	for mi in to_free:
 		mi.get_parent().remove_child(mi)
 		mi.free()
@@ -210,8 +224,7 @@ static func bake(root: Node3D, chunk: float = 0.0, skip: Array = []) -> Array:
 			mi.add_to_group("tunnel_chunks")
 		root.add_child(mi)
 		out.append(mi)
-	for cell in casters:   # (see "Shadow stand-ins")
-		var am := _shadow_mesh(casters[cell])
+	for am in _shadow_meshes(casters.values()):   # (see "Shadow stand-ins")
 		if am != null:
 			var mi := MeshInstance3D.new()
 			mi.mesh = am
@@ -220,6 +233,13 @@ static func bake(root: Node3D, chunk: float = 0.0, skip: Array = []) -> Array:
 			root.add_child(mi)
 			out.append(mi)
 	return out
+
+## work(i) for every i below n, on every core at once; waits for all of it. No nodes, no renderer in there
+static func spread(work: Callable, n: int) -> void:
+	if n > 0:
+		WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(work, n, -1, true))
+static var fresh := {}   # mesh -> its surfaces' arrays, as just merged (reading them back from the renderer is slow). Until clear_cache
+static var _lock := Mutex.new()   # for the lists below that fill up meanwhile
 
 # ---- Level of detail when merging ----
 # Imported models (the nature kit) carry simplified versions of themselves (LODs). Merging
@@ -232,7 +252,7 @@ static var _lod_cache: Dictionary = {}   # "mesh rid|surface|lod" -> PackedInt32
 
 ## Index list of the simplest LOD that is close enough at this scale, or empty for full detail
 static var _lod_info: Dictionary = {}   # "mesh rid|surface" -> [edge lengths, surface data]
-static func _lod_indices(mesh: Mesh, si: int, scale: float, tol := LOD_TOL * lod_bias) -> PackedInt32Array:
+static func _lod_edges(mesh: Mesh, si: int) -> Array:
 	# mesh_get_surface copies the whole surface off the GPU side, so ask once per mesh
 	var ikey := "%d|%d" % [mesh.get_rid().get_id(), si]
 	if not _lod_info.has(ikey):
@@ -241,7 +261,11 @@ static func _lod_indices(mesh: Mesh, si: int, scale: float, tol := LOD_TOL * lod
 		for l in sd0.get("lods", []):
 			edges.append(float(l["edge_length"]))
 		_lod_info[ikey] = [edges, sd0 if not edges.is_empty() else {}]
-	var edges: Array = _lod_info[ikey][0]
+	return _lod_info[ikey][0]
+
+static func _lod_indices(mesh: Mesh, si: int, scale: float, tol := LOD_TOL * lod_bias) -> PackedInt32Array:
+	var ikey := "%d|%d" % [mesh.get_rid().get_id(), si]
+	var edges: Array = _lod_edges(mesh, si)
 	var pick := -1
 	for i in edges.size():   # listed from finest to coarsest
 		if edges[i] * scale <= tol:
@@ -254,8 +278,11 @@ static func _lod_list(ikey: String, pick: int) -> PackedInt32Array:
 	if pick < 0:
 		return PackedInt32Array()
 	var key := "%s|%d" % [ikey, pick]
-	if _lod_cache.has(key):
-		return _lod_cache[key]
+	_lock.lock()
+	var had = _lod_cache.get(key)
+	_lock.unlock()
+	if had != null:
+		return had
 	var sd: Dictionary = _lod_info[ikey][1]
 	var bytes: PackedByteArray = sd["lods"][pick]["index_data"]
 	var out := PackedInt32Array()
@@ -267,7 +294,9 @@ static func _lod_list(ikey: String, pick: int) -> PackedInt32Array:
 		out.resize(bytes.size() / 2)
 		for i in out.size():
 			out[i] = bytes.decode_u16(i * 2)
+	_lock.lock()
 	_lod_cache[key] = out
+	_lock.unlock()
 	return out
 
 # ---- LODs of the merged chunks (2026-12-23, 240 fps) ----
@@ -341,28 +370,31 @@ static func _solid(m: Material) -> bool:
 ## The simpler versions of a mesh for shadows: [[shape error, points, indices], ...] finest first. Points that
 ## only differ in normal or colour are one here, so it simplifies much further than the visible one
 static var _shadow_parts: Dictionary = {}
+static func _shadow_key(p: Array) -> String:
+	return "%d|%d" % [p[0].get_instance_id(), p[1]]
+
+static func _shadow_list(arr: Array) -> Array:
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var src = arr[Mesh.ARRAY_INDEX]
+	if src == null or src.is_empty():
+		src = PackedInt32Array(range(v.size()))
+	var welded := _compact(v, src)
+	var list := [[0.0, welded[0], welded[1]]]
+	if welded[1].size() > 90:
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		a[Mesh.ARRAY_VERTEX] = welded[0]
+		a[Mesh.ARRAY_INDEX] = welded[1]
+		var im := ImporterMesh.new()
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, a)
+		im.generate_lods(180.0, 180.0, [])
+		for i in im.get_surface_lod_count(0):
+			var c := _compact(welded[0], im.get_surface_lod_indices(0, i))
+			list.append([im.get_surface_lod_size(0, i), c[0], c[1]])
+	return list
+
 static func _shadow_part(p: Array, tol: float) -> Array:
-	var key := "%d|%d" % [p[0].get_instance_id(), p[1]]
-	if not _shadow_parts.has(key):
-		var arr := _mesh_arrays(p[0], p[1])
-		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-		var src = arr[Mesh.ARRAY_INDEX]
-		if src == null or src.is_empty():
-			src = PackedInt32Array(range(v.size()))
-		var welded := _compact(v, src)
-		var list := [[0.0, welded[0], welded[1]]]
-		if welded[1].size() > 90:
-			var a := []
-			a.resize(Mesh.ARRAY_MAX)
-			a[Mesh.ARRAY_VERTEX] = welded[0]
-			a[Mesh.ARRAY_INDEX] = welded[1]
-			var im := ImporterMesh.new()
-			im.add_surface(Mesh.PRIMITIVE_TRIANGLES, a)
-			im.generate_lods(180.0, 180.0, [])
-			for i in im.get_surface_lod_count(0):
-				var c := _compact(welded[0], im.get_surface_lod_indices(0, i))
-				list.append([im.get_surface_lod_size(0, i), c[0], c[1]])
-		_shadow_parts[key] = list
+	var key := _shadow_key(p)
 	var s3 := (p[2] as Transform3D).basis.get_scale().abs()
 	var s := maxf(s3.x, maxf(s3.y, s3.z))
 	var best: Array = _shadow_parts[key][0]
@@ -388,8 +420,32 @@ static func _compact(v: PackedVector3Array, src: PackedInt32Array) -> Array:
 		ix[i] = k
 	return [pts, ix]
 
-static func _shadow_mesh(parts: Array) -> ArrayMesh:
-	parts = parts.filter(func(p): return ((p[2] as Transform3D) * (p[0] as Mesh).get_aabb()).get_longest_axis_size() >= SHADOW_MIN)
+## One for each list of parts (null: nothing big enough in it)
+static func _shadow_meshes(lists: Array) -> Array:
+	var todo := {}
+	for i in lists.size():
+		lists[i] = lists[i].filter(func(p): return ((p[2] as Transform3D) * (p[0] as Mesh).get_aabb()).get_longest_axis_size() >= SHADOW_MIN)
+		for p in lists[i]:
+			var key := _shadow_key(p)
+			if not _shadow_parts.has(key):
+				todo[key] = _mesh_arrays(p[0], p[1])
+	var keys := todo.keys()
+	var got: Array = []
+	got.resize(keys.size())
+	spread(func(i: int) -> void: got[i] = _shadow_list(todo[keys[i]]), keys.size())
+	for i in keys.size():
+		_shadow_parts[keys[i]] = got[i]
+	var made: Array = []
+	made.resize(lists.size())
+	spread(func(i: int) -> void: made[i] = _shadow_arrays(lists[i]), lists.size())
+	return made.map(func(a):
+		if a.is_empty():
+			return null
+		var am := ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a[0], [], a[1])
+		return am)
+
+static func _shadow_arrays(parts: Array) -> Array:
 	var verts := PackedVector3Array()
 	var lists: Array = []
 	for tol: float in [SHADOW_TOL] + SHADOW_STEPS:
@@ -403,7 +459,7 @@ static func _shadow_mesh(parts: Array) -> ArrayMesh:
 			lists.append([tol, idx])
 			verts.append_array(pts)
 	if verts.is_empty():
-		return null
+		return []
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
@@ -411,9 +467,7 @@ static func _shadow_mesh(parts: Array) -> ArrayMesh:
 	var lods := {}
 	for l in lists.slice(1):
 		lods[l[0]] = l[1]
-	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], lods)
-	return am
+	return [arr, lods]
 
 # Joins mesh surfaces into one set of arrays, moved by their transforms.
 # Normals use the inverse-transpose so squashed spheres light the same as before.
@@ -435,6 +489,7 @@ static func clear_cache() -> void:
 	_lod_info.clear()   # keyed by mesh RIDs, which can be reused once a mesh is freed
 	_lod_cache.clear()
 	_shadow_parts.clear()
+	fresh.clear()
 
 static func _merge_arrays(parts: Array, tangents: bool = true) -> Array:
 	var verts := PackedVector3Array()

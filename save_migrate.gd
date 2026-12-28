@@ -13,6 +13,9 @@ func _init() -> void:
 	for old in OLD_NAMES:
 		_copy_from(new_dir.get_base_dir().path_join(old), new_dir)
 
+func _ready() -> void:   # (2026-12-27: the files a run needs are read while the game itself is still starting)
+	load("res://warmup.gd").begin()
+
 func _copy_from(old_dir: String, new_dir: String) -> void:
 	if not DirAccess.dir_exists_absolute(old_dir):
 		return
