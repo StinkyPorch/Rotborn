@@ -267,7 +267,7 @@ func _build_party() -> void:
 	_party = VBoxContainer.new()
 	_party.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_party.add_theme_constant_override("separation", 6)
-	_party.position = Vector2(22, 112)
+	_party.position = Vector2(22, 24)
 	root.add_child(_party)
 
 func _party_row() -> Array:
@@ -409,7 +409,7 @@ func _build_boss() -> void:
 	_boss_box.anchor_right = 0.5
 	_boss_box.offset_left = -300
 	_boss_box.offset_right = 300
-	_boss_box.offset_top = 84   # (under the round)
+	_boss_box.offset_top = 92   # (under the round)
 	_boss_box.offset_bottom = 136
 	root.add_child(_boss_box)
 

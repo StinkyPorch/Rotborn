@@ -26,6 +26,7 @@ var env: Environment
 var fx_on: bool = FANCY_FX
 var T: Dictionary
 var ledge: Ledge       # what's above the floor: ledges, caps, springs (ledge.gd)
+var rides: Node3D      # slides, updraft vents, spinning caps (map_rides.gd)
 var healing: Node3D    # the healing pool (healing_pool.gd)
 var finds: Node3D      # puff caps, ore and blooms (map_finds.gd)
 var toys: Node3D       # bounce caps, cannon flowers, boom shrooms... (playthings.gd)
@@ -82,13 +83,13 @@ func build() -> void:
 	if skin != null:
 		skin.start()
 	_texture_rock(self)
-	Regions.paint(self, T.get("palette", []), [ground_body, ledge, weather, tunnels, healing, finds, toys, fountain])
+	Regions.paint(self, T.get("palette", []), [ground_body, ledge, weather, tunnels, healing, finds, toys, rides, fountain])
 	weather.build_vents(_spore_spots())   # (before the merge below: it looks for the mushrooms)
-	_fit_heroes([ground_body, weather, under])
+	_fit_heroes([ground_body, weather, under, rides])
 	# ~600-900 separate static parts -> a few merged meshes per 50 m square of the map
 	# (one per material; plain colors share one vertex-color material, see Gfx.bake).
 	Loading.step(0.54, true)
-	var keep: Array = [ground_body, ledge, weather, under, healing, finds, toys, fountain]
+	var keep: Array = [ground_body, ledge, weather, under, healing, finds, toys, rides, fountain]
 	ledge.finish()
 	if tunnels != null and not tunnels.ramps.is_empty():
 		add_to_group("has_tunnels")   # (Gfx.bake keeps what's below ground apart)

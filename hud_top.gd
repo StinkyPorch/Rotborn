@@ -1,9 +1,10 @@
 extends Control
-## The top of the screen (2026-12-28): the round on a plate in the middle with a bar for how much of it is done, and in
-## the left corner your coins, kills and the clock with the weather, each on its own dark pill. hud.gd builds and fills it.
+## The top of the screen (2026-12-28): one plaque. Coins and kills on its left, how many are left and the clock on its
+## right, and in the middle the round in a medal whose ring fills as the round gets done. hud.gd builds and fills it.
 
 const UI := preload("res://mush_ui.gd")
 const RED := Color(1.0, 0.45, 0.35)
+const DARK := Color(0.03, 0.025, 0.055)
 var small := "ROUND"           # what comes before...
 var big := "1"                 # ...the round
 var under := ""
@@ -56,33 +57,29 @@ func _soft() -> Color:
 func _clock() -> Color:
 	return Color(0.62, 0.72, 1.0) if night else UI.GOLD
 
-## A dark pill with an icon and a number; gives back where it ends
-func _chip(at: Vector2, icon: String, s: String, px: int, col: Color, edge: Color, pop := 0.0) -> float:
-	var tall := px * 1.7
-	var w := tall + UI.wide(s, px) + px * 0.65
-	UI.box(self, Rect2(at, Vector2(w, tall)), Color(edge, 0.55), int(tall * 0.5), 2, 0, 0.82)
-	var c := at + Vector2(tall * 0.55, tall * 0.5)
-	var r := px * (0.52 + 0.14 * pop)
-	match icon:
-		"coin": UI.coin(self, c, r)
-		"skull": UI.skull(self, c, r)
-		"sky": _sky(c, _clock())
-	UI.text(self, s, at + Vector2(tall * 1.02, tall * 0.5), px, col.lerp(Color.WHITE, pop * 0.6), -1, 0)
-	return at.x + w
+## The medal: a ring round the round, filling as it gets done
+func _ring_bar(c: Vector2, r: float, wide: float) -> void:
+	draw_circle(c, r + wide * 0.5 + 3.0, Color(DARK, 0.92), true, -1.0, true)
+	draw_arc(c, r, 0, TAU, 64, Color(1, 1, 1, 0.14), wide, true)
+	if _bar > 0.0:
+		for z: Array in [[wide + 6.0, 0.16], [wide, 1.0]]:
+			draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * minf(_bar, 1.0), 64, Color(UI.GLOW, z[1]), z[0], true)
+	elif alarm or key != "":
+		draw_arc(c, r, 0, TAU, 64, Color(RED if alarm else UI.GOLD, 0.9), wide, true)
 
 func _draw() -> void:
 	var m := size.x * 0.5
-	var x := _chip(Vector2(20, 18), "coin", str(coins), 21, UI.GOLD, UI.GOLD, _coin_t)
-	_chip(Vector2(x + 8, 18), "skull", str(kills), 21, UI.CREAM, UI.SOFT, _kill_t)
-	_chip(Vector2(20, 61), "sky", time + ("   " + sky if sky != "" else ""), 13, UI.SOFT, UI.DIM)
-	var s := (small + " " + big).strip_edges()
-	UI.box(self, Rect2(m - 118, 14, 236, 62), Color(RED if alarm else UI.GLOW, 0.8), 16, 2, 8, 0.86)
-	UI.text(self, s, Vector2(m, 34), int(25 * (1.0 + 0.2 * _big_t)), _ink(), 0, 0)
-	if _bar > 0.0:
-		UI.bar(self, Rect2(m - 102, 53, 204, 14), minf(_bar, 1.0), 0.0, UI.GLOW.darkened(0.15), 0, Color(1, 1, 1, 0.18))
-		UI.text(self, _what(), Vector2(m, 60), 12, Color.WHITE, 0, 4)
-	else:
-		UI.text(self, _what(), Vector2(m, 60), 14, _soft(), 0, 0)
+	UI.box(self, Rect2(m - 250, 18, 500, 42), Color(UI.MOSS, 0.75), 21, 2, 6, 0.86)
+	UI.coin(self, Vector2(m - 226, 39), 10.0 + 2.0 * _coin_t)
+	UI.text(self, str(coins), Vector2(m - 210, 39), 20, UI.GOLD, -1, 0)
+	UI.skull(self, Vector2(m - 136, 39), 10.0 + 2.0 * _kill_t)
+	UI.text(self, str(kills), Vector2(m - 120, 39), 20, UI.CREAM, -1, 0)
+	UI.text(self, _what(), Vector2(m + 104, 39), UI.fit(_what(), 16, 104), _soft(), 0, 0)
+	_sky(Vector2(m + 178, 39), _clock())
+	UI.text(self, time, Vector2(m + 192, 39), 16, UI.SOFT, -1, 0)
+	_ring_bar(Vector2(m, 41), 33, 6)
+	UI.text(self, "ROUND" if big != "READY" else "GET", Vector2(m, 23), 10, UI.SOFT, 0, 0)
+	UI.text(self, big, Vector2(m, 45), UI.fit(big, int(31 * (1.0 + 0.25 * _big_t)), 52), _ink(), 0, 0)
 	if key != "":
 		_ready_line(Vector2(m, 98))
 

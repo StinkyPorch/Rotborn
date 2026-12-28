@@ -92,8 +92,8 @@ Done in five phases; a copy of the build after each phase is in dungeon-reskin/o
    your feet; they are now Decals that paint only the floor. The shiny blue circles came from those
    spheres' bent normals, the mirror-smooth pool and a glowing disc that touched the edge of the big
    mushroom's cap; all three are fixed.
-2. HUD (hud.gd; mush_ui.gd has the shared mushroom look). The round on a plate top centre with a
-   bar for how much is left (hud_top.gd), coins, kills, day and weather in the left corner, the boss bar with its
+2. HUD (hud.gd; mush_ui.gd has the shared mushroom look). One plaque top centre (hud_top.gd): the round in a
+   medal whose ring fills up, coins, kills, how many are left and the clock; under it the boss bar with its
    stance bar under it (hud_boss.gd), your hero bottom centre with level, health and experience
    (hud_plate.gd), abilities over it, and a minimap drawn from the walking grid (minimap.gd).
    Upgrade, chest, relic and altar menus are cards: a mushroom with an icon, keys 1-3.
@@ -379,3 +379,5 @@ Damage and attack speed upgrades add up instead of multiplying (`player.gd` `add
 
 Signs over things in the world (shrine, hearts, pool, ledge jobs, merchant, friends) are `world_sign.gd` nodes; `sign_layer.gd` draws them on the HUD in the style of `mush_ui.gd`. `hud_prompt.gd` is the "press this here" plate.
 The map's crystals: `tools/blender/cavern_crystals.py` makes `models/caverns/crystals.glb` (its mesh colours carry height, distance to the face's edge and a number per face), `shaders/crystal.gdshader` does the rest without a texture. Keep LODs off in its import settings.
+
+`map_rides.gd`: slide roots (two ledges), updraft vents and spinning caps, models from `tools/blender/cavern_moves.py`. The slide's curve is written in both files: change them together. The host decides when a vent blows ("toy" event "vent"); each screen moves its own heroes.

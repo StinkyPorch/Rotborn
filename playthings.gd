@@ -327,9 +327,9 @@ func _slams(main, rot: float, delta: float) -> void:
 			continue
 		var at: Vector3 = p.global_position
 		var up: float = at.y - sc.ground_y(at.x, at.z)
-		for s in pads + cannons:
+		for s in pads + cannons + sc.rides.spins:
 			var d: Vector3 = at - s["pos"]
-			if d.y < 1.5 and d.y > -0.5 and Vector2(d.x, d.z).length() < 1.5 and not (_high.has(id) and _high[id][1]):
+			if d.y < 1.5 and d.y > -0.5 and Vector2(d.x, d.z).length() < s.get("r", 1.5) and not (_high.has(id) and _high[id][1]):
 				_high[id] = [0.0, false]
 				break
 		if not _high.has(id):
@@ -490,6 +490,8 @@ func on_net(a: Array) -> void:
 	match a[0]:
 		"boom":
 			booms[a[1]]["fuse"] = a[2]
+		"vent":
+			sc.rides.on_net(a)
 		"gone":
 			booms[a[1]]["fuse"] = -1.0
 			booms[a[1]]["rest"] = a[2]
@@ -504,6 +506,7 @@ func on_net(a: Array) -> void:
 					lings[i]["pos"] = Vector3(a[1][i * 2], 0, a[1][i * 2 + 1])
 
 func catch_up(id: int) -> void:
+	sc.rides.catch_up(id)
 	for i in booms.size():
 		if booms[i]["rest"] > 0.0:
 			Net.event_to(id, "toy", ["gone", i, booms[i]["rest"]])

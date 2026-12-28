@@ -72,9 +72,13 @@ func build(theme: Dictionary, top_mat: Material) -> void:
 	for i in 4:
 		_build_corner(i)
 		_build_ways(i)
+	sc.rides = load("res://map_rides.gd").new()   # (the slides, before the floor fills up)
+	sc.add_child(sc.rides)
+	sc.rides.build_slides(self)
 	sc.healing = load("res://healing_pool.gd").new()
 	sc.add_child(sc.healing)
 	sc.healing.build(sc)
+	sc.rides.build()
 	areas = load("res://area_rules.gd").new()
 	add_child(areas)
 	areas.build(self)
