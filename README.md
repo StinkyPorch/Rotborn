@@ -14,7 +14,7 @@ headlamp vs shroomkin, cave crawlers, boss "The Spore Matriarch". Shots are crys
 Every color, name and enemy word lives in dungeon_theme.gd, so the look can be tuned there.
 
 Controls: WASD move, arrow keys or mouse move the camera, Space jump (double jump), hold Tab for the team board,
-Shift and Ctrl (or C) the hero's two moves, M toggles music, F toggles heavy effects,
+Shift and Ctrl (or C) the hero's two moves, M toggles music,
 E uses the altar, Esc frees the mouse, click recaptures it. Shots fire automatically.
 
 ## Spending coins
@@ -50,7 +50,7 @@ Files:
 Sound: the files are in sounds/, mixed from CC0 recordings by tools/blender/make_sounds2.py (sounds/CREDITS.txt).
 
 Graphics: needs the Forward+ renderer (the default) for glow, ambient occlusion and volumetric fog.
-If it runs slowly, press F in game, or turn off FANCY_FX / FLOOR_SHADER at the top of scenery.gd.
+If it runs slowly, turn off Heavy effects in Settings > Graphics, or FANCY_FX / FLOOR_SHADER at the top of scenery.gd.
 
 ## Merged build (2026-12-14)
 This copy combines the three feature copies: title/pause/settings menus (menus.gd, settings.gd),
@@ -65,7 +65,7 @@ high scores (scores.gd) and the coin uses (altar shop). The title screen shows t
 - Shots fetch the enemy list once per physics frame instead of once per shot, and compare squared distances.
 - New settings: Shadows (High = original, Medium = 2 cascades, Off) and Anti-aliasing
   (MSAA 4x + FXAA = original, MSAA 2x, FXAA only, Off). Defaults match the old look.
-- F still toggles glow, SSAO and volumetric fog.
+- Settings > Graphics > Heavy effects switches glow, SSAO and volumetric fog.
 
 ## Priority-list additions (2026-12-14)
 - Default look is now Fungal Caverns (dungeon_theme.gd DEFAULT = 1).
@@ -92,7 +92,7 @@ Done in five phases; a copy of the build after each phase is in dungeon-reskin/o
    your feet; they are now Decals that paint only the floor. The shiny blue circles came from those
    spheres' bent normals, the mirror-smooth pool and a glowing disc that touched the edge of the big
    mushroom's cap; all three are fixed.
-2. HUD (hud.gd; mush_ui.gd has the shared mushroom look). The round on a mushroom cap top centre with a
+2. HUD (hud.gd; mush_ui.gd has the shared mushroom look). The round on a plate top centre with a
    bar for how much is left (hud_top.gd), coins, kills, day and weather in the left corner, the boss bar with its
    stance bar under it (hud_boss.gd), your hero bottom centre with level, health and experience
    (hud_plate.gd), abilities over it, and a minimap drawn from the walking grid (minimap.gd).
@@ -363,7 +363,7 @@ Update 2026-12-20 (later):
 - Missing files fall back to the old shapes.
 
 ## Look of the small things (2026-12-22)
-Drops, shots, orbiting blades and orbs, the Rot Heart, the cursed shrine, the ranged enemies' gear and the spore dervish are Blender models: `tools/blender/c_items.py` makes `models/items/Items.glb`, `item_kit.gd` puts them in (one material, `shaders/item.gdshader`; a missing model falls back to the old shapes). Whatever can hurt you has a hot red-orange rim: enemy shots and every warning circle (`shaders/zone.gdshader`). A dashed ring in its own colour is a place to stand in. F also halves sparks and drops the drips behind enemy shots.
+Drops, shots, orbiting blades and orbs, the Rot Heart, the cursed shrine, the ranged enemies' gear and the spore dervish are Blender models: `tools/blender/c_items.py` makes `models/items/Items.glb`, `item_kit.gd` puts them in (one material, `shaders/item.gdshader`; a missing model falls back to the old shapes). Whatever can hurt you has a hot red-orange rim: enemy shots and every warning circle (`shaders/zone.gdshader`). A dashed ring in its own colour is a place to stand in. Heavy effects off also halves sparks and drops the drips behind enemy shots.
 
 ## Balance (2026-12-22)
 
@@ -376,3 +376,6 @@ Damage and attack speed upgrades add up instead of multiplying (`player.gd` `add
 - Title screen (2026-12-27): title_stage.gd is what the hero stands on and in (rune stone, mushroom ring, spores, lights); `hop` and `cheer` are its reactions.
 - Hero outfits: after `tools/blender/hero_<name>.py`, run `hero_attach.py -- <name>` (trims swing with their cloth) and turn the new PNGs in textures/heroes into .webp: the game takes the .webp first. One hero at a time.
 - Loading (2026-12-27): `Gfx.spread` shares map work over all cores (same map as before, seed for seed), warmup.gd starts reading files while the engine starts. `ROTBORN_DEBUG_MAP=1` prints the time of every step.
+
+Signs over things in the world (shrine, hearts, pool, ledge jobs, merchant, friends) are `world_sign.gd` nodes; `sign_layer.gd` draws them on the HUD in the style of `mush_ui.gd`. `hud_prompt.gd` is the "press this here" plate.
+The map's crystals: `tools/blender/cavern_crystals.py` makes `models/caverns/crystals.glb` (its mesh colours carry height, distance to the face's edge and a number per face), `shaders/crystal.gdshader` does the rest without a texture. Keep LODs off in its import settings.

@@ -267,7 +267,7 @@ static func crystal_mesh(variant: int) -> Mesh:
 			var n: Vector3 = (tri[2] - tri[0]).cross(tri[1] - tri[0]).normalized()
 			for vtx in tri:
 				st.set_normal(n)
-				st.set_color(Color(clampf(vtx.y, 0.0, 1.0), 0, 0))
+				st.set_color(Color(clampf(vtx.y, 0.0, 1.0), 1, 0.5))
 				st.add_vertex(vtx)
 		_crystal_meshes.append(st.commit())
 	return _crystal_meshes[variant]
@@ -293,8 +293,6 @@ static func crystal_material(col: Color) -> ShaderMaterial:
 	if not _crystal_mats.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/crystal.gdshader")
-		if ResourceLoader.exists("res://textures/caverns/noises.png"):
-			m.set_shader_parameter("noises", load("res://textures/caverns/noises.png"))
 		m.set_shader_parameter("tint", col)
 		_crystal_mats[key] = m
 		if _crystal_shared == null:

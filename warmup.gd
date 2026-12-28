@@ -169,17 +169,9 @@ static func _fill(main: Node3D, stage: Node3D) -> Array:
 	var spots := Node3D.new()
 	place.call(spots)
 	main.proto._ring(spots, 1.0, Color.RED)
-	main.proto._tag(spots, 0.0, Color.RED).text = "ROT HEART 0123456789%"
 	stage.add_child(Projectile._trail(Color(1.0, 0.4, 0.3), 10, 0.5, 0.0))
 	# a hero who is down, and what they hold while floating or charging (hero_moves.gd)
 	place.call(Player.down_ring())
-	var over := Label3D.new()
-	over.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	over.no_depth_test = true
-	over.font_size = 34
-	over.outline_size = 10
-	over.text = "IS DOWN Stand here 0123456789 s, or E: coins REVIVING /."
-	place.call(over)
 	place.call(HeroModel._star_mesh(0.16, Color.WHITE))
 	var glass := StandardMaterial3D.new()
 	glass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

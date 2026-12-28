@@ -58,9 +58,10 @@ static func dress(e: Enemy) -> void:
 		_named[e.affix] = true
 		var l := Label3D.new()
 		l.text = Enemy.AFFIXES[e.affix][1]
-		l.font_size = 60
-		l.pixel_size = 0.006
-		l.outline_size = 16
+		l.font = preload("res://mush_ui.gd").font()
+		l.font_size = 30
+		l.pixel_size = 0.0105
+		l.outline_size = 11
 		l.modulate = (Enemy.AFFIXES[e.affix][0] as Color).lightened(0.35)
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		l.visibility_range_end = NAME_FAR

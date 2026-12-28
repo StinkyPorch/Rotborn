@@ -14,6 +14,7 @@ extends Node
 ## on_net below). The slow motion is for playing alone only.
 ## Loaded by path from main.gd (no class_name, like dev_tools.gd).
 
+const SIGN := preload("res://world_sign.gd")
 const IDS := ["heart", "shrine", "evolve", "intro", "lastkill"]
 const LOOKS := ["Current look", "1  Deep glow", "2  Storybook", "3  Ink and ember"]
 
@@ -246,11 +247,11 @@ func _round_cleared() -> void:
 		if main.players.size() > 1:   # one each
 			for h in main.players.duplicate():
 				main._offer(h, "relic")
-			main._banner("The curse lifts. A relic for each of you, and a chest.", 3.0)
+			main._banner("THE CURSE LIFTS\nA relic for each of you, and a chest", 3.0)
 		else:
 			var p = main.player
 			main._spawn_pickup("relic", p.global_position + Basis(Vector3.UP, p.yaw) * Vector3(0, 1.2, -3.0))
-			main._banner("The curse lifts. A relic and a chest are yours.", 3.0)
+			main._banner("THE CURSE LIFTS\nA relic and a chest are yours", 3.0)
 	if on("lastkill") and main.round_kind != "boss":
 		_slowmo()
 	if on("shrine") and (main.round_num + 1) % 5 != 0 and main.round_num >= SHRINE_FROM and randf() < SHRINE_CHANCE:
@@ -302,18 +303,8 @@ func _glow(col: Color, energy: float) -> StandardMaterial3D:
 	m.emission_energy_multiplier = energy
 	return m
 
-func _tag(parent: Node3D, y: float, col: Color) -> Label3D:
-	var l := Label3D.new()
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.no_depth_test = true
-	l.fixed_size = true
-	l.pixel_size = 0.0011
-	l.font_size = 40
-	l.outline_size = 12
-	l.modulate = col
-	l.position.y = y
-	parent.add_child(l)
-	return l
+func _tag(parent: Node3D, y: float, col: Color, icon := "") -> Node3D:
+	return SIGN.put(parent, y, col, icon)
 
 # ---------------- Rot Hearts ----------------
 # In even rounds (not boss or hound rounds) a heart of rot pushes up through the floor some way
@@ -417,13 +408,12 @@ func _show_heart(delta: float) -> void:
 		H["core"].scale = Vector3.ONE * (1.0 + 0.16 * beat) * lerpf(1.0, 0.45, k)
 		H["tag"].visible = not main._banner_on   # (the banner says it first)
 		if H["held"]:
-			H["tag"].text = "Choking the heart  %d%%\njump the rings" % int(k * 100.0)
+			H["tag"].text = "Choking  %d%%\nStay in, jump the rings" % int(k * 100.0)
 		elif k > 0.01:
-			H["tag"].text = "ROT HEART  %d%%\ngrowing back!" % int(k * 100.0)
+			H["tag"].text = "Rot Heart  %d%%\nIt's growing back!" % int(k * 100.0)
 		else:
-			var me: Node3D = main.player
-			var close: bool = me != null and me.global_position.distance_to(H["tag"].global_position) < 24.0
-			H["tag"].text = "ROT HEART\nstand in the circle" if close else "ROT HEART"
+			H["tag"].text = "Rot Heart\nStand in the circle"
+		H["tag"].k = k
 		H["disc"].scale = Vector3(maxf(k, 0.01), 1, maxf(k, 0.01))
 
 func _heart_count() -> int:
@@ -530,7 +520,7 @@ func _build_heart(id: int, at: Vector3, secs: float) -> void:
 	l.omni_range = 11.0
 	l.position.y = 2.2
 	_heart.add_child(l)
-	_hearts.append({"id": id, "node": _heart, "disc": _heart_disc, "core": _heart_core, "tag": _tag(_heart, 4.2, Color(1.0, 0.75, 0.78)),
+	_hearts.append({"id": id, "node": _heart, "disc": _heart_disc, "core": _heart_core, "tag": _tag(_heart, 4.2, Color(1.0, 0.34, 0.42), "heart"),
 		"t": 0.0, "secs": secs, "held": false, "away": 0.0, "pulse": 1.5, "brood": 2.5, "bile": 3.0})
 
 func _end_heart(H: Dictionary, won: bool) -> void:
@@ -551,7 +541,7 @@ func _end_heart(H: Dictionary, won: bool) -> void:
 			if not e.dead and e.global_position.distance_to(at) < 9.0:
 				main.player._hit(e, main.player.damage * 3.0)
 		main._spawn_pickup("chest", at + Vector3(0, 1.2, 0))
-		main._banner("The heart stops\n%sIt leaves a treasure chest." % ("The horde slows. " if _hearts.is_empty() else "%d still beating. " % _hearts.size()), 2.8)
+		main._banner("THE HEART STOPS\n%sIt leaves a treasure chest" % ("The horde slows. " if _hearts.is_empty() else "%d still beating. " % _hearts.size()), 2.8)
 	else:
 		Fx.burst(main, at + Vector3(0, 1.4, 0), HEART_COL, 12, 3.0, 0.12)
 
@@ -574,7 +564,7 @@ const SHRINE_COL := Color(0.72, 0.3, 1.0)
 var _shrine: Node3D
 var _shrine_disc: MeshInstance3D
 var _shrine_flame: Node3D
-var _shrine_tag: Label3D
+var _shrine_tag: Node3D
 var _shrine_t := 0.0
 var _cursed_next := false
 var _cursed := false
@@ -601,7 +591,7 @@ func _tick_shrine(delta: float) -> void:
 		Fx.shockwave(main, _shrine.global_position + Vector3(0, 0.1, 0), 7.0, SHRINE_COL)
 		Sfx.play("howl", -4.0, 0.6)
 		_shake_all(0.35)
-		main._banner("CURSE ACCEPTED\nThe next round is far worse: curses and a mini boss. Live through it for a relic.", 3.0)
+		main._banner("CURSE ACCEPTED\nNext round is far worse. Survive it for a relic", 3.0)
 		_drop_shrine()
 
 func _show_shrine() -> void:
@@ -611,6 +601,7 @@ func _show_shrine() -> void:
 	_shrine_flame.rotation.y = Time.get_ticks_msec() * 0.0014
 	_shrine_flame.position.y = 2.55 + sin(Time.get_ticks_msec() * 0.003) * 0.1
 	var k := clampf(_shrine_t / SHRINE_SECS, 0.01, 1.0)
+	_shrine_tag.k = k if _shrine_t > 0.0 else -1.0
 	_shrine_disc.scale = Vector3(k, 1, k)
 
 func _spawn_shrine() -> void:
@@ -666,8 +657,8 @@ func _build_shrine(at: Vector3) -> void:
 	l.omni_range = 8.0
 	l.position.y = 2.8
 	_shrine.add_child(l)
-	_shrine_tag = _tag(_shrine, 3.9, Color(0.88, 0.75, 1.0))
-	_shrine_tag.text = "CURSED SHRINE\nstand here: curses and a mini boss next round,\na relic each if you live"
+	_shrine_tag = _tag(_shrine, 3.9, Color(0.76, 0.42, 1.0), "skull")
+	_shrine_tag.text = "Cursed Shrine\nStand here: harder round, relic if you live"
 
 func _drop_shrine() -> void:
 	if _shrine != null:

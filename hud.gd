@@ -19,7 +19,7 @@ var root: Control
 
 # widgets main.gd reads or writes
 var center_label: Label
-var prompt_label: Label
+var prompt_label: Control   # hud_prompt.gd
 var flash: ColorRect
 var menu: Control          # card overlay (visible while an upgrade/shop menu is open)
 
@@ -80,6 +80,9 @@ func build() -> void:
 	root.add_child(_frame)
 	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+	_signs = preload("res://sign_layer.gd").new()   # names over things in the world: under everything else
+	root.add_child(_signs)
+	_signs.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_tracker()
 	_build_party()
 	_build_hero_plate()
@@ -91,7 +94,7 @@ func build() -> void:
 	_banner_box = VBoxContainer.new()
 	_banner_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_banner_box.add_theme_constant_override("separation", 2)
+	_banner_box.add_theme_constant_override("separation", 4)
 	_banner_box.anchor_left = 0.5
 	_banner_box.anchor_right = 0.5
 	_banner_box.offset_left = -560
@@ -99,30 +102,20 @@ func build() -> void:
 	_banner_box.offset_top = 128
 	_banner_box.offset_bottom = 254
 	_banner_box.modulate.a = 0.0
+	_banner_box.draw.connect(_draw_banner)
 	root.add_child(_banner_box)
-	center_label = _label(54, accent.lightened(0.55), 10, true)
+	center_label = _label(46, UI.CREAM, 9, true)
 	center_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	center_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_banner_box.add_child(center_label)
-	_banner_sub = _label(22, Color(0.95, 0.93, 0.88), 7)
+	_banner_sub = _label(18, UI.MOSS.lerp(Color.WHITE, 0.55), 6, true)
 	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_banner_box.add_child(_banner_sub)
 
-	# Interaction prompt, Call of Duty zombies style: white text on a dark strip just
+	# What you can do here (hud_prompt.gd), just
 	# below the middle of the screen, only while you stand somewhere you can use.
-	prompt_label = _label(24, Color(0.97, 0.95, 0.9), 6)
-	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	prompt_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	prompt_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	var strip := StyleBoxFlat.new()
-	strip.bg_color = Color(0, 0, 0, 0.55)
-	strip.set_corner_radius_all(4)
-	strip.content_margin_left = 22
-	strip.content_margin_right = 22
-	strip.content_margin_top = 8
-	strip.content_margin_bottom = 8
-	prompt_label.add_theme_stylebox_override("normal", strip)
+	prompt_label = preload("res://hud_prompt.gd").new()
 	prompt_label.visible = false
 	root.add_child(prompt_label)
 	prompt_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -165,7 +158,7 @@ func show_banner(text: String) -> void:
 	center_label.text = head
 	# short headlines ("Round 4", boss names) get the big type; sentences stay readable
 	var box_w := _banner_box.offset_right - _banner_box.offset_left
-	var font_px := 54 if head.length() <= 30 else 32
+	var font_px := 46 if head.length() <= 30 else 27
 	var head_w := bold.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, font_px).x + 12.0
 	if head_w > box_w:   # a little smaller before it wraps
 		font_px = maxi(24, int(font_px * box_w / head_w))
@@ -173,11 +166,32 @@ func show_banner(text: String) -> void:
 	_banner_sub.text = lines[1] if lines.size() > 1 else ""
 	_banner_sub.visible = _banner_sub.text != ""
 	_banner_box.pivot_offset = Vector2(box_w * 0.5, 60)
+	_banner_box.queue_redraw()
 	_banner_box.scale = Vector2(1.18, 1.18)
 	_banner_box.modulate.a = 0.0
 	_banner_tw.set_parallel(true)
 	_banner_tw.tween_property(_banner_box, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_banner_tw.tween_property(_banner_box, "modulate:a", 1.0, 0.18)
+
+## Behind a banner: the dark of the cavern, thinning out to both sides, and a thin line under the words
+func _draw_banner() -> void:
+	var b := _banner_box
+	var px := center_label.get_theme_font_size("font_size")
+	var w := maxf(bold.get_string_size(center_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x,
+		bold.get_string_size(_banner_sub.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x if _banner_sub.visible else 0.0)
+	w = clampf(w * 0.5 + 150.0, 260.0, b.size.x * 0.5 + 60.0)
+	var mid := b.size.x * 0.5
+	var top := center_label.position.y - 6.0
+	var foot := (_banner_sub.position.y + _banner_sub.size.y if _banner_sub.visible else center_label.position.y + center_label.size.y) + 6.0
+	var dark := Color(0.015, 0.012, 0.03, 0.72)
+	var none := Color(dark, 0.0)
+	for s: float in [-1.0, 1.0]:
+		var near := mid + s * w * 0.35
+		var far := mid + s * w
+		b.draw_polygon(PackedVector2Array([Vector2(mid, top), Vector2(near, top), Vector2(near, foot), Vector2(mid, foot)]), PackedColorArray([dark, dark, dark, dark]))
+		b.draw_polygon(PackedVector2Array([Vector2(near, top), Vector2(far, top), Vector2(far, foot), Vector2(near, foot)]), PackedColorArray([dark, none, none, dark]))
+		for y: float in [top, foot]:
+			b.draw_polygon(PackedVector2Array([Vector2(mid, y - 1.5), Vector2(far, y), Vector2(mid, y + 1.5)]), PackedColorArray([accent, Color(accent, 0.0), accent]))
 
 func _label(size: int, col: Color, outline: int = 6, use_bold: bool = false) -> Label:
 	var l := Label.new()
@@ -235,6 +249,7 @@ static func keep_inside(c: CenterContainer) -> void:
 	fit.call()
 
 # ---------------- The top of the screen (hud_top.gd) ----------------
+var _signs: Control
 var _tracker: Control
 func _build_tracker() -> void:
 	_tracker = HUD_TOP.new()
@@ -276,7 +291,7 @@ func _party_row() -> Array:
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nm.clip_text = true
 	top.add_child(nm)
-	var lv := _label(13, Color(0.8, 0.86, 0.74), 4)
+	var lv := _label(12, Color(0.8, 0.86, 0.74), 4, true)
 	top.add_child(lv)
 	var hp := HudBar.new()
 	hp.fill = Color(0.9, 0.16, 0.22)
@@ -419,15 +434,9 @@ func _build_ability() -> void:
 ## back up, in a box low on the screen so it's out of the way (it used to sit under the middle)
 var _spectate_box: Label
 func _build_spectate() -> void:
-	_spectate_box = _label(16, Color(0.95, 0.95, 0.92), 5)
+	_spectate_box = _label(14, UI.CREAM, 0, true)
 	_spectate_box.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0, 0, 0, 0.5)
-	sb.set_corner_radius_all(4)
-	sb.content_margin_left = 18
-	sb.content_margin_right = 18
-	sb.content_margin_top = 6
-	sb.content_margin_bottom = 6
+	var sb: StyleBoxFlat = UI.skin(Color(UI.MOSS, 0.7), 14, 2, 6, 0.88)
 	_spectate_box.add_theme_stylebox_override("normal", sb)
 	_spectate_box.visible = false
 	root.add_child(_spectate_box)
@@ -461,6 +470,7 @@ var _tick_was := -1
 var _beat := 0.0   # until the next heartbeat (under a quarter of your health)
 func refresh(m: Node) -> void:
 	minimap.main = m
+	_signs.main = m
 	var me: Player = m.player
 	var p: Player = m.hud_hero()
 	var watching := p != me
@@ -779,7 +789,7 @@ func _build_quick() -> void:
 	line.add_child(_quick_coin_icon)
 	_quick_coins = _label(20, gold, 5, true)
 	line.add_child(_quick_coins)
-	_quick_hint = _label(15, Color(0.86, 0.9, 0.8), 4)
+	_quick_hint = _label(13, Color(0.86, 0.9, 0.8), 4, true)
 	_quick_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(_quick_hint)
 	_quick_combos = COMBO.new()

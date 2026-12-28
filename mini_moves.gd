@@ -353,6 +353,7 @@ static func dress(enemy) -> void:
 			_worn(enemy, "moth_mantle", Vector3(0, 0.05 * s, 0.35 * s), 0.8 * s)
 	var tag := Label3D.new()
 	tag.text = str(M["name"]).to_upper()
+	tag.font = preload("res://mush_ui.gd").font()
 	tag.font_size = 22   # (the bar at the top has it big)
 	tag.pixel_size = 0.012
 	tag.modulate = col.lightened(0.35)

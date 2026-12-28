@@ -104,7 +104,7 @@ func _tick(main, s: Dictionary, delta: float) -> void:
 	var extra := 0
 	match s["kind"]:
 		"hold":
-			text = "stand here" if s["t"] <= 0.0 else "%d%%" % int(100.0 * s["t"] / HOLD_SECS)
+			text = "Stand in the circle" if s["t"] <= 0.0 else "%d%%" % int(100.0 * s["t"] / HOLD_SECS)
 			if not on.is_empty():
 				s["state"] = ON
 				s["t"] += delta
@@ -117,7 +117,7 @@ func _tick(main, s: Dictionary, delta: float) -> void:
 				_win(main, s, on)
 		"ambush":
 			var left: int = s["foes"].filter(func(e): return is_instance_valid(e) and not e.dead).size()
-			text = "step in to wake them" if s["state"] == READY else "%d left" % left
+			text = "Step in to wake them" if s["state"] == READY else "%d left" % left
 			if s["state"] == READY and not on.is_empty():
 				s["state"] = ON
 				s["foes"] = []
@@ -139,13 +139,13 @@ func _tick(main, s: Dictionary, delta: float) -> void:
 				if s["bells"][k] > 0.0:
 					lit += 1
 					extra |= 1 << k
-			text = "ring all three" if lit == 0 else "%d of 3, quick" % lit
+			text = "Ring all three" if lit == 0 else "%d of 3, quick" % lit
 			fill = lit / 3.0
 			if lit == 3:
 				_win(main, s, _near(main, s["pos"], 16.0))
 		"run":
 			if s["state"] == READY:
-				text = "step in, then follow the coins"
+				text = "Step in, then follow the coins"
 				if not on.is_empty():
 					s["state"] = ON
 					s["t"] = RUN_SECS
@@ -260,9 +260,10 @@ func _process(_delta: float) -> void:
 		n.global_position = s["path"][-1] if v[3] & 8 else s["pos"]
 		var k := clampf(v[1], 0.01, 1.0)
 		s["disc"].scale = Vector3(k, 1, k)
-		var tag: Label3D = s["tag"]
+		var tag: Node3D = s["tag"]
 		tag.visible = main.player.global_position.distance_to(n.global_position) < 30.0 and not main._banner_on
 		tag.text = v[2]
+		tag.k = v[1] if v[1] > 0.0 else -1.0
 		for b in s["lamps"].size():
 			s["lamps"][b].light_energy = 3.5 if v[3] & (1 << b) else 0.4
 
@@ -275,7 +276,7 @@ func _show(main, s: Dictionary) -> void:
 	n.set_meta("map_mark", col)
 	s["node"] = n
 	s["disc"] = main.proto._ring(n, R, col)
-	s["tag"] = main.proto._tag(n, 4.2, col)
+	s["tag"] = main.proto._tag(n, 4.2, col, {"hold": "coin", "chimes": "star", "ambush": "skull", "run": "flag"}[s["kind"]])
 	Looks.beam(n, col)
 	Looks.Models.job(self, s["kind"], s["pos"], list.find(s), col)   # (looks only)
 	s["lamps"] = []

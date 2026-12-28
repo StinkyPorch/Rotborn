@@ -10,7 +10,7 @@ const KEYS := {
 	"fwd": [KEY_W], "back": [KEY_S], "left": [KEY_A], "right": [KEY_D],
 	"look_left": [KEY_LEFT], "look_right": [KEY_RIGHT], "look_up": [KEY_UP], "look_down": [KEY_DOWN],
 	"jump": [KEY_SPACE], "slide": [KEY_SHIFT], "move2": [KEY_CTRL, KEY_C], "ability": [KEY_Q], "interact": [KEY_E],
-	"start_now": [KEY_R, KEY_ENTER, KEY_KP_ENTER], "board": [KEY_TAB], "music": [KEY_M], "effects": [KEY_F],
+	"start_now": [KEY_R, KEY_ENTER, KEY_KP_ENTER], "board": [KEY_TAB], "music": [KEY_M],
 	"strip_next": [], "strip_take": [], "restart": [KEY_R], "pause": [KEY_ESCAPE],
 }
 ## Controller: a button, or a stick or trigger as (axis, direction)
@@ -36,7 +36,7 @@ const LIST := [
 		["start_now", "Ready: next round", true, true], ["board", "Team and upgrades", true, true],
 		["strip_next", "Altar and co-op picks: next", false, true], ["strip_take", "Altar and co-op picks: take", false, true]]],
 	["Other", [
-		["pause", "Pause", false, false], ["music", "Music on / off", true, false], ["effects", "Heavy effects on / off", true, false]]],
+		["pause", "Pause", false, false], ["music", "Music on / off", true, false]]],
 ]
 ## Never given away: they do one thing everywhere
 const FIXED_KEYS := [KEY_ESCAPE, KEY_F11, KEY_F1, KEY_QUOTELEFT, KEY_1, KEY_2, KEY_3, KEY_4, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4, KEY_META]

@@ -1,5 +1,12 @@
 # Patch notes
 
+## Next update
+- Signs over the Cursed Shrine, Rot Hearts, the healing pool and the merchant are redone: clear plates with an icon, a short line and a progress bar
+- Big messages, prompts, enemy names and damage numbers all use the game's own lettering now
+- New crystals: cut like gems, sharp up close, with light broken up inside
+- The top of the screen is easier to read: the round on its own plate, coins and kills on dark pills
+- F no longer switches effects off by accident. It's still in Settings > Graphics
+
 ## 0.10.1 (December 28, 2026)
 - The title screen glows: your hero stands on a rune stone in their colour, in a ring of glowing mushrooms with spores drifting up
 - The mushrooms hop as you move through the menu. Click your hero and they show off

@@ -166,7 +166,7 @@ var banner_t: float = 0.0
 var pending: Array = []   # queued menus: "level", "milestone", "chest", "relic", "shop", "merchant", "blessing"
 var choices: Array = []
 var blessings_bought: int = 0
-var prompt_label: Label
+var prompt_label: Control   # hud_prompt.gd
 
 var hud: GameHud          # screen-frame HUD and upgrade cards (hud.gd)
 var center_label: Label
@@ -1394,7 +1394,8 @@ func _build_hud() -> void:
 func _update_hud() -> void:
 	_update_spectate()
 	var pr := "" if (game_over or menu.visible) else _current_prompt()
-	prompt_label.text = pr.replace("{key}", BINDS.label("interact"))
+	prompt_label.key = BINDS.label("interact")
+	prompt_label.text = pr
 	prompt_label.visible = pr != ""
 	hud.show_spectate(_spectate_text())
 	var tags := spectating != null and not game_over   # spectating: name and health over the heroes still up
@@ -1518,10 +1519,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		Settings.toggle_fullscreen()
 		get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed("effects"):
-		scenery.toggle_fx()
-		Settings.set_value("fancy_fx", scenery.fx_on)
-	elif not game_over and not menu.visible and not menus.is_open() and BINDS.hit(event, "interact"):
+	if not game_over and not menu.visible and not menus.is_open() and BINDS.hit(event, "interact"):
 		_interact()
 	elif game_over and (event.is_action_pressed("restart") or event.is_action_pressed("pause")):
 		if not Net.is_client():   # (joined: the host starts the next run)
@@ -1589,10 +1587,10 @@ func _current_prompt() -> String:
 	var down := _downed_near(player)
 	if down != null:
 		var need := down.revive_need()
-		return "Reviving %s: %.1f / %d s  (stay on them)\nPress {key} to revive them now  [Cost: %d]" % [
+		return "Reviving %s  %.1f / %d s\n{key} Revive now for %d coins" % [
 			down.display_name(), minf(down.revive_progress, need), roundi(need), revive_cost()]
 	if _near_altar() and _altar_dismissed:
-		return "Press {key} to open the altar"
+		return "{key} Open the altar"
 	return ""
 
 func _interact() -> void:
@@ -2005,16 +2003,10 @@ func _merchant_at(pos: Vector3) -> void:
 	b.position = Vector3(0, 13.4, -0.9)   # (rises from the roof)
 	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.add_child(b)
-	var sign := Label3D.new()
-	sign.text = "MERCHANT"
-	sign.font_size = 56
-	sign.pixel_size = 0.012
-	sign.modulate = DungeonTheme.c("coin")
-	sign.outline_size = 12
-	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	sign.no_depth_test = true
-	sign.position = Vector3(0, 4.7, -0.9)
-	m.add_child(sign)
+	var sign: Node3D = preload("res://world_sign.gd").put(m, 4.5, DungeonTheme.c("coin"), "coin")
+	sign.title = "Merchant"
+	sign.near = 26.0
+	sign.position.z = -0.9
 	Fx.burst(self, pos + Vector3(0, 1.0, 0), DungeonTheme.c("coin"), 24, 5.0, 0.1)
 	merchant = m
 
@@ -2264,7 +2256,7 @@ func _update_menu_hold(delta: float) -> void:
 
 ## The level the pick on screen is for: several gained at once are picked one after the other
 func _pick_level() -> int:
-	return player.level - pending.slice(1).filter(func(k): return k == "level" or k == "milestone").size()
+	return maxi(1, player.level - pending.slice(1).filter(func(k): return k == "level" or k == "milestone").size())
 
 func _roll_choices() -> void:
 	var pool := _three(pending[0], player)

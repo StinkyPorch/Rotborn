@@ -769,8 +769,7 @@ func revive(frac: float) -> void:
 # A downed hero gets a ring on the floor (how close to stand, filling up as they're revived)
 # and a timer over the body, on every screen. While you're spectating, the heroes still
 # standing get a name tag with their health.
-var _over: Label3D
-var _over_text := ""
+var _over: Node3D   # its sign (world_sign.gd)
 var _down_ring: MeshInstance3D
 static var _ring_shader: Shader
 const RING_SHADER := """
@@ -802,34 +801,24 @@ func update_overlay(tag: bool, coop: bool, cost: int, named: bool = false) -> vo
 	if down:
 		var need := revive_need()
 		if revive_progress > 0.01:
-			text = "REVIVING %s\n%.1f / %d s" % [who, minf(revive_progress, need), roundi(need)]
+			text = "Reviving %s\n%.1f / %d s" % [who, minf(revive_progress, need), roundi(need)]
 		else:
-			text = "%s IS DOWN\nStand here %d s, or E: %d coins" % [who, roundi(need), cost]
+			text = "%s is down\nStand here %d s, or pay %d coins" % [who, roundi(need), cost]
 	elif tag and not is_dead:
 		text = (("%s  (%s)" % [who, hero_name]) if player_name != "" else who) + "\n%d / %d" % [ceili(maxf(hp, 0.0)), roundi(max_hp)]
 	elif nametag:
 		text = "%s\n%s" % [player_name, hero_name]
 	if text != "" and _over == null:
-		_over = Label3D.new()
-		_over.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		_over.no_depth_test = true   # seen through walls: you can always find a downed teammate
-		_over.font_size = 34
-		_over.outline_size = 10
-		_over.pixel_size = 0.008
-		_over.render_priority = 10
-		_over.outline_render_priority = 9
-		_over.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		add_child(_over)
+		_over = preload("res://world_sign.gd").put(self, 2.7, Color.WHITE)   # (seen through walls: you can always find a downed teammate)
 	if _over != null:
 		_over.visible = text != ""
-		if text != _over_text:
-			_over_text = text
-			_over.text = text
-		_over.position = Vector3(0, 1.5 if down else 2.7, 0)
-		_over.modulate = Color(0.6, 1.0, 0.7) if down else (hero.get("color", Color(1.0, 0.96, 0.9)).lightened(0.35) if nametag else Color(1.0, 0.96, 0.9))
-		var view := get_viewport().get_camera_3d()
-		if _over.visible and view != null:   # grows with distance so it stays readable far off
-			_over.pixel_size = (0.0065 if nametag else 0.008) * clampf(view.global_position.distance_to(global_position) / 10.0, 1.0, 3.0)
+		_over.text = text
+		_over.bare = not down
+		_over.near = 40.0
+		_over.icon = "plus" if down else ""
+		_over.k = (clampf(revive_progress / revive_need(), 0.0, 1.0) if revive_progress > 0.01 else -1.0) if down else (clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0) if tag else -1.0)
+		_over.position = Vector3(0, 1.7 if down else 2.5, 0)
+		_over.col = Color(0.45, 1.0, 0.6) if down else hero.get("color", Color(1.0, 0.96, 0.9))
 	if down and _down_ring == null:
 		_down_ring = down_ring()
 		_down_ring.position = Vector3(0, 0.06, 0)

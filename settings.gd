@@ -109,7 +109,7 @@ const DEFAULTS := {
 	"mute_away": false,      # silent while another window is in front
 	"master_volume": 1.0,    # everything, 0..1
 	"render_scale": 4,       # index into RENDER_SCALES (4 = 100%)
-	"fancy_fx": true,        # glow, ambient occlusion, volumetric fog (F in game)
+	"fancy_fx": true,        # glow, ambient occlusion, volumetric fog
 	"shadows": 0,            # index into SHADOW_LEVELS
 	"antialias": 4,          # index into AA_MODES (4 = MSAA 4x without the FXAA blur)
 	"show_fps": false,

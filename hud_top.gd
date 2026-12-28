@@ -1,6 +1,6 @@
 extends Control
-## The top of the screen (2026-12-27, "slim"): the round in the middle with a thin line for how much of it is left,
-## and in the left corner your coins, kills and the clock with the weather. No panels. hud.gd builds and fills it.
+## The top of the screen (2026-12-28): the round on a plate in the middle with a bar for how much of it is done, and in
+## the left corner your coins, kills and the clock with the weather, each on its own dark pill. hud.gd builds and fills it.
 
 const UI := preload("res://mush_ui.gd")
 const RED := Color(1.0, 0.45, 0.35)
@@ -47,24 +47,44 @@ func _process(delta: float) -> void:
 		_shown = now
 		queue_redraw()
 
+func _ink() -> Color:
+	return (RED if alarm else UI.CREAM).lerp(Color(0.72, 1.0, 1.0), _big_t)
+func _what() -> String:
+	return under.to_upper()
+func _soft() -> Color:
+	return RED.lightened(0.3) if alarm else UI.CREAM.darkened(0.08)
+func _clock() -> Color:
+	return Color(0.62, 0.72, 1.0) if night else UI.GOLD
+
+## A dark pill with an icon and a number; gives back where it ends
+func _chip(at: Vector2, icon: String, s: String, px: int, col: Color, edge: Color, pop := 0.0) -> float:
+	var tall := px * 1.7
+	var w := tall + UI.wide(s, px) + px * 0.65
+	UI.box(self, Rect2(at, Vector2(w, tall)), Color(edge, 0.55), int(tall * 0.5), 2, 0, 0.82)
+	var c := at + Vector2(tall * 0.55, tall * 0.5)
+	var r := px * (0.52 + 0.14 * pop)
+	match icon:
+		"coin": UI.coin(self, c, r)
+		"skull": UI.skull(self, c, r)
+		"sky": _sky(c, _clock())
+	UI.text(self, s, at + Vector2(tall * 1.02, tall * 0.5), px, col.lerp(Color.WHITE, pop * 0.6), -1, 0)
+	return at.x + w
+
 func _draw() -> void:
-	# your coins, kills, the clock
-	UI.coin(self, Vector2(34, 32), 10.0 + 2.5 * _coin_t)
-	UI.text(self, str(coins), Vector2(52, 32), 20, UI.GOLD.lerp(Color.WHITE, _coin_t * 0.7), -1, 6)
-	UI.skull(self, Vector2(34, 60), 10.0 + 2.0 * _kill_t)
-	UI.text(self, str(kills), Vector2(52, 60), 20, UI.CREAM, -1, 6)
-	_sky(Vector2(34, 88), Color(0.62, 0.72, 1.0) if night else UI.GOLD)
-	UI.text(self, time + ("   " + sky if sky != "" else ""), Vector2(52, 87), 13, UI.SOFT, -1, 5)
-	# the round
-	var mid := size.x * 0.5
-	var ink := RED if alarm else UI.CREAM
-	UI.text(self, (small + " " + big).strip_edges(), Vector2(mid, 26), int(22 * (1.0 + 0.35 * _big_t)), ink.lerp(Color(0.72, 1.0, 1.0), _big_t), 0, 7)
-	var line := _bar > 0.0
-	if line:
-		UI.bar(self, Rect2(mid - 80, 42, 160, 5), minf(_bar, 1.0), 0.0, UI.GLOW, 0, Color(0, 0, 0, 0))
-	UI.text(self, under, Vector2(mid, 58 if line else 50), 13, RED.lightened(0.3) if alarm else UI.SOFT, 0, 5)
+	var m := size.x * 0.5
+	var x := _chip(Vector2(20, 18), "coin", str(coins), 21, UI.GOLD, UI.GOLD, _coin_t)
+	_chip(Vector2(x + 8, 18), "skull", str(kills), 21, UI.CREAM, UI.SOFT, _kill_t)
+	_chip(Vector2(20, 61), "sky", time + ("   " + sky if sky != "" else ""), 13, UI.SOFT, UI.DIM)
+	var s := (small + " " + big).strip_edges()
+	UI.box(self, Rect2(m - 118, 14, 236, 62), Color(RED if alarm else UI.GLOW, 0.8), 16, 2, 8, 0.86)
+	UI.text(self, s, Vector2(m, 34), int(25 * (1.0 + 0.2 * _big_t)), _ink(), 0, 0)
+	if _bar > 0.0:
+		UI.bar(self, Rect2(m - 102, 53, 204, 14), minf(_bar, 1.0), 0.0, UI.GLOW.darkened(0.15), 0, Color(1, 1, 1, 0.18))
+		UI.text(self, _what(), Vector2(m, 60), 12, Color.WHITE, 0, 4)
+	else:
+		UI.text(self, _what(), Vector2(m, 60), 14, _soft(), 0, 0)
 	if key != "":
-		_ready_line(Vector2(mid, 82))
+		_ready_line(Vector2(m, 98))
 
 ## Between rounds: the button that starts the next one, and with friends a mushroom for everyone who's ready
 func _ready_line(c: Vector2) -> void:

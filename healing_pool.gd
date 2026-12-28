@@ -16,7 +16,7 @@ var left := HOLDS             # health still in it (joined screens get it with t
 var full := HOLDS
 var _round := -1
 var _water: Node3D
-var _tag: Label3D
+var _tag: Node3D   # (world_sign.gd)
 var _puff := 0.0
 
 func build(sc: Node3D) -> void:
@@ -66,9 +66,12 @@ func _physics_process(delta: float) -> void:
 
 func _show(main) -> void:
 	if _tag == null:
-		_tag = main.proto._tag(self, 2.6, COL)
+		_tag = main.proto._tag(self, 3.4, COL, "plus")
+		_tag.near = 22.0
+		_tag.far = 22.0
 	var k := clampf(left / maxf(full, 1.0), 0.0, 1.0)
 	_water.scale = Vector3(0.25 + 0.75 * k, 1, 0.25 + 0.75 * k)
 	_water.visible = k > 0.0
 	_tag.visible = not main._banner_on and main.round_ev.level < 0.0 and main.player.global_position.distance_to(global_position) < 22.0
-	_tag.text = "Healing pool\n" + ("%d health left" % ceili(left) if left > 0.0 else "dry until the next round")
+	_tag.text = "Healing pool\n" + ("%d health left" % ceili(left) if left > 0.0 else "Dry until the next round")
+	_tag.k = k

@@ -442,10 +442,6 @@ func _apply_fx() -> void:
 	env.ssao_enabled = fx_on
 	env.volumetric_fog_enabled = fx_on
 
-func toggle_fx() -> void:
-	fx_on = not fx_on
-	_apply_fx()
-
 # ---------------- Floor, walls, ceiling ----------------
 func _build_ground() -> void:
 	var ground := _add_block(Vector3(0, -0.5, 0), Vector3(ARENA * 2.0, 1, ARENA * 2.0), T["floor_a"])
