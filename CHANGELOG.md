@@ -1,6 +1,6 @@
 # Patch notes
 
-## Next update
+## 0.10.1 (December 28, 2026)
 - The title screen glows: your hero stands on a rune stone in their colour, in a ring of glowing mushrooms with spores drifting up
 - The mushrooms hop as you move through the menu. Click your hero and they show off
 - Cleaner heroes up close: trims, stars and skirts no longer cut through each other, and steel, skin and white cloth look right in bright light
