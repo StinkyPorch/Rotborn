@@ -1,24 +1,16 @@
 extends Node3D
-## Three ways to get about that carry you (2026-12-28):
-##   slide roots     from two of the ledges down to the floor. Slippery: step in anywhere and it takes you along.
-##                   Jump to hop off, or ride it out: you're shot out of the end and what's there is knocked about
+## Two things on the floor that carry you (2026-12-28; a slide from the ledges was tried and taken out again):
 ##   updraft vents   step in and it blows for a few seconds: up you go, and then you float. It rests after that,
 ##                   so nobody can hang up there out of reach
 ##   spinning caps   stand on one, it winds up and flings you the way you're heading. You land with a slam
 ## Being carried happens on the screen that moves the hero (as in playthings.gd); the vents' breath and all
-## damage are the host's. Floor ones sleep under the risen rot; a slide still slides, down into it.
+## damage are the host's. They sleep under the risen rot.
 ## Placed with the map's dice. Models: models/caverns/moves.glb (tools/blender/cavern_moves.py).
 
 const CavernKit := preload("res://cavern_kit.gd")
 const Models := preload("res://ring_models.gd")
 const Regions := preload("res://cavern_regions.gd")
 
-const SLIDE_SIDES := [1, 2]            # which ledges have one (0: straight into the watchtower; 3: the waterfall is in the way)
-const TURN := 5.0                      # the coil: how wide, and where its middle is (out, along)
-const MID := Vector2(10.5, 5.0)
-const SLIDE_FAST := 21.0
-const SLIDE_COL := Color(0.4, 1.0, 0.85)
-const SLIDE_IN := 3.0                  # metres of the mouth where you can still stand
 const VENTS := 4
 const VENT_R := 1.9
 const VENT_TOP := 7.5                  # (ledges are at 13: this doesn't get you onto one)
@@ -32,63 +24,22 @@ const SPIN_WAIT := 1.1
 const SPIN_COL := Color(1.0, 0.8, 0.45)
 
 var sc: Node3D
-var slides: Array = []     # {pts (floor of the trough), len (metres to each), mid, out}
 var vents: Array = []      # {pos, node, air, puffs, blow, rest, power}
 var spins: Array = []      # {pos, node, turn, r (playthings.gd _slams)}
-var _ride := {}            # hero -> [slide, metres, speed, where it was put]
 var _push := {}            # hero -> [sideways speed, seconds]: thrown along
 var _air := {}             # hero -> seconds of floating left
 var _on := {}              # hero -> seconds on a spinning cap
 var _rest := {}
-var _slid := {}            # host: hero -> seconds since it was seen up on a slide
 var _said := {}
 var _plate: Control        # what this is, the first time
 
 static func has_models() -> bool:
-	return CavernKit.has("Slide") and CavernKit.has("Spin")
+	return CavernKit.has("Geyser") and CavernKit.has("Spin")
 
 # ---------------- Placing ----------------
-## The same curve as slide() in cavern_moves.py: x out from the cliff, y up, z along it (the floor of the trough)
-static func path() -> PackedVector3Array:
-	var P: Array = [Vector3(-1.6, 13.12, 0), Vector3(1.4, 13.10, 0), Vector3(4.4, 12.9, 0), Vector3(7.4, 12.0, 0)]
-	for i in 12:
-		var a := -PI / 2.0 + i / 12.0 * TAU
-		P.append(Vector3(MID.x + cos(a) * TURN, 10.9 - 9.6 * i / 12.0, MID.y + sin(a) * TURN))
-	P.append_array([Vector3(10.8, 1.25, 0), Vector3(14.0, 0.55, 0), Vector3(17.5, 0.3, 0), Vector3(20.0, 0.55, 0), Vector3(21.4, 1.0, 0)])
-	var out := PackedVector3Array()
-	for i in P.size() - 1:
-		for k in 6:
-			out.append((P[i] as Vector3).cubic_interpolate(P[i + 1], P[maxi(0, i - 1)], P[mini(P.size() - 1, i + 2)], k / 6.0))
-	out.append(P[-1])
-	return out
-
 ## Called by ledge.gd before the floor fills up
-func build_slides(ledge: Node3D) -> void:
-	sc = ledge.sc
-	if not has_models():
-		return
-	var line := path()
-	for side: int in SLIDE_SIDES:
-		var pts := PackedVector3Array()
-		var far := PackedFloat32Array()
-		for p in line:
-			pts.append(Ledge.side_point(side, p.z, -p.x, p.y))
-			far.append(0.0 if pts.size() == 1 else far[-1] + pts[-1].distance_to(pts[-2]))
-		var inn := -Ledge.normal(side)
-		var mi := CavernKit.node("Slide", CavernKit.fungus(Models.TINT[side].lerp(SLIDE_COL, 0.6)), Ledge.side_point(side, 0.0, 0.0), Vector3.ONE, atan2(-inn.z, inn.x))
-		add_child(mi)
-		sc.fit(mi, Scenery.hero_body(self))
-		var mid := Ledge.side_point(side, MID.y, -MID.x)
-		sc._reserve(mid, TURN + 2.3, true)
-		for d: float in [6.5, 15.0, 18.0, 21.5]:
-			sc._reserve(Ledge.side_point(side, 0.0, -d), 2.2, true)
-		for i in range(0, pts.size(), 5):   # enemies walk round where it's low
-			if pts[i].y > 0.7 and pts[i].y < 2.6:
-				ledge.solid_cyl(pts[i] * Vector3(1, 0.5, 1), 1.3, pts[i].y)
-		slides.append({"pts": pts, "len": far, "mid": mid, "out": inn})
-
-## Called by ledge.gd once the slides and the healing pool stand
-func build() -> void:
+func build(scenery: Node3D) -> void:
+	sc = scenery
 	if not has_models():
 		return
 	for p in _spots(VENTS, 2.9, 14.0, 38.0, 24.0):
@@ -96,8 +47,7 @@ func build() -> void:
 	for p in _spots(SPINS, 3.7, 13.0, 45.0, 17.0):
 		_spin(p)
 	for g in find_children("*", "GeometryInstance3D", true, false):
-		if g.get_parent() != self:   # (the slides are landmarks: seen from everywhere)
-			g.visibility_range_end = 60.0
+		g.visibility_range_end = 60.0
 
 func _spots(count: int, room: float, from: float, to: float, apart: float) -> Array:
 	var out: Array = []
@@ -196,7 +146,7 @@ func _physics_process(delta: float) -> void:
 		if not p.net_puppet:
 			_move(main, p, rot, delta)
 	if not Net.is_client():
-		_host(main, rot, delta)
+		_host(main, rot)
 
 func _hint(main, p, what: String, text: String, key := "") -> void:   # once a run, only on this screen
 	if not p.is_local or _said.has(what):
@@ -234,11 +184,8 @@ func _move(main, p, rot: float, delta: float) -> void:
 	var id: int = p.get_instance_id()
 	_rest[id] = float(_rest.get(id, 0.0)) - delta
 	if p.is_dead:
-		for d: Dictionary in [_ride, _push, _air, _on]:
+		for d: Dictionary in [_push, _air, _on]:
 			d.erase(id)
-		return
-	if _ride.has(id):
-		_riding(main, p, id, rot, delta)
 		return
 	if _push.has(id):
 		var z: Array = _push[id]
@@ -249,85 +196,12 @@ func _move(main, p, rot: float, delta: float) -> void:
 			p.velocity.x = z[0].x
 			p.velocity.z = z[0].z
 	var at: Vector3 = p.global_position
-	if _rest[id] <= 0.0 and p.velocity.y < 1.5 and _step_in(main, p, id, at):
-		return
 	if rot > 0.0:
 		_on.erase(id)
 		_air.erase(id)
 		return
 	_lift(main, p, id, at, delta)
 	_whirl(main, p, id, at, delta)
-
-# ---------------- Slide roots ----------------
-func _step_in(main, p, id: int, at: Vector3) -> bool:
-	for i in slides.size():
-		var s: Dictionary = slides[i]
-		if _flat(at - s["mid"]).length_squared() > 18.0 * 18.0:
-			continue
-		var pts: PackedVector3Array = s["pts"]
-		var best := 9.0
-		var k := -1
-		for j in range(0, pts.size() - 6):
-			var d := at - pts[j]
-			if d.y > -0.35 and d.y < 0.8:
-				var w := d.x * d.x + d.z * d.z
-				if w < best:
-					best = w
-					k = j
-		if k < 0 or best > 1.25 * 1.25 or s["len"][k] < SLIDE_IN:
-			continue
-		_ride[id] = [i, s["len"][k], maxf(7.0, _flat(p.velocity).length()), at]
-		_push.erase(id)
-		p._sfx("slide", -2.0, 0.8)
-		_hint(main, p, "slide", "{key} Hop off the slide", Settings.BINDS.label("jump"))
-		return true
-	return false
-
-func _riding(main, p, id: int, rot: float, delta: float) -> void:
-	var r: Array = _ride[id]
-	var s: Dictionary = slides[r[0]]
-	var pts: PackedVector3Array = s["pts"]
-	var far: PackedFloat32Array = s["len"]
-	var k := maxi(1, far.bsearch(r[1]))
-	k = mini(k, pts.size() - 1)
-	var way := (pts[k] - pts[k - 1]).normalized()
-	var level := _flat(way).normalized()
-	if r.size() > 4 and (not p.sliding or p.moves.busy()):   # jumped, or used a move: off you go
-		_ride.erase(id)
-		_rest[id] = 0.5
-		_push[id] = [level * r[2] * 0.6, 0.35]
-		return
-	if p.global_position.distance_to(r[3]) > 4.0 or rot > p.global_position.y + 0.2:   # put somewhere else, or into the rot
-		_ride.erase(id)
-		_rest[id] = 1.0
-		p.sliding = false
-		return
-	r[2] = move_toward(r[2], maxf(SLIDE_FAST, p.speed * 1.5), 15.0 * delta)
-	r[1] += r[2] * delta
-	p._fall_top = p.global_position.y
-	p.soft_land = true
-	p.jumps_left = p.max_jumps
-	if r[1] >= far[-1] - 0.5:
-		_ride.erase(id)
-		_rest[id] = 1.0
-		p.sliding = false
-		_throw(p, s["out"] * r[2] * 0.85, 9.0, 0.7)
-		p._sfx("jump", 0.0, 0.8)
-		return
-	while k < pts.size() - 1 and far[k] < r[1]:
-		k += 1
-	var to := pts[k - 1].lerp(pts[k], clampf((r[1] - far[k - 1]) / maxf(far[k] - far[k - 1], 0.001), 0.0, 1.0)) + Vector3(0, 0.05, 0)
-	if r.size() == 4:
-		r.append(p.global_position - to)   # stepped in off the middle: eases into it
-	r[4] = (r[4] as Vector3).lerp(Vector3.ZERO, minf(1.0, delta * 6.0))
-	p.global_position = to + r[4]
-	r[3] = p.global_position
-	p.velocity = way * 4.0   # (only so it looks the right way)
-	p.sliding = true
-	p.slide_time = 0.3
-	p.slide_dir = level
-	if Engine.get_physics_frames() % 7 == 0:
-		Fx.burst(main, to + Vector3(0, 0.2, 0), SLIDE_COL, 4, 3.0, 0.08)
 
 # ---------------- Updraft vents ----------------
 func _lift(main, p, id: int, at: Vector3, delta: float) -> void:
@@ -388,7 +262,7 @@ func _whirl(main, p, id: int, at: Vector3, delta: float) -> void:
 			_on.erase(id)
 
 # ---------------- Host ----------------
-func _host(main, rot: float, delta: float) -> void:
+func _host(main, rot: float) -> void:
 	for i in vents.size():
 		var v: Dictionary = vents[i]
 		if rot > 0.0 or v["blow"] > 0.0 or v["rest"] > 0.0 or main.game_over:
@@ -399,22 +273,6 @@ func _host(main, rot: float, delta: float) -> void:
 				on_net(["vent", i, VENT_BLOW, 0.0])
 				Net.event_all("toy", ["vent", i, VENT_BLOW, 0.0])
 				break
-	for p in main.players:   # shot out of a slide: knocks about what stands there
-		var id: int = p.get_instance_id()
-		for s in slides:
-			var pts: PackedVector3Array = s["pts"]
-			var at: Vector3 = p.global_position
-			if _flat(at - s["mid"]).length() < TURN + 2.0 and at.y > 2.5 and at.y < 12.5 and not p.is_dead:
-				_slid[id] = 0.0
-			elif _slid.has(id) and _flat(at - pts[-1]).length() < 2.2 and at.y < 3.5:
-				_slid.erase(id)
-				Fx.shockwave(main, _flat(pts[-1]) + s["out"] + Vector3(0, 0.15, 0), sc.toys.SLAM_R, SLIDE_COL)
-				sc.toys._sound(main, at, "hit", -3.0, 0.6)
-				sc.toys._blast(_flat(pts[-1]) + s["out"], sc.toys.SLAM_R, sc.toys.SLAM)
-		if _slid.has(id):
-			_slid[id] += delta
-			if _slid[id] > 2.5:
-				_slid.erase(id)
 
 # ---------------- Co-op ----------------
 func on_net(a: Array) -> void:

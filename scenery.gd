@@ -26,7 +26,7 @@ var env: Environment
 var fx_on: bool = FANCY_FX
 var T: Dictionary
 var ledge: Ledge       # what's above the floor: ledges, caps, springs (ledge.gd)
-var rides: Node3D      # slides, updraft vents, spinning caps (map_rides.gd)
+var rides: Node3D      # updraft vents, spinning caps (map_rides.gd)
 var healing: Node3D    # the healing pool (healing_pool.gd)
 var finds: Node3D      # puff caps, ore and blooms (map_finds.gd)
 var toys: Node3D       # bounce caps, cannon flowers, boom shrooms... (playthings.gd)

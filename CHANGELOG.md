@@ -5,7 +5,6 @@
 - Big messages, prompts, enemy names and damage numbers all use the game's own lettering now
 - New crystals: cut like gems, sharp up close, with light broken up inside
 - The top of the screen is one plaque: the round in a medal that fills up, coins and kills on one side, enemies left and the clock on the other
-- Slide roots: ride one from the ledge down to the floor. You shoot out of the end and knock enemies about. Jump to hop off
 - Updraft vents: step in, get lifted over the crowd and float away. Each one rests between blows
 - Spinning caps: stand on one, it winds up and flings you the way you are heading, and you land with a slam
 - F no longer switches effects off by accident. It's still in Settings > Graphics
