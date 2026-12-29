@@ -361,9 +361,8 @@ func _rect(root: Control, col: Color, where: Control.LayoutPreset) -> ColorRect:
 
 func _text(root: Control, size: int, col: Color, top: float, bottom: float, bold: bool) -> Label:
 	var l := Label.new()
-	if bold:
-		l.add_theme_font_override("font", main.hud.bold)
-	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_font_override("font", main.hud.bold)
+	l.add_theme_font_size_override("font_size", size if bold else size - 1)
 	l.add_theme_color_override("font_color", col)
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	l.add_theme_constant_override("outline_size", 10 if bold else 6)

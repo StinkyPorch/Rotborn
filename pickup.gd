@@ -137,7 +137,7 @@ func _process(delta: float) -> void:
 	# with several heroes, look again a few times a second for the nearest one still standing
 	# (once flying it keeps its hero unless they go down)
 	_pick_t -= delta
-	if player == null or not is_instance_valid(player) or player.is_dead or (not attracted and _pick_t <= 0.0):
+	if player == null or not is_instance_valid(player) or not player.is_inside_tree() or player.is_dead or (not attracted and _pick_t <= 0.0):
 		_pick_t = 0.25
 		player = _pick_hero()
 	if player == null:

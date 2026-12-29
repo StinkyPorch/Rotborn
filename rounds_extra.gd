@@ -437,7 +437,8 @@ func start_swarm(size: int = 0, kind: String = "") -> void:
 		Fx.warn(main, p, 4.0, SWARM_COL, SWARM_WARN + 0.6)
 	_swarm_marks(points)
 	_tell("marks", [points])
-	main._banner("SWARM! %s FROM THE %s" % [SWARM_NAMES[kind], " AND ".join(names) if names.size() < 4 else "EVERY SIDE"], 2.8)
+	var said: String = "EVERY SIDE" if names.size() > 3 else "THE " + (names[0] if names.size() == 1 else ", ".join(names.slice(0, -1)) + " AND " + names[-1])
+	main._banner("SWARM FROM " + said if names.size() == 3 else "SWARM! %s FROM %s" % [SWARM_NAMES[kind], said], 2.8)   # (three names and the kind ran into the warnings)
 
 func _side_name(d: Vector3) -> String:   # (north is -z, as on the minimap)
 	if absf(d.x) > absf(d.z):

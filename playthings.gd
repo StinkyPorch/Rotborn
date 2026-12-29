@@ -342,6 +342,8 @@ func _slams(main, rot: float, delta: float) -> void:
 			_high.erase(id)
 		elif h[1] and up < 0.7:
 			_high.erase(id)
+			if sc.rides.spins.any(func(c): return Vector2(at.x - c["pos"].x, at.z - c["pos"].z).length() < c["r"] + 0.1):
+				continue   # (hopping on a spinning cap is not being thrown by it)
 			Fx.shockwave(main, at + Vector3(0, 0.15, 0), SLAM_R, CANNON_COL)
 			Fx.burst(main, at + Vector3(0, 0.3, 0), Color(0.75, 0.65, 0.5), 18, 7.0, 0.14)
 			_sound(main, at, "hit", -3.0, 0.6)

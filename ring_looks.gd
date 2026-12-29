@@ -242,22 +242,24 @@ static func stalactite() -> Node3D:
 ## Gas in a tunnel for `secs`
 static func gas_cloud() -> CPUParticles3D:
 	var c := CPUParticles3D.new()
-	c.amount = 16
+	c.amount = 18
 	c.lifetime = 1.6
 	c.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	c.emission_sphere_radius = 1.6
 	c.gravity = Vector3(0, 0.5, 0)
 	c.scale_amount_min = 0.8
 	c.scale_amount_max = 1.7
-	var q := SphereMesh.new()
-	q.radius = 0.8
-	q.height = 1.4
-	q.radial_segments = 10
-	q.rings = 5
+	var q := QuadMesh.new()   # (soft puffs; they were see-through balls with hard edges that hid the fight)
+	q.size = Vector2(2.6, 2.6)
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(0.55, 0.9, 0.15, 0.16)
+	m.albedo_color = Color(0.55, 0.9, 0.15, 0.20)
+	m.albedo_texture = Gfx.dot_texture()
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA   # (gone right in front of the camera)
+	m.distance_fade_min_distance = 1.0
+	m.distance_fade_max_distance = 5.0
 	q.material = m
 	c.mesh = q
 	c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

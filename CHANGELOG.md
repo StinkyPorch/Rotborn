@@ -1,6 +1,6 @@
 # Patch notes
 
-## Next update
+## 0.11.0 (December 28, 2026)
 - Signs over the Cursed Shrine, Rot Hearts, the healing pool and the merchant are redone: clear plates with an icon, a short line and a progress bar
 - Big messages, prompts, enemy names and damage numbers all use the game's own lettering now
 - New crystals: cut like gems, sharp up close, with light broken up inside
@@ -8,6 +8,8 @@
 - Updraft vents: step in, get lifted over the crowd and float away. Each one rests between blows
 - Spinning caps: stand on one, it winds up and flings you the way you are heading, and you land with a slam
 - F no longer switches effects off by accident. It's still in Settings > Graphics
+- Tunnel gas is soft smoke now, so you can see the fight through it
+- Damage numbers no longer cover the screen when an enemy is right in front of you
 
 ## 0.10.1 (December 28, 2026)
 - The title screen glows: your hero stands on a rune stone in their colour, in a ring of glowing mushrooms with spores drifting up

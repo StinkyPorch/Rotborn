@@ -114,6 +114,9 @@ static func popup(parent: Node, pos: Vector3, text: String, color: Color, font_s
 	l.shaded = false
 	parent.add_child(l)
 	l.global_position = pos
+	var eye := parent.get_viewport().get_camera_3d()
+	if eye != null:   # (right in front of the camera they covered half the screen)
+		l.pixel_size *= clampf(eye.global_position.distance_to(pos) / 9.0, 0.3, 1.0)
 	var tw := l.create_tween()
 	tw.set_parallel(true)
 	tw.tween_property(l, "position:y", l.position.y + 1.6, 0.7 + hold)
