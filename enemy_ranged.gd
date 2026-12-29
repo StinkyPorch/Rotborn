@@ -175,13 +175,21 @@ static func _tint(root: Node, kind: String) -> void:
 			continue
 		for i in mi.mesh.get_surface_count():
 			var src: Material = mi.get_active_material(i)
-			if not src is BaseMaterial3D:
+			var own: bool = src is ShaderMaterial and src.shader.resource_path.begins_with("res://shaders/critter") and src.get_shader_parameter("tex") != null   # (enemy_skins.gd LOOKS)
+			if not src is BaseMaterial3D and not own:
 				continue
 			var key := "%d|%s" % [src.get_instance_id(), kind]
 			if not _tinted.has(key):
-				var m: BaseMaterial3D = src.duplicate()
+				var m: Material = src.duplicate()
 				var t: Color = TINTS[kind]
-				m.albedo_color = Color(src.albedo_color.r * t.r, src.albedo_color.g * t.g, src.albedo_color.b * t.b, src.albedo_color.a)
+				if own and src.get_shader_parameter("bump") == null:   # its wings: acid green, so you know it from the diving kind
+					m.set_shader_parameter("inner", Color(0.02, 0.30, 0.20))
+					m.set_shader_parameter("outer", Color(0.72, 0.95, 0.16))
+					m.set_shader_parameter("rims", Color(1.0, 0.95, 0.45, 0.85))
+				elif own:
+					m.set_shader_parameter("tint", Vector4(t.r, t.g, t.b, 1.0))
+				else:
+					m.albedo_color = Color(src.albedo_color.r * t.r, src.albedo_color.g * t.g, src.albedo_color.b * t.b, src.albedo_color.a)
 				_tinted[key] = [m, src]   # (src kept, so its id can't be reused)
 			mi.set_surface_override_material(i, _tinted[key][0])
 
@@ -395,6 +403,7 @@ class Hazard extends Node:
 		for p in Player.living(get_tree()):
 			var to: Vector3 = p.global_position - at
 			if Vector2(to.x, to.z).length() < r and to.y > -1.5 and to.y < 2.2:
+				p._struck_hint = at if Vector2(to.x, to.z).length() > 0.7 else Vector3.INF
 				p.hurt(amount, null, who)
 
 	func _physics_process(delta: float) -> void:

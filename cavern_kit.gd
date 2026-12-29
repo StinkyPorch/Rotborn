@@ -7,7 +7,7 @@ extends RefCounted
 ## stands (a hash), never from the map's dice: joined players must roll exactly the same dice.
 
 const DIR := "res://models/caverns/"
-const FILES := ["shrooms", "rocks", "ruins", "props", "trees", "ground", "landmarks", "ring", "toys", "fountain", "ledges", "extra", "crystals", "moves", "polish"]   # (extra, crystals, polish: newer versions of a few, so last)
+const FILES := ["shrooms", "rocks", "ruins", "props", "trees", "ground", "landmarks", "ring", "toys", "fountain", "ledges", "extra", "crystals", "moves", "polish", "finer"]   # (extra, crystals, polish: newer versions of a few, so last)
 
 static var _meshes: Dictionary = {}     # name -> Mesh
 static var _variants: Dictionary = {}   # base name -> [names]
@@ -49,8 +49,31 @@ static func mesh(name: String, at: Vector3 = Vector3.ZERO) -> Mesh:
 		return _meshes[v[posmod(hash(Vector3i((at * 20.0).round())), v.size())]]
 	return null
 
+## Finer looks for the models that have one ("Finer_X" for X), put in when the collision is built (2026-12-28,
+## tools/blender/cavern_finer.py): what is solid stays as it was. Lump: only the ones marked "shelf".
+static func finer(root: Node) -> void:
+	var to := {}
+	for n: String in _meshes:
+		if _meshes.has("Finer_" + n):
+			to[_meshes[n]] = [_meshes["Finer_" + n], n.begins_with("Lump")]
+	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		var f = to.get(mi.mesh)
+		if f != null and (not f[1] or mi.has_meta("shelf")):
+			mi.mesh = f[0]
+
 static func has(name: String) -> bool:
 	return mesh(name) != null
+
+## Every mesh of these names, variants too
+static func meshes(names: Array) -> Array:
+	if not _loaded:
+		_load()
+	var out := []
+	for n: String in names:
+		for v: String in _variants.get(n, [n]):
+			if _meshes.has(v):
+				out.append(_meshes[v])
+	return out
 
 ## Material for the kit's own-colored models. No tint: natural colors.
 static func fungus(tint := Color(0, 0, 0, 0), strong := false) -> ShaderMaterial:

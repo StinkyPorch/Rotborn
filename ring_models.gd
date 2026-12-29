@@ -161,7 +161,7 @@ static func puff(into: Node3D) -> bool:
 	var m := _put(into, "PuffCap", CavernKit.fungus(), Vector3.ZERO)
 	if m == null:
 		return false
-	m.material_override = _lit(Color(1.0, 0.72, 0.2), 0.75)
+	m.material_override = _living(true)
 	return true
 
 const PAD_TINT := Color(0.1, 0.8, 0.85)
@@ -169,9 +169,26 @@ static func pad(into: Node3D, size: float) -> bool:
 	var m := _put(into, "WalkCap", CavernKit.fungus(PAD_TINT), Vector3(0, 0.42, 0), Vector3.ONE * size)
 	if m == null:
 		return false
-	m.material_override = _lit(PAD_TINT, 0.6, PAD_TINT)
+	m.material_override = _living(false)
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return true
+
+## Living skin for the caps on the rot (shaders/rot_cap.gdshader): cool ones, and the golden ones with the treasure
+static var _skins := {}
+static func _living(gold: bool) -> Material:
+	if not _skins.has(gold):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/rot_cap.gdshader")
+		m.set_shader_parameter("noise", load("res://textures/caverns/rot_crust.png"))
+		if gold:
+			m.set_shader_parameter("reach", 2.75)
+			m.set_shader_parameter("spot_y", 0.415)
+			m.set_shader_parameter("mid", Color(0.80, 0.42, 0.04))
+			m.set_shader_parameter("skin", Color(1.0, 0.72, 0.10))
+			m.set_shader_parameter("lip", Color(1.0, 0.93, 0.50))
+			m.set_shader_parameter("spot", Color(1.0, 0.97, 0.78))
+		_skins[gold] = m
+	return _skins[gold]
 
 ## The model's own colours, but glowing more than still props do
 static var _lits := {}
@@ -192,9 +209,56 @@ static func bloom(into: Node3D, col: Color) -> bool:
 static func chime(into: Node3D, col: Color) -> bool:
 	return _put(into, "Chime", CavernKit.fungus(col, true), Vector3.ZERO, Vector3.ONE, _spin(into.position)) != null
 
+static var _stone: ShaderMaterial
 static func stalactite(into: Node3D) -> bool:
 	var m := _put(into, "Stalactite", CavernKit.fungus(), Vector3.ZERO, Vector3.ONE, randf() * TAU)   # (not while the map is built)
+	if m != null:
+		m.mesh = spike()
+		m.material_override = stone()
 	return m != null
+
+## A falling spike of rock (the model was a smooth club): drip rings, ribs, a snapped root, two lesser spikes grown on to it.
+## As tall and as wide as the model; the point is at 0. Made once.
+static var _spike: ArrayMesh
+static func spike() -> ArrayMesh:
+	if _spike == null:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_smooth_group(-1)   # (faceted, like broken stone)
+		_spike_part(st, Vector3.ZERO, 4.5, 0.56, 11, 1.0)
+		_spike_part(st, Vector3(0.33, 1.75, 0.12), 2.45, 0.27, 7, 4.0)
+		_spike_part(st, Vector3(-0.26, 2.35, -0.22), 1.95, 0.24, 7, 7.0)
+		st.generate_normals()
+		_spike = st.commit()
+	return _spike
+
+static func _spike_part(st: SurfaceTool, at: Vector3, h: float, r: float, seg: int, salt: float) -> void:
+	const UP := [0.0, 0.05, 0.13, 0.16, 0.27, 0.31, 0.44, 0.48, 0.62, 0.66, 0.80, 0.85, 0.95]
+	const WIDE := [0.0, 0.10, 0.17, 0.25, 0.32, 0.38, 0.43, 0.54, 0.59, 0.74, 0.79, 1.0, 0.93]   # (each drip steps out over the one below)
+	var rings: Array = []
+	for i in UP.size():
+		var ring := PackedVector3Array()
+		for k in seg:
+			var a := TAU * k / seg + 0.12 * sin(i * 2.1 + salt)
+			var w: float = WIDE[i] * r * (1.0 + 0.13 * sin(k * 2.7 + salt) + 0.10 * sin(k * 4.1 + i * 1.7 + salt * 2.0))
+			var y: float = UP[i] * h + (0.0 if i == 0 else 0.05 * sin(k * 3.3 + i + salt)) + (0.22 * sin(k * 2.3 + salt) if i == UP.size() - 1 else 0.0)
+			ring.append(at + Vector3(cos(a) * w + 0.05 * sin(i * 0.8 + salt) * WIDE[i], y, sin(a) * w))
+		rings.append(ring)
+	var top := at + Vector3(0.04, h * 0.93, 0.0)
+	for i in rings.size():
+		for k in seg:
+			var q := (k + 1) % seg
+			var tri: Array = [rings[i][k], rings[i][q], top] if i == rings.size() - 1 else [rings[i][k], rings[i][q], rings[i + 1][q], rings[i][k], rings[i + 1][q], rings[i + 1][k]]
+			for v: Vector3 in tri:
+				st.set_color(Color(0.62, 0.62, 0.62) if i % 2 == 1 or i == 0 else Color(0.42, 0.42, 0.42))
+				st.add_vertex(v)
+
+static func stone() -> ShaderMaterial:
+	if _stone == null:
+		_stone = ShaderMaterial.new()
+		_stone.shader = load("res://shaders/stalactite.gdshader")
+		_stone.set_shader_parameter("noise", load("res://textures/caverns/rot_crust.png"))
+	return _stone
 
 static func vent(into: Node, at: Vector3) -> bool:
 	return _put(into, "Vent", _lit(Color.ORANGE, 1.6), at, Vector3.ONE, _spin(at)) != null

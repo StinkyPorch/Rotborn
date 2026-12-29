@@ -31,7 +31,7 @@ func _process(delta: float) -> void:
 	if hp < _was_hp - 0.5:
 		_hit = 1.0
 	_was_hp = hp
-	var now := [who, level, col, ceili(hp), ceili(hp_max)]
+	var now := [who, level, col, ceili(hp - 0.01), ceili(hp_max - 0.01)]
 	if _up > 0.0 or _hit > 0.0 or low() or now != _shown:
 		_shown = now
 		queue_redraw()
@@ -50,4 +50,4 @@ func _draw() -> void:
 
 ## Over the health bar (hud.gd draws the bar as a child, then this)
 func number(on: CanvasItem, at: Vector2) -> void:
-	UI.text(on, "%d / %d" % [ceili(maxf(0.0, hp)), int(hp_max)], at, 13, Color(1, 0.97, 0.95), 0, 5)
+	UI.text(on, "%d / %d" % [ceili(maxf(0.0, hp - 0.01)), ceili(hp_max - 0.01)], at, 13, Color(1, 0.97, 0.95), 0, 5)

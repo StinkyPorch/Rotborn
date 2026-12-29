@@ -416,9 +416,11 @@ func fallen() -> void:
 	var main = _main()
 	var i := 0
 	for h in pack:
+		var id: int = h.get_instance_id()   # (it may be gone by then)
 		main.get_tree().create_timer(0.35 + 0.16 * i, false).timeout.connect(func():
-			if is_instance_valid(h) and not h.dead:
-				h.die())
+			var it = instance_from_id(id)
+			if it != null and not it.dead:
+				it.die())
 		i += 1
 
 # ---------------- What they are made of ----------------

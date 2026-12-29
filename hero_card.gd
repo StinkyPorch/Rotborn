@@ -88,7 +88,7 @@ static func numbers(p: Player) -> Array:
 	return [["DAMAGE", short(hit) if hit >= 1000.0 else "%.1f" % hit, p.damage / float(h["damage"]) - 1.0, hit],
 		["HITS / SEC", "%.1f" % rate, rate * float(h["delay"]) - 1.0, rate],
 		["CRIT", "%d%%" % roundi(p.crit_chance * 100.0), 0.0, p.crit_chance],
-		["HEALTH", str(roundi(p.max_hp)), p.max_hp / float(h["hp"]) - 1.0, p.max_hp],
+		["HEALTH", str(ceili(p.max_hp - 0.01)), p.max_hp / float(h["hp"]) - 1.0, p.max_hp],
 		["DMG TAKEN", "%d%%" % roundi(p.dmg_taken * 100.0), 1.0 - taken, -p.dmg_taken],
 		["SPEED", "%.1f" % p.speed, p.speed / float(h["speed"]) - 1.0, p.speed]]
 
@@ -120,7 +120,7 @@ func _draw() -> void:
 	y += 21.0
 	var hp := clampf(p.hp / maxf(1.0, p.max_hp), 0.0, 1.0)
 	UI.bar(self, Rect2(12, y - 9, w - 24, 18), hp, 0.0, Color(0.93, 0.24, 0.30) if hp > 0.3 else Color(1.0, 0.45, 0.2))
-	UI.text(self, "DOWN" if p.is_dead else "%d / %d" % [ceili(maxf(0.0, p.hp)), roundi(p.max_hp)], Vector2(w * 0.5, y), 12, Color.WHITE, 0, 4)
+	UI.text(self, "DOWN" if p.is_dead else "%d / %d" % [ceili(maxf(0.0, p.hp - 0.01)), ceili(p.max_hp - 0.01)], Vector2(w * 0.5, y), 12, Color.WHITE, 0, 4)
 
 	# next to the rest of the team
 	y += 25.0

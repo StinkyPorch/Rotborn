@@ -23,22 +23,12 @@ static func _burst_key(color: Color, amount: int, size: float) -> String:
 	return "burst|%s|%s|%d" % [size, color.to_html(), amount]
 
 static func _new_burst(parent: Node, color: Color, amount: int, size: float, home: Array) -> CPUParticles3D:
-	# bright colours fly as thin sparks along their path, dull ones (dust, bark) as round puffs
+	# bright colours fly as thin sparks along their path, dull ones (dust, bark) as soft clouds
 	var dust := color.v < 0.8 and color.s < 0.55
-	var key := "burst|%s|%s" % [size, color.to_html()]
-	if dust and not Gfx._meshes.has(key):
-		var m := SphereMesh.new()
-		m.radius = size * 1.15
-		m.height = size * 2.0
-		m.radial_segments = 6
-		m.rings = 3
-		m.material = Gfx.material(color)
-		Gfx._meshes[key] = m
 	var p := CPUParticles3D.new()
 	p.emitting = false
-	p.mesh = Gfx._meshes[key] if dust else mote_mesh(size * 1.0, size * 2.6)
-	if not dust:
-		p.material_override = mote_mat(color)
+	p.mesh = mote_mesh(size * 2.6, size * 2.6) if dust else mote_mesh(size * 1.0, size * 2.6)
+	p.material_override = _dust_mat(color) if dust else mote_mat(color)
 	p.particle_flag_align_y = not dust
 	p.amount = amount
 	p.one_shot = true
@@ -52,6 +42,13 @@ static func _new_burst(parent: Node, color: Color, amount: int, size: float, hom
 	p.scale_amount_min = 0.6
 	p.scale_amount_max = 1.3
 	p.scale_amount_curve = _shrink()   # they burn out instead of vanishing
+	if dust:   # (a cloud spreads, slows and thins out)
+		p.scale_amount_curve = _swell()
+		p.color_ramp = _thin()
+		p.lifetime = 0.8
+		p.gravity = Vector3(0, -1.2, 0)
+		p.damping_min = 4.0
+		p.damping_max = 7.0
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # tiny glowing sparks
 	parent.add_child(p)
 	p.finished.connect(func(): home.append(p))
@@ -92,6 +89,30 @@ static func mote_mesh(wide: float, long: float) -> QuadMesh:
 		q.size = Vector2(wide, long) * 2.0
 		Gfx._meshes[key] = q
 	return Gfx._meshes[key]
+
+static var _swelling: Curve
+static func _swell() -> Curve:
+	if _swelling == null:
+		_swelling = Curve.new()
+		_swelling.add_point(Vector2(0, 0.45))
+		_swelling.add_point(Vector2(1, 1.0))
+	return _swelling
+
+static var _thinning: Gradient
+static func _thin() -> Gradient:
+	if _thinning == null:
+		_thinning = Gradient.new()
+		_thinning.colors = PackedColorArray([Color(1, 1, 1, 0.85), Color(1, 1, 1, 0.0)])
+	return _thinning
+
+static func _dust_mat(color: Color) -> ShaderMaterial:
+	var key := "dust|" + color.to_html()
+	if not Gfx._mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/dust.gdshader")
+		m.set_shader_parameter("color", color)
+		Gfx._mats[key] = m
+	return Gfx._mats[key]
 
 static func mote_mat(color: Color) -> ShaderMaterial:
 	var key := "mote|" + color.to_html()

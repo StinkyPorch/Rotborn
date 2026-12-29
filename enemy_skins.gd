@@ -85,6 +85,23 @@ const IDLE := ["Idle", "Flying_Idle", "Idle_2"]
 const ATTACK := ["Punch", "Bite_Front", "Attack", "Headbutt", "Weapon"]
 const DEATH := ["Death"]
 
+## Skins of their own colours (shaders/critter.gdshader) for the ones that were as brown as the floor:
+## file -> its material -> settings. One material per kind, put on the model itself, so all its bodies share it.
+const LOOKS := {
+	"RotHound": {"RotHound": {"deep": Color("1c0814"), "pale": Color("e08468"), "edge": Color("ff4a3c"), "span": Vector2(0.025, 0.48),
+		"shine": 3.0, "shine_col": Color(1.0, 0.42, 0.10, 0.9), "edge_power": 0.7, "wet": 0.6}},
+	"RotGrub": {"RotGrub": {"deep": Color("5a1838"), "pale": Color("ffb8a0"), "edge": Color("ff9ab8"), "span": Vector2(0.01, 0.40), "grade": 0.7,
+		"shine": 3.0, "edge_power": 0.6, "wet": 1.0}},
+	"RotPuffball": {"RotPuffball": {"grade": 0.0, "edge": Color("ff6a9a"), "edge_power": 0.5, "wet": 0.9, "shine": 2.6}},
+	"RotShaman": {"RotShaman": {"grade": 0.0, "edge": Color("7affc0"), "edge_power": 0.6, "wet": 0.2, "shine": 3.0}},
+	"RotToad": {"RotToad": {"grade": 0.0, "edge": Color("c8f046"), "edge_power": 0.35, "wet": 0.9}},
+	"RotMoth": {"RotMoth": {"deep": Color("35124a"), "pale": Color("ffc46a"), "edge": Color("ff8ad0"), "span": Vector2(0.02, 0.42),
+		"shine": 3.0, "edge_power": 0.5, "wet": 0.3}, "fungus.001": {}},
+}
+const MINER_LOOK := {"deep": Color("20302e"), "pale": Color("a3b27c"), "edge": Color("d8a8f0"), "span": Vector2(0.005, 0.42),
+	"shine": 5.0, "edge_power": 0.5, "wet": 0.45, "grade": 0.9, "zones": 1.0, "legs_deep": Color("1c1022"), "legs_pale": Color("7a4a72"),
+	"shirt_deep": Color("4a1420"), "shirt_pale": Color("c0603c")}
+
 static var _scenes: Dictionary = {}
 static var _fungus_mats: Dictionary = {}
 
@@ -94,6 +111,8 @@ static func _scene(file: String) -> PackedScene:
 	var path := DIR + file + ".glb"
 	if not _scenes.has(path):
 		_scenes[path] = load(path) if ResourceLoader.exists(path) else null
+		if LOOKS.has(file) and _scenes[path] != null:
+			_dress(_scenes[path], LOOKS[file])
 	return _scenes[path]
 
 # ---------------- Bodies kept for the next one ----------------
@@ -111,6 +130,35 @@ static func take(kind: String) -> Node3D:
 		if is_instance_valid(b):
 			return b
 	return _make(kind)
+
+## Puts the skins of LOOKS on a model file: on its meshes, which every body made from it shares
+static func _dress(ps: PackedScene, looks: Dictionary) -> void:
+	var m := ps.instantiate()
+	for mi: MeshInstance3D in m.find_children("*", "MeshInstance3D", true, false):
+		for i in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(i) as BaseMaterial3D
+			if src != null and looks.has(src.resource_name):
+				mi.mesh.surface_set_material(i, critter(src, looks[src.resource_name]))
+	m.free()
+
+## The painting of `src` in the kind's own colours. No settings: moth wings.
+static func critter(src: BaseMaterial3D, look: Dictionary) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/critter_wing.gdshader" if look.is_empty() else "res://shaders/critter.gdshader")
+	m.set_shader_parameter("tex", src.albedo_texture)
+	if not look.is_empty():
+		m.set_shader_parameter("bump", src.normal_texture)
+		m.set_shader_parameter("glow", src.emission_texture)
+	for k: String in look:
+		m.set_shader_parameter(k, look[k])
+	return m
+
+static var _sac_mat: ShaderMaterial
+static func _sac() -> ShaderMaterial:
+	if _sac_mat == null:
+		_sac_mat = ShaderMaterial.new()
+		_sac_mat.shader = load("res://shaders/critter_sac.gdshader")
+	return _sac_mat
 
 static func _make(kind: String) -> Node3D:
 	var h := build(kind)
@@ -347,7 +395,7 @@ static func _rigged(kind: String, file: String, height: float) -> Node3D:
 			mi.get_parent().remove_child(mi)
 			mi.free()
 		elif mi.name == paint:
-			mi.material_override = ItemKit.mat(Color.WHITE, 0.9 if paint == "sac" else 1.05, 0.08)
+			mi.material_override = _sac() if paint == "sac" else ItemKit.mat(Color.WHITE, 1.05, 0.32 if kind == "sniper" else 0.08)
 	var ap: AnimationPlayer = m.find_children("*", "AnimationPlayer", true, false)[0]
 	holder.set_meta("anim", ap)
 	holder.set_meta("hero", null)

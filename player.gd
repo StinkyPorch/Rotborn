@@ -476,8 +476,16 @@ func _physics_process(delta: float) -> void:
 				spore_buffs.erase(id)
 	if is_local:
 		_read_local_input(delta)
-		if want_ability and ability_cd > 0.3 and not is_dead:
-			_q_denied = 0.2
+		if want_ability and ability_cd > 0.0 and not is_dead:
+			if ability_cd > PRESS_EARLY:
+				_q_denied = 0.2
+			else:
+				_q_kept = ability_cd + 0.1   # a moment too early: it goes off when it's ready
+		elif _q_kept > 0.0:
+			_q_kept -= delta
+			if ability_cd <= 0.0 and not is_dead:
+				_q_kept = 0.0
+				want_ability = true
 	if sim_combat:
 		_update_ability(delta)
 		if want_ability:
@@ -488,15 +496,10 @@ func _physics_process(delta: float) -> void:
 	pivot.rotation = Vector3(pitch, yaw, 0.0)
 	if is_local:
 		_follow_spectate(delta)
+		_settle_cam(delta)
 		_place_camera(delta)
-		# Camera shake, FOV kick when sliding or rushing
+		# (shake, dip and FOV are drawn every frame: _update_cam)
 		trauma = maxf(0.0, trauma - delta * 1.4)
-		var shake := trauma * trauma * Settings.shake
-		cam.h_offset = randf_range(-1.0, 1.0) * shake * 0.5
-		cam.v_offset = randf_range(-1.0, 1.0) * shake * 0.5
-		_roll = randf_range(-1.0, 1.0) * shake * 0.06
-		var fov_target := Settings.fov + (12.0 if sliding or moves.act in ["dash", "hook"] else (5.0 if moves.busy() else 0.0)) + (6.0 if rush_time > 0.0 else 0.0)
-		cam.fov = lerpf(cam.fov, fov_target, 8.0 * delta)
 	muzzle.light_energy = maxf(0.0, muzzle.light_energy - delta * 30.0)
 	if is_dead:
 		_clear_wants()
@@ -526,6 +529,8 @@ func _physics_process(delta: float) -> void:
 		want_move2 = false
 	if want_slide or want_move2:
 		moves.press(0 if want_slide else 1, dir if dir.length() > 0.1 else cam_basis * Vector3(0, 0, -1))
+	else:
+		moves.press_kept(dir if dir.length() > 0.1 else cam_basis * Vector3(0, 0, -1), delta)
 
 	frost_t -= delta
 	var target := dir * speed * omen_speed * (FROST_SLOW if frost_t > 0.0 else 1.0)
@@ -562,6 +567,13 @@ func _physics_process(delta: float) -> void:
 	elif not moves.vertical(delta):
 		velocity.y -= gravity * delta
 	moves.launch()
+	if want_jump:
+		_jump_kept = JUMP_EARLY
+	elif _jump_kept > 0.0:   # pressed just before the ground (or a jump) was there
+		_jump_kept -= delta
+		want_jump = jumps_left > 0
+	if want_jump and jumps_left > 0:
+		_jump_kept = 0.0
 	if want_jump and jumps_left > 0 and _spend_stamina(JUMP_COST if is_on_floor() else AIR_JUMP_COST):
 		if not is_on_floor():   # a jump in mid air breaks the fall: the drop counts from here
 			_fall_top = global_position.y
@@ -574,9 +586,14 @@ func _physics_process(delta: float) -> void:
 	var was_air := not is_on_floor()
 	var was_at := global_position
 	_step_up(delta)
+	var fall_v := velocity.y
 	move_and_slide()
 	_unjam(delta, was_at)
 	_fall_check(was_air, delta)
+	_aloft = _aloft + delta if not is_on_floor() else 0.0
+	if was_air and is_on_floor() and _aloft_was > 0.2:
+		_touch_down(-fall_v)
+	_aloft_was = _aloft
 	# caught between a steep stone and a wall: falling, but going nowhere. That is standing (jumps come back)
 	_caught_t = _caught_t + delta if not is_on_floor() and velocity.y < 0.0 and global_position.y > was_at.y - 0.0005 else 0.0
 	if _caught_t > 0.1:
@@ -615,6 +632,9 @@ func anim_now() -> String:
 ## Another player's hero: glide to the reported spot, face and pose as reported
 func _net_follow(delta: float) -> void:
 	var k := 1.0 - exp(-14.0 * delta)
+	if _anim_was == "jump" and net_anim in ["idle", "run"]:   # a teammate lands
+		_touch_down(9.0)
+	_anim_was = net_anim
 	if global_position.distance_to(net_pos) > 8.0:
 		global_position = net_pos   # big jump (blink, teleport): don't slide across the map
 	else:
@@ -670,6 +690,10 @@ func place_at(pos: Vector3) -> void:
 	_fall_top = pos.y   # (moved while in the air: that wasn't a fall)
 	_fall_pending = 0.0
 	reset_physics_interpolation()   # (a jump, not a move: no smoothing across it)
+	_cam_off = Vector3.ZERO
+	_cam_off_was = Vector3.ZERO
+	_dip = 0.0
+	_dip_v = 0.0
 	if net_puppet and Net.is_host() and net_peer > 1:
 		net_warps += 1
 		Net.event_to(net_peer, "warp", [pos, net_warps])
@@ -680,6 +704,7 @@ func _read_local_input(delta: float) -> void:
 	if input_blocked:   # menu open in a co-op game (keys 1-3, Space and so on go to the menu)
 		move_input = Vector2.ZERO
 		_clear_wants()
+		_drop_kept()
 		return
 	yaw -= Input.get_axis("look_left", "look_right") * LOOK_SPEED * Settings.pad_sens * delta
 	pitch = clampf(pitch + Input.get_axis("look_down", "look_up") * LOOK_SPEED * 0.6 * Settings.pad_sens * (-1.0 if Settings.invert_y else 1.0) * delta, -1.3, 0.1)
@@ -691,8 +716,19 @@ func _read_local_input(delta: float) -> void:
 	if hush > 0:   # (that press closed a menu)
 		hush -= 1
 		_clear_wants()
+		_drop_kept()
 	if board_pad:   # (A, X, Y and RB work the Tab board while Back is held)
 		_clear_wants()
+
+# A press a moment too early isn't lost (2026-12-28): it is kept until the hero can do it
+const JUMP_EARLY := 0.12     # a jump, this long before landing with none left in the air
+const PRESS_EARLY := 0.3     # Q, Shift, Ctrl: this long before they're ready (earlier: the slot shakes)
+var _jump_kept := 0.0
+var _q_kept := 0.0
+func _drop_kept() -> void:
+	_jump_kept = 0.0
+	_q_kept = 0.0
+	moves.kept = -1
 
 var hush := 0   # physics ticks in which button presses don't count (menus.gd, main.gd)
 
@@ -894,11 +930,81 @@ var _lift := 0.0
 var _lift_was := 0.0
 var _cam_d := CAM_DIST
 var _cam_was := CAM_DIST   # last tick's: the camera glides between the two (_update_cam)
+var _cam_wait := 0.0
 var _roll := 0.0   # camera shake tilt
 
 func _process(_delta: float) -> void:
 	if is_local and cam != null:
+		_draw_shake(_delta)
 		_update_cam()
+
+# What the camera makes softer or gives weight to (2026-12-28). Steps and blinks: it catches up instead of jumping
+# (_cam_off, how far it is behind). Landings and heavy blows: a small dip on a spring. Worked out each tick, drawn between.
+var _cam_off := Vector3.ZERO
+var _cam_off_was := Vector3.ZERO
+var _dip := 0.0
+var _dip_was := 0.0
+var _dip_v := 0.0
+var _aloft := 0.0        # seconds in the air
+var _aloft_was := 0.0
+var _anim_was := ""      # (a teammate's pose last tick)
+func _settle_cam(delta: float) -> void:
+	_cam_off_was = _cam_off
+	_cam_off *= exp(-(16.0 if _cam_off.length_squared() > 1.0 else 9.0) * delta)
+	_dip_was = _dip
+	_dip_v += (-_dip * 260.0 - _dip_v * 26.0) * delta
+	_dip += _dip_v * delta
+
+## The hero was moved in one go: the camera glides after it
+func cam_glide(by: Vector3) -> void:
+	if is_local and not pivot.top_level:
+		_cam_off -= by
+		_cam_off_was -= by
+
+## A small knock down, in metres (Settings > Screen shake counts)
+func cam_dip(deep: float) -> void:
+	if is_local:
+		_dip_v = maxf(_dip_v - deep * 44.0 * Settings.shake, -14.0)
+
+## Feet on the ground again: dust, a thud and a dip, by how fast it came down. Every screen does its own.
+func _touch_down(v: float) -> void:
+	if v < 6.0 or is_dead:
+		return
+	var q: bool = Net.quiet
+	Net.quiet = true
+	var k := clampf((v - 7.0) / 12.0, 0.0, 1.0)
+	Fx.burst(get_parent(), global_position + Vector3(0, 0.12, 0), Color(0.78, 0.73, 0.66), 14 if k > 0.5 else 8, 3.0 + 2.5 * k, 0.12)
+	if is_local and not (moves.act == "leap" and moves.LAND.has(hero_id)):   # (their slam has its own)
+		Sfx.play("land", lerpf(-15.0, -5.0, k), 1.1 - 0.2 * k)
+		cam_dip(0.03 + 0.17 * k)
+	Net.quiet = q
+
+## Each blow of a heavy weapon is felt a little (it only swings when it reaches somebody)
+const BLOW_DIP := {"slam": 0.035, "cleave": 0.014, "spin": 0.014}
+func feel_blow() -> void:
+	if is_local and BLOW_DIP.has(weapon):
+		cam_dip(BLOW_DIP[weapon])
+
+## Shake and FOV, every frame. The shake is a smooth wander (it was a new random spot 60 times a second).
+var _noise: FastNoiseLite
+var _shake_t := 0.0
+func _draw_shake(delta: float) -> void:
+	if _noise == null:
+		_noise = FastNoiseLite.new()
+		_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+		_noise.frequency = 1.0
+	var shake := trauma * trauma * Settings.shake
+	if shake > 0.0001:
+		_shake_t = fmod(_shake_t + delta * 11.0, 1000.0)
+		cam.h_offset = _noise.get_noise_2d(_shake_t, 0.0) * shake * 0.6
+		cam.v_offset = _noise.get_noise_2d(_shake_t, 50.0) * shake * 0.6
+		_roll = _noise.get_noise_2d(_shake_t, 100.0) * shake * 0.07
+	else:
+		cam.h_offset = 0.0
+		cam.v_offset = 0.0
+		_roll = 0.0
+	var fov_target := Settings.fov + (12.0 if sliding or moves.act in ["dash", "hook"] else (5.0 if moves.busy() else 0.0)) + (6.0 if rush_time > 0.0 else 0.0)
+	cam.fov = lerpf(cam.fov, fov_target, 1.0 - exp(-8.0 * delta))
 
 ## The camera, every rendered frame: from the hero's position as drawn (between physics ticks),
 ## turned by the current yaw and pitch (the mouse moves them as it moves), pulled in by walls
@@ -908,17 +1014,18 @@ func _update_cam() -> void:
 	if pivot.top_level:
 		origin = pivot.global_position
 	else:
-		origin = get_global_transform_interpolated() * pivot.position
+		origin = get_global_transform_interpolated() * pivot.position + _cam_off_was.lerp(_cam_off, Engine.get_physics_interpolation_fraction())
 	var look := Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0.0)), origin)
 	var f := Engine.get_physics_interpolation_fraction()
 	cam.global_transform = look * Transform3D(Basis.from_euler(Vector3(0.0, 0.0, _roll)), Vector3(0, lerpf(_lift_was, _lift, f), lerpf(_cam_was, _cam_d, f)))
+	cam.global_position.y += lerpf(_dip_was, _dip, f)
 	var gap := lerpf(_cam_was, _cam_d, f)
 	_step_aside(not pivot.top_level and not is_dead and gap < (NEAR_SHOW if _aside else NEAR_HIDE))
 
 ## With a wall right behind you the camera ends up in your own back and the hero filled the whole
 ## screen: this close it isn't drawn (your own camera only), so you see what you are fighting.
-const NEAR_HIDE := 2.4
-const NEAR_SHOW := 2.9
+const NEAR_HIDE := 2.8
+const NEAR_SHOW := 3.3
 const HIDDEN_LAYER := 1 << 18
 var _aside := false
 func _step_aside(on: bool) -> void:
@@ -959,7 +1066,7 @@ func _room_to_boss(from: Vector3, back: Vector3) -> float:
 func _place_camera(delta: float) -> void:
 	_cam_was = _cam_d
 	_lift_was = _lift
-	var from := pivot.global_position
+	var from := pivot.global_position + (Vector3.ZERO if pivot.top_level else _cam_off)
 	var back := pivot.global_transform.basis.z.normalized()
 	var want := CAM_DIST
 	# map bounds and ceiling (the outer walls and ceiling are visuals without collision)
@@ -978,7 +1085,13 @@ func _place_camera(delta: float) -> void:
 	_boss_room = lerpf(_boss_room, _room_to_boss(from, back), minf(1.0, delta * 7.0))
 	want = minf(want, _boss_room)
 	# pull in fast, ease back out
-	_cam_d = want if want < _cam_d else lerpf(_cam_d, want, minf(1.0, delta * 4.0))
+	_cam_wait -= delta   # (and not at once: running past a row of posts it pumped in and out)
+	if want < _cam_d:
+		if want < _cam_d - 0.3:
+			_cam_wait = 0.15
+		_cam_d = want
+	elif _cam_wait <= 0.0:
+		_cam_d = lerpf(_cam_d, want, minf(1.0, delta * 4.0))
 	# with the crosshair dot on, the camera rides a little higher, so the dot is over the hero's head and not on it
 	var up := 0.0
 	if Settings.crosshair_on:
@@ -1090,7 +1203,10 @@ func _step_up(delta: float) -> void:
 	var drop := top + 0.03
 	if test_move(ahead, Vector3(0, -drop, 0), way):
 		drop = -way.get_travel().y
-	global_position.y += minf(top + 0.03 - drop + 0.01, 6.0 * delta)
+	var up := minf(top + 0.03 - drop + 0.01, 6.0 * delta)
+	global_position.y += up
+	if is_local:
+		_cam_off.y -= up   # (the camera climbs after you, evenly)
 	velocity.y = maxf(velocity.y, 0.0)
 	_step_left = 0.12
 
@@ -1346,6 +1462,7 @@ func _try_fire(delta: float) -> void:
 	if model != null and model.arm == null:   # (Emily's arm is moved by arm_aim.gd)
 		model.attack(_period())
 	net_attacks += 1
+	feel_blow()
 	muzzle.light_energy = 2.5
 	fire_cd = _period()
 
@@ -1880,9 +1997,16 @@ func no_cover() -> void:
 	if invuln > 0.0 and invuln <= 0.25 and Engine.get_physics_frames() - _covered < 16:
 		invuln = 0.0
 
+## Where the last hit came from (INF: nowhere in particular), for the red edge (hud.gd). What hits without a body
+## (a shot, a blast on the ground) says so in _struck_hint just before hurt().
+var struck_from := Vector3.INF
+var _struck_hint := Vector3.INF
 func hurt(amount: float, from = null, who := "") -> void:   # (who: what the end screen says when it wasn't somebody's blow)
+	var way := _struck_hint
+	_struck_hint = Vector3.INF
 	if is_dead or invuln > 0.0 or entrance_safe > 0.0:
 		return
+	struck_from = from.global_position if is_instance_valid(from) and from is Node3D else way
 	if thorns > 0.0 and from != null and is_instance_valid(from) and not from.dead:
 		from.last_hit_by = self
 		deal(from, THREAT.blow(self, from, damage * thorns))
@@ -1906,7 +2030,10 @@ func hurt(amount: float, from = null, who := "") -> void:   # (who: what the end
 	hp -= amount * dmg_taken * omen_frail
 	if omen_bond > 0.0:
 		_share_wound(amount * dmg_taken * omen_bond)
-	add_trauma(0.45)
+	if net_puppet and Net.is_host() and net_peer > 1:   # (their screen shakes when it sees its health drop; this says where from)
+		Net.event_to(net_peer, "struck", [struck_from], false)
+	else:
+		add_trauma(0.45)
 	damaged.emit()
 	if hp > 0.0:
 		_sfx("hurt", 0.0, HURT_VOICE.get(hero_id, 1.0))
@@ -1939,6 +2066,8 @@ func add_xp(amount: float) -> void:
 		level += 1
 		xp_needed = floorf(xp_needed * 1.35 + 3.0)
 		_sfx("levelup")
+		if not is_dead:
+			Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 2.6, Color(1.0, 0.8, 0.35))
 		leveled_up.emit()
 
 func collect(kind: String) -> void:

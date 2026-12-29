@@ -234,6 +234,7 @@ func _physics_process(delta: float) -> void:
 			var p = Crowd.heroes[i]
 			if not p.is_dead and here.distance_squared_to(p.global_position + Vector3(0, 1.0, 0)) < 0.81:
 				var before: float = p.hp
+				p._struck_hint = here - dir * 6.0
 				p.hurt(damage, null, from_name)
 				if p.hp < before and from_enemy != null and is_instance_valid(from_enemy):
 					from_enemy._landed(p)

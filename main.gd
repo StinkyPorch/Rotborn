@@ -1413,8 +1413,7 @@ func _update_hud() -> void:
 	hud.refresh(self)
 
 func _on_damaged() -> void:
-	flash.color.a = 0.3 * Settings.flash
-	create_tween().tween_property(flash, "color:a", 0.0, 0.3)
+	hud.struck()   # (a red edge, strongest where it came from)
 
 ## Quitting a run pays out too: spores for the rounds you cleared and your kills. Once per run.
 var _run_paid := false

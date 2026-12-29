@@ -2199,6 +2199,7 @@ const HIT_SOUND := {"bow": "hit_arrow", "knives": "hit_blade", "cleave": "hit_cl
 	"orbs": "hit_magic", "stars": "hit_magic"}
 const DIE_SOUND := {"grunt": "die_grunt", "hound": "die_hound", "spitter": "die_toad", "bloater": "die_puff", "mortar": "die_puff", "bug": "die_bug",
 	"spitfly": "die_bug", "burrower": "die_grub", "shaman": "die_man", "sniper": "die_man", "spinner": "die_man"}
+static var _elite_ms := -9999
 func die() -> void:
 	if dead:   # (a bloater shot in the frame it reached you used to die, pay out and burst twice)
 		return
@@ -2234,6 +2235,12 @@ func die() -> void:
 		for p in Player.all_heroes(get_tree()):   # a boss going down shakes everyone
 			p.add_trauma(0.8)
 		Fx.hitstop(get_tree(), 0.12)
+	elif rank == 1 and pays and killer != null and is_instance_valid(killer) and not get_parent().has_rule("elites"):   # an elite: whoever got it feels it
+		var now := Time.get_ticks_msec()
+		if now - _elite_ms > 400:
+			_elite_ms = now
+			killer.add_trauma(0.3)
+			Sfx.play("slab", -7.0, 0.9)
 	if is_boss():
 		for i in 10:
 			_drop("coin")

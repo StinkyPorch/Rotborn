@@ -21,6 +21,9 @@ var root: Control
 var center_label: Label
 var prompt_label: Control   # hud_prompt.gd
 var flash: ColorRect
+var _edge: ShaderMaterial   # shaders/hurt_edge.gdshader on it
+var _hit_edge := 0.0        # just hit: 1, fading
+var _throb := 0.0           # badly hurt: it beats with the heart
 var menu: Control          # card overlay (visible while an upgrade/shop menu is open)
 
 var _frame: Control
@@ -70,6 +73,10 @@ func build() -> void:
 
 	flash = ColorRect.new()
 	flash.color = Color(1, 0, 0, 0)
+	_edge = ShaderMaterial.new()
+	_edge.shader = load("res://shaders/hurt_edge.gdshader")
+	flash.material = _edge
+	flash.visible = false
 	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(flash)
 	flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -137,6 +144,27 @@ func build() -> void:
 	get_viewport().size_changed.connect(_fit_root)
 	_build_quick()
 	_build_spectate()
+
+## You were hit: the edge of the screen goes red for a moment, strongest on the side it came from
+func struck() -> void:
+	_hit_edge = 1.0
+
+func _draw_edge(m: Node, p) -> void:
+	var d := m.get_process_delta_time()
+	_hit_edge = maxf(0.0, _hit_edge - d / 0.4)
+	_throb = maxf(0.0, _throb - d / 0.6)
+	var a := maxf(0.65 * _hit_edge, 0.3 * _throb * _throb) * Settings.flash
+	if a <= 0.003:
+		if flash.visible:
+			flash.visible = false
+		return
+	flash.visible = true
+	flash.color.a = a
+	var way := Vector3.ZERO
+	if _hit_edge > 0.0 and p.struck_from.is_finite():
+		way = Basis(Vector3.UP, -p.yaw) * (p.struck_from - p.global_position)
+	var flat := Vector2(way.x, way.z)   # (ahead is up on the screen)
+	_edge.set_shader_parameter("way", flat.normalized() if flat.length() > 0.3 else Vector2.ZERO)
 
 ## The pause menu has the screen to itself
 func hush(on: bool) -> void:
@@ -515,6 +543,8 @@ func refresh(m: Node) -> void:
 		if _beat <= 0.0:
 			_beat = lerpf(0.65, 1.1, p.hp / maxf(p.max_hp * 0.25, 1.0))
 			Sfx.play("heart", -5.0)
+			_throb = 1.0
+	_draw_edge(m, p)
 	# stamina: shows while it's being used, fades out once full again, flashes red when it ran out
 	_stam.max_value = Player.STAMINA_MAX
 	_stam.value = p.stamina

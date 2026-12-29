@@ -119,6 +119,7 @@ func tick(delta: float) -> void:
 	_h_land = maxf(0.0, _h_land - delta)
 	if p.is_dead:
 		stop()
+		kept = -1
 		_h_ram = 0.0
 		_h_glide = 0.0
 	elif p.sim_combat:
@@ -133,6 +134,24 @@ func stop() -> void:
 	act = ""
 	_up = 0.0
 
+## Pressed a moment too early (still on its cooldown, or in the middle of the other move): it goes off as soon as it can
+var kept := -1
+var _kept_t := 0.0
+func _keep(slot: int, secs: float) -> void:
+	kept = slot
+	_kept_t = secs
+
+func press_kept(dir: Vector3, delta: float) -> void:
+	if kept < 0:
+		return
+	_kept_t -= delta
+	if _kept_t <= 0.0:
+		kept = -1
+	elif cd[kept] <= 0.0 and act == "" and not p.sliding:
+		var slot := kept
+		kept = -1
+		press(slot, dir)
+
 # ======================= The hero's own screen =======================
 ## Shift (0) or Ctrl (1) pressed. dir: where you're heading (the camera's way if standing still)
 func press(slot: int, dir: Vector3) -> void:
@@ -146,8 +165,11 @@ func press(slot: int, dir: Vector3) -> void:
 	if cd[slot] > 0.0:
 		if cd[slot] > 0.3 and p._fall_top - p.global_position.y < p.FALL_SAFE:   # (falling far: that press is a landing roll)
 			denied[slot] = 0.2
+		elif cd[slot] <= p.PRESS_EARLY and p._fall_top - p.global_position.y < p.FALL_SAFE:
+			_keep(slot, cd[slot] + 0.1)
 		return
 	if act != "" or p.sliding:
+		_keep(slot, p.PRESS_EARLY)
 		return
 	cd[slot] = _full_cd(slot)
 	_slot = slot
@@ -218,6 +240,7 @@ func _leap(id: String) -> void:
 			_v0 = KICK_OUT * _quick()
 
 func _teleport(to: Vector3) -> void:
+	p.cam_glide(to - p.global_position)
 	p.global_position = to
 	p.velocity = Vector3(_dir.x, 0.0, _dir.z) * p.speed
 	p._fall_top = to.y

@@ -7,6 +7,7 @@ extends Node3D
 ## Same calls as HeroModel: set_state("idle"/"run"/"dead") and attack(period).
 
 const BONES := ["hips", "chest", "head", "arm_l", "fore_l", "arm_r", "fore_r", "thigh_l", "shin_l", "thigh_r", "shin_r"]
+const ZONES := [0.0, 0.5, 1.0, 0.8, 1.0, 0.8, 1.0, 0.0, 0.0, 0.0, 0.0]   # 0 trousers, 0.5 shirt, 1 bare skin
 const PARENT := [-1, 0, 1, 1, 3, 1, 5, 0, 7, 0, 9]
 
 ## Joint spots in mesh units, left side given (x > 0); the right side mirrors it.
@@ -166,6 +167,8 @@ static func _build(s: Dictionary) -> Array:
 		gm.shader = load("res://shaders/hero_grown.gdshader")
 		gm.set_shader_parameter("hero", s["grown"])
 		mat = gm
+	elif mat is BaseMaterial3D and mat.resource_name == "fungal_miner":
+		mat = EnemySkins.critter(mat, EnemySkins.MINER_LOOK)
 	inst.free()
 	# a headless run (no GPU) can't read mesh data back: fall back to the next model option
 	if arrays.size() < Mesh.ARRAY_MAX or arrays[Mesh.ARRAY_VERTEX] == null:
@@ -247,6 +250,15 @@ static func _build(s: Dictionary) -> Array:
 		for i in verts.size():
 			cnt[BONES[bones[i * 4]]] = cnt.get(BONES[bones[i * 4]], 0) + 1
 		print("RIG ", s["file"], " verts=", verts.size(), " ms=", Time.get_ticks_msec() - _t0, " main_bone=", cnt)
+	if mat is ShaderMaterial and mat.get_shader_parameter("zones") != null:   # which part of him a corner is, for critter.gdshader
+		var part := PackedColorArray()
+		part.resize(verts.size())
+		for i in verts.size():
+			var a := 0.0
+			for q in 3:
+				a += weights[i * 4 + q] * ZONES[bones[i * 4 + q]]
+			part[i] = Color(1, 1, 1, a)
+		arrays[Mesh.ARRAY_COLOR] = part
 	arrays[Mesh.ARRAY_BONES] = bones
 	arrays[Mesh.ARRAY_WEIGHTS] = weights
 	# Simplified versions (LODs) so distant enemies in a big crowd cost a fraction of the

@@ -72,6 +72,36 @@ void fragment() {
 	ROUGHNESS = mix(0.55 + 0.35 * grain, 0.92, bark);
 	SPECULAR = mix(0.35, 0.15, bark);
 	float g = clamp(UV.x, 0.0, 1.0);
+	// moss cushions (green, no tint, marked by their glow): clumps with light tips and dark gaps between
+	float cushion = step(k, 0.001) * step(0.55, g) * step(own.r * 1.12, own.g) * step(own.b * 1.8, own.g);
+	if (cushion > 0.0) {
+		vec3 mw = pow(abs(wn), vec3(4.0));
+		mw /= mw.x + mw.y + mw.z;
+		vec2 mu = vec2(wn.x > 0.0 ? 0.0 : 0.37, 0.0);
+		float big = texture(detail, wp.zy * 0.45 + mu).g * mw.x + texture(detail, wp.xz * 0.45).g * mw.y + texture(detail, wp.xy * 0.45).g * mw.z;
+		float fine = texture(detail, wp.zy * 1.9).g * mw.x + texture(detail, wp.xz * 1.9).g * mw.y + texture(detail, wp.xy * 1.9).g * mw.z;
+		float tuft = clamp((big * 0.55 + fine * 0.75) * 1.25 - 0.12, 0.0, 1.0);
+		col = own * mix(vec3(0.22, 0.30, 0.34), vec3(2.1, 1.75, 1.2), smoothstep(0.30, 0.85, tuft));
+		vec3 cn = NORMAL;   // (tufts stand out, as the bark's plates do)
+		vec3 cx = dFdx(VERTEX);
+		vec3 cy = dFdy(VERTEX);
+		vec3 c1 = cross(cy, cn);
+		vec3 c2 = cross(cn, cx);
+		float cd = dot(cx, c1);
+		vec3 cg = sign(cd) * (dFdx(tuft) * c1 + dFdy(tuft) * c2) * 0.16 * (1.0 - smoothstep(14.0, 34.0, -VERTEX.z));
+		cg *= min(1.0, 0.7 * abs(cd) / max(length(cg), 1e-12));
+		NORMAL = normalize(max(abs(cd), 1e-12) * cn - cg);
+		ALBEDO = col;
+		ROUGHNESS = 0.95;
+	}
+	// strongly glowing caps and puffs: lit flesh, deep colour in the middle, light through the thin edge, freckles.
+	// (they were one flat white blob up close, 2026-12-28)
+	float lit = k * smoothstep(1.2, 1.6, v_amt.y);
+	if (lit > 0.0) {
+		float thin = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+		g *= mix(1.0, (0.20 + 0.42 * thin * thin) * (0.55 + 0.9 * lum), lit);
+		ALBEDO = mix(col, v_tint * (0.10 + 0.55 * lum * lum) * (0.75 + 0.5 * grain) + vec3(0.05 * lum), lit);
+	}
 	EMISSION = mix(own, v_tint * (0.25 + lum), k) * g * v_amt.y * (0.75 + 0.5 * grain) + col * 0.035 + fill;   // (a trace of its own light: dead trees were black holes up close)
 	RIM = 0.25;
 	RIM_TINT = 0.6;

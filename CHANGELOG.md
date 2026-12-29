@@ -1,5 +1,18 @@
 # Patch notes
 
+## 0.13.0 (December 28, 2026)
+- Controls feel sharper: a jump, dash or ability pressed a moment too early now fires instead of getting lost
+- The camera is smoother over steps, near walls, when you land and when Starcap teleports
+- Getting hurt shows a red edge on the side the hit came from, and a heartbeat when you are low
+- Landings have a thud and dust, elite kills hit harder
+- Every common enemy has its own colours now, and the moths have real wings
+- The altar tower is old stone with living glowing veins, and a doorway you can look into
+- Ruins with worn stone, clumps of moss and carved glowing runes
+- The rising rot has a cracked glowing crust, brighter caps to jump on, and falling rocks look like broken stone
+- Rounder glowing mushrooms, fuller tree crowns and mossy ledges on the walls. The last wall vines are gone
+- Dust is soft smoke
+- Health no longer reads above its maximum
+
 ## 0.12.0 (December 28, 2026)
 - Enemies stand out: a clearer glowing edge that stays readable from across the cavern
 - Real water: clear shallows, moving light on the bottom, soft shores and rings where it falls

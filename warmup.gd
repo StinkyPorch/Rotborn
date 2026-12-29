@@ -147,6 +147,11 @@ static func _fill(main: Node3D, stage: Node3D) -> Array:
 	var bits := Node3D.new()
 	place.call(bits)
 	preload("res://crystal_fx.gd").warm(bits)
+	var rock := MeshInstance3D.new()   # (a rockfall, and what flies off where one lands)
+	rock.mesh = preload("res://ring_models.gd").spike()
+	rock.material_override = preload("res://ring_models.gd").stone()
+	place.call(rock)
+	preload("res://ring_looks.gd").crumble(bits.global_position)
 	for item in ItemKit.names():
 		place.call(ItemKit.make(item))
 	for glow in [false, true]:

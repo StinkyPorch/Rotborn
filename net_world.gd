@@ -413,6 +413,7 @@ func _apply_heroes(list: Array) -> void:
 			p.net_attacks = int(h[5])
 			if p.model != null and p.model.arm == null:   # (Emily's wand follows her bolts)
 				p.model.attack(p._period())
+			p.feel_blow()
 		var hp_before: float = p.hp
 		_set_stats(p, FAST + REVIVE_STATS, h[6])
 		if h[7] != null:
@@ -672,6 +673,8 @@ func on_event(kind: String, a: Array) -> void:
 			m.player.net_warps = a[1]
 		"shake":
 			m.player.add_trauma(a[0])
+		"struck":
+			m.player.struck_from = a[0]
 		"frost":
 			m.player.frost(a[0])
 		"weather":

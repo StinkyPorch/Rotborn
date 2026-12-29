@@ -253,8 +253,9 @@ func _draw_it() -> void:
 	var h := BARS * _ease(open)
 	_strips[0].offset_bottom = h
 	_strips[1].offset_top = -h
-	_title.text = str(s[1]).to_upper()
-	if _sub.text != s[2]:
+	var nm := str(s[1]).to_upper()
+	if _title.text != nm or _sub.text != s[2]:
+		_title.text = nm
 		_sub.text = s[2]
 		_plate.queue_redraw()
 	var words := clampf(minf((t - i * each - 0.25) / 0.25, (_secs - t - 0.1) / 0.25), 0.0, 1.0)

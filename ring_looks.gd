@@ -7,6 +7,7 @@ extends RefCounted
 
 const CAPS := [Color(0.42, 0.56, 0.24), Color(0.74, 0.36, 0.18), Color(0.52, 0.32, 0.68), Color(0.2, 0.46, 0.56)]
 const Models := preload("res://ring_models.gd")   # the Blender models (2026-12-23); the shapes below are for when they're missing
+const Crystals := preload("res://crystal_fx.gd")   # (its pool of particles)
 const EMBER := Color(1.0, 0.5, 0.18)
 const PUFF_R := 2.7
 
@@ -220,15 +221,7 @@ static func rot_surface() -> MeshInstance3D:
 	mi.mesh = pm
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/rot.gdshader")
-	var nt := NoiseTexture2D.new()
-	nt.width = 256
-	nt.height = 256
-	nt.seamless = true
-	var fn := FastNoiseLite.new()
-	fn.frequency = 0.02
-	fn.seed = 11
-	nt.noise = fn
-	m.set_shader_parameter("noise", nt)
+	m.set_shader_parameter("noise", load("res://textures/caverns/rot_crust.png"))
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
@@ -242,6 +235,69 @@ static func stalactite() -> Node3D:
 	rock.rotation.x = PI
 	n.add_child(rock)
 	return n
+
+## Where one lands: chips of it hop away and a low skirt of dust rolls out (every screen its own; used again)
+static func crumble(at: Vector3) -> void:
+	var eye := (Engine.get_main_loop() as SceneTree).root.get_camera_3d()
+	if eye == null or eye.global_position.distance_to(at) > 34.0:
+		return
+	var chips := Crystals._puff("rockchips", func():
+		var x := Crystals._particles(12, 0.9, Crystals.mesh("shard"), Models.stone())
+		x.gravity = Vector3(0, -17, 0)
+		x.initial_velocity_min = 3.0
+		x.initial_velocity_max = 8.0
+		x.spread = 62.0
+		x.particle_flag_align_y = true
+		x.angle_max = 360.0
+		x.angular_velocity_min = -380.0
+		x.angular_velocity_max = 380.0
+		x.scale_amount_min = 0.7
+		x.scale_amount_max = 1.9
+		return x)
+	var dust := Crystals._puff("rockdust", func():
+		var q := QuadMesh.new()
+		q.size = Vector2.ONE * 1.7
+		var x := Crystals._particles(9, 1.0, q, _dust_mat())
+		x.direction = Vector3(1, 0.12, 0)
+		x.spread = 180.0
+		x.flatness = 0.88
+		x.gravity = Vector3(0, 0.5, 0)
+		x.initial_velocity_min = 2.4
+		x.initial_velocity_max = 4.6
+		x.damping_min = 3.0
+		x.damping_max = 4.5
+		x.angle_max = 360.0
+		x.scale_amount_min = 0.7
+		x.scale_amount_max = 1.25
+		var c := Curve.new()
+		c.max_value = 1.6
+		c.add_point(Vector2(0, 0.45))
+		c.add_point(Vector2(1, 1.5))
+		x.scale_amount_curve = c
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 0.8))
+		g.set_color(1, Color(1, 1, 1, 0.0))
+		x.color_ramp = g
+		return x)
+	if chips != null:
+		chips.global_position = at + Vector3(0, 0.3, 0)
+		chips.restart()
+	if dust != null:
+		dust.global_position = at + Vector3(0, 0.45, 0)
+		dust.restart()
+
+static func _dust_mat() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	m.albedo_color = Color(0.56, 0.50, 0.44)
+	m.albedo_texture = Gfx.dot_texture()
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA   # (gone right in front of the camera)
+	m.distance_fade_min_distance = 1.0
+	m.distance_fade_max_distance = 4.0
+	return m
 
 ## Gas in a tunnel for `secs`
 static func gas_cloud() -> CPUParticles3D:

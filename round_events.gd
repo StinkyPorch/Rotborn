@@ -575,9 +575,11 @@ func _show_rock(at: Vector3) -> void:
 	var rock := Looks.stalactite()
 	main.add_child(rock)
 	rock.global_position = at + Vector3(0, 32, 0)
+	rock.rotation = Vector3(sin(at.x * 7.3), 0, sin(at.z * 5.9)) * 0.10   # (none hangs quite straight; not randf: that decides where they fall)
 	var tw := rock.create_tween()
 	tw.tween_interval(ROCK_WARN - 0.5)
 	tw.tween_property(rock, "position:y", at.y - 0.4, 0.5).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.tween_callback(Looks.crumble.bind(at))
 	tw.tween_interval(1.2)
 	tw.tween_property(rock, "position:y", at.y - 5.0, 0.8)
 	tw.tween_callback(rock.queue_free)
@@ -585,7 +587,6 @@ func _show_rock(at: Vector3) -> void:
 func _land(at: Vector3) -> void:
 	if main.game_over:
 		return
-	Fx.burst(main, at + Vector3(0, 0.4, 0), Color(0.6, 0.52, 0.44), 18, 7.0, 0.2)
 	Sfx.play("hit", -3.0, 0.45)
 	for p in Player.living(get_tree()):
 		if p.global_position.distance_to(at) < ROCK_R and float(_rock_safe.get(p.get_instance_id(), -1.0)) <= t:

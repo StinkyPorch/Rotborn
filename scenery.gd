@@ -86,6 +86,7 @@ func build() -> void:
 	Regions.paint(self, T.get("palette", []), [ground_body, ledge, weather, tunnels, healing, finds, toys, rides, fountain])
 	weather.build_vents(_spore_spots())   # (before the merge below: it looks for the mushrooms)
 	_fit_heroes([ground_body, weather, under, rides])
+	CavernKit.finer(self)
 	# ~600-900 separate static parts -> a few merged meshes per 50 m square of the map
 	# (one per material; plain colors share one vertex-color material, see Gfx.bake).
 	Loading.step(0.54, true)
@@ -320,6 +321,9 @@ const RUIN_STONE := Color(0.5, 0.47, 0.42)   # marker color for worked stone (se
 const RUIN_MOSS := Color(0.22, 0.34, 0.11)
 var _rock_mat: Material
 var _ruin_mat: ShaderMaterial
+var _whole_mat: ShaderMaterial   # the same stone without courses, for pieces cut from one block (2026-12-28)
+var _moss_mat: ShaderMaterial    # and its moss, for the cushions round the ruins
+const WHOLE := ["Shaft", "ShaftBroken", "Base", "Capital", "Obelisk"]   # models in ruins.glb
 ## Hands every wall piece of a broken ring (ring_base.gd) to the skin. The old ring keeps its separate rocks.
 func _skin() -> RockSkin:
 	if ledge == null:
@@ -351,6 +355,13 @@ func _texture_rock(root: Node) -> void:
 		_ruin_mat.shader = load("res://shaders/ruin.gdshader")
 		_ruin_mat.set_shader_parameter("detail", load(path))
 		_ruin_mat.set_shader_parameter("moss_color", RUIN_MOSS)
+		if ResourceLoader.exists("res://textures/caverns/noises.png"):
+			_ruin_mat.set_shader_parameter("noises", load("res://textures/caverns/noises.png"))
+		_whole_mat = _ruin_mat.duplicate()
+		_whole_mat.set_shader_parameter("courses", 0.0)
+		_moss_mat = _whole_mat.duplicate()
+		_moss_mat.set_shader_parameter("all_moss", 1.0)
+	var whole := CavernKit.meshes(WHOLE)
 	var wall: Color = T["wall"]
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		var m = mi.material_override
@@ -358,7 +369,9 @@ func _texture_rock(root: Node) -> void:
 			if (m.albedo_color as Color).is_equal_approx(wall):
 				mi.material_override = _rock_mat
 			elif (m.albedo_color as Color).is_equal_approx(RUIN_STONE):
-				mi.material_override = _ruin_mat
+				mi.material_override = _whole_mat if whole.has(mi.mesh) else _ruin_mat
+			elif (m.albedo_color as Color).is_equal_approx(RUIN_MOSS):
+				mi.material_override = _moss_mat
 		elif m == null and mi.mesh != null:   # boulder models: swap their rock surfaces
 			for si in mi.mesh.get_surface_count():
 				var src: Material = mi.mesh.surface_get_material(si)
@@ -715,7 +728,7 @@ func _fit_heroes(skip: Array) -> void:
 				m = mi.mesh.surface_get_material(0)
 			if m is BaseMaterial3D and (m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or m.emission_enabled):
 				continue
-			if m is ShaderMaterial and not m.shader.resource_path.get_file() in ["fungus.gdshader", "ruin.gdshader", "sediment.gdshader", "crystal.gdshader", "kit_solid.gdshader", "kit_glow.gdshader", "vcolor.gdshader"]:
+			if m is ShaderMaterial and not m.shader.resource_path.get_file() in ["fungus.gdshader", "ruin.gdshader", "sediment.gdshader", "altar.gdshader", "altar_door.gdshader", "crystal.gdshader", "kit_solid.gdshader", "kit_glow.gdshader", "vcolor.gdshader"]:
 				continue
 			var name := _model_name(mi, self) + mi.mesh.resource_name
 			if SOFT.any(func(w): return name.contains(w) and not name.contains("MossCap") and not (w == "Tree" and _of_pillar(mi))):
@@ -1050,7 +1063,7 @@ func _glow_shroom(parent: Node3D, pos: Vector3, h: float, r: float, col: Color) 
 	_halo(parent, c, r * 2.6, col, 0.35)
 
 ## Glowing cracks zigzagging up the stone
-func _glow_cracks(t: Node3D, count: int, col: Color, col2: Color) -> void:
+func _glow_cracks(t: Node3D, count: int, col: Color, col2: Color, show := true) -> void:
 	for k in count:
 		var a := k * TAU / count + randf_range(-0.2, 0.2)
 		var y := randf_range(1.0, 2.0)
@@ -1062,14 +1075,20 @@ func _glow_cracks(t: Node3D, count: int, col: Color, col2: Color) -> void:
 			var c := col if randf() < 0.7 else col2
 			var v := Gfx.part(Gfx.box(Vector3(0.08, len, 0.05)), c, Vector3(cos(aa) * r, y + len * 0.5, sin(aa) * r), true)
 			v.rotation = Vector3(0, -aa + PI * 0.5, side * randf_range(0.25, 0.55))
-			t.add_child(v)
+			if show:
+				t.add_child(v)
+			else:
+				v.free()
 			a += side * 0.05
 			side = -side
 			y += len * 0.85
 			if randf() < 0.15:   # a short branch
 				var b := Gfx.part(Gfx.box(Vector3(0.05, 0.5, 0.04)), c, Vector3(cos(aa + 0.08) * r, y, sin(aa + 0.08) * r), true)
 				b.rotation = Vector3(0, -aa + PI * 0.5, -side * 1.0)
-				t.add_child(b)
+				if show:
+					t.add_child(b)
+				else:
+					b.free()
 
 ## "rootbound": three huge glowing-veined roots coil up the tower from the floor and burst into
 ## a crown of glowing mushrooms; glowing shelf fungus grows on the roots; a spore pool at the foot.
@@ -1119,7 +1138,7 @@ func _altar_rootbound(t: Node3D, ty: float, glow: Color) -> void:
 ## from its rim. A ring of glowing lantern-mushrooms stands round the foot.
 func _altar_lantern(t: Node3D, ty: float, glow: Color) -> void:
 	var glow2 := Color(1.0, 0.55, 0.85)
-	_glow_cracks(t, 7, glow, glow2)
+	_glow_cracks(t, 7, glow, glow2, not _altar_stone)   # (2026-12-28: the threads grow in altar.gdshader; the dice still roll the same)
 	for k in 3:   # halo on the window slits
 		var a := PI * 0.5 + k * TAU / 3.0
 		var y := 5.5 + k * 2.2
@@ -1139,6 +1158,13 @@ func _altar_lantern(t: Node3D, ty: float, glow: Color) -> void:
 		gills.mesh = Kit.plain("altar/gills", "glow")
 		gills.scale = Vector3(4.25, 0.5, 4.25)
 		gills.position.y -= 0.22
+		for part: MeshInstance3D in [cap, gills]:   # (2026-12-28: fibred skin, shaded gills)
+			var m := ShaderMaterial.new()
+			m.shader = load("res://shaders/altar_cap.gdshader")
+			m.set_shader_parameter("glow", glow)
+			m.set_shader_parameter("middle", t.position + c)
+			m.set_shader_parameter("gills", 1.0 if part == gills else 0.0)
+			part.material_override = m
 	for k in 14:   # glowing spots
 		var a := k * 2.4
 		var e := 0.35 + 0.5 * fmod(k * 0.37, 1.0)
@@ -1242,6 +1268,31 @@ func _crown_mushroom(t: Node3D, base: Vector3, h: float, r: float, col: Color) -
 	cs.position = c + Vector3(0, -0.1, 0)
 	t.add_child(cs)
 
+var _altar_stone := false   # the tower wears altar.gdshader (its glowing threads are in the stone)
+
+## The tower's own stone, doorway and window materials (2026-12-28), in the map's spore colour
+func _altar_skin(t: Node3D, door: MeshInstance3D, slits: Array, glow: Color) -> void:
+	var stone := ShaderMaterial.new()
+	stone.shader = load("res://shaders/altar.gdshader")
+	stone.set_shader_parameter("detail", load("res://models/nature/Rocks_Diffuse.png"))
+	stone.set_shader_parameter("moss_color", RUIN_MOSS)
+	for mi in t.find_children("*", "MeshInstance3D", false, false):
+		var m = mi.material_override
+		if m is StandardMaterial3D and (m.albedo_color as Color).is_equal_approx(RUIN_STONE):
+			mi.material_override = stone
+	var way := ShaderMaterial.new()
+	way.shader = load("res://shaders/altar_door.gdshader")
+	var pane := way.duplicate() as ShaderMaterial
+	pane.set_shader_parameter("window", 1.0)
+	pane.set_shader_parameter("warm", BEACON)
+	door.material_override = way
+	for s: MeshInstance3D in slits:
+		s.material_override = pane
+		s.set_meta("fits", true)   # (light, not stone: heroes get no hull for it, as before)
+	for m: ShaderMaterial in [stone, way, pane]:
+		m.set_shader_parameter("glow", glow)
+		m.set_shader_parameter("centre", t.position)
+
 func _watchtower(pos: Vector3) -> void:
 	var t := StaticBody3D.new()
 	t.set_meta("own_colors", true)   # (Regions.paint leaves the altar alone)
@@ -1276,6 +1327,7 @@ func _watchtower(pos: Vector3) -> void:
 		band.height = 0.35
 		band.radial_segments = 8
 		t.add_child(Gfx.part(band, RUIN_STONE, Vector3(0, y, 0)))
+	var slits: Array = []
 	for k in 3:   # glowing window slits
 		var a := PI * 0.5 + k * TAU / 3.0
 		var y := 5.5 + k * 2.2
@@ -1283,6 +1335,7 @@ func _watchtower(pos: Vector3) -> void:
 		var slit := Gfx.part(Gfx.box(Vector3(0.3, 1.1, 0.2)), BEACON, Vector3(cos(a) * r2, y, sin(a) * r2), true)
 		slit.rotation.y = -a + PI * 0.5
 		t.add_child(slit)
+		slits.append(slit)
 	# top (2026-12-21, "more mushroomy"): the tower has been claimed by fungus. A giant glowing
 	# mushroom grows out of its top for a roof, shelf fungus spirals up the stone, spore veins
 	# glow in the walls, spores drift up from the cap, and a soft beam keeps it easy to find.
@@ -1301,6 +1354,7 @@ func _watchtower(pos: Vector3) -> void:
 		Kit.split(t, "altar/ruin_tower", {"stone": RUIN_STONE})
 	# (2026-12-21) the spiral of shelf-fungus steps up the side is gone (user: "remove the step
 	# ladder"); the roof's three giant mushrooms stay as decoration
+	_altar_stone = altar_look == "lantern" and Kit.has("altar/ruin_tower")
 	match altar_look:
 		"rootbound":
 			_altar_rootbound(t, ty, spore)
@@ -1364,8 +1418,11 @@ func _watchtower(pos: Vector3) -> void:
 	bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	t.add_child(bmi)
 	# the door with a torch either side
-	t.add_child(Gfx.part(Gfx.box(Vector3(1.6, 2.6, 0.4)), Color(0.05, 0.04, 0.03), Vector3(0, 2.1, 2.55)))
+	var doorway := Gfx.part(Gfx.box(Vector3(1.6, 2.6, 0.4)), Color(0.05, 0.04, 0.03), Vector3(0, 2.1, 2.55))
+	t.add_child(doorway)
 	t.add_child(Gfx.part(Gfx.box(Vector3(2.2, 0.4, 0.6)), RUIN_STONE, Vector3(0, 3.55, 2.6)))
+	if _altar_stone:
+		_altar_skin(t, doorway, slits, spore)
 	for sx: float in [-1.3, 1.3]:
 		t.add_child(Gfx.part(Gfx.cyl(0.07, 0.6), Color(0.3, 0.2, 0.1), Vector3(sx, 2.4, 2.75)))
 		t.add_child(Gfx.part(Gfx.sphere(0.16), BEACON, Vector3(sx, 2.8, 2.75), true))
@@ -1377,7 +1434,9 @@ func _watchtower(pos: Vector3) -> void:
 		var y := randf_range(1.5, 9.0)
 		var r3 := lerpf(2.7, 2.2, (y - 0.8) / TOWER_H)
 		var f := CavernFlora.placed("Mushroom_Laetiporus", randf_range(0.6, 1.0), Vector3(cos(a) * r3, y, sin(a) * r3), -a + PI * 0.5)
-		if f != null:
+		if f != null and y < 4.6 and absf(wrapf(a - PI * 0.5, -PI, PI)) < 0.55:
+			f.free()   # (2026-12-28: not across the open doorway)
+		elif f != null:
 			CavernFlora.glow_model(f, col, 0.6)
 			t.add_child(f)
 	for k in 8:
@@ -1689,7 +1748,7 @@ func _build_overgrowth() -> void:
 	for k in 7:
 		var ang := randf() * TAU
 		_vine(root, tp + Vector3(cos(ang) * 2.35, TOWER_H + 0.5, sin(ang) * 2.35), randf_range(3.0, 8.0), Vector3(cos(ang), 0, sin(ang)) * 0.3, randf() < 0.3)
-	_flush_vines(root)
+	_vine_parts = {"stem": [], "leaf": [], "bulb": []}   # (no vines on the walls: the user wanted them gone. They are still rolled, so the rest of the map stays where it is)
 
 func _build_terraces() -> void:
 	var moss: Color = T.get("moss_colors", [Color(0.1, 0.3, 0.25, 1.0)])[0]
@@ -1712,7 +1771,9 @@ func _build_terraces() -> void:
 				var lump := Gfx.part(Gfx.sphere(1.0), T["wall"], c)
 				lump.scale = r if side % 2 == 0 else Vector3(r.z, r.y, r.x)
 				var lsize := lump.scale
-				_kit(body, lump, "Lump", Gfx.material(T["wall"]), c, lsize * 1.05)
+				var rock := _kit(body, lump, "Lump", Gfx.material(T["wall"]), c, lsize * 1.05)
+				if rock != null:
+					rock.set_meta("shelf", true)
 				var cs := CollisionShape3D.new()
 				cs.shape = _ellipsoid_shape(lsize)
 				cs.position = c
@@ -1901,11 +1962,39 @@ func _poi_obelisk(pos: Vector3) -> void:
 	var col := CavernFlora.palette(T)
 	for k in 5:
 		var y := 1.2 + k * (h - 2.0) / 5.0
-		var rune := Gfx.part(Gfx.box(Vector3(0.22, 0.22, 0.05)), col, Vector3(0, y, 0.75 - y / h * 0.4 if not kit else lerpf(0.52, 0.29, (y - 0.5) / h / 0.9) + 0.01), true)
+		if kit:   # (2026-12-28: signs cut into the stone, was a stuck-on diamond)
+			body.add_child(_rune(k, col, Vector3(0, y, lerpf(0.53, 0.29, (y - 0.5) / h / 0.9) + 0.02), h))
+			continue
+		var rune := Gfx.part(Gfx.box(Vector3(0.22, 0.22, 0.05)), col, Vector3(0, y, 0.75 - y / h * 0.4 ), true)
 		rune.rotation.z = PI * 0.25
 		body.add_child(rune)
 	_omni(body, Vector3(0, 2.0, 1.4), col, 1.0, 6.0).shadow_enabled = false
 	_reserve(pos, 2.6, true)
+
+## Sign k of the obelisks (shaders/rune.gdshader), leaning back with the face of a stone h tall
+var _rune_mats := {}
+func _rune(k: int, col: Color, at: Vector3, h: float) -> MeshInstance3D:
+	if not _rune_mats.has(col):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/rune.gdshader")
+		m.set_shader_parameter("glow", col)
+		_rune_mats[col] = m
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	var s := 0.24
+	arr[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-s, s, 0), Vector3(s, s, 0), Vector3(s, -s, 0), Vector3(-s, -s, 0)])
+	arr[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.BACK, Vector3.BACK, Vector3.BACK, Vector3.BACK])
+	arr[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2(k, 0), Vector2(k + 0.998, 0), Vector2(k + 0.998, 1), Vector2(k, 1)])
+	arr[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
+	var me := ArrayMesh.new()
+	me.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var mi := MeshInstance3D.new()
+	mi.mesh = me
+	mi.material_override = _rune_mats[col]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = at
+	mi.rotation.x = -atan2(0.24, h * 0.9)
+	return mi
 
 ## A fairy ring: glowing mushrooms in a circle, a soft light in the middle (walk-through)
 func _poi_ring(pos: Vector3) -> void:
