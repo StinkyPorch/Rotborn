@@ -358,6 +358,7 @@ static func dress(enemy) -> void:
 	tag.pixel_size = 0.012
 	tag.modulate = col.lightened(0.35)
 	tag.outline_size = 7
+	tag.visibility_range_begin = 5.0   # (right at the camera it covered the screen)
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.position.y = top + (1.9 if enemy.variant == "prophet" else 1.0)
 	enemy.add_child(tag)

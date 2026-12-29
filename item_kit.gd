@@ -186,8 +186,13 @@ static func zone(radius: float, col: Color, goal: bool) -> MeshInstance3D:
 static func rot_heart(base: Node3D, core: Node3D) -> bool:
 	if not has("heart") or not has("heart_roots"):
 		return false
-	add(core, "heart", Vector3.ZERO, Color.WHITE, 1.2, 0.1, true)
-	add(base, "heart_roots", Vector3.ZERO, Color.WHITE, 1.1, 0.06, true)
+	var both := [add(core, "heart", Vector3.ZERO, Color.WHITE, 1.2, 0.1, true), add(base, "heart_roots", Vector3.ZERO, Color.WHITE, 1.1, 0.06, true)]
+	for i in 2:
+		if both[i] != null:
+			var m := ShaderMaterial.new()
+			m.shader = preload("res://shaders/flesh.gdshader")
+			m.set_shader_parameter("roots", float(i))
+			both[i].material_override = m
 	return true
 
 static func shrine(base: Node3D, flame: Node3D) -> bool:

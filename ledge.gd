@@ -179,7 +179,12 @@ func _build_corner(i: int) -> void:
 ## A walkable cap r wide with its top at `at`, on a stem down to the floor
 func _cap(at: Vector3, r: float, area: int) -> void:
 	Looks.cap(self, at, r, area, true)
-	solid_cyl(at + Vector3(0, -0.35, 0), r * 0.93, 0.7)
+	var disc := at + Vector3(0, -0.35, 0)
+	if at.y < 3.0:   # the first step: heroes walk under its rim (they hit their heads on a 0.7 m slab nobody can see). Enemies and their paths keep it
+		_slab_for(disc, r * 0.93, 0.7, 1, Scenery.WRAPS)
+		_slab_for(at + Vector3(0, -0.06, 0), r * 0.93, 0.12, RIM_LAYER, "")
+	else:
+		solid_cyl(disc, r * 0.93, 0.7)
 	var foot := Vector3(at.x, 0, at.z)
 	var h := at.y - 0.5
 	solid_cyl(foot + Vector3(0, h * 0.5, 0), clampf(r * 0.2, 0.45, 1.1), h)
@@ -187,6 +192,21 @@ func _cap(at: Vector3, r: float, area: int) -> void:
 	if r > 5.0:   # (room for a team)
 		for q: Vector3 in [Vector3(-2, 0.1, 0), Vector3(2, 0.1, 0)]:
 			safe_spots.append(at + q)
+
+func _slab_for(at: Vector3, r: float, h: float, layer: int, group: String) -> void:
+	var b := StaticBody3D.new()
+	b.collision_layer = layer
+	b.collision_mask = 0
+	if group != "":
+		b.add_to_group(group)
+	var cy := CylinderShape3D.new()
+	cy.radius = r
+	cy.height = h
+	var cs := CollisionShape3D.new()
+	cs.shape = cy
+	cs.position = at
+	b.add_child(cs)
+	add_child(b)
 
 func _build_ways(i: int) -> void:
 	var at := side_point(i, -9.0, -5.0)   # a spring under the ledge's other end

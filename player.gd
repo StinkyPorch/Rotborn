@@ -912,6 +912,28 @@ func _update_cam() -> void:
 	var look := Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0.0)), origin)
 	var f := Engine.get_physics_interpolation_fraction()
 	cam.global_transform = look * Transform3D(Basis.from_euler(Vector3(0.0, 0.0, _roll)), Vector3(0, lerpf(_lift_was, _lift, f), lerpf(_cam_was, _cam_d, f)))
+	var gap := lerpf(_cam_was, _cam_d, f)
+	_step_aside(not pivot.top_level and not is_dead and gap < (NEAR_SHOW if _aside else NEAR_HIDE))
+
+## With a wall right behind you the camera ends up in your own back and the hero filled the whole
+## screen: this close it isn't drawn (your own camera only), so you see what you are fighting.
+const NEAR_HIDE := 2.4
+const NEAR_SHOW := 2.9
+const HIDDEN_LAYER := 1 << 18
+var _aside := false
+func _step_aside(on: bool) -> void:
+	if on == _aside:
+		return
+	_aside = on
+	cam.cull_mask &= ~HIDDEN_LAYER
+	for v: VisualInstance3D in body.find_children("*", "GeometryInstance3D", true, false):
+		if on:
+			v.set_meta("layers_was", v.layers)
+			v.layers = HIDDEN_LAYER
+		elif v.has_meta("layers_was"):
+			v.layers = v.get_meta("layers_was")
+			v.remove_meta("layers_was")
+
 ## A big boss right behind you: the camera comes in front of it, or its back is all you see
 var _boss_room := CAM_DIST
 const BOSS_ROOM_MIN := 2.6
@@ -1049,11 +1071,15 @@ func _step_up(delta: float) -> void:
 		return
 	var dir := flat.normalized()
 	var top := -1.0
-	for reach: float in [0.5, 0.62]:
-		var q := PhysicsRayQueryParameters3D.create(global_position + dir * reach + Vector3(0, STEP_UP + 0.05, 0), global_position + dir * reach + Vector3(0, 0.03, 0), collision_mask, _ignored())
-		var hit := get_world_3d().direct_space_state.intersect_ray(q)
-		if not hit.is_empty() and hit.normal.y > 0.6:
-			top = maxf(top, hit.position.y - global_position.y)
+	var skip := _ignored()
+	var side := Vector3(-dir.z, 0, dir.x)
+	for reach: float in [0.5, 0.62, 0.8]:   # (the furthest and the sides: a rounded rim's edge is too steep to count, its top starts further in)
+		for off: float in [0.0, 0.25, -0.25]:
+			var at := global_position + dir * reach + side * off
+			var q := PhysicsRayQueryParameters3D.create(at + Vector3(0, STEP_UP + 0.05, 0), at + Vector3(0, 0.03, 0), collision_mask, skip)
+			var hit := get_world_3d().direct_space_state.intersect_ray(q)
+			if not hit.is_empty() and hit.normal.y > 0.6:
+				top = maxf(top, hit.position.y - global_position.y)
 	if top < 0.03:
 		return
 	var over := global_transform.translated(Vector3(0, top + 0.03, 0))
@@ -1526,10 +1552,16 @@ func _drop_star(at: Vector3) -> void:
 	var col := _emily_color()
 	var star := Node3D.new()
 	get_parent().add_child(star)
-	var core := Gfx.part(Gfx.shared_sphere(0.35), col.lightened(0.5), Vector3.ZERO, true)
+	var core := HeroModel._star_mesh(0.5, col.lightened(0.3))   # (it was a ball with a long box behind it)
 	star.add_child(core)
-	var streak := Gfx.part(Gfx.shared_box(Vector3(0.18, 0.18, 3.2)), col, Vector3(0, 0, 1.6), true)
-	star.add_child(streak)
+	for k in 2:   # a soft tail, and a thin hot thread down it
+		var tail := MeshInstance3D.new()
+		tail.mesh = Fx.mote_mesh([0.42, 0.14][k], [2.0, 1.6][k])
+		tail.material_override = Fx.mote_mat(col)
+		tail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		tail.rotation.x = PI * 0.5   # (its length runs back the way it came)
+		tail.position.z = [1.7, 1.3][k]
+		star.add_child(tail)
 	var light := OmniLight3D.new()
 	light.light_color = col
 	light.light_energy = 2.0
@@ -1602,13 +1634,8 @@ func _build_familiar() -> void:
 	_sparkles.initial_velocity_max = 0.5
 	_sparkles.scale_amount_min = 0.4
 	_sparkles.scale_amount_max = 1.0
-	var sm := SphereMesh.new()
-	sm.radius = 0.035
-	sm.height = 0.07
-	sm.radial_segments = 4
-	sm.rings = 2
-	_sparkles.mesh = sm
-	_sparkles.material_override = Gfx.material(_emily_color().lightened(0.4), true)
+	_sparkles.mesh = Fx.mote_mesh(0.06, 0.06)
+	_sparkles.material_override = Fx.mote_mat(_emily_color().lightened(0.2))
 	add_child(_sparkles)
 
 # Spore Witch: orbs that circle the hero and hurt what they touch

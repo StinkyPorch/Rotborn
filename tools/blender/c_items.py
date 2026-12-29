@@ -242,9 +242,9 @@ def heart():
         m.lathe([(s * .9, s * .4), (s * .6, s * .85), (0, s)], d * hsurf(d), (1.0, .42, .10) if k % 3 else (.72, 1.0, .22), n=8, rot=e, mat=GLOW)
     for x, y, l, r, bend in [(-.28, .05, .75, .17, -.35), (.12, -.1, .85, .20, .15), (.42, .1, .55, .13, .5)]:   # severed arteries
         p = [Vector((x, y, .72)), Vector((x + bend * .3, y, 1.0)), Vector((x + bend * .8, y, .85 + l * .55)), Vector((x + bend * 1.5, y - .1, .8 + l * .75))]
-        m.tube(p, r, (.50, .09, .11), n=9, mat=SHINY, taper=.8)
+        m.tube(p, r, (.50, .09, .11), n=18, mat=SHINY, taper=.8)
         dr = (p[-1] - p[-2]).normalized(); e = tuple(dr.to_track_quat("Z", "Y").to_euler())
-        m.ring(r * .82, r * .22, p[-1], (.66, .16, .16), n=10, k=6, rot=e, mat=SHINY); m.cyl(r * .72, r * .72, .02, p[-1] + dr * .012, (1.0, .25, .10), n=9, mat=SOFT, bevel=0, rot=e)
+        m.ring(r * .80, r * .24, p[-1], (.66, .16, .16), n=20, k=8, rot=e, mat=SHINY); m.cyl(r * .70, r * .70, .02, p[-1] - dr * .02, (.05, .004, .008), n=18, mat=MATTE, bevel=0, rot=e)
     for a, z, r in [(.4, .35, .34), (.75, .10, .26), (.2, -.10, .2), (2.6, .30, .36), (2.95, .02, .27), (4.4, .42, .30), (4.75, .15, .22), (5.6, -.2, .24)]:   # shelf fungus
         d = Vector((math.cos(a), math.sin(a), z)).normalized(); p = d * (hsurf(d) - .03)
         m.lathe([(r * .25, -r * .28), (r * .92, -.02), (r, .03), (r * .75, r * .2), (0, r * .3)], p, (.86, .58, .34) if r > .25 else (.95, .72, .45), n=11, squash=(1, 1)); m.ring(r * .97, .02, p + Vector((0, 0, .012)), CREAM, n=11, k=4, mat=MATTE)

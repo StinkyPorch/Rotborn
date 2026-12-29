@@ -4,7 +4,7 @@ class_name CharLight
 ## The world isn't lit by it, so the caves stay as dark and moody as they were.
 
 const LAYER := 1 << 17      # render layer the characters are also on (nothing else uses it)
-const ENERGY := 0.75        # raise for brighter characters, 0 turns it off
+const ENERGY := 0.9        # raise for brighter characters, 0 turns it off
 
 ## Puts every mesh under `n` on the characters' layer
 static func mark(n: Node) -> void:

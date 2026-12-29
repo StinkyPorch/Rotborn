@@ -223,8 +223,6 @@ func on_request(id: int, kind: String, args: Array) -> void:
 		"pick":
 			if args.size() == 2 and args[0] is String and args[0] in PICKS:
 				_picked(p, id, args[0], str(args[1]))
-		"skip_intro":
-			main.entrance.vote(id)
 		"reroll":
 			main.reroll_for(p)
 		"ready":

@@ -516,7 +516,8 @@ func _build_heart(id: int, at: Vector3, secs: float) -> void:
 		_heart.add_child(root)
 	var l := OmniLight3D.new()
 	l.light_color = HEART_COL
-	l.light_energy = 3.0
+	l.light_energy = 2.0
+	l.light_specular = 0.15
 	l.omni_range = 11.0
 	l.position.y = 2.2
 	_heart.add_child(l)

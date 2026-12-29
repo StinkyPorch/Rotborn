@@ -3,10 +3,10 @@ extends Node
 ## bars, the camera goes to the boss (or from one mini boss to the next, if several come together),
 ## its name and a line, then everyone goes on at the same moment. (main.entrance)
 ##
-## The host runs it: "rounds" events "intro" (what to show), "intro_votes" and "intro_end". Joined
+## The host runs it: "rounds" events "intro" (what to show) and "intro_end". Joined
 ## screens stop when told and go on when told, or by themselves LIMIT s after it should have ended.
 ## The network keeps running while the tree is paused (net.gd, multiplayer). Its clock is not
-## slowed by a hitstop. One entrance per round. Pressing jump skips it once everyone has.
+## slowed by a hitstop. One entrance per round. It always plays to the end (2026-12-28: no skipping).
 
 const BOSS_SECS := 3.5
 const MINI_SECS := 2.0
@@ -32,7 +32,6 @@ const LINES := {
 
 var main: Node
 var active := false
-var skips := {}          # host: peer id -> true
 var _round := -1         # the round that had its entrance
 var _t := 0.0             # seconds since it began here
 var _secs := 0.0
@@ -49,9 +48,8 @@ var _layer: CanvasLayer
 var _strips: Array = []
 var _title: Label
 var _sub: Label
-var _skip: Label
+var _plate: Control
 var _black: ColorRect
-var _voted := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -91,7 +89,6 @@ func begin(list: Array, small: bool) -> void:
 	if shots.is_empty():
 		return
 	_round = main.round_num
-	skips.clear()
 	_args = [MINI_SECS + MINI_MORE * (shots.size() - 1) if small else BOSS_SECS, shots, 0.0]
 	main.rounds._tell("intro", _args)
 	_start(_args)
@@ -100,24 +97,6 @@ func begin(list: Array, small: bool) -> void:
 func catch_up(id: int) -> void:
 	if active and _left() > 0.4:
 		Net.event_to(id, "rounds", ["intro", [_args[0], _args[1], _now()]])
-
-## A player pressed skip (host; 1 is the host)
-func vote(id: int) -> void:
-	if active and not Net.is_client():
-		skips[id] = true
-		_count_votes()
-
-func _players() -> Array:
-	return [1] + (Net.ready_peers.keys() if Net.is_host() else [])
-
-func _count_votes() -> void:
-	var all := _players()
-	var n := all.filter(func(id): return skips.has(id)).size()
-	if n >= all.size():
-		_end_all()
-		return
-	_show_votes(n, all.size())
-	main.rounds._tell("intro_votes", [n, all.size()])
 
 func _end_all() -> void:
 	main.rounds._tell("intro_end", [])
@@ -128,8 +107,6 @@ func on_net(what: String, a: Array) -> void:
 	match what:
 		"intro":
 			_start(a)
-		"intro_votes":
-			_show_votes(a[0], a[1])
 		"intro_end":
 			_finish()
 
@@ -147,7 +124,6 @@ func _start(a: Array) -> void:
 	_shots = a[1]
 	_t = a[2]
 	_shown.clear()
-	_voted = false
 	Sfx.duck(true)
 	_was_cam = get_viewport().get_camera_3d()
 	if _was_cam == null:
@@ -197,27 +173,12 @@ func _process(delta: float) -> void:
 		if _left() <= 0.0:
 			_end_all()
 			return
-		if not skips.is_empty() and Engine.get_process_frames() % 10 == 0:
-			_count_votes()   # (someone who hadn't pressed may have left)
-			if not active:
-				return
 	elif _now() > _secs + LIMIT:
 		_finish()
 		return
-	if not _voted and _now() > 0.4 and Input.is_action_just_pressed("jump"):
-		press_skip()
-		if not active:
-			return
 	if Engine.get_process_frames() % 10 == 0:
 		_hide_labels(true)
 	_draw_it()
-
-func press_skip() -> void:
-	_voted = true
-	if Net.is_client():
-		Net.request("skip_intro")
-	else:
-		vote(1)
 
 ## Floating texts (names, damage numbers) would hang in the air over the title: away while it runs
 var _labels: Array = []
@@ -234,7 +195,7 @@ func _finish() -> void:
 	active = false
 	Sfx.duck(false)
 	Player.entrance_safe = SAFE
-	main.player.hush = 2   # (the skip press is a jump too)
+	main.player.hush = 2   # (a jump pressed meanwhile)
 	for id in _shown:
 		var e = _shown[id]
 		if is_instance_valid(e) and e.visual != null:
@@ -293,11 +254,13 @@ func _draw_it() -> void:
 	_strips[0].offset_bottom = h
 	_strips[1].offset_top = -h
 	_title.text = str(s[1]).to_upper()
-	_sub.text = s[2]
+	if _sub.text != s[2]:
+		_sub.text = s[2]
+		_plate.queue_redraw()
 	var words := clampf(minf((t - i * each - 0.25) / 0.25, (_secs - t - 0.1) / 0.25), 0.0, 1.0)
 	_title.modulate.a = words
 	_sub.modulate.a = words
-	_skip.modulate.a = open * 0.8
+	_plate.modulate.a = words
 	for sh in _shots:   # (a joined screen may get them a moment after the message)
 		if _shown.has(sh[0]):
 			continue
@@ -329,13 +292,6 @@ func _enemy(id: int):
 static func _ease(x: float) -> float:
 	return smoothstep(0.0, 1.0, clampf(x, 0.0, 1.0))
 
-func _show_votes(n: int, all: int) -> void:
-	if active:
-		_skip.text = _skip_text() + ("" if all <= 1 else "   %d of %d" % [n, all])
-
-func _skip_text() -> String:
-	return "%s: skip" % main.BINDS.label("jump")
-
 func _build() -> void:
 	_layer = CanvasLayer.new()
 	_layer.layer = 12   # over the HUD and the menus
@@ -346,10 +302,19 @@ func _build() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_black = _rect(root, Color(0, 0, 0, 0), Control.PRESET_FULL_RECT)
 	_strips = [_rect(root, Color(0.01, 0.015, 0.01), Control.PRESET_TOP_WIDE), _rect(root, Color(0.01, 0.015, 0.01), Control.PRESET_BOTTOM_WIDE)]
-	_title = _text(root, 46, Color(1.0, 0.9, 0.75), -160.0, -104.0, true)
-	_sub = _text(root, 20, Color(0.95, 0.93, 0.88), -102.0, -74.0, false)
-	_skip = _text(root, 14, Color(0.8, 0.8, 0.75), -38.0, -16.0, false)
-	_skip.text = _skip_text()
+	_plate = Control.new()   # the same dark plate the banners have
+	_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_plate)
+	_plate.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_plate.modulate.a = 0.0
+	_plate.draw.connect(_draw_plate)
+	_title = _text(root, 40, Color(1.0, 0.9, 0.75), -168.0, -116.0, true)
+	_sub = _text(root, 20, Color(0.95, 0.93, 0.88), -118.0, -92.0, false)
+
+func _draw_plate() -> void:
+	const UI := preload("res://mush_ui.gd")
+	var w := maxf(UI.wide(_title.text, 40), UI.wide(_sub.text, 19)) + 56.0
+	UI.box(_plate, Rect2((_plate.size.x - w) * 0.5, _plate.size.y - 172.0, w, 88.0), Color(1.0, 0.5, 0.32), 16, 2, 8, 0.84)
 
 func _rect(root: Control, col: Color, where: Control.LayoutPreset) -> ColorRect:
 	var r := ColorRect.new()

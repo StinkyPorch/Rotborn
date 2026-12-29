@@ -34,16 +34,18 @@ func _init() -> void:
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_theme_constant_override("separation", 6)
 	add_child(col)
-	col.add_child(_text("TRAVELLING MERCHANT", 34, Color(1.0, 0.86, 0.5)))
-	_quip = _text("", 18, Color(0.86, 0.92, 0.8))
+	col.add_child(_text("TRAVELLING MERCHANT", 34, Color(1.0, 0.86, 0.5), true))
+	_quip = _text("", 17, Color(0.86, 0.92, 0.8), true)
 	_quip.custom_minimum_size = Vector2(520, 0)
 	_quip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_quip)
-	_purse = _text("", 24, Color(1.0, 0.82, 0.3))
+	_purse = _text("", 24, Color(1.0, 0.82, 0.3), true)
 	col.add_child(_purse)
 
-func _text(t: String, size_px: int, c: Color) -> Label:
+func _text(t: String, size_px: int, c: Color, lettering := false) -> Label:
 	var l := Label.new()
+	if lettering:   # (the game's own font, like every other heading)
+		l.add_theme_font_override("font", preload("res://mush_ui.gd").font())
 	l.text = t
 	l.add_theme_font_size_override("font_size", size_px)
 	l.add_theme_color_override("font_color", c)

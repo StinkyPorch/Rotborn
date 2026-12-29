@@ -94,7 +94,7 @@ func build() -> void:
 	_banner_box = VBoxContainer.new()
 	_banner_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_banner_box.add_theme_constant_override("separation", 4)
+	_banner_box.add_theme_constant_override("separation", 0)
 	_banner_box.anchor_left = 0.5
 	_banner_box.anchor_right = 0.5
 	_banner_box.offset_left = -560
@@ -103,12 +103,13 @@ func build() -> void:
 	_banner_box.offset_bottom = 254
 	_banner_box.modulate.a = 0.0
 	_banner_box.draw.connect(_draw_banner)
+	_banner_box.sort_children.connect(_banner_box.queue_redraw)   # (the plate is drawn from where the words ended up)
 	root.add_child(_banner_box)
-	center_label = _label(46, UI.CREAM, 9, true)
+	center_label = _label(34, UI.CREAM, 7, true)
 	center_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	center_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_banner_box.add_child(center_label)
-	_banner_sub = _label(18, UI.MOSS.lerp(Color.WHITE, 0.55), 6, true)
+	_banner_sub = _label(17, UI.MOSS.lerp(Color.WHITE, 0.55), 5, true)
 	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_banner_box.add_child(_banner_sub)
@@ -158,10 +159,10 @@ func show_banner(text: String) -> void:
 	center_label.text = head
 	# short headlines ("Round 4", boss names) get the big type; sentences stay readable
 	var box_w := _banner_box.offset_right - _banner_box.offset_left
-	var font_px := 46 if head.length() <= 30 else 27
+	var font_px := 34 if head.length() <= 30 else 24
 	var head_w := bold.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, font_px).x + 12.0
 	if head_w > box_w:   # a little smaller before it wraps
-		font_px = maxi(24, int(font_px * box_w / head_w))
+		font_px = maxi(20, int(font_px * box_w / head_w))
 	center_label.add_theme_font_size_override("font_size", font_px)
 	_banner_sub.text = lines[1] if lines.size() > 1 else ""
 	_banner_sub.visible = _banner_sub.text != ""
@@ -173,25 +174,24 @@ func show_banner(text: String) -> void:
 	_banner_tw.tween_property(_banner_box, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_banner_tw.tween_property(_banner_box, "modulate:a", 1.0, 0.18)
 
-## Behind a banner: the dark of the cavern, thinning out to both sides, and a thin line under the words
+## Where on the screen a banner ends, 0 when none is up (round_events.gd puts its countdown under it)
+func banner_foot() -> float:
+	if _banner_box.modulate.a < 0.02:
+		return 0.0
+	var last := _banner_sub if _banner_sub.visible else center_label
+	return (_banner_box.offset_top + last.position.y + last.size.y + 10.0) * _hud_scale
+
+## Behind a banner: a dark rounded plate round the words, like the rest of the game's signs
 func _draw_banner() -> void:
 	var b := _banner_box
 	var px := center_label.get_theme_font_size("font_size")
-	var w := maxf(bold.get_string_size(center_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x,
-		bold.get_string_size(_banner_sub.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x if _banner_sub.visible else 0.0)
-	w = clampf(w * 0.5 + 150.0, 260.0, b.size.x * 0.5 + 60.0)
-	var mid := b.size.x * 0.5
-	var top := center_label.position.y - 6.0
-	var foot := (_banner_sub.position.y + _banner_sub.size.y if _banner_sub.visible else center_label.position.y + center_label.size.y) + 6.0
-	var dark := Color(0.015, 0.012, 0.03, 0.72)
-	var none := Color(dark, 0.0)
-	for s: float in [-1.0, 1.0]:
-		var near := mid + s * w * 0.35
-		var far := mid + s * w
-		b.draw_polygon(PackedVector2Array([Vector2(mid, top), Vector2(near, top), Vector2(near, foot), Vector2(mid, foot)]), PackedColorArray([dark, dark, dark, dark]))
-		b.draw_polygon(PackedVector2Array([Vector2(near, top), Vector2(far, top), Vector2(far, foot), Vector2(near, foot)]), PackedColorArray([dark, none, none, dark]))
-		for y: float in [top, foot]:
-			b.draw_polygon(PackedVector2Array([Vector2(mid, y - 1.5), Vector2(far, y), Vector2(mid, y + 1.5)]), PackedColorArray([accent, Color(accent, 0.0), accent]))
+	var w := UI.wide(center_label.text, px)
+	for l in _banner_sub.text.split("\n"):
+		w = maxf(w, UI.wide(l, 17))
+	w = minf(w, b.size.x) + 52.0
+	var top := center_label.position.y - 8.0
+	var foot := (_banner_sub.position.y + _banner_sub.size.y if _banner_sub.visible else center_label.position.y + center_label.size.y) + 10.0
+	UI.box(b, Rect2(b.size.x * 0.5 - w * 0.5, top, w, foot - top), accent, 16, 2, 8, 0.84)
 
 func _label(size: int, col: Color, outline: int = 6, use_bold: bool = false) -> Label:
 	var l := Label.new()

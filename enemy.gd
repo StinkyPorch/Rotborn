@@ -2012,8 +2012,8 @@ func _take_knock() -> void:
 # Damage numbers (2026-12-24: every hit had one, and a crowd was a wall of them): only crits and
 # big hits, and never more than a few at once.
 const BIG_HIT := 2.0           # times what one basic hit of that hero does
-const NUM_GAP := 220           # ms between two numbers on the same enemy...
-const NUM_FEW := 7             # ...and no more than this many on the whole screen in NUM_SPAN ms
+const NUM_GAP := 300           # ms between two numbers on the same enemy...
+const NUM_FEW := 5             # ...and no more than this many on the whole screen in NUM_SPAN ms
 const NUM_SPAN := 450
 var _num_at := -9999
 static var _nums: Array[int] = []
@@ -2030,7 +2030,7 @@ func _show_hit(amount: float, crit: bool) -> void:
 		return
 	_num_at = now
 	_nums.append(now)
-	var top := global_position + Vector3(randf_range(-0.4, 0.4), center_y + hit_r * 0.6, 0)
+	var top := global_position + Vector3(randf_range(-0.7, 0.7), center_y + hit_r * 0.6 + randf_range(0.0, 0.5), randf_range(-0.7, 0.7))
 	Fx.popup(get_parent(), top, Fx.dmg_text(amount) + ("!" if crit else ""),
 		Color(1.0, 0.85, 0.25) if crit else Color.WHITE, 64 if crit else 56)
 
@@ -2126,6 +2126,7 @@ static func _style_outline(key: String) -> void:
 		_: m.set_shader_parameter("color", Settings.get_value("outline_enemy"))
 	m.set_shader_parameter("width", OUTLINE_WIDTH[key] * lerpf(0.3, 1.0, s))
 	m.set_shader_parameter("brightness", lerpf(0.4, 1.0, s))
+	m.set_shader_parameter("far", 0.0044 * s)   # (about 2 pixels at the usual half strength)
 
 ## Settings color pickers: every outline shares these materials, so this recolors them all
 static func refresh_outline_colors() -> void:
@@ -2253,7 +2254,7 @@ func die() -> void:
 				_drop("coin")
 		var m := get_parent()
 		if title != "" and m != null and m.has_method("_banner"):
-			m._banner("%s is slain!" % title, 2.5)
+			m._banner("%s IS SLAIN" % title.to_upper(), 2.5)
 	else:
 		if affix == "volatile" and kind != "bloater":   # get out of the circle
 			Ranged.blast(get_parent(), global_position, BURST_RADIUS, VOLATILE_DELAY, _hit_power() * BURST_DAMAGE, AFFIXES["volatile"][0], 0.0, 0.0, called())

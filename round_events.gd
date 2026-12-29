@@ -37,6 +37,7 @@ var _from := DRY
 var _was_active := false
 var _forced := 0              # dev_tools.gd F7: which one comes next
 var _line: Label
+var _plate_of := ""            # the event its plate is coloured for
 var _cool := {}
 var _wet := {}
 var _tick := 0.0
@@ -49,14 +50,17 @@ func _ready() -> void:
 	add_child(cl)
 	_line = Label.new()
 	_line.add_theme_font_override("font", preload("res://mush_ui.gd").font())
-	_line.add_theme_font_size_override("font_size", 24)
+	_line.add_theme_font_size_override("font_size", 19)
+	_line.add_theme_color_override("font_color", preload("res://mush_ui.gd").CREAM)
 	_line.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	_line.add_theme_constant_override("outline_size", 8)
+	_line.add_theme_constant_override("outline_size", 5)
 	_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_line.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_line.offset_left = -400
-	_line.offset_right = 400
-	_line.offset_top = 196   # (under a banner, which is up at the same time)
+	_line.offset_left = 0
+	_line.offset_right = 0
+	_line.grow_horizontal = Control.GROW_DIRECTION_BOTH   # (the plate is as wide as the words)
+	_line.offset_top = 92
+	_line.offset_bottom = 92
 	cl.add_child(_line)
 
 # ---------------- When ----------------
@@ -269,7 +273,7 @@ const FLOOD := [
 	["tunnels", 2.0, -0.7, "", "It reaches the ground in %d s"],
 	["edge", 2.0, 0.22, "CLIMB!", "Get off the ground: %d s"],
 	["low", 4.0, 1.7, "", "The rot climbs. High in %d s"],
-	["high", 5.0, 4.2, "The golden caps carry treasure. Every cap sinks under you.", "Still climbing: %d s"],
+	["high", 5.0, 4.2, "GOLDEN CAPS CARRY TREASURE\nEvery cap sinks under you", "Still climbing: %d s"],
 	["hold", 28.0, 4.2, "", "It drains in %d s"],
 	["drain", 8.0, -6.6, "The rot drains away.", ""],
 ]
@@ -640,8 +644,13 @@ func _show_cloud(at: Vector3, secs: float) -> void:
 var _plane: MeshInstance3D
 var _under: DirectionalLight3D
 func _looks() -> void:
-	_line.offset_top = 130 if main.boss != null else 92   # (under the boss bar)
-	_line.visible = not main.game_over and main.hud.visible
+	var foot: float = main.hud.banner_foot()
+	_line.offset_top = foot + 8.0 if foot > 0.0 else (130.0 if main.boss != null else 92.0)   # (under the banner, or the boss bar)
+	_line.offset_bottom = _line.offset_top   # (as tall as its words)
+	_line.visible = _line.text != "" and not main.game_over and main.hud.visible
+	if cur != _plate_of and COL.has(cur):
+		_plate_of = cur
+		_line.add_theme_stylebox_override("normal", preload("res://mush_ui.gd").skin(COL[cur], 14, 2, 6, 0.84))
 	if cur == "flood" and _plane == null:
 		_plane = Looks.rot_surface()
 		main.add_child(_plane)

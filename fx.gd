@@ -26,17 +26,19 @@ static func _new_burst(parent: Node, color: Color, amount: int, size: float, hom
 	# bright colours fly as thin sparks along their path, dull ones (dust, bark) as round puffs
 	var dust := color.v < 0.8 and color.s < 0.55
 	var key := "burst|%s|%s" % [size, color.to_html()]
-	if not Gfx._meshes.has(key):
+	if dust and not Gfx._meshes.has(key):
 		var m := SphereMesh.new()
-		m.radius = size * (1.15 if dust else 0.62)
-		m.height = size * (2.0 if dust else 4.2)
-		m.radial_segments = 6 if dust else 4
-		m.rings = 3 if dust else 1
-		m.material = Gfx.material(color) if dust else ItemKit.spark_mat(color, 1.35)
+		m.radius = size * 1.15
+		m.height = size * 2.0
+		m.radial_segments = 6
+		m.rings = 3
+		m.material = Gfx.material(color)
 		Gfx._meshes[key] = m
 	var p := CPUParticles3D.new()
 	p.emitting = false
-	p.mesh = Gfx._meshes[key]
+	p.mesh = Gfx._meshes[key] if dust else mote_mesh(size * 1.0, size * 2.6)
+	if not dust:
+		p.material_override = mote_mat(color)
 	p.particle_flag_align_y = not dust
 	p.amount = amount
 	p.one_shot = true
@@ -82,6 +84,24 @@ static func burst(parent: Node, pos: Vector3, color: Color, amount: int = 10, sp
 	p.global_position = pos
 	p.restart()
 
+## A soft glowing card for sparks and motes (shaders/mote.gdshader): half its width, half its length
+static func mote_mesh(wide: float, long: float) -> QuadMesh:
+	var key := "mote|%s|%s" % [wide, long]
+	if not Gfx._meshes.has(key):
+		var q := QuadMesh.new()
+		q.size = Vector2(wide, long) * 2.0
+		Gfx._meshes[key] = q
+	return Gfx._meshes[key]
+
+static func mote_mat(color: Color) -> ShaderMaterial:
+	var key := "mote|" + color.to_html()
+	if not Gfx._mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/mote.gdshader")
+		m.set_shader_parameter("color", color)
+		Gfx._mats[key] = m
+	return Gfx._mats[key]
+
 static var _shrink_curve: Curve
 static func _shrink() -> Curve:
 	if _shrink_curve == null:
@@ -116,7 +136,7 @@ static func popup(parent: Node, pos: Vector3, text: String, color: Color, font_s
 	l.global_position = pos
 	var eye := parent.get_viewport().get_camera_3d()
 	if eye != null:   # (right in front of the camera they covered half the screen)
-		l.pixel_size *= clampf(eye.global_position.distance_to(pos) / 9.0, 0.3, 1.0)
+		l.pixel_size *= clampf(-(eye.global_transform.affine_inverse() * pos).z / 9.0, 0.06, 1.0)   # (depth, and small enough for a camera squeezed against a wall)
 	var tw := l.create_tween()
 	tw.set_parallel(true)
 	tw.tween_property(l, "position:y", l.position.y + 1.6, 0.7 + hold)
@@ -243,7 +263,7 @@ static func charge(parent: Node, pos: Vector3, size: float, color: Color, secs: 
 	if Net.is_host():
 		Net.fx_all("charge", [pos, size, color, secs])
 	var mi := MeshInstance3D.new()
-	mi.mesh = Gfx.shared_sphere(1.0, 16, 8)
+	mi.mesh = Gfx.shared_sphere(1.0, 24, 12)
 	mi.material_override = _charge_mat(color)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)

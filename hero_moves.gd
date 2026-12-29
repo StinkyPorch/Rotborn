@@ -647,8 +647,9 @@ func _dress(now: String) -> void:
 		_trail.initial_velocity_max = 0.6
 		_trail.scale_amount_min = 0.4
 		_trail.scale_amount_max = 1.2
-		_trail.mesh = Gfx.shared_sphere(0.06, 6, 3)
-		_trail.material_override = Gfx.material(col, true)
+		_trail.mesh = Fx.mote_mesh(0.1, 0.1)   # (they were balls: one by the camera was a white disc as big as you)
+		_trail.material_override = Fx.mote_mat(col)
+		_trail.scale_amount_curve = Fx._shrink()
 		_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		p.add_child(_trail)
 	if _trail != null:

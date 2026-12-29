@@ -652,9 +652,10 @@ func _update_day(delta: float) -> void:
 		var line: String = {"Mist": "A mist rolls in.", "Dripping rain": "Water drips from the ceiling.",
 			"Spore drift": "Spores drift up from the moss.", "Glowfall": "Glowing spores drift down."}.get(w, "")
 		if night:
-			line = ("An aurora ripples across the galaxy. " + line).strip_edges()
+			line = ("An aurora ripples overhead. " + line).strip_edges()
+		line = line.trim_suffix(".")
 		if not (round_active and round_kind == "boss"):
-			_banner(("Night falls. The spores wake: more enemies, double coins." if night else "Dawn. Light seeps back through the cracks.")
+			_banner(("NIGHT FALLS\nMore enemies, double coins" if night else "DAWN\nLight seeps back through the cracks")
 				+ ("\n" + line if line != "" else ""), 3.0)
 
 ## The light for the time of day (joined players call this with the host's clock)
@@ -691,6 +692,8 @@ func _round_count() -> int:
 		n = base   # (small ones; the big packs come on top: rounds_extra.gd)
 	if round_kind != "boss" and has_rule("elites", true):
 		n = int(n * 0.7)
+	if round_num == 1:
+		n += 3   # (eight of them one by one was a slow start)
 	return int(n * Player.THREAT.count_scale() * (minf(_team(TEAM_COUNT), BOSS_ADDS_TEAM) if round_kind == "boss" else _team(TEAM_COUNT)))
 
 ## How much each enemy of this round pays out (coins, potions, pouches and experience)
@@ -1088,7 +1091,8 @@ func _spawn_mini(count: int = 0) -> void:
 	else:
 		boss = first
 		boss_title = first.title
-		_banner(who.to_upper() + "!" + ("\nKill it for a rich drop." if planned and names.size() == 1 else ""), 3.0)
+		if planned and names.size() == 1:   # (its entrance has just shown the name)
+			_banner("Kill it for a rich drop", 2.5)
 	entrance.begin(came, true)
 
 # Mix of enemies in normal rounds (and the grunts that come with a boss)
@@ -1141,6 +1145,8 @@ func _spawn_interval() -> float:
 	if round_kind == "boss":
 		return 5.0 * maxf(g, 0.4)
 	var gap_floor := maxf(SPAWN_GAP_FLOOR - LATE_GAP * _late_rounds(), SPAWN_GAP_LATE_MIN)
+	if round_num < 4:
+		g *= 0.5 + round_num * 0.1   # (the first rounds get going right away)
 	return maxf(gap_floor, 1.5 - round_num * 0.06) * (NIGHT_SPAWN_MULT if is_night else 1.0) * g
 
 const REST_HEAL := 0.28   # share of full health back when a round is cleared

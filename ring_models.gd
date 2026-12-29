@@ -227,7 +227,7 @@ class Bells extends Node3D:
 			_wet = on
 			mesh.material_override = lit if on else dull
 		var full := clampf((water.scale.x - 0.25) / 0.75, 0.0, 1.0) if on else 0.0
-		lamp.light_energy = lerpf(lamp.light_energy, (1.2 + 2.2 * full) * (1.0 + 0.12 * sin(_t * 2.0)) if on else 0.0, minf(1.0, delta * 4.0))
+		lamp.light_energy = lerpf(lamp.light_energy, (0.8 + 1.3 * full) * (1.0 + 0.12 * sin(_t * 2.0)) if on else 0.0, minf(1.0, delta * 4.0))
 		var y := 1.0 if on else 0.82
 		mesh.scale.y = move_toward(mesh.scale.y, y * SIZE, delta)
 const SIZE := 2.0

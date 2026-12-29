@@ -632,6 +632,7 @@ func _snap_moves(s: Dictionary, heroes: Array, delta: float, look: bool) -> void
 	elif s["rest"] > 1.0:
 		gape = 0.06 + 0.1 * maxf(0.0, sin(_t * 9.0))   # chewing
 	head.position = Vector3(0, 1.75 - 0.9 * lunge + 0.05 * sin(_t * 1.9 + s["pos"].x), 0.1 + 1.3 * lunge)
+	s["node"].get_child(0).basis.y = Vector3(0, head.position.y / 1.75, (head.position.z - 0.1) / 1.75)   # (the stem bends after the head)
 	head.rotation.x = 0.15 + 0.55 * lunge
 	s["up"].rotation.x = -gape * 0.75
 	s["low"].rotation.x = gape * 0.55

@@ -143,8 +143,9 @@ static func _trail(col: Color, amount: int, life: float, grav: float) -> CPUPart
 	tr.initial_velocity_max = 0.5
 	tr.scale_amount_min = 0.5
 	tr.scale_amount_max = 1.2
-	tr.mesh = Gfx.shared_sphere(0.05, 4, 2)
-	tr.material_override = ItemKit.spark_mat(col, 1.0)
+	tr.mesh = Fx.mote_mesh(0.09, 0.09)
+	tr.material_override = Fx.mote_mat(col)
+	tr.scale_amount_curve = Fx._shrink()
 	tr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return tr
 

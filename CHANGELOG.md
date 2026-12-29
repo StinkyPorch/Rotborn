@@ -1,5 +1,21 @@
 # Patch notes
 
+## 0.12.0 (December 28, 2026)
+- Enemies stand out: a clearer glowing edge that stays readable from across the cavern
+- Real water: clear shallows, moving light on the bottom, soft shores and rings where it falls
+- The Rot Heart looks alive: wet flesh with veins and dark insides
+- Snapjaws resculpted into proper flesh-eating plants
+- Trees and logs have real bark and moss, and the healing pool bells are new
+- Sparks, trails and boss charge-ups are soft and coloured instead of hard white shapes
+- Big messages, countdowns and boss names sit on clean plates you can read over anything
+- With a wall behind you, your own hero no longer fills the screen
+- Smoother running: you no longer hit your head on something invisible under the corner mushrooms, and you step over low rims instead of stopping dead
+- Rounds 1 to 3 start faster, with a few more enemies in round 1
+- Fewer damage numbers on top of each other in big fights
+- The opening and boss entrances always play in full
+- Choosing a hero: all of a hero's moves fit on the page
+- Tidier merchant, upgrades and settings screens
+
 ## 0.11.0 (December 28, 2026)
 - Signs over the Cursed Shrine, Rot Hearts, the healing pool and the merchant are redone: clear plates with an icon, a short line and a progress bar
 - Big messages, prompts, enemy names and damage numbers all use the game's own lettering now

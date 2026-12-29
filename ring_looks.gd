@@ -124,14 +124,18 @@ static func vent(into: Ledge, at: Vector3) -> void:
 
 static func pool(into: Ledge, at: Vector3) -> void:
 	var w := MeshInstance3D.new()   # still water with a lit shore: it ends exactly where it stops slowing you
-	w.mesh = Gfx.cyl(4.6, 0.05)
+	var flat := PlaneMesh.new()   # (the shader cuts the shore: a disc showed its corners)
+	flat.size = Vector2(9.4, 9.4)
+	w.mesh = flat
+	w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var m := ShaderMaterial.new()
+	m.render_priority = -1   # (under warnings and shadows on the ground)
 	m.shader = load("res://shaders/water.gdshader")
 	m.set_shader_parameter("water_color", Color(0.12, 0.72, 0.80))
 	m.set_shader_parameter("glow", 1.7)
 	m.set_shader_parameter("edge_radius", 4.6)
 	w.material_override = m
-	w.position = at + Vector3(0, 0.02, 0)
+	w.position = at + Vector3(0, 0.045, 0)
 	into.add_child(w)
 	if Models.ok():
 		return

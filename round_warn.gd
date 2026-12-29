@@ -314,13 +314,14 @@ func _tick_list() -> void:
 	if main.hud.minimap == null:
 		return
 	var now := Time.get_ticks_msec()
+	var stay := LINE_MS if items.size() < 3 else LINE_MS / 3   # (many at once: down to their names sooner)
 	var sig := ""
 	for id in items:
 		if items[id]["state"] == "coming":
 			continue   # (it has a sign)
 		if items[id]["state"] == "live" and not _live_at.has(id):
 			_live_at[id] = now
-		sig += "%s%s%s|" % [id, items[id]["state"], now - int(_live_at.get(id, 0)) < LINE_MS]
+		sig += "%s%s%s|" % [id, items[id]["state"], now - int(_live_at.get(id, 0)) < stay]
 	for id in _live_at.keys():
 		if not items.has(id) or items[id]["state"] != "live":
 			_live_at.erase(id)
@@ -356,7 +357,7 @@ func _tick_list() -> void:
 			first = false
 		var m := _sign_of(id)
 		var more := int(main.omens.get(str(id).trim_prefix("omen:"), 1)) if live else 1
-		_row(m, "%d rounds" % more if more > 1 else "", live and now - int(_live_at.get(id, 0)) < LINE_MS)
+		_row(m, "%d rounds" % more if more > 1 else "", live and now - int(_live_at.get(id, 0)) < stay)
 
 func _label(text: String, size: int, col: Color) -> Label:
 	var l := Label.new()

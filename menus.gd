@@ -99,7 +99,6 @@ func show_title() -> void:
 	Sfx.set_mood("title")
 	if Engine.has_meta("open_upgrades"):   # from the end screen's Upgrades button
 		Engine.remove_meta("open_upgrades")
-		_skip_intro()
 		_refresh_upgrades()
 		_push(upgrades_panel)
 
@@ -191,8 +190,7 @@ func _hide_all() -> void:
 	for s in screens:
 		s.hide()
 
-## Intro: any key, button or click skips to the glide into the menu (and is used up, so Enter
-## can't press a hidden button)
+## The intro always plays to the end (2026-12-28): keys, buttons and clicks are used up until the menu stands
 func _input(event: InputEvent) -> void:
 	if BINDS.see(event):
 		_device_changed()
@@ -202,11 +200,8 @@ func _input(event: InputEvent) -> void:
 	if _pad_helpers(event):
 		get_viewport().set_input_as_handled()
 		return
-	if _intro < 0.0 or _intro >= _intro_hold():
-		return
-	if (event is InputEventKey or event is InputEventJoypadButton) and event.pressed:
+	if _intro >= 0.0 and (event is InputEventKey or event is InputEventJoypadButton or event is InputEventJoypadMotion):
 		get_viewport().set_input_as_handled()
-		_skip_intro()
 
 ## From keyboard and mouse to a controller or back: everything that names a button says the other one
 func _device_changed() -> void:
@@ -651,10 +646,7 @@ func _title_tick(delta: float) -> void:
 # The first time the title comes up in a launch: the loading screen's mushroom gets its crown and its word
 # (rot_logo.gd pose), stands a moment, then the flat ground behind it clears onto the cover shot (the hero
 # before the tower), and the logo goes to its place on the menu while the camera glides in close.
-# Any key or click hurries it along.
 const INTRO_BLEND := 2.0
-const INTRO_RUSH := 5.0     # times as fast once a key is pressed
-var _intro_rush := false
 var _intro_landed := false
 func _intro_hold() -> float:
 	return ROT_LOGO.READY[ROT_LOGO.intro] + ROT_LOGO.HOLD
@@ -664,15 +656,11 @@ var _intro_logo: Control
 
 func _begin_intro() -> void:
 	_intro = 0.0
-	_intro_rush = false
 	_intro_landed = false
 	_intro_layer = Control.new()
-	_intro_layer.mouse_filter = Control.MOUSE_FILTER_STOP   # (clicks skip instead of pressing hidden buttons)
+	_intro_layer.mouse_filter = Control.MOUSE_FILTER_STOP   # (no clicks on hidden buttons)
 	root.add_child(_intro_layer)
 	_intro_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_intro_layer.gui_input.connect(func(ev: InputEvent):
-		if ev is InputEventMouseButton and ev.pressed:
-			_skip_intro())
 	_intro_logo = ROT_LOGO.cover()
 	_intro_layer.add_child(_intro_logo)
 	_title_logo.modulate.a = 0.0   # (this one lands on it)
@@ -684,16 +672,12 @@ func _place_intro_logo(k: float) -> void:
 	_intro_logo.one = lerpf(from, _title_logo.one * there.get_scale().x, k)
 	_intro_logo.mid = (_intro_logo.size * 0.5).lerp(_intro_logo.get_global_transform().affine_inverse() * (there * (_title_logo.size * 0.5)), k)
 
-func _skip_intro() -> void:
-	if _intro >= 0.0 and _intro < _intro_hold():
-		_intro_rush = true
-
 ## Runs after _title_tick has put the camera on its usual drift: blends from the cover shot to it
 func _intro_tick(delta: float) -> void:
 	if is_instance_valid(main.WARMUP.covering):   # (nobody can see it yet)
 		delta = 0.0
 	var hold := _intro_hold()
-	_intro += minf(delta, 0.05) * (INTRO_RUSH if _intro_rush and _intro < hold else 1.0)
+	_intro += minf(delta, 0.05)
 	var p = main.player
 	var fwd := Vector3(sin(_stage_yaw), 0, cos(_stage_yaw))
 	var hp: Vector3 = p.global_position
@@ -715,8 +699,6 @@ func _intro_tick(delta: float) -> void:
 		Sfx.play("hit", -9.0, 0.55)
 		Sfx.play("coin", -13.0, 0.7)
 	title_panel.modulate.a = smoothstep(hold + INTRO_BLEND * 0.65, hold + INTRO_BLEND, _intro)
-	if _intro >= hold:
-		_intro_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if _intro >= hold + INTRO_BLEND:
 		_intro = -1.0
 		title_panel.modulate.a = 1.0
@@ -828,11 +810,11 @@ func _refresh_upgrades() -> void:
 	have.draw.connect(func():
 		var n := str(Meta.spores())
 		var w := UI.wide(n, 30) + 84.0
-		var r := Rect2(430.0 - w * 0.5, 0, w, 42)
+		var r := Rect2((have.size.x - w) * 0.5, 0, w, 42)   # (the cards make the panel a bit wider than 860)
 		UI.box(have, r, UI.SPORE, 21, 2, 10, 0.92)
 		UI.spore(have, Vector2(r.position.x + 30, 21), 12.0)
 		UI.text(have, n, Vector2(r.position.x + 54, 21), 30, UI.SPORE.lightened(0.4), -1, 6)
-		have.draw_string(ThemeDB.fallback_font, Vector2(0, 66), "Pick one of three. After that, or after a run, you get three new ones.", HORIZONTAL_ALIGNMENT_CENTER, 860, 16, UI.SOFT))
+		have.draw_string(ThemeDB.fallback_font, Vector2(0, 66), "Pick one of three. After that, or after a run, you get three new ones.", HORIZONTAL_ALIGNMENT_CENTER, have.size.x, 16, UI.SOFT))
 	upgrades_list.add_child(have)
 	var cards := HBoxContainer.new()
 	cards.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1116,7 +1098,7 @@ func _build_settings() -> void:
 		row[i].focus_neighbor_right = row[i].get_path_to(row[(i + 1) % row.size()])
 
 	_bind_note = Label.new()
-	_bind_note.text = BIND_NOTE
+	_bind_note.text = "Changes apply and save straight away."   # (the first page shown is Display; _show_settings_tab swaps it)
 	_bind_note.add_theme_font_size_override("font_size", 16)
 	_bind_note.add_theme_color_override("font_color", Color(0.72, 0.72, 0.66))
 	_bind_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1478,18 +1460,29 @@ func _hero_text() -> void:
 	var c: String = d["color"].to_html(false)
 	var t := "[font_size=26][color=#%s][b]%s[/b][/color][/font_size]   [color=#9aa]%s[/color]\n" % [c, d["name"], d["role"]]
 	var best := Heroes.best_run(hero_sel)   # your best with this hero, right under the name
-	t += ("[color=#%s]Your best:  %s[/color]\n\n" % [DungeonTheme.c("coin").to_html(false), HighScores.format(best)]) if not best.is_empty() \
-		else "[color=#9aa]No runs yet with %s[/color]\n\n" % d["name"]
+	t += ("[color=#%s]Your best:  %s[/color]\n" % [DungeonTheme.c("coin").to_html(false), HighScores.format(best)]) if not best.is_empty() \
+		else "[color=#9aa]No runs yet with %s[/color]\n" % d["name"]
+	var gap := "[font_size=3]\n[/font_size]"   # (a full empty line each pushed the last move out of the box)
+	t += gap
 	t += "[b]Weapon: %s[/b]\n%s\n" % [d["weapon_name"], d["weapon_desc"]]
-	t += "[color=#aab]Range %d m   Damage %s   Every %.2f s[/color]\n\n" % [d["range"], Fx.dmg_text(d["damage"]), d["delay"]]
-	t += "[b]Health[/b] %d     [b]Speed[/b] %.1f\n\n" % [d["hp"], d["speed"]]
-	t += "[b]Passive[/b]  %s\n\n" % d["passive"]
+	t += "[color=#aab]Range %d m   Damage %s   Every %.2f s[/color]\n" % [d["range"], Fx.dmg_text(d["damage"]), d["delay"]] + gap
+	t += "[b]Health[/b] %d     [b]Speed[/b] %.1f\n" % [d["hp"], d["speed"]]
+	t += "[b]Passive[/b]  %s\n" % d["passive"] + gap
 	t += "[b]%s: %s[/b]  (%d s cooldown)\n%s\n" % [BINDS.label("ability"), d["ability"], d["cooldown"], d["ability_desc"]]
 	for k in [["slide", d["shift"]], ["move2", d["ctrl"]]]:   # the two movement moves (hero_moves.gd)
-		t += "\n[b]%s: %s[/b]  (%d s cooldown)\n%s\n" % [BINDS.label(k[0]), k[1]["name"], k[1]["cd"], k[1]["desc"]]
+		t += gap + "[b]%s: %s[/b]  (%d s cooldown)\n%s\n" % [BINDS.label(k[0]), k[1]["name"], k[1]["cd"], k[1]["desc"]]
 	if not Heroes.is_unlocked(hero_sel):
 		t += "\n[color=#f9a]Locked. %s[/color]" % Heroes.requirement(hero_sel)
 	hero_info.text = t
+	_fit_hero_text.call_deferred()
+
+## The wordier heroes in smaller letters, so nothing hides under the edge (a controller can't scroll it)
+func _fit_hero_text() -> void:
+	for size_px in [15, 14, 13, 12]:
+		hero_info.add_theme_font_size_override("normal_font_size", size_px)
+		hero_info.add_theme_font_size_override("bold_font_size", size_px + 1)
+		if hero_info.get_content_height() <= hero_info.size.y + 1.0:
+			return
 
 func _cycle_look(dir: int) -> void:
 	var order: Array = HeroModel.LOOK_ORDER
@@ -1545,6 +1538,7 @@ func _make_theme() -> Theme:
 	var clear := StyleBoxEmpty.new()
 	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
 		t.set_stylebox(st, "CheckButton", clear)
+	t.set_color("button_unchecked_color", "CheckButton", Color(1.6, 1.6, 1.6, 3.0))   # (switched off, its track all but vanished on the dark panel)
 
 	var panel := _box(Color(DungeonTheme.c("bg"), 0.94), accent.darkened(0.3), 2)
 	panel.shadow_color = Color(0, 0, 0, 0.6)

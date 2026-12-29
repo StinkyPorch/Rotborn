@@ -47,33 +47,77 @@ def cannon():
     finish(m, "CannonPetal", 80, ao=0, recalc=False, ground=False)
 
 def snap():
-    m = M()   # the stalk and its leaves; the head sits at (0, -0.25, 1.75)
-    pts = [(0, 0.15, -0.05), (0, 0.32, 0.4), (0, 0.38, 0.9), (0, 0.22, 1.4), (0, -0.15, 1.72)]
-    vs, fs = tube(pts, [0.24, 0.17, 0.15, 0.15, 0.17], 12, lambda k, i: 1 + 0.08 * (k % 2)); m.add(vs, fs, lambda i, p: mix((0.22, 0.34, 0.14), (0.45, 0.58, 0.24), sstep(0, 1.7, p.z)), 0.05, 0.2)
-    for k in range(8): blade(m, (0, 0.1, 0.02), k * TAU / 8 + 0.2, 1.15 - 0.2 * (k % 2), 0.24, 0.7, 1.0, LEAF, n=5, fold=0.35, tint=0.3, glow=0.12)
-    for k in range(6): a = k * 1.3; i = 0.5 + k * 0.2; ball(m, (0.16 * math.cos(a), 0.36 + 0.16 * math.sin(a) - 0.12 * max(0, i - 1.1), i), 0.05, PALE, 0.8, 0.5, 1)
+    # a flytrap grown from fungus: two leathery lobes with a curled rim, thorns that cross outside the other lobe, a lit lure
+    rr = random.Random(11); MUD = (0.34, 0.20, 0.27); MOSS = (0.44, 0.50, 0.22); RIM = (0.80, 0.68, 0.38); BONE = (0.86, 0.72, 0.46)
+    def smooth(pts, n):   # points and radii along a soft curve through pts [(x, y, z, r)]
+        out = []
+        for i in range(n):
+            u = i / (n - 1) * (len(pts) - 1); k = min(int(u), len(pts) - 2); t = u - k; a, b, c, d = (pts[max(0, min(len(pts) - 1, k + j))] for j in (-1, 0, 1, 2))
+            out.append([0.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t ** 3) for j in range(4)])
+        return [p[:3] for p in out], [max(0.004, p[3]) for p in out]
+    m = M()   # the stem; the head's hinge sits at (0, -0.1, 1.75)
+    p, r = smooth([(0, 0.12, -0.08, 0.34), (0.03, 0.27, 0.22, 0.20), (-0.05, 0.40, 0.75, 0.145), (0.04, 0.32, 1.25, 0.14), (0, 0.10, 1.62, 0.19), (0, -0.06, 1.76, 0.15)], 20)
+    vs, fs = tube(p, r, 15, lambda k, i: 1 + 0.24 * math.cos(TAU * k / 15 * 3 + i * 0.7))
+    m.add(vs, fs, lambda i, q: mix(mix(MUD, MOSS, sstep(0.2, 1.5, q.z + 0.4 * n3(q, 3, 2))), RIM, 0.6 * max(0, math.cos(TAU * (i % 15) / 15 * 3 + i // 15 * 0.7)) * sstep(0.1, 1.2, q.z)), 0.10)
+    for k in range(6):   # roots that grip the floor
+        a = k * TAU / 6 + rr.uniform(-0.3, 0.3); L = rr.uniform(0.5, 0.85); b = a + rr.uniform(-0.5, 0.5)
+        p, r = smooth([(0, 0.14, 0.16, 0.10), (math.cos(a) * 0.28, 0.12 + math.sin(a) * 0.28, 0.09, 0.075), (math.cos(b) * L * 0.7, 0.12 + math.sin(b) * L * 0.7, 0.03, 0.05), (math.cos(b) * L, 0.12 + math.sin(b) * L, -0.05, 0.015)], 8)
+        vs, fs = tube(p, r, 6); m.add(vs, fs, lambda i, q: mix(MUD, MOSS, 0.5 + 0.8 * n3(q, 4, k)), 0.02)
+    for k in range(5):   # ragged leaves, bent to the floor
+        a = [0.5, 1.75, 2.75, 3.9, 5.6][k]; L = [1.05, 0.8, 1.1, 0.75, 0.9][k]; n = 9; vs, fs = [], []; x, y, z = 0, 0.14, 0.10; pit = 0.95
+        for i in range(n + 1):
+            t = i / n; w = 0.23 * math.sin(math.pi * min(1, 0.1 + t * 0.9)) ** 0.8 if i < n else 0.01
+            for s in (-1, 0, 1):
+                e = w * (rr.uniform(0.6, 1.2) if s else 0); vs.append((x - math.sin(a) * s * e, y + math.cos(a) * s * e, z + (0.55 * e if s else 0) + 0.02 * math.sin(i * 2.1 + s)))
+            x += math.cos(a) * math.cos(pit) * L / n; y += math.sin(a) * math.cos(pit) * L / n; z = max(0.03, z + math.sin(pit) * L / n); pit -= 1.75 / n
+        for i in range(n):
+            for j in (0, 1): fs.append((i * 3 + j, i * 3 + j + 1, i * 3 + j + 4, i * 3 + j + 3))
+        c = lambda i, q: mix(mix((0.24, 0.28, 0.13), (0.50, 0.27, 0.25), (i // 3) / n), RIM, 0.4 if i % 3 == 1 else 0.0)
+        m.add(vs, fs, c, 0.03); m.add([Vector(v) - Vector((0, 0, 0.006)) for v in vs], [f[::-1] for f in fs], c, 0.02)
     finish(m, "SnapStem", 75, ao=0.6, reach=0.5, recalc=False)
-    for up in (True, False):   # half a head: hinge at 0, 1.15 long towards -y. The flat inside faces the other half
-        m = M(); s = 1 if up else -1; A, B = 20, 7; L, Wd, Ht = 1.15, 0.62, 0.50 if up else 0.34
-        vs, fs = [], []
-        for j in range(B):   # rings from the lip (j 0) to the crown
-            e = j / (B - 1) * math.pi / 2
-            for k in range(A):
-                a = TAU * k / A; vs.append((math.cos(a) * Wd * math.cos(e), -L / 2 + math.sin(a) * L / 2 * math.cos(e), s * Ht * math.sin(e)))
-        for j in range(B - 1):
-            for k in range(A): k1 = (k + 1) % A; f = (j * A + k, j * A + k1, j * A + A + k1, j * A + A + k); fs.append(f if up else f[::-1])
-        m.add(vs, fs, lambda i, p: mix((0.62, 0.80, 0.30), (0.40, 0.18, 0.42), sstep(0.05, 0.42, abs(p.z) + 0.1 * n3(p, 4, 3))), lambda i, p: 0.5 if i < A else 0.14, lambda i, p: 0.5)
-        mv = [(math.cos(TAU * k / A) * Wd * q, -L / 2 + math.sin(TAU * k / A) * L / 2 * q, s * d) for q, d in ((1.0, 0.0), (0.84, 0.03), (0.5, 0.14), (0.05, 0.18)) for k in range(A)]
-        mf = [(j * A + k, j * A + (k + 1) % A, j * A + A + (k + 1) % A, j * A + A + k) for j in range(3) for k in range(A)]; mf = [f[::-1] for f in mf] if up else mf
-        m.add(mv, mf, lambda i, p: mix((1.0, 0.45, 0.45), (0.55, 0.06, 0.14), min(1, i // A / 2)), lambda i, p: 0.55, 0.0)
-        for k in range(13):   # teeth, all round but the hinge
-            a = math.pi * (1.10 + 0.80 * k / 12) if False else -math.pi / 2 + (k - 6) * 0.36; x, y = math.cos(a) * Wd * 0.95, -L / 2 + math.sin(a) * L / 2 * 0.95; h = (0.24 if k % 2 == (0 if up else 1) else 0.15)
-            v2, f2 = revolve([(0.055, 0), (0.045, h * 0.5), (0.004, h)], 7); m.add(v2, f2, (1.0, 0.97, 0.86), 0.25, 0, at(x, y, 0) @ (Matrix.Rotation(math.pi, 4, 'X') if up else Matrix.Identity(4)))
-        if up:
-            for x in (-1, 1):   # eyes on top
-                ball(m, (x * 0.30, -0.42, 0.44), 0.15, (0.97, 0.95, 0.75), 0.75, 0, 3); ball(m, (x * 0.32, -0.545, 0.47), (0.065, 0.045, 0.09), DARK)
-            for k in range(7): a = k * 2.4; ball(m, (math.cos(a) * 0.3, -0.25 - 0.5 * (k / 7), 0.44 * math.sqrt(max(0.1, 1 - (0.3 * math.cos(a) / 0.62) ** 2 - ((0.325 - 0.5 * k / 7) / 0.6) ** 2))), 0.05, PALE, 0.6, 0, 1)
-        finish(m, "SnapUp" if up else "SnapLow", 60, ao=0.4, reach=0.3, recalc=False, ground=False)
+    # (share of the outline, share of the height), crown -> rolled rim -> throat
+    prof = [(0.03, 1.0), (0.28, 0.97), (0.50, 0.88), (0.68, 0.75), (0.82, 0.57), (0.91, 0.38), (0.96, 0.23), (1.05, 0.17), (1.14, 0.19), (1.18, 0.09), (1.10, 0.0), (0.98, 0.02), (0.88, 0.14), (0.74, 0.36), (0.52, 0.56), (0.28, 0.66), (0.03, 0.70)]
+    A, LIP, L, Wd = 60, 9, 1.18, 0.60
+    for up in (True, False):
+        m = M(); s = 1 if up else -1; Ht = 0.46 if up else 0.36; o = 3.0 if up else 8.0
+        def front(a): return sstep(-0.95, -0.2, -math.sin(a))   # 0 at the hinge, 1 all round the mouth
+        def pt(a, q, h, j):
+            fr = front(a); q2 = 1 + (q - 1) * fr if q > 1 else q
+            if q > 1: q2 += fr * 0.045 * n3((math.cos(a) * 2, math.sin(a) * 2, 0), 1.6, o)
+            x = math.cos(a) * Wd * q2 * (1 + 0.10 * math.sin(a)); y = -L / 2 + math.sin(a) * L / 2 * q2 + 0.10 * h
+            wave = (0.030 * math.sin(5 * a + 1) + 0.018 * math.sin(8 * a + 0.4)) * fr * max(0, 1 - 2.2 * h)   # the same wave on both rims, so they fit
+            rib = math.cos(9 * math.atan2(x, 0.30 - y)); d = 1.0 + (0.13 * rib * sstep(0.02, 0.4, q) * sstep(1.1, 0.9, q) if j < LIP else 0.03 * rib)
+            return Vector((x * (1 + (d - 1) * 0.6), y, s * h * Ht * d * (1 + 0.10 * n3((x, y, 0), 3, o)) + wave)), rib
+        vs, ribs = [], []
+        for j, (q, h) in enumerate(prof):
+            for k in range(A): v, rb = pt(TAU * k / A, q, h, j); vs.append(v); ribs.append(rb)
+        n = len(prof); fs = [(j * A + k, j * A + (k + 1) % A, j * A + A + (k + 1) % A, j * A + A + k) for j in range(n - 1) for k in range(A)] + [tuple(range(A))[::-1], tuple((n - 1) * A + k for k in range(A))]
+        def col(i, p):
+            j = i // A; rb = ribs[i]; spot = n3(p, 4.5, o)
+            if j <= LIP:
+                c = mix(MUD, MOSS, sstep(0.15, 0.75, j / LIP + 0.35 * n3(p, 3, o))); c = mix(c, RIM, 0.55 * max(0, rb) ** 2 * sstep(1, 4, j) + 0.75 * sstep(6, LIP, j)); c = mix(c, (0.42, 0.07, 0.17), 0.75 * sstep(-0.3, -1, rb) * sstep(1, 4, j))
+                return mix(c, (0.15, 0.07, 0.12), 0.55 * sstep(0.15, 0.5, spot))
+            return mix(mix((0.62, 0.10, 0.17), (0.40, 0.02, 0.17), sstep(10, 13, j)), (0.12, 0.01, 0.07), sstep(12.5, 16, j) * 0.8 + 0.25 * max(0, -rb))
+        def glo(i, p):
+            j = i // A
+            return 0.10 + 0.08 * sstep(6, 9, j) if j <= LIP else 0.20 + 0.18 * max(0, ribs[i]) * sstep(10, 12, j)
+        m.add(vs, fs, col, glo)
+        T = 15
+        for k in range(T):   # thorns: they stand on the rolled rim, lean out and hook back, the two rows half a step apart
+            a = -math.pi / 2 + (k - (T - 1) / 2 + (0.25 if up else -0.25)) * 0.315 + rr.uniform(-0.04, 0.04); f = max(0, -math.sin(a)); h = (0.24 + 0.20 * f) * rr.uniform(0.72, 1.12)
+            b, _ = pt(a, 1.13, 0.06, LIP); d = Vector((math.cos(a), math.sin(a), 0)); g = Vector((-d.y, d.x, 0)) * rr.uniform(-0.05, 0.05); z = Vector((0, 0, -s))
+            p, r = smooth([(*(b - z * 0.03), 0.032), (*(b + z * h * 0.35 + d * 0.055 + g), 0.022), (*(b + z * h * 0.72 + d * 0.065 + g * 2), 0.012), (*(b + z * h + d * 0.02 + g * 2), 0.002)], 6)
+            v2, f2 = tube(p, r, 6); m.add(v2, f2, lambda i, q: mix((0.42, 0.22, 0.10), BONE, sstep(0, 2.5, i // 6)), lambda i, q: 0.05 + 0.10 * (i // 6) / 5)
+        for k in range(9):   # a few blisters on the back
+            a = k * 2.39996 + o; q = 0.2 + 0.6 * ((k * 0.618) % 1); h = lerp(1.0, 0.72, q / 0.72 * q / 0.72); v, _ = pt(a, q, h, 2); w = [0.030, 0.058, 0.040][k % 3]
+            ball(m, v, (w, w, w * 0.7), mix(RIM, (0.75, 0.32, 0.16), 0.5), 0.22, 0, 1 if w < 0.05 else 2)
+        if not up:
+            p, r = smooth([(0, -0.10, -0.12, 0.10), (0, -0.42, -0.10, 0.12), (0.03, -0.74, -0.02, 0.085), (0, -0.92, 0.09, 0.05), (-0.02, -0.90, 0.17, 0.035)], 12)   # the tongue, and the lure on its tip
+            vs, fs = tube(p, r, 10, lambda k, i: 1 + 0.10 * (i % 2)); m.add(vs, fs, lambda i, q: mix((0.55, 0.05, 0.20), (1.0, 0.42, 0.30), sstep(3, 11, i // 10)), lambda i, q: 0.25 + 0.5 * sstep(4, 11, i // 10))
+            ball(m, (-0.02, -0.89, 0.19), (0.062, 0.062, 0.070), (1.0, 0.72, 0.36), 1.0, 0, 2)
+            p, r = smooth([(0, -0.16, -0.08, 0.17), (0, 0.02, -0.07, 0.19), (0, 0.15, -0.18, 0.15), (0, 0.22, -0.36, 0.03)], 8)   # the neck, sunk in the stem
+            vs, fs = tube(p, r, 12, lambda k, i: 1 + 0.10 * math.cos(TAU * k / 12 * 3 + i * 0.55)); m.add(vs, fs, lambda i, q: mix(MUD, MOSS, 0.5 + 0.7 * n3(q, 5, 1)), 0.03)
+        finish(m, "SnapUp" if up else "SnapLow", 70, ao=0.5, reach=0.3, ground=False)
 
 def ling():
     m = M(); seg = 26   # a little mushroom on two feet, 0.8 tall, big eyes
