@@ -81,7 +81,7 @@ static func give(hm: Node3D) -> void:
 ## A blow, a throw, a cast
 func swing() -> void:
 	var k: Array = SWING.get(model.weapon, [0.0, 0.0])
-	_side = -_side if model.weapon in ["cleave", "knives"] else 1.0
+	_side = -_side if model.weapon == "cleave" else 1.0
 	_turn_v += k[0] * _side
 	_nod_v += k[1]
 	_habit = -1.0
@@ -301,6 +301,7 @@ class Settle extends SkeletonModifier3D:
 		_gap = now
 		var keep := exp(-EASE * dt)
 		var free := FREE * dt * 60.0
+		var whip: bool = model.motion != null and model.motion.throwing()   # (a throw snaps: it isn't a jump to smooth over)
 		for k in _i.size():
 			var cur := sk.get_bone_pose_rotation(_i[k]).normalized()
 			if _first:
@@ -309,7 +310,7 @@ class Settle extends SkeletonModifier3D:
 				_fast[k] = 0.0
 			else:
 				var d := _in[k].angle_to(cur)
-				if d > free + _fast[k] * dt * 1.6:   # a jump: carry on from where it was, as fast as it went
+				if d > (3.0 if whip and k < 13 else free) + _fast[k] * dt * 1.6:   # a jump: carry on from where it was, as fast as it went
 					_off[k] = _vec((_out[k] * cur.inverse()).normalized())
 					_off_v[k] = _moved[k].limit_length(14.0)
 					d = 0.0

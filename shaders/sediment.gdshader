@@ -88,8 +88,8 @@ void fragment() {
 
 	// moss: on faces that point up, and creeping up the foot of every wall
 	float up = smoothstep(0.5, 0.9, wn.y);
-	// from the nearest floor (the tunnels are 6 m down), fading out softly
-	float hi = min(abs(wp.y), abs(wp.y + 6.0));
+	// from the nearest floor (the tunnels are 8.5 m down), fading out softly
+	float hi = min(abs(wp.y), abs(wp.y + 8.5));
 	float patchy = na.b * 0.5 + nb.r * 0.5;
 	float foot = smoothstep(0.0, 0.42, patchy + 0.3 - hi * 0.28) * (1.0 - smoothstep(1.8, 3.6, hi)) * step(wn.y, 0.62);
 	float moss = clamp(max(up * smoothstep(0.3, 0.6, patchy + 0.1), foot * 0.5), 0.0, 1.0);

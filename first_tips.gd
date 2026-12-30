@@ -27,7 +27,7 @@ func _ready() -> void:
 	if seen.is_empty() and not HighScores.best().is_empty():   # (played before these existed)
 		set_process(false)
 		return
-	_todo = ["move", "jump", "fire", "slide", "move2", "ability", "shop"].filter(func(t): return not t in seen)
+	_todo = ["move", "jump", "fire", "slide", "move2", "ability", "view", "shop"].filter(func(t): return not t in seen)
 	if _todo.is_empty():
 		set_process(false)
 		return
@@ -77,7 +77,7 @@ func _fits(t: String, p) -> bool:
 	match t:
 		"fire": return main.round_active and main.round_num >= 1 and not get_tree().get_nodes_in_group("enemies").is_empty()
 		"ability": return main.round_active and p.ability_cd <= 0.0
-		"slide", "move2": return main.round_active
+		"slide", "move2", "view": return main.round_active
 		"shop": return not main.round_active and main.round_num >= 1 and p.coins >= main.heal_cost() and main.intermission > 6.0
 	return true
 
@@ -89,6 +89,7 @@ func _did(t: String, p) -> bool:
 		"slide": return p.moves.cd[0] > 0.0
 		"move2": return p.moves.cd[1] > 0.0
 		"ability": return p.ability_cd > 0.0
+		"view": return p.eyes_in or _t > 7.0
 	return main.round_active
 
 func _key(t: String) -> String:
@@ -104,6 +105,7 @@ func _say() -> void:
 	_cap = _key(_now)
 	_text = {"move": "Move", "jump": "Jump. Again in the air to jump twice", "fire": "Your weapon fires by itself. Keep moving",
 		"slide": p.moves.info(0).get("name", ""), "move2": p.moves.info(1).get("name", ""), "ability": p.ability_info().get("name", ""),
+		"view": "See through your hero's eyes" + ("" if Settings.BINDS.pad else ". The wheel zooms"),
 		"shop": "Spend coins at the tower in the middle"}[_now]
 	_box.queue_redraw()
 

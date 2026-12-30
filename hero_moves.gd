@@ -799,6 +799,7 @@ func _echo() -> void:
 			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			p.get_parent().add_child(g)
 		g.material_override = _echo_mats[p.hero_id]
+		g.layers = p.HIDDEN_LAYER if p._aside else 1   # (not in your own face)
 		g.stand_like(mi)
 		g.transparency = 0.0
 		g.visible = true

@@ -6,9 +6,9 @@ extends RefCounted
 ## Not all of it is taken back (HP_ANSWER, BITE_ANSWER): a good build still feels good, it just can't end the game.
 
 const HP_ANSWER := 0.84          # 1 = enemies grow exactly as much as you are ahead, 0 = not at all
-const BITE_ANSWER := 0.6         # the same for how hard they hit
+
 const HP_MOST := 40.0
-const BITE_MOST := 5.0
+
 
 static var round_num := 1        # (main.gd _start_round)
 static var hp_now := 1.0         # what this round's enemies got, for the Tab board (joined screens hear it)
@@ -17,7 +17,7 @@ static var hp_now := 1.0         # what this round's enemies got, for the Tab bo
 static func normal_power(r: float) -> float:
 	return 1.0 + 0.26 * r   # (from whole runs played by bots: about 3.5 at round 9, 5 at 14, 8 at 24)
 static func normal_tough(r: float) -> float:
-	return 1.0 + 0.04 * r
+	return 1.0 + 0.03 * r
 
 ## How much damage hero p deals, times what the hero starts with. Everything that adds to it counts
 static func power(p) -> float:
@@ -43,15 +43,50 @@ static func power(p) -> float:
 	more += p.BLADE_DMG * p.blade_mult * p.blades * 0.35
 	more += 0.25 * (1.0 / p.ability_cd_mult - 1.0)
 	more += 0.35 if p.trades.has("w_hire") else 0.0
+	more += minf(p.thorns * 0.12, 1.5)   # (hits back at whatever bites: a tank's damage)
 	return maxf(0.2, hit * pace * crit * (shots + more))
 
-## How much hero p can take, times what the hero starts with
+# How much a hero can take (2026-12-29). It used to be measured against what that hero starts with, so a tank's own
+# health and armour counted for nothing. Now it is what every hero is measured by: the damage it takes to bring them
+# down in a fight of FIGHT seconds (health, damage reduction, armour, and everything that heals or blocks meanwhile).
+const FRAIL := 85.0              # what someone thin starts with...
+const THIN := 100.0              # ...up to this much health a hero counts as thin, and what they start with is normal for them
+const FIGHT := 8.0
+const BLOW_THEN := 14.0          # one blow in the first rounds: what a blocked hit is worth...
+const SMALL_THEN := 7.0          # ...and a small bite, for armour that takes a bit off each
+static func stamina(p) -> float:
+	var harder: float = 1.0 + 0.05 * round_num
+	var small: float = SMALL_THEN * harder
+	var armour: float = small / maxf(small * p.ARMOUR_LEAST, small - p.flat_armor)
+	var heals: float = p.regen + minf(p.LEECH_RATE, 0.4 * p.heal_per_kill + 4.0 * p.lifesteal_chance) + (0.8 if p.second_wind else 0.0)
+	var got: float = (p.max_hp + heals * FIGHT) / p.dmg_taken * (0.5 + 0.5 * armour)
+	if p.shield_every > 0.0:
+		got += BLOW_THEN * harder * FIGHT / p.shield_every
+	if p.hero_id == "bulwark":   # (nothing hurts him behind the shield wall)
+		got *= 1.0 + 0.1 / p.ability_cd_mult
+	return got
+
+## The same, 1 = someone thin who has just started (their own health and what heals them from the start: nobody thin
+## pays for what they are born with)
 static func tough(p) -> float:
 	if p.hero.is_empty():
 		return 1.0
-	var was := 0.85 if p.hero_id == "sellsword" else 1.0
-	return maxf(0.2, p.max_hp / float(p.hero["hp"]) * was / p.dmg_taken * (1.0 + 0.04 * p.flat_armor) \
-		* (1.0 + 0.04 * p.regen + 0.05 * p.heal_per_kill + 0.8 * p.lifesteal_chance))
+	var born: float = p.hero["hp"]
+	var from := FRAIL if born > THIN else maxf(FRAIL, born + FIGHT * float({"witch": 1.0, "reaper": 0.4}.get(p.hero_id, 0.0)))
+	return maxf(0.2, stamina(p) / from)
+
+## Next to what's normal by now
+static func sturdy(p) -> float:
+	return tough(p) / normal_tough(round_num)
+
+## How much longer someone this sturdy lasts than someone thin. It climbs quickly, then hardly at all: a tank stands
+## about half again as long, however much is piled up (the first rounds leave them more of it)
+const LASTS := 0.62
+static func lasts(x: float) -> float:
+	if x <= 1.0:
+		return 1.0
+	var early := clampf((round_num - 2) / 3.0, 0.0, 1.0)
+	return lerpf(lerpf(1.0, x, 0.7), 1.0 + LASTS * (1.0 - exp(1.0 - x)) + 0.04 * log(x), early)
 
 ## Enemy health now: what the whole team deals together. One broken hero moves it for everyone, so whoever is
 ## behind gets part of the difference back on their own hits (lend): they stay useful next to that friend
@@ -67,11 +102,16 @@ static func hp_scale(heroes: Array) -> float:
 	if all.is_empty():
 		return 1.0
 	hp_now = answer(sum / all.size())
-	team_heat = team(all.map(func(a): return a[1] / normal_power(round_num)))
+	team_heat = team(all.map(func(a): return build(a[0])))
 	for a in all:
-		a[0].rating = a[1] / normal_power(round_num)
+		a[0].rating = build(a[0])
 		a[0].lend = clampf(pow(hp_now / answer(a[1]), LEND), 1.0, LEND_MOST)
 	return hp_now
+
+## How strong a whole build is next to a normal one: what it deals, and more for one that can take a lot. (Someone
+## thin loses nothing by it.)
+static func build(p) -> float:
+	return power(p) / normal_power(round_num) * pow(maxf(1.0, sturdy(p)), 0.4)
 
 # ---- How hard and how many (2026-12-27) ----
 # The same words as on the Tab board (hero_card.gd build_word): BEHIND under 0.8 times normal, BROKEN from 3 times.
@@ -137,27 +177,34 @@ static func answer(strong: float) -> float:
 
 ## How much harder hero p is hit. Only their own toughness: a tank doesn't get their friends killed
 static func bite(p) -> float:
-	return clampf(pow(maxf(1.0, tough(p) / normal_tough(round_num)), BITE_ANSWER), 1.0, BITE_MOST)
+	var x := sturdy(p)
+	return maxf(1.0, x / lasts(x))
 
-# A swarm drags a tank down (2026-12-26). Sturdy heroes swept it up standing still: the small ones' bites hardly
-# showed on them. Now a bite takes at least a share of a sturdy hero's full health, more with every small one that
-# is close. Someone frail feels nothing new; the sturdier the hero, or the build, the more of it counts.
-const MOB_R := 4.5
-const MOB_BITE := 0.03           # share of full health for the bite of a lone one...
-const MOB_EACH := 0.006          # ...and for each other one within MOB_R
-const MOB_MOST := 0.09
-const MOB_FRAIL := 105.0         # up to this much health (with armour, for this round) nothing changes...
-const MOB_STURDY := 140.0        # ...from this on it counts in full
+# Standing still in a crowd (2026-12-29). Small bites were nothing: armour halved them, each kept all the others off
+# for a quarter second, and leech healed the rest. Whoever stays in one spot (player.gd rooted, 0..1) is bitten for a
+# share of their full health now, by each of them, more the more there are. On the move nothing changes.
+const MOB_R := 3.4
+const MOB_R_AIR := 7.0           # (moths circle wider between their dives)
+const MOB_BITE := 0.01          # one alone...
+const MOB_FULL := 0.0125         # ...MOB_MANY of them or more
+const MOB_MANY := 9.0
 static func mob_bite(p) -> float:
-	var sturdy: float = p.max_hp / p.dmg_taken * (1.0 + 0.04 * p.flat_armor) / normal_tough(round_num)
-	var full := clampf((sturdy - MOB_FRAIL) / (MOB_STURDY - MOB_FRAIL), 0.0, 1.0)
-	if full <= 0.0:
+	if p.rooted <= 0.0:
 		return 0.0
 	var near := 0
 	for e in p.get_tree().get_nodes_in_group("enemies"):
-		if e.variant == "swarm" and not e.dead and e.global_position.distance_squared_to(p.global_position) < MOB_R * MOB_R:
+		if not e.dead and e.global_position.distance_squared_to(p.global_position) < (MOB_R_AIR * MOB_R_AIR if e.kind == "bug" else MOB_R * MOB_R):
 			near += 1
-	return p.max_hp * full * minf(MOB_BITE + MOB_EACH * maxi(0, near - 1), MOB_MOST) * clampf(0.6 + 0.1 * (round_num - 4), 0.6, 1.0)
+	return p.max_hp * p.rooted * lerpf(MOB_BITE, MOB_FULL, clampf((near - 1) / (MOB_MANY - 1.0), 0.0, 1.0)) \
+		* (clampf(0.3 + 0.15 * round_num, 0.45, 1.0) + 0.012 * maxi(0, round_num - 5)) / lasts(sturdy(p))
+
+const HOUND_HANG := 0.6          # a hound's bite, on top, on someone who stays put
+
+## ...and a boss or mini boss catches them square on
+const SQUARE := 0.7
+static func square(p) -> float:
+	return 1.0 + SQUARE * p.rooted
+const ONE_BLOW := 0.5            # no blow takes more than this share of full health
 
 # No one-shots: the share of its health one blow can take from an enemy, from these rounds on. Bosses and mini
 # bosses have their own (enemy.gd _armour); bugs and the small ones of a swarm are there to be swept away.
@@ -166,8 +213,14 @@ const BLOW_FULL := 10.0
 const BLOW := 0.42               # up to this share all of it counts, past that a fifth...
 const BLOW_ELITE := 0.2
 const BLOW_MOST := 1.45          # ...and never more than this many times that share
+# Whoever never moves has no room to swing or aim (2026-12-30: a tank stood still and swept a whole swarm away before
+# it could bite). Small ones only, the sturdier the more; on the move nothing changes.
+const NO_ROOM := 0.38
+const NO_ROOM_TANK := 0.24
 static func blow(p, e, amount: float) -> float:
 	amount *= p.lend
+	if p.rooted > 0.0 and e.rank == 0 and not e.is_boss():
+		amount *= 1.0 - p.rooted * (NO_ROOM + NO_ROOM_TANK * clampf(sturdy(p) - 1.0, 0.0, 1.5))
 	if round_num < BLOW_FROM or e.rank == 2 or e.is_boss() or e.kind in ["bug", "lantern"] or e.variant == "swarm":
 		return amount
 	var share: float = (BLOW_ELITE if e.rank == 1 else BLOW) * lerpf(2.5, 1.0, clampf((round_num - BLOW_FROM) / (BLOW_FULL - BLOW_FROM), 0.0, 1.0))

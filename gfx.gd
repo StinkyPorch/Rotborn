@@ -246,7 +246,8 @@ static var _lock := Mutex.new()   # for the lists below that fill up meanwhile
 # used to keep only the full-detail version, so a 0.6 m shelf fungus cost 3,200 triangles
 # (shelves alone were 60% of the map). Now each part uses the simplest version whose shape
 # error, at the size it is placed, stays under LOD_TOL metres: too small to see.
-const LOD_TOL := 0.05   # a quarter-detail shelf fungus looks the same from 3 m
+const LOD_TOL := 0.05   # (models that must stay round up close have their own, below)
+static var fine: Dictionary = {}   # mesh -> its own LOD_TOL: round models that must stay smooth up close (plants.gd)
 static var lod_bias := 1.0   # >1 picks coarser LODs (the ankle-high undergrowth uses 3)
 static var _lod_cache: Dictionary = {}   # "mesh rid|surface|lod" -> PackedInt32Array
 
@@ -302,7 +303,7 @@ static func _lod_list(ikey: String, pick: int) -> PackedInt32Array:
 # ---- LODs of the merged chunks (2026-12-23, 240 fps) ----
 # The merged pieces keep their models' simpler versions as LODs of the whole chunk, so far-away
 # chunks draw with fewer triangles (the engine picks: the change is under a pixel on screen).
-const LOD_STEPS := [0.1, 0.2, 0.4, 0.8]   # shape error in metres
+const LOD_STEPS := [0.025, 0.05, 0.1, 0.2, 0.4, 0.8]   # shape error in metres
 
 ## Triangle list of a part, simplified to `tol` metres
 static func _part_indices(p: Array, tol: float) -> PackedInt32Array:
@@ -319,14 +320,16 @@ static func _part_indices(p: Array, tol: float) -> PackedInt32Array:
 static func _merge_lods(parts: Array, full: int) -> Dictionary:
 	var out := {}
 	var had := full
+	var least := LOD_TOL * lod_bias
+	var any_fine := parts.any(func(p: Array) -> bool: return fine.has(p[0]))
 	for tol: float in LOD_STEPS:
-		if tol <= LOD_TOL * lod_bias:
+		if tol <= least and not any_fine:
 			continue
 		var idx := PackedInt32Array()
 		var base := 0
 		for p in parts:
 			var verts: int = _mesh_arrays(p[0], p[1])[Mesh.ARRAY_VERTEX].size()
-			var src := _part_indices(p, tol)
+			var src := _part_indices(p, tol if fine.has(p[0]) else maxf(tol, least))
 			if src.is_empty():
 				return {}   # (a part without an index list: never in this game)
 			_append_indices(idx, src, base, (p[2] as Transform3D).basis.determinant() < 0.0)
@@ -547,7 +550,7 @@ static func _merge_arrays(parts: Array, tangents: bool = true) -> Array:
 		var src = arr[Mesh.ARRAY_INDEX]
 		if src != null and not src.is_empty() and not (p[0] is PrimitiveMesh):   # primitives have no LODs
 			var s3 := xf.basis.get_scale()
-			var lod := _lod_indices(p[0], p[1], maxf(absf(s3.x), maxf(absf(s3.y), absf(s3.z))))
+			var lod := _lod_indices(p[0], p[1], maxf(absf(s3.x), maxf(absf(s3.y), absf(s3.z))), fine.get(p[0], LOD_TOL * lod_bias))
 			if not lod.is_empty():
 				src = lod
 		if src == null or src.is_empty():

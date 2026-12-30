@@ -69,6 +69,7 @@ func _process_modification() -> void:
 	side = side.normalized() if side.length() > 0.05 else right
 	var wand := aim.rotated(side, snap)
 	_turn(sk, up_arm, low_arm, (aim * 0.85 - up * 0.55 + right * 0.15).normalized(), w)
+	_fold(sk, (aim + up * 0.45).normalized(), w)
 	_turn(sk, low_arm, hand, (aim + up * 0.45).normalized().rotated(side, snap * 0.35), w)
 	var pose := sk.get_bone_global_pose(hand)
 	var now := (pose.basis.orthonormalized() * axis).normalized()
@@ -77,6 +78,18 @@ func _process_modification() -> void:
 func _turn(sk: Skeleton3D, bone: int, child: int, to: Vector3, w: float) -> void:
 	var pose := sk.get_bone_global_pose(bone)
 	_spin(sk, bone, pose, (sk.get_bone_global_pose(child).origin - pose.origin).normalized(), to, w)
+
+## The elbow folds about the arm's own X, as elbows do: the upper arm rolls to suit where the forearm goes
+## (2026-12-29: at a run it kept the roll of the swinging arm and bent sideways)
+func _fold(sk: Skeleton3D, fore: Vector3, w: float) -> void:
+	var p := sk.get_bone_global_pose(up_arm)
+	var limb := (sk.get_bone_global_pose(low_arm).origin - p.origin).normalized()
+	var hinge := p.basis.x - limb * p.basis.x.dot(limb)
+	var fold := limb.cross(fore)
+	if hinge.length() < 0.0001 * p.basis.x.length() or fold.length() < 0.02:
+		return
+	p.basis = Basis(limb, hinge.signed_angle_to(fold, limb) * w) * p.basis
+	sk.set_bone_global_pose(up_arm, p)
 
 func _spin(sk: Skeleton3D, bone: int, pose: Transform3D, from: Vector3, to: Vector3, w: float) -> void:
 	if from.dot(to) < -0.999:

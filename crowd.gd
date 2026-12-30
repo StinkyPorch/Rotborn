@@ -57,6 +57,7 @@ static func refresh(tree: SceneTree) -> void:
 		hero_at[k] = h
 		p.on_open = grid != null and grid.is_open(h)
 		p.below = tn != null and tn.underground(h)
+		p.perched = grid != null and h.y > 0.0 and h.y - grid.sc.ground_y(h.x, h.z) > 0.28   # (up on something)
 		k += 1
 
 ## Enemies within `radius` (plus their own size) of p, flat list. What's under the ground or the rot is left out.

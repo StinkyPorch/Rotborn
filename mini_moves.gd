@@ -128,7 +128,7 @@ func _root(R, delta: float) -> void:
 		var p = x[0]
 		var part: float = minf(ROOT_SHARE + ROOT_MORE * x[1][3], ROOT_MOST)
 		x[1][3] += 1
-		_root_out(R, p, part * p.max_hp * clampf(e.omen_dmg, 1.0, 1.3) / p.THREAT.bite(p))   # (health is already in it)
+		_root_out(R, p, part * p.max_hp * clampf(e.omen_dmg, 1.0, 1.3) / p.THREAT.bite(p) / p.THREAT.square(p) / p.THREAT.lasts(p.THREAT.sturdy(p)))   # (health is already in it)
 
 ## What finds them there: everyone's own
 func _root_out(R, p, dmg: float) -> void:

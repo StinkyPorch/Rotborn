@@ -60,14 +60,19 @@ func build(scenery: Node3D) -> void:
 			sc._reserve(p, 1.4, false)
 	var tn = sc.tunnels
 	if tn != null and not tn.cells.is_empty():
+		var spots: Array = tn.find_spots()   # (in the nooks first: something to look in for; then along the walls)
 		var cells: Array = tn.cells.keys().filter(func(c): return tn.cells[c]["ramp"] < 0)
 		var step := maxf(cells.size() / float(ORE), 1.0)
 		for k in mini(ORE, cells.size()):
+			if spots.size() >= ORE:
+				break
 			var c: Vector2i = cells[int(k * step)]
 			for dv: Vector2i in tn.DIRS:
-				if not tn.cells.has(c + dv):   # against a wall
-					_thing(tn._center(c, -tn.DEPTH) + Vector3(dv.x, 0, dv.y) * 1.35, true)
+				if not tn.cells.has(c + dv) and not tn.alcoves.has(c + dv):   # against a wall
+					spots.append(tn._center(c, -tn.DEPTH) + Vector3(dv.x, 0, dv.y) * (tn.C * 0.5 - 0.65))
 					break
+		for p: Vector3 in spots.slice(0, ORE):
+			_thing(p, true)
 
 func _puff(p: Vector3) -> void:
 	var b := AnimatableBody3D.new()

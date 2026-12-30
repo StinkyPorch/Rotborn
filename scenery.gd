@@ -33,6 +33,7 @@ var toys: Node3D       # bounce caps, cannon flowers, boom shrooms... (plaything
 var fountain: Node3D   # fountain.gd
 var weather: Weather   # clouds, aurora, rain, mist and spores (weather.gd)
 const CavernKit := preload("res://cavern_kit.gd")   # Blender-made models for the caverns (2026-12-22)
+const Plants := preload("res://plants.gd")   # rounder grass, trees, leaves (2026-12-29)
 const Regions := preload("res://cavern_regions.gd")   # four areas with their own colours (2026-12-22)
 const RockSkin := preload("res://rock_skin.gd")   # one soft face over all the cliff pieces (2026-12-23)
 const Tunnels := preload("res://tunnels.gd")
@@ -87,6 +88,7 @@ func build() -> void:
 	weather.build_vents(_spore_spots())   # (before the merge below: it looks for the mushrooms)
 	_fit_heroes([ground_body, weather, under, rides])
 	CavernKit.finer(self)
+	Plants.keep_fine(self)   # (their round shapes survive the merge below)
 	# ~600-900 separate static parts -> a few merged meshes per 50 m square of the map
 	# (one per material; plain colors share one vertex-color material, see Gfx.bake).
 	Loading.step(0.54, true)
@@ -1467,6 +1469,7 @@ func _watchtower(pos: Vector3) -> void:
 				p + across * (s * 0.9 + randf_range(-0.06, 0.06)) + fwd * randf_range(-0.08, 0.08) + Vector3(0, -0.04, 0))   # (only 3 cm proud: no sunken feet)
 			st.rotation = Vector3(randf_range(-0.04, 0.04), randf() * TAU, randf_range(-0.04, 0.04))
 			st.scale = Vector3(1.0, 1.0, randf_range(0.8, 1.0))
+			st.set_meta("flag", true)   # (plants.gd: a worn slab with round edges)
 			add_child(st)
 		if i % 4 == 2:
 			for s: float in [-1.0, 1.0]:
@@ -1583,7 +1586,8 @@ func _build_grass_moss() -> void:
 	var tuft: Mesh = _tuft_mesh()   # (always made: it rolls the map's dice)
 	if CavernKit.has("GrassTuft"):
 		tuft = CavernKit.mesh("GrassTuft_a")
-	_multi(tuft, tufts)
+	if not Plants.grass(self, tufts):
+		_multi(tuft, tufts)
 	var mound := SphereMesh.new()
 	mound.radius = 1.0
 	mound.height = 2.0
@@ -1591,6 +1595,7 @@ func _build_grass_moss() -> void:
 	mound.rings = 4
 	var pad := CavernKit.mesh("MossPad")
 	_multi(pad if pad != null else mound, moss)
+	Plants.moss(self)
 
 func _tuft_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()

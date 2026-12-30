@@ -97,10 +97,10 @@ func _process(delta: float) -> void:
 	_lit = move_toward(_lit, 1.0 if ready_on else 0.0, delta * 1.4)
 	_grown = move_toward(_grown, 1.0 if taken else 0.0, delta * 1.1)
 	super(delta)
-	if mode == "card" and taken:   # the hero is redrawn 30 times a second too
+	if mode == "card" and taken:   # the hero is redrawn 60 times a second
 		_view_due -= delta
 		if _view_due <= 0.0:
-			_view_due = maxf(_view_due + 1.0 / 30.0, 0.0)
+			_view_due = maxf(_view_due + 1.0 / 60.0, 0.0)
 			_preview.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _draw() -> void:

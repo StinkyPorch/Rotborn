@@ -146,7 +146,6 @@ func _process(delta: float) -> void:
 func _host_tick(delta: float) -> void:
 	if main.game_over:
 		return
-	var began := false
 	for id in items.keys():
 		if not items.has(id) or items[id]["state"] != "coming":
 			continue
@@ -156,7 +155,6 @@ func _host_tick(delta: float) -> void:
 		items[id]["left"] = 0.0
 		items[id]["state"] = "live"
 		_changed = true
-		began = true
 		var f = _starts.get(id)
 		_starts.erase(id)
 		if f is Callable and f.is_valid():
@@ -169,17 +167,9 @@ func _host_tick(delta: float) -> void:
 	for id in items.keys():
 		if str(id).begins_with("omen:") and items[id]["state"] != "next" and not main.omens.has(str(id).trim_prefix("omen:")):
 			done(id)
-	if began:
-		Sfx.play("boss_roar", -12.0, 1.25)
 	if _changed:
 		_changed = false
-		if _fresh and (_news["bad"] or _news["good"] or _news["curse"]):   # one sound for the lot
-			if _news["curse"]:
-				Sfx.play("boss_roar", -3.0, 0.6)
-			elif _news["bad"]:
-				Sfx.play("howl", -5.0, 0.7)
-			else:
-				Sfx.play("powerup", -6.0, 0.7)
+		# (no sound at the start of a round: the user asked for that. The signs open, and 3, 2, 1 ticks)
 		_news = {"bad": false, "good": false, "curse": false}
 		main.rounds._tell("warn", [items, _fresh, main.round_num])
 		_num = main.round_num

@@ -10,7 +10,7 @@ const KEYS := {
 	"fwd": [KEY_W], "back": [KEY_S], "left": [KEY_A], "right": [KEY_D],
 	"look_left": [KEY_LEFT], "look_right": [KEY_RIGHT], "look_up": [KEY_UP], "look_down": [KEY_DOWN],
 	"jump": [KEY_SPACE], "slide": [KEY_SHIFT], "move2": [KEY_CTRL, KEY_C], "ability": [KEY_Q], "interact": [KEY_E],
-	"start_now": [KEY_R, KEY_ENTER, KEY_KP_ENTER], "board": [KEY_TAB], "music": [KEY_M],
+	"start_now": [KEY_R, KEY_ENTER, KEY_KP_ENTER], "board": [KEY_TAB], "music": [KEY_M], "view": [KEY_V],
 	"strip_next": [], "strip_take": [], "restart": [KEY_R], "pause": [KEY_ESCAPE],
 }
 ## Controller: a button, or a stick or trigger as (axis, direction)
@@ -22,6 +22,7 @@ const PADS := {
 	"jump": [JOY_BUTTON_A], "slide": [JOY_BUTTON_B], "move2": [JOY_BUTTON_RIGHT_SHOULDER], "interact": [JOY_BUTTON_X],
 	"ability": [JOY_BUTTON_Y, Vector2i(JOY_AXIS_TRIGGER_RIGHT, 1)],
 	"start_now": [JOY_BUTTON_RIGHT_STICK],   # hold it in
+	"view": [JOY_BUTTON_LEFT_STICK],
 	"board": [JOY_BUTTON_BACK],              # (hold; Back only restarts once the run is over)
 	"strip_next": [JOY_BUTTON_LEFT_SHOULDER], "strip_take": [Vector2i(JOY_AXIS_TRIGGER_LEFT, 1)],
 	"restart": [JOY_BUTTON_BACK], "pause": [JOY_BUTTON_START],
@@ -36,7 +37,7 @@ const LIST := [
 		["start_now", "Ready: next round", true, true], ["board", "Team and upgrades", true, true],
 		["strip_next", "Altar and co-op picks: next", false, true], ["strip_take", "Altar and co-op picks: take", false, true]]],
 	["Other", [
-		["pause", "Pause", false, false], ["music", "Music on / off", true, false]]],
+		["pause", "Pause", false, false], ["music", "Music on / off", true, false], ["view", "First person on / off", true, true]]],
 ]
 ## Never given away: they do one thing everywhere
 const FIXED_KEYS := [KEY_ESCAPE, KEY_F11, KEY_F1, KEY_QUOTELEFT, KEY_1, KEY_2, KEY_3, KEY_4, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4, KEY_META]

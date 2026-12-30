@@ -221,6 +221,8 @@ func _round_started() -> void:
 		var pool: Array = main.OMENS.keys().filter(func(n): return main.OMENS[n].has("curse"))
 		if main.round_ev.special():   # (no quakes or darkness on top of rot or rocks)
 			pool = pool.filter(func(n): return main.round_ev.goes_with(n))
+		if main.round_kind == "boss":   # (its blows are big enough as they are)
+			pool.erase("Brittle bones")
 		pool.shuffle()
 		var mine: Array = pool.slice(0, mini(2, 1 + int(main.round_num >= CURSE_TWO_FROM) + int(big)))
 		var all := {}   # (instead of the round's own: never more than two things at once)
@@ -228,9 +230,10 @@ func _round_started() -> void:
 			all[n] = 1
 		main.set_omens(all)
 		main.announce_omens()
-		main._mini_due = maxi(main._mini_due, 2 if big or main.round_num >= CURSE_MINIS_FROM else 1)
-		if not main.has_rule("minis", true):
-			main.rounds.warn_mini()
+		if main.round_kind != "boss":   # (that one is company enough)
+			main._mini_due = maxi(main._mini_due, 2 if big or main.round_num >= CURSE_MINIS_FROM else 1)
+			if not main.has_rule("minis", true):
+				main.rounds.warn_mini()
 		main.warn.coming("cursed", {"name": "Cursed round", "line": "Survive it for a relic", "col": main.warn.CURSE})
 	if on("heart") and main.round_kind in ["normal", "swarm"] and not main.round_ev.special() and main.round_num >= HEART_FROM and main.round_num % 2 == 0:
 		_heart_in = main.warn.SECS
@@ -254,7 +257,7 @@ func _round_cleared() -> void:
 			main._banner("THE CURSE LIFTS\nA relic and a chest are yours", 3.0)
 	if on("lastkill") and main.round_kind != "boss":
 		_slowmo()
-	if on("shrine") and (main.round_num + 1) % 5 != 0 and main.round_num >= SHRINE_FROM and randf() < SHRINE_CHANCE:
+	if on("shrine"):   # (after every round, before a boss too: the user wants it always there)
 		_spawn_shrine()
 
 ## A clear spot on the ground floor, between near and far metres from your hero
@@ -547,12 +550,10 @@ func _end_heart(H: Dictionary, won: bool) -> void:
 		Fx.burst(main, at + Vector3(0, 1.4, 0), HEART_COL, 12, 3.0, 0.12)
 
 # ---------------- Cursed shrine ----------------
-# Some breaks between rounds, a shrine stands nearby. Hold its circle for a moment and the next
+# Every break between rounds, a shrine stands nearby. Hold its circle for a moment and the next
 # round is cursed: more enemies, tougher, faster and stronger, one or more curses (main.gd OMENS
 # "curse") and a mini boss. A relic each and a chest if you live. Walk past it and nothing happens.
 # Index of the tables: heroes in the run - 1.
-const SHRINE_FROM := 3
-const SHRINE_CHANCE := 0.35
 const SHRINE_R := 2.2
 const SHRINE_SECS := 2.0
 const CURSE_COUNT := [1.4, 1.4, 1.45, 1.5]
@@ -576,7 +577,8 @@ func _tick_shrine(delta: float) -> void:
 			if not e.has_meta("cursed"):
 				e.set_meta("cursed", true)
 				e.speed *= CURSE_SPEED
-				e.power *= main._team(CURSE_POWER)
+				if e != main.boss:
+					e.power *= main._team(CURSE_POWER)
 				e.hp *= main._team(CURSE_HP)
 				e.max_hp *= main._team(CURSE_HP)
 	if _shrine == null:
@@ -608,11 +610,12 @@ func _show_shrine() -> void:
 func _spawn_shrine() -> void:
 	_drop_shrine()
 	var at := _spot(9.0, 18.0, 2.0)
+	if at == Vector3.INF:   # (crowded, or you are out at the edge or underground: further off then)
+		at = _spot(6.0, 45.0, 1.4)
 	if at == Vector3.INF:
 		return
 	_build_shrine(at)
 	_tell("shrine", [at])
-	Sfx.play("powerup", -8.0, 0.6)
 
 func _build_shrine(at: Vector3) -> void:
 	_shrine_t = 0.0

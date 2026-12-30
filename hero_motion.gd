@@ -44,6 +44,13 @@ var grip_y := Vector3.UP       # what the right hand holds points this way, in t
 var bow_grip := Vector3.UP     # the bow's long axis and the way it shoots, in the hand's space
 var bow_front := Vector3.FORWARD
 var bow_at := Vector3.ZERO
+var knife: Node3D              # Huntress's dagger: gone from her hand for a blink after a throw
+var target := Vector3.INF      # what is shot at (world), INF: straight ahead
+var _look := Vector2.ZERO      # how far up and to the left of straight ahead that is (radians)
+var _aimed := 0
+var _whip := false
+var _aim_frame := -1
+var _aim_age := 9.0
 
 func setup(m: Node3D, sk: Skeleton3D) -> bool:
 	model = m
@@ -64,8 +71,24 @@ func rock(dir: Vector3, k: float) -> void:
 	_rock_v += dir.normalized() * k * 9.0
 
 func shot(period: float) -> void:
+	_whip = model.weapon == "knives" and _bow > 0.9 and _shot > _shot_len * 0.85
 	_shot = 0.0
 	_shot_len = clampf(period, 0.12, 1.2)
+
+## Where the next shot goes (world): the arms and the shoulders follow it, up and down too
+func aim_at(at: Vector3) -> void:
+	var now := Engine.get_process_frames()
+	_aimed = _aimed + 1 if now == _aim_frame else 1
+	_aim_frame = now
+	_aim_age = 0.0
+	if _aimed == 1:
+		target = at
+	elif model.weapon == "knives" and _aimed <= 3:   # (a joined screen is told of three knives, spread out: the middle)
+		target = target.lerp(at, 1.0 / _aimed)
+
+## Her arm is on its way from one throw into the next
+func throwing() -> bool:
+	return _whip and _shot < _shot_len
 
 func whirl(period: float) -> void:
 	_whirl_len = clampf(period * 0.7, 0.22, 0.45)
@@ -151,13 +174,18 @@ func _process(delta: float) -> void:
 		model.tree.set("parameters/run_sprint/scale", hz * model.sprint_len)
 		model.tree.set("parameters/run/blend_amount", move_toward(float(model.tree.get("parameters/run/blend_amount")), w, delta * 5.0))
 	_air = move_toward(_air, 1.0 if model._state in ["jump", "leap", "hook"] and not _landed else 0.0, delta * 8.0)
-	_bow = move_toward(_bow, 1.0 if model.weapon == "bow" and _shot < maxf(0.9, _shot_len + 0.25) and model._state in ["run", "idle", "jump"] else 0.0, delta * (9.0 if _shot < 0.5 else 4.0))
+	_bow = move_toward(_bow, 1.0 if model.weapon in ["bow", "knives"] and _shot < maxf(0.9, _shot_len + 0.25) and model._state in ["run", "idle", "jump"] else 0.0, delta * (9.0 if _shot < 0.5 else 4.0))
+	_aim_age += delta
+	if _bow <= 0.0 and _aim_age > 0.5:
+		target = Vector3.INF
 
 func _process_modification() -> void:
 	var sk := get_skeleton()
 	if sk == null or model == null or model._state == "dead":
 		if _arrow != null:
 			_arrow.visible = false
+		if knife != null:
+			knife.visible = true
 		return
 	var inv := sk.global_basis.orthonormalized().inverse()
 	var up := (inv * Vector3.UP).normalized()
@@ -198,7 +226,11 @@ func _process_modification() -> void:
 		_tip(sk, _b["spine_01"], up, d, _rock.length() * 0.9)
 		_tip(sk, _b["spine_03"], up, d, _rock.length() * 0.8)
 		_tip(sk, _b["Head"], up, d, _rock.length() * -0.4)
-	if _bow > 0.001:
+	if knife != null:   # (thrown; the next one is in her hand as it goes back)
+		knife.visible = _bow <= 0.0 or _shot_len < 0.3 or _shot > _shot_len * 0.45
+	if _bow > 0.001 and model.weapon == "knives":
+		_throw(sk, up, fwd, smoothstep(0.0, 1.0, _bow))
+	elif _bow > 0.001:
 		_draw_bow(sk, up, fwd, unit, smoothstep(0.0, 1.0, _bow))
 	elif _arrow != null:
 		_arrow.visible = false
@@ -247,6 +279,7 @@ func _fly(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
 		_reach(sk, s, up, fwd, left if s == "l" else -left, h[0] * rise + h[1] * top + h[2] * fall + mine, w if over else free)
 	if over:
 		_hand(sk, (up * (0.55 + 0.4 * fall) - fwd * (0.85 - 0.6 * fall)).normalized(), w)
+		_ease_wrist(sk, "r", w)
 
 ## Down comes the weapon, the whole man behind it
 func _strike(sk: Skeleton3D, up: Vector3, fwd: Vector3) -> void:
@@ -258,15 +291,16 @@ func _strike(sk: Skeleton3D, up: Vector3, fwd: Vector3) -> void:
 	if model.weapon != "slam":
 		_reach(sk, "l", up, fwd, left, Vector3(0.22, 0.88, 0.05).lerp(Vector3(0.66, -0.50, -0.1), k), w)
 	_hand(sk, (up * lerpf(0.95, -0.22, k) + fwd * lerpf(-0.25, 0.95, k)).normalized(), w)
+	_ease_wrist(sk, "r", w)
 
 ## A hand goes to a spot given from its shoulder
-func _reach(sk: Skeleton3D, s: String, up: Vector3, fwd: Vector3, out: Vector3, to: Vector3, w: float) -> void:
+func _reach(sk: Skeleton3D, s: String, up: Vector3, fwd: Vector3, out: Vector3, to: Vector3, w: float, pole := Vector3.ZERO) -> void:
 	if w < 0.01:
 		return
 	var a := sk.get_bone_global_pose(_b["upperarm_" + s]).origin
 	var e := sk.get_bone_global_pose(_b["lowerarm_" + s]).origin
 	var length := a.distance_to(e) + e.distance_to(sk.get_bone_global_pose(_b["hand_" + s]).origin)
-	_limb(sk, _b["upperarm_" + s], _b["lowerarm_" + s], _b["hand_" + s], a + (fwd * to.x + up * to.y + out * to.z) * length, out - up * 0.5 - fwd * 0.3, w)
+	_limb(sk, _b["upperarm_" + s], _b["lowerarm_" + s], _b["hand_" + s], a + (fwd * to.x + up * to.y + out * to.z) * length, out - up * 0.5 - fwd * 0.3 if pole == Vector3.ZERO else pole, w)
 
 ## What the right hand holds points along `dir`
 func _hand(sk: Skeleton3D, dir: Vector3, w: float) -> void:
@@ -277,12 +311,54 @@ func _hand(sk: Skeleton3D, dir: Vector3, w: float) -> void:
 	p.basis = Basis(Quaternion().slerp(Quaternion(now, dir), w)) * p.basis
 	sk.set_bone_global_pose(_b["hand_r"], p)
 
+## The way to the target from the chest, no further round than the body can turn. The chest bends with it.
+func _aim(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> Vector3:
+	var want := Vector2.ZERO
+	if target != Vector3.INF:
+		var to := sk.global_transform.affine_inverse() * target - sk.get_bone_global_pose(_b["upperarm_r"]).origin
+		var flat := to - up * to.dot(up)
+		want.x = clampf(atan2(to.dot(up), flat.length()), -0.75, 0.95)
+		if flat.length() > 0.3 * absf(to.dot(up)):
+			want.y = clampf(fwd.signed_angle_to(flat, up), -0.6, 0.6)
+	_look = _look.lerp(want, 1.0 - exp(-22.0 * get_process_delta_time()))
+	for s in ["spine_02", "spine_03"]:
+		_tip(sk, _b[s], up, fwd, -_look.x * 0.22 * w)
+	_tip(sk, _b["Head"], up, fwd, -_look.x * 0.2 * w)
+	return fwd.rotated(up, _look.y).rotated(fwd.rotated(up, _look.y).cross(up).normalized(), _look.x)
+
+## A knife goes: the arm snaps out at the target as it leaves, follows through across the body, and is back
+## beside the ear with the next one, the other hand pointing the way (2026-12-29: the clip lifted the arm over
+## her head after the knives had gone, so it never pointed at anything)
+func _throw(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
+	var t := _shot / _shot_len
+	var out := smoothstep(0.0, 0.05, _shot)                   # at the target...
+	var by := smoothstep(0.30, 0.52, t)                        # ...past it...
+	var back := smoothstep(0.50, 0.90, t)                      # ...and ready again
+	var turn := lerpf(lerpf(lerpf(-0.42, 0.40, out), 0.5, by), -0.42, back) * w   # the shoulders give it the swing
+	for s in ["spine_01", "spine_02", "spine_03"]:
+		_yaw(sk, _b[s], up, turn / 3.0)
+	_yaw(sk, _b["Head"], up, -turn * 0.85)
+	var a := _aim(sk, up, fwd, w)
+	var side := up.cross(a).normalized()   # her left
+	var u := a.cross(side).normalized()
+	var ready := Vector3(-0.10, 0.42, 0.46)
+	var low := Vector3(0.10, -0.50, 0.50)   # (back round the outside, not through her own shoulder)
+	var to := ready.lerp(Vector3(0.98, 0.03, -0.08), out).lerp(Vector3(0.72, -0.46, -0.20), by)
+	to = to.lerp(low, back * 2.0) if back < 0.5 else low.lerp(ready, back * 2.0 - 1.0)
+	_reach(sk, "r", u, a, -side, to, w, (-side - u * 0.55 + a * 0.35 * back).normalized())
+	var point := Vector3(0.84, -0.04, -0.02)
+	to = point.lerp(Vector3(0.20, -0.52, 0.30), out).lerp(point, back)
+	_reach(sk, "l", u, a, side, to, w, (side * 0.7 - u - a * 0.5 * (1.0 - back)).normalized())
+
 ## Bow arm straight at the target, the other hand on the string: let go, reach, draw
 func _draw_bow(sk: Skeleton3D, up: Vector3, fwd: Vector3, unit: float, w: float) -> void:
 	var side := up.cross(fwd).normalized()   # her left
 	for s in ["spine_02", "spine_03"]:       # the bow's shoulder comes forward
 		_yaw(sk, _b[s], up, 0.38 * w)
 	_yaw(sk, _b["Head"], up, -0.6 * w)
+	fwd = _aim(sk, up, fwd, w)
+	side = up.cross(fwd).normalized()
+	up = fwd.cross(side).normalized()
 	var sh := sk.get_bone_global_pose(_b["upperarm_r"]).origin
 	var t := clampf(_shot / _shot_len, 0.0, 1.0)
 	var kick := exp(-t * 9.0) if _shot < _shot_len else 0.0
@@ -298,6 +374,7 @@ func _draw_bow(sk: Skeleton3D, up: Vector3, fwd: Vector3, unit: float, w: float)
 	var q := hand.basis.get_rotation_quaternion().slerp(goal, w)
 	hand.basis = Basis(q).scaled_local(sc)
 	sk.set_bone_global_pose(_b["hand_r"], hand)
+	_ease_wrist(sk, "r", w)
 	var mid := hand * bow_at
 	var pull := 0.0
 	if t < 0.12:
@@ -352,7 +429,22 @@ func _yaw(sk: Skeleton3D, bone: int, up: Vector3, a: float) -> void:
 func _keep(sk: Skeleton3D, bone: int, b: Basis) -> void:
 	sk.set_bone_global_pose(bone, Transform3D(b, sk.get_bone_global_pose(bone).origin))
 
-## Two-bone reach: the end of the limb goes to `to`, the joint bends towards `pole`
+## The forearm takes its share of a hand's turn, as a real one does: all of it at the wrist wrings the glove
+func _ease_wrist(sk: Skeleton3D, s: String, w: float) -> void:
+	var low: int = _b["lowerarm_" + s]
+	var h: int = _b["hand_" + s]
+	var hand := sk.get_bone_global_pose(h)
+	var p := sk.get_bone_global_pose(low)
+	var rel := (p.basis.orthonormalized().inverse() * hand.basis.orthonormalized()).get_rotation_quaternion() * sk.get_bone_rest(h).basis.get_rotation_quaternion().inverse()
+	var along := sk.get_bone_rest(h).origin.normalized()
+	var a := wrapf(2.0 * atan2(Vector3(rel.x, rel.y, rel.z).dot(along), rel.w), -PI, PI)
+	p.basis = Basis((hand.origin - p.origin).normalized(), a * 0.6 * w) * p.basis
+	sk.set_bone_global_pose(low, p)
+	sk.set_bone_global_pose(h, hand)
+
+## Two-bone reach: the end of the limb goes to `to`, the joint bends towards `pole`. The upper bone rolls so that
+## the joint folds the way elbows and knees do (about its own X, as in the clips): without it a raised arm kept
+## the roll it had hanging down, and bent backwards (2026-12-29)
 func _limb(sk: Skeleton3D, a: int, b: int, c: int, to: Vector3, pole: Vector3, w: float) -> void:
 	var pa := sk.get_bone_global_pose(a).origin
 	var pb := sk.get_bone_global_pose(b).origin
@@ -373,6 +465,13 @@ func _limb(sk: Skeleton3D, a: int, b: int, c: int, to: Vector3, pole: Vector3, w
 	var ca := clampf((la * la + d * d - lb * lb) / (2.0 * la * d), -1.0, 1.0)
 	var joint := pa + line * ca * la + bend.normalized() * sqrt(1.0 - ca * ca) * la
 	_point(sk, a, pb - pa, joint - pa)
+	var limb := (joint - pa).normalized()
+	var p := sk.get_bone_global_pose(a)
+	var hinge := p.basis.x - limb * p.basis.x.dot(limb)
+	var fold := bend.cross(line)
+	if hinge.length() > 0.0001 * p.basis.x.length() and fold.length() > 0.0001:
+		p.basis = Basis(limb, hinge.signed_angle_to(fold - limb * fold.dot(limb), limb) * w) * p.basis
+		sk.set_bone_global_pose(a, p)
 	var pb2 := sk.get_bone_global_pose(b).origin
 	_point(sk, b, sk.get_bone_global_pose(c).origin - pb2, pa + line * d - pb2)
 

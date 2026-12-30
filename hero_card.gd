@@ -42,7 +42,7 @@ func setup(hero: Player, wide: float, you: bool) -> void:
 	_view.on_toadstool(Color(0.42, 0.05, 0.07).lerp(col.darkened(0.6), 0.45))
 	var eye := Vector3(0, 1.5, 5.4)
 	_view.cam.transform = Transform3D(Basis.looking_at(Vector3(0, 1.08, 0) - eye, Vector3.UP), eye)
-	_view.cam.fov = 23.0
+	_view.cam.fov = 24.0
 	_view.show_hero(Heroes.look(p.hero_id), p.hero["weapon"], p.hero.get("hat", Color(0, 0, 0, 0)), p.hero.get("gear", {}), false)
 	_view.turntable.rotation.y = 0.25
 	var front := Control.new()   # what's written over the picture

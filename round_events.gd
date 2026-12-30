@@ -157,8 +157,8 @@ func start(id: String) -> void:
 	_wet.clear()
 	_caught.clear()
 	if id == "flood":
-		_from = -6.6
-		level = -6.6
+		_from = -9.1
+		level = -9.1
 		_flood_phase(0)
 	else:
 		_storm_begin()
@@ -269,13 +269,13 @@ func from_peer(p) -> void:
 # ================================ Rising rot ================================
 # [name, seconds, height it ends at, banner, line]
 const FLOOD := [
-	["warn", 3.5, -6.4, "", ""],
+	["warn", 3.5, -8.9, "", ""],
 	["tunnels", 2.0, -0.7, "", "It reaches the ground in %d s"],
 	["edge", 2.0, 0.22, "CLIMB!", "Get off the ground: %d s"],
 	["low", 4.0, 1.7, "", "The rot climbs. High in %d s"],
 	["high", 5.0, 4.2, "GOLDEN CAPS CARRY TREASURE\nEvery cap sinks under you", "Still climbing: %d s"],
 	["hold", 28.0, 4.2, "", "It drains in %d s"],
-	["drain", 8.0, -6.6, "The rot drains away.", ""],
+	["drain", 8.0, -9.1, "The rot drains away.", ""],
 ]
 const BURN := 0.08            # share of full health each time you touch it
 const BURN_EDGE := 0.02       # ...a wade through the shallow start, every half second
@@ -368,7 +368,7 @@ func _touch(p, delta: float) -> void:
 	var deep: float = level - at.y
 	var host: bool = not Net.is_client()
 	if p.is_dead:   # a body doesn't go under: it's carried to a dry place where a friend can stand
-		if host and deep > -0.3 and level > -5.5:
+		if host and deep > -0.3 and level > -8.0:
 			p.place_at(nearest_dry(at))
 			stat["washed"] += 1
 			main._banner("The rot carries %s to dry ground." % p.display_name(), 2.5)
@@ -492,7 +492,7 @@ const ROCK_ENEMY := 0.25      # share of an ordinary enemy's health
 const ROCK_R := 2.5
 const ROCK_DMG := 0.16        # of full health
 const ROCK_WARN := 1.25       # from its circle on the ground to its landing
-const GAS_R := 2.5
+const GAS_R := 3.0
 const GAS_DMG := 0.05         # every half second
 var _drop_t := {}
 var _rock_safe := {}          # hero -> t until when no rock hits them
@@ -602,10 +602,11 @@ func _gas_tick(delta: float) -> void:
 	var down: Array = Player.living(get_tree()).filter(func(p): return sheltered(p))
 	if _gas_t <= 0.0 and not down.is_empty():
 		_gas_t = 5.0
-		var c: Vector2i = tn.cell_of(down.pick_random().global_position)
+		var hid: Vector3 = down.pick_random().global_position
+		var c: Vector2i = tn.cell_of(hid)
 		for cell in [c] + tn._links(c):
 			if tn.cells[cell]["ramp"] < 0:
-				var at: Vector3 = tn._center(cell, -tn.DEPTH)
+				var at: Vector3 = tn.gas_at(hid) if cell == c else tn._center(cell, -tn.DEPTH)
 				Fx.warn(main, at, GAS_R, Color(0.7, 1.0, 0.2), 2.4)
 				_gas.append([at, 2.4, 5.0, false])
 	_tick -= delta

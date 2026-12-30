@@ -5,7 +5,7 @@ extends Node3D
 ##   spinning caps   stand on one, it winds up and flings you the way you're heading. You land with a slam
 ## Being carried happens on the screen that moves the hero (as in playthings.gd); the vents' breath and all
 ## damage are the host's. They sleep under the risen rot.
-## Placed with the map's dice. Models: models/caverns/moves.glb (tools/blender/cavern_moves.py).
+## Placed with the map's dice. Models: models/caverns/moves.glb and sculpt.glb (tools/blender/cavern_moves.py, cavern_sculpt.py).
 
 const CavernKit := preload("res://cavern_kit.gd")
 const Models := preload("res://ring_models.gd")
@@ -69,42 +69,101 @@ func _vent(p: Vector3) -> void:
 	n.position = p
 	n.rotation.y = randf() * TAU
 	add_child(n)
-	var mi := CavernKit.node("Geyser", CavernKit.fungus(VENT_COL), Vector3.ZERO, Vector3(0.9, 0.7, 0.9))
-	n.add_child(mi)
-	var col := CylinderMesh.new()
-	col.bottom_radius = 1.0
-	col.top_radius = 1.9
-	col.height = VENT_TOP + 3.0
-	col.radial_segments = 32
-	col.rings = 1
-	col.cap_top = false
-	col.cap_bottom = false
+	var finer := CavernKit.has("Updraft")   # (2026-12-29: tools/blender/cavern_sculpt.py)
+	n.add_child(CavernKit.node("Updraft" if finer else "Geyser", CavernKit.fungus(VENT_COL), Vector3.ZERO, Vector3.ONE if finer else Vector3(0.9, 0.7, 0.9)))
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/updraft.gdshader")
 	mat.set_shader_parameter("tint", VENT_COL)
+	mat.set_shader_parameter("noises", load("res://textures/caverns/noises.png"))
 	var air := MeshInstance3D.new()
-	air.mesh = col
+	air.mesh = _air_mesh()
 	air.material_override = mat
 	air.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	air.position.y = 0.5 + col.height * 0.5
+	air.position.y = 0.3
 	n.add_child(air)
-	var puffs := CPUParticles3D.new()
-	puffs.amount = 26
-	puffs.lifetime = 1.3
+	var puffs := CPUParticles3D.new()   # soft spores carried up and round
+	puffs.amount = 44
+	puffs.lifetime = 1.7
 	puffs.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	puffs.emission_sphere_radius = 0.7
+	puffs.emission_sphere_radius = 0.75
 	puffs.direction = Vector3.UP
-	puffs.spread = 7.0
+	puffs.spread = 9.0
 	puffs.gravity = Vector3.ZERO
-	puffs.initial_velocity_min = 5.0
-	puffs.initial_velocity_max = 8.0
-	puffs.scale_amount_min = 0.5
-	puffs.mesh = Gfx.shared_sphere(0.07)
-	puffs.material_override = Gfx.material(VENT_COL.lightened(0.3), true)
+	puffs.initial_velocity_min = 3.6
+	puffs.initial_velocity_max = 7.0
+	puffs.tangential_accel_min = 1.0
+	puffs.tangential_accel_max = 3.5
+	puffs.scale_amount_min = 0.35
+	puffs.scale_amount_max = 1.25
+	puffs.scale_amount_curve = _swell()
+	puffs.mesh = _spore_mesh()
+	var cols := Gradient.new()
+	cols.colors = PackedColorArray([VENT_COL.lightened(0.3), Color(1.0, 0.70, 0.88), VENT_COL])
+	cols.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	puffs.color_initial_ramp = cols
+	puffs.color = Color(0.75, 0.75, 0.75)
 	puffs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	puffs.position.y = 0.7
+	puffs.position.y = 0.5
 	n.add_child(puffs)
 	vents.append({"pos": p, "node": n, "air": mat, "puffs": puffs, "blow": 0.0, "rest": 0.0, "power": 0.3})
+
+static var _air_shape: ArrayMesh
+## The column (vertex red 0) and three bands winding up through it (red 1, green: where each one starts), in one mesh
+static func _air_mesh() -> ArrayMesh:
+	if _air_shape != null:
+		return _air_shape
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var high := VENT_TOP + 3.0
+	var at := 0
+	var sheet := func(rows: int, cols: int, put: Callable) -> void:
+		for i in rows + 1:
+			for k in cols + 1:
+				put.call(float(i) / rows, float(k) / cols)
+		for i in rows:
+			for k in cols:
+				var q: int = at + i * (cols + 1) + k
+				for o: int in [0, 1, cols + 1, 1, cols + 2, cols + 1]:
+					st.add_index(q + o)
+		at += (rows + 1) * (cols + 1)
+	var wide := func(t: float) -> float: return 0.85 + 1.1 * pow(t, 0.7)
+	st.set_color(Color(0, 0, 0))
+	sheet.call(6, 40, func(t: float, u: float) -> void:
+		var d := Vector3(cos(u * TAU), 0, sin(u * TAU))
+		st.set_uv(Vector2(u, 1.0 - t))
+		st.set_normal(d)
+		st.add_vertex(d * wide.call(t) + Vector3(0, t * high, 0)))
+	for b in 3:
+		st.set_color(Color(1, b * 0.37, 0))
+		sheet.call(64, 2, func(t: float, u: float) -> void:
+			var a := b * TAU / 3.0 + t * TAU * (2.4 + 0.3 * b)
+			var d := Vector3(cos(a), 0, sin(a))
+			st.set_uv(Vector2(u, 1.0 - t))
+			st.set_normal(d)
+			st.add_vertex(d * wide.call(t) * (0.62 + 0.12 * b) + Vector3(0, t * high + (u - 0.5) * (0.30 + 0.45 * t), 0)))
+	_air_shape = st.commit()
+	return _air_shape
+
+static var _spore_shape: QuadMesh
+static func _spore_mesh() -> QuadMesh:
+	if _spore_shape == null:
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		m.vertex_color_use_as_albedo = true
+		m.albedo_texture = Gfx.dot_texture()
+		_spore_shape = QuadMesh.new()
+		_spore_shape.size = Vector2(0.26, 0.26)
+		_spore_shape.material = m
+	return _spore_shape
+
+static func _swell() -> Curve:   # (grows out of the throat, shrinks away at the top)
+	var c := Curve.new()
+	for p: Array in [[0.0, 0.2], [0.25, 1.0], [0.7, 0.8], [1.0, 0.0]]:
+		c.add_point(Vector2(p[0], p[1]))
+	return c
 
 func _spin(p: Vector3) -> void:
 	var n := Node3D.new()

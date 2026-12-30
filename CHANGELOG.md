@@ -1,5 +1,18 @@
 # Patch notes
 
+## 0.14.0 (December 30, 2026)
+- First person: scroll all the way in or press V. Every hero has their own arms and weapon
+- Standing still is deadly now. A crowd's bites add up, enemies climb onto low caps after you, and warning circles land at your feet
+- The Pack Leader hits much harder
+- Tanks are in line: health, damage reduction, armor and healing count in how strong the game thinks you are
+- The Cursed Shrine stands there after every round, before bosses too
+- Tunnels are wider and taller and connect to each other, with side nooks and glowing mushroom veins. The mine cart is gone
+- Huntress throws at her target, elbows bend the right way on every hero, and Delver's bow aims up and down
+- New updraft, logs, rocks, shelf mushrooms, grass, ferns, trees, moss and mud volcanoes
+- Hero models in the menus are sharp at any screen size
+- No more horn at the start of a round
+- An enemy right in front of the camera no longer fills the screen
+
 ## 0.13.0 (December 28, 2026)
 - Controls feel sharper: a jump, dash or ability pressed a moment too early now fires instead of getting lost
 - The camera is smoother over steps, near walls, when you land and when Starcap teleports

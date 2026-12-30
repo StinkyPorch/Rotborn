@@ -25,6 +25,10 @@ vec3 unpack_tint(float v) {   // Gfx.pack: 0xRRGGBB as a number
 	return vec3(float((q >> 16u) & 255u), float((q >> 8u) & 255u), float(q & 255u)) / 255.0;
 }
 void vertex() {
+	if (COLOR.a < 0.995) {   // leaves and ferns nod in the draught (plants.glb: alpha = 1 minus how much)
+		vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		VERTEX += vec3(sin(TIME * 1.6 + at.x * 1.3 + at.z * 0.7), 0.35 * sin(TIME * 2.1 + at.x * 2.0), cos(TIME * 1.3 + at.z * 1.5)) * (1.0 - COLOR.a) * 0.06;
+	}
 	v_tint = packed ? to_linear(unpack_tint(UV2.x)) : tint;
 	v_amt = packed ? vec2(fract(UV2.y) * 2.0, floor(UV2.y) * 0.01) : vec2(tint_amount, glow);
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;

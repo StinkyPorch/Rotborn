@@ -209,6 +209,7 @@ func remote_hero_state(id: int, data: Array) -> void:
 	p.net_body_yaw = data[2]
 	p.net_anim = data[3]
 	p.yaw = data[4]
+	p.eyes_in = data.size() > 6 and data[6] is bool and data[6]
 
 func on_request(id: int, kind: String, args: Array) -> void:
 	var p = _heroes.get(id)
@@ -349,7 +350,7 @@ func _process(delta: float) -> void:
 	_state_t = STATE_EVERY
 	var p: Player = main.player
 	if is_instance_valid(p):
-		Net.send_hero_state([p.global_position, p.velocity, p.body.rotation.y, p.anim_now(), p.yaw, p.net_warps])
+		Net.send_hero_state([p.global_position, p.velocity, p.body.rotation.y, p.anim_now(), p.yaw, p.net_warps, p.eyes_in])
 
 func apply_snapshot(data: Array) -> void:
 	if data.size() == 5 and data[0] is int:   # more enemies (a part of its own)

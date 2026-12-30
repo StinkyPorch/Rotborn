@@ -73,7 +73,7 @@ const MOVE_POSES := {"roll": ["Roll", 2.8], "step": ["Sprint", 1.6], "charge": [
 	"hook": ["Jump", 1.0], "leap": ["Jump", 1.6], "vault": ["Jump", 1.6], "float": ["Jump", 0.5]}
 ## The stance a hero takes with their weapon (others: Idle), and swings that take turns
 const STANCES := {"cleave": "Sword_Idle", "slam": "Idle_Shield"}
-const SWINGS := {"cleave": ["Sword_Regular_A", "Sword_Regular_B"], "knives": ["OverhandThrow", "OverhandThrow", "Melee_Hook"]}
+const SWINGS := {"cleave": ["Sword_Regular_A", "Sword_Regular_B"]}
 ## Where in its clip a swing starts (seconds): the blow lands at once, so the slow lift before it is
 ## left out (2026-12-26: the sword came round a moment after the enemies were hit)
 const LEAD := {"Sword_Regular_A": 0.11, "Sword_Regular_B": 0.14, "Sword_Attack": 0.22}
@@ -518,6 +518,11 @@ func flare(k: float) -> void:
 	if star != null:
 		tw.tween_property(star, "scale", Vector3.ONE, 0.25).from(Vector3.ONE * (1.0 + 1.4 * k))
 
+## What the bow or the knives are aimed at (world)
+func aim_at(at: Vector3) -> void:
+	if motion != null:
+		motion.aim_at(at)
+
 ## Plays the attack swing on the upper body, sped up to fit `period` seconds if needed
 func attack(period: float = 1.0) -> void:
 	if tree == null:
@@ -526,7 +531,7 @@ func attack(period: float = 1.0) -> void:
 		motion.shot(period)
 		if life != null:
 			life.swing()
-		if weapon == "bow":   # (drawn by hero_motion.gd)
+		if weapon in ["bow", "knives"]:   # (drawn and thrown by hero_motion.gd)
 			return
 		if weapon == "spin":
 			motion.whirl(period)
@@ -1311,6 +1316,8 @@ func _attach_weapons() -> void:
 				held[side].append(inst.transform * Vector3(0, lerpf(aabb.position.y, aabb.end.y, q / 8.0), 0))
 		if motion != null and side == "r":
 			motion.grip_y = basis.y.normalized()
+		if motion != null and weapon == "knives":
+			motion.knife = inst
 		if motion != null and weapon == "bow":
 			motion.bow_grip = basis.y.normalized()
 			motion.bow_front = -basis.x.normalized()   # the curve towards the target, the string towards Delver (was backwards)

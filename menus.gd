@@ -303,7 +303,7 @@ func _on_play() -> void:
 	Engine.set_meta("skip_title", true)   # restarts (R, T) go straight into a run
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	Sfx.play("round_start")
+	Sfx.play("pick")
 
 func _reload(to_title: bool) -> void:
 	if to_title and Net.online():   # back to the title: stop hosting, or leave the host's game

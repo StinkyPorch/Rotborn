@@ -774,7 +774,7 @@ func _start_round() -> void:
 			rounds.swarm_round()
 			spawn_cd = warn.SECS
 		_:
-			Sfx.play("round_start")
+			pass   # (a round begins without a sound: the user asked for that. The sign says it)
 	if not round_ev.special():   # (one of those is enough: no new omen on top)
 		_roll_omens()
 	announce_omens()
@@ -982,7 +982,7 @@ func _rescue_stuck(delta: float) -> void:
 		var away: float = info[2] + 1.0 if far > 14.0 and to_spawn <= 0 else 0.0
 		if still >= 12.0 and e.kind in ["spitter", "shaman", "sniper", "mortar", "spinner", "spitfly"] and h._can_see(e):
 			still = 0.0   # (they stand off and shoot)
-		if still >= 12.0 or away >= 40.0 or at.y < -8.5:   # (fell through the world: the tunnels' floor is at -6)
+		if still >= 12.0 or away >= 40.0 or at.y < -11.0:   # (fell through the world: the tunnels' floor is at -8.5)
 			var big: bool = e.is_boss() or e.rank == 2
 			for attempt in 30:
 				var ang := randf() * TAU
@@ -1871,7 +1871,7 @@ func _near_merchant(p: Player = null, extra: float = 0.0) -> bool:
 	return Vector2(a.x - m.x, a.z - m.z).length() < MERCHANT_RANGE + extra and same_level(a, m.y, extra)
 
 ## Is a hero at `at` on the floor at height y (or jumping there)? Every "stand here" check asks
-## this too: the tunnels run 6 m under the shops, doors and circles, and the ring hangs 13 m over them.
+## this too: the tunnels run 8 m under the shops, doors and circles, and the ring hangs 13 m over them.
 func same_level(at: Vector3, y: float, extra: float = 0.0) -> bool:
 	var d := at.y - y
 	return d > -1.8 and d < 5.0 + extra * 2.0
@@ -2402,7 +2402,7 @@ func _upgrade_pool(p: Player) -> Array:
 		{"name": "Lucky charm", "desc": "+10% crit chance", "apply": _up_crit.bind(p), "icon": "crit"},
 		{"name": "Long reach", "desc": "+12% range\n+8% damage", "apply": func(): p.attack_range *= 1.12; p.add_damage(0.08), "icon": "area"},
 		{"name": "Leech moss", "desc": "Kills heal 1\n6% of hits heal 1 too", "apply": func(): p.heal_per_kill += 1.0; p.lifesteal_chance += 0.06, "icon": "health"},
-		{"name": "Thick hide", "desc": ("-10% damage taken\nEvery hit is 2 lower too" if p.dmg_taken > Player.TAKEN_MIN + 0.001 else "Hits on you: 2 lower\nNever less than half"),
+		{"name": "Thick hide", "desc": ("-10% damage taken\nEvery hit is 2 lower too" if p.dmg_taken > Player.TAKEN_MIN + 0.001 else "Hits on you: 2 lower\nBut 70% always gets through"),
 			"apply": func(): p.dmg_taken *= 0.9; p.flat_armor += 2.0, "icon": "jump"},
 		{"name": "Focus", "desc": "-20% ability cooldown", "apply": func(): p.ability_cd_mult *= 0.8, "icon": "rate"},
 		# 2026-12-18 batch

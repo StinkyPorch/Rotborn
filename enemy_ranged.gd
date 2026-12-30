@@ -299,7 +299,7 @@ static func _line_end(e, from: Vector3) -> Vector3:
 
 ## The floor under a point (heroes in mid air: the shell lands below them)
 static func _ground(e, p: Vector3) -> Vector3:
-	var q := PhysicsRayQueryParameters3D.create(p + Vector3(0, 1.0, 0), p + Vector3(0, -20.0, 0), 1)
+	var q := PhysicsRayQueryParameters3D.create(p + Vector3(0, 1.0, 0), p + Vector3(0, -20.0, 0), 1 | preload("res://ledge.gd").RIM_LAYER)   # (caps only heroes stand on too)
 	var h: Dictionary = e.get_world_3d().direct_space_state.intersect_ray(q)
 	return p if h.is_empty() else h["position"]
 

@@ -7,7 +7,7 @@ extends RefCounted
 ## stands (a hash), never from the map's dice: joined players must roll exactly the same dice.
 
 const DIR := "res://models/caverns/"
-const FILES := ["shrooms", "rocks", "ruins", "props", "trees", "ground", "landmarks", "ring", "toys", "fountain", "ledges", "extra", "crystals", "moves", "polish", "finer"]   # (extra, crystals, polish: newer versions of a few, so last)
+const FILES := ["shrooms", "rocks", "ruins", "props", "trees", "ground", "landmarks", "ring", "toys", "fountain", "ledges", "extra", "crystals", "moves", "polish", "finer", "sculpt"]   # (extra, crystals, polish, sculpt: newer versions of a few, so last)
 
 static var _meshes: Dictionary = {}     # name -> Mesh
 static var _variants: Dictionary = {}   # base name -> [names]
@@ -18,7 +18,7 @@ static var _blocks: Dictionary = {}
 
 static func _load() -> void:
 	_loaded = true
-	for f in FILES:
+	for f in FILES + ["plants"]:   # (rounder greenery, plants.gd)
 		var path: String = DIR + f + ".glb"
 		if not ResourceLoader.exists(path):
 			continue

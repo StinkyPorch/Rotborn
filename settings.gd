@@ -101,6 +101,8 @@ const DEFAULTS := {
 	"flash": 1.0,            # screen flashes (hurt, round signs), 0 = none
 	"rumble": 1.0,           # controller vibration, 0 = none
 	"fov": 75.0,             # field of view, FOV_MIN..MAX
+	"view_first": false,     # looking through the hero's eyes (first_person.gd)...
+	"view_dist": 8.0,        # ...or from this far behind (metres; the mouse wheel)
 	"warn_color": 0,         # index into WARN_COLORS
 	"board_toggle": false,   # the team board: press once instead of holding
 	"tips": true,            # the short hints of a first run (first_tips.gd)

@@ -15,6 +15,7 @@ const SPEED := 0.85          # climb speed, times its walk speed...
 const SPEED_MIN := 3.2       # ...no slower than this (m/s)...
 const SPEED_MAX := 6.5       # ...and no faster
 const UP := 1.0              # a hero this much higher counts as up on something
+const UP_LOW := 0.3          # ...or this much, when they stand on a thing and not on the ground (2026-12-29: anything knee-high was safe)
 const STEP := 0.5            # looks at the ground every this far ahead
 const COLS := 14             # ...this many times
 const FACE_STEP := 1.3       # a ray at the wall's face every this far up
@@ -26,6 +27,11 @@ const LEAP_SPEED := 13.0
 
 static var _frame := -1
 static var _plans := 0
+
+## Is that spot up on something, for this enemy?
+static func is_up(e, goal: Vector3) -> bool:
+	var rise: float = goal.y - e.global_position.y
+	return rise >= UP or rise >= UP_LOW and e.target.perched
 
 static func _budget() -> bool:
 	var f := Engine.get_physics_frames()
@@ -44,7 +50,7 @@ static func floor_goal(e, goal: Vector3) -> Vector3:
 	e._at_foot = false
 	var grid = Enemy.NavGrid.current
 	var from: Vector3 = e.global_position
-	if grid == null or goal.y < from.y + UP or goal != e.target.global_position:
+	if grid == null or not is_up(e, goal) or goal != e.target.global_position:
 		return goal
 	var lim := Scenery.FLOOR - 0.6
 	var g := Vector3(clampf(goal.x, -lim, lim), 0.0, clampf(goal.z, -lim, lim))
@@ -163,7 +169,7 @@ static func plan(e, to: Vector3, up: bool) -> PackedVector3Array:
 			break
 		p.y = (h["position"] as Vector3).y
 		var rise := p.y - prev.y
-		if rise > 0.45:   # up the face: hug it, whatever its shape
+		if rise > (0.45 if not up else 0.25):   # up the face: hug it, whatever its shape
 			rose = i
 			var along := Vector2(prev.x - from.x, prev.z - from.z).length()
 			var y := prev.y + 0.6
@@ -196,7 +202,7 @@ static func _leap(e) -> bool:
 	var tn = Enemy.TunnelNet.current
 	if tn != null and tn.underground(from) != tn.underground(hero):
 		return false
-	if absf(e.target.velocity.y) > 1.0:   # (mid jump: they'll be down in a moment)
+	if absf(e.target.velocity.y) > 1.0 and e.target.rooted < 0.5:   # (mid jump: they'll be down in a moment. One wedged between two stones keeps "falling": not safe there)
 		return false
 	var space: PhysicsDirectSpaceState3D = e.get_world_3d().direct_space_state
 	var back := Vector3(from.x - hero.x, 0, from.z - hero.z)
@@ -238,10 +244,9 @@ static func tick(e, delta: float) -> void:
 	var to: Vector3 = e.target.global_position - here
 	var d := Vector2(to.x, to.z).length()
 	var face := Vector3(to.x, 0, to.z)
-	var reach: float = 2.0 if not e.is_boss() else 3.6
-	var close: bool = e.attack_range > 0.0 and d < e.attack_range * 0.85 and absf(to.y) < reach
+	var close: bool = e.attack_range > 0.0 and d < e.attack_range * 0.85 and e._reaches(to.y)
 	e.attack_cd -= delta
-	e._melee(delta, d, reach)
+	e._melee(delta, d)
 	if e.kind == "bloater" and d < 2.2 and absf(to.y) < 1.8:
 		e.die()
 		return

@@ -128,7 +128,8 @@ const RATE_MAX := 1.5            # attack speed upgrades stop at +150%
 const PERIOD_MIN := 0.3          # with everything running (rush, Bloodrush, Death mark): never under this x the weapon's own delay
 const EXTRA_SHOT := 0.45         # each shot after the first deals this share of the damage
 const CRIT_MAX := 0.75
-const TAKEN_MIN := 0.4           # damage reduction stops at 60%
+const TAKEN_MIN := 0.5           # damage reduction stops at half (2026-12-29: was 60%)
+const ARMOUR_LEAST := 0.7        # flat armour leaves at least this much of a hit (was half: small bites did nothing)
 const LEECH_RATE := 4.0          # healing from kills and hits: at most this much health a second...
 const LEECH_POOL := 12.0         # ...saved up to this much
 const SPEED_MAX := 1.6           # move speed upgrades stop at +60%
@@ -304,6 +305,9 @@ func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 	cam.top_level = true
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	if is_local:
+		eyes = EYES.new()
+		add_child(eyes)
 
 	if model != null:   # headlamp
 		var lamp := SpotLight3D.new()
@@ -460,10 +464,30 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_local and event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var sens := 0.003 * Settings.mouse_sens   # Settings > Mouse sensitivity (1x = 0.003 rad per pixel)
 		yaw -= event.relative.x * sens
-		pitch = clampf(pitch - event.relative.y * sens * (-1.0 if Settings.invert_y else 1.0), -1.3, 0.1)
+		pitch = clampf(pitch - event.relative.y * sens * (-1.0 if Settings.invert_y else 1.0), -1.3, look_up)
+
+# Staying in one spot (2026-12-29): 0 on the move, 1 after a couple of seconds within ROOM of the same place.
+# threat.gd: a crowd bites deeper then, and healing from fighting slows down. Counted by whoever runs the enemies.
+const ROOT_ROOM := 1.7
+const ROOT_FROM := 0.7
+const ROOT_FULL := 2.2
+var rooted := 0.0
+var _root_t := 0.0
+var _root_at := Vector3.INF
+func _count_rooted(delta: float) -> void:
+	var here := global_position
+	if _root_at == Vector3.INF or entrance_safe > 0.0 or here.distance_squared_to(_root_at) > 36.0:   # (waiting for a boss's entrance isn't their choice)
+		_root_at = here
+		_root_t = 0.0
+	_root_at = _root_at.lerp(here, minf(1.0, delta * 1.1))   # (a spot that trails after you: small steps to and fro don't shake it)
+	var off := Vector2(here.x - _root_at.x, here.z - _root_at.z).length_squared()
+	_root_t = minf(ROOT_FULL, _root_t + delta) if off < ROOT_ROOM * ROOT_ROOM else maxf(0.0, _root_t - delta * 4.0)
+	rooted = clampf((_root_t - ROOT_FROM) / (ROOT_FULL - ROOT_FROM), 0.0, 1.0)
 
 func _physics_process(delta: float) -> void:
 	invuln -= delta
+	_cover_t -= delta
+	_count_rooted(delta)
 	slide_cd -= delta
 	_update_stamina(delta)
 	moves.tick(delta)
@@ -605,7 +629,7 @@ func _physics_process(delta: float) -> void:
 	if absf(global_position.x) > lim or absf(global_position.z) > lim:
 		global_position.x = clampf(global_position.x, -lim, lim)
 		global_position.z = clampf(global_position.z, -lim, lim)
-	if global_position.y < -9.0:   # fell through something: put back on the floor (the tunnels go down to -5)
+	if global_position.y < -11.5:   # fell through something: put back on the floor (the tunnels go down to -8.5)
 		var safe := Scenery.FLOOR - 8.0
 		global_position = Vector3(clampf(global_position.x, -safe, safe), 1.0, clampf(global_position.z, -safe, safe))
 		reset_physics_interpolation()
@@ -707,7 +731,7 @@ func _read_local_input(delta: float) -> void:
 		_drop_kept()
 		return
 	yaw -= Input.get_axis("look_left", "look_right") * LOOK_SPEED * Settings.pad_sens * delta
-	pitch = clampf(pitch + Input.get_axis("look_down", "look_up") * LOOK_SPEED * 0.6 * Settings.pad_sens * (-1.0 if Settings.invert_y else 1.0) * delta, -1.3, 0.1)
+	pitch = clampf(pitch + Input.get_axis("look_down", "look_up") * LOOK_SPEED * 0.6 * Settings.pad_sens * (-1.0 if Settings.invert_y else 1.0) * delta, -1.3, look_up)
 	move_input = Input.get_vector("left", "right", "fwd", "back")
 	want_jump = Input.is_action_just_pressed("jump")
 	want_slide = Input.is_action_just_pressed("slide")
@@ -892,6 +916,7 @@ static func living(tree: SceneTree) -> Array:
 # (enemies ask these of every hero, all the time: crowd.gd and enemy.gd _track_kiting keep them)
 var on_open := false     # on open ground (nav_grid.gd)
 var below := false       # in the tunnels
+var perched := false   # standing on a thing, not on the ground (crowd.gd)
 var circling := false    # running round in circles
 
 static func nearest_living(tree: SceneTree, pos: Vector3) -> Player:
@@ -925,6 +950,11 @@ var _aim_yaw := 0.0
 # Keep the camera on the player's side of walls, pillars and the ceiling. Without this it slid
 # behind them at the edge of the map and a wall filled the view as a big black slab.
 const CAM_DIST := 8.0
+const EYES := preload("res://first_person.gd")
+var eyes: Node = null        # your own hero only: the wheel, and the view through the hero's eyes
+var eyes_in := false         # looking through them now (on the host for every hero: net_world.gd)
+var cam_want := CAM_DIST     # metres behind, with nothing in the way (eyes sets it)
+var look_up := 0.1           # how far up the view tilts
 const CAM_LIFT := 0.6        # metres higher while the crosshair dot is on
 var _lift := 0.0
 var _lift_was := 0.0
@@ -993,7 +1023,7 @@ func _draw_shake(delta: float) -> void:
 		_noise = FastNoiseLite.new()
 		_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
 		_noise.frequency = 1.0
-	var shake := trauma * trauma * Settings.shake
+	var shake := trauma * trauma * Settings.shake * (0.4 if eyes_in else 1.0)
 	if shake > 0.0001:
 		_shake_t = fmod(_shake_t + delta * 11.0, 1000.0)
 		cam.h_offset = _noise.get_noise_2d(_shake_t, 0.0) * shake * 0.6
@@ -1003,7 +1033,7 @@ func _draw_shake(delta: float) -> void:
 		cam.h_offset = 0.0
 		cam.v_offset = 0.0
 		_roll = 0.0
-	var fov_target := Settings.fov + (12.0 if sliding or moves.act in ["dash", "hook"] else (5.0 if moves.busy() else 0.0)) + (6.0 if rush_time > 0.0 else 0.0)
+	var fov_target: float = eyes.fov() + (12.0 if sliding or moves.act in ["dash", "hook"] else (5.0 if moves.busy() else 0.0)) + (6.0 if rush_time > 0.0 else 0.0)
 	cam.fov = lerpf(cam.fov, fov_target, 1.0 - exp(-8.0 * delta))
 
 ## The camera, every rendered frame: from the hero's position as drawn (between physics ticks),
@@ -1019,6 +1049,7 @@ func _update_cam() -> void:
 	var f := Engine.get_physics_interpolation_fraction()
 	cam.global_transform = look * Transform3D(Basis.from_euler(Vector3(0.0, 0.0, _roll)), Vector3(0, lerpf(_lift_was, _lift, f), lerpf(_cam_was, _cam_d, f)))
 	cam.global_position.y += lerpf(_dip_was, _dip, f)
+	_clear_lens()
 	var gap := lerpf(_cam_was, _cam_d, f)
 	_step_aside(not pivot.top_level and not is_dead and gap < (NEAR_SHOW if _aside else NEAR_HIDE))
 
@@ -1035,6 +1066,42 @@ func _step_aside(on: bool) -> void:
 	cam.cull_mask &= ~HIDDEN_LAYER
 	for v: VisualInstance3D in body.find_children("*", "GeometryInstance3D", true, false):
 		if on:
+			v.set_meta("layers_was", v.layers)
+			v.layers = HIDDEN_LAYER
+		elif v.has_meta("layers_was"):
+			v.layers = v.get_meta("layers_was")
+			v.remove_meta("layers_was")
+
+## The same for an enemy right at the lens (a moth over your shoulder filled the screen): this close it isn't drawn.
+## Only the look of it, and only here. (Bosses: _room_to_boss.)
+const LENS_HIDE := 2.0
+const LENS_SHOW := 2.5
+var _lens := {}   # instance id -> [enemy, its meshes] (given back even if it's gone: another may wear that model next)
+func _clear_lens() -> void:
+	var at := cam.global_position
+	for id: int in _lens.keys():
+		var was = _lens[id][0]
+		if not is_instance_valid(was) or was.dead or _lens_gap(was, at) > LENS_SHOW:
+			_lens_show(_lens[id][1], false)
+			_lens.erase(id)
+	for e: Enemy in get_tree().get_nodes_in_group("enemies"):
+		var p := e.position
+		if absf(p.x - at.x) < 3.5 and absf(p.z - at.z) < 3.5 and not _lens.has(e.get_instance_id()) and not e.is_boss() and _lens_gap(e, at) < LENS_HIDE:
+			var parts := e.visual.find_children("*", "GeometryInstance3D", true, false)
+			_lens[e.get_instance_id()] = [e, parts]
+			_lens_show(parts, true)
+
+func _lens_gap(e: Enemy, at: Vector3) -> float:   # to the line up its body, less how fat it is
+	var p := e.global_position
+	p.y = clampf(at.y, p.y - e.hit_r * 0.4, p.y + e.center_y * 2.0)
+	return p.distance_to(at) - e.hit_r * 0.4
+
+func _lens_show(parts: Array, hide: bool) -> void:
+	cam.cull_mask &= ~HIDDEN_LAYER
+	for v in parts:
+		if not is_instance_valid(v):
+			continue
+		if hide:
 			v.set_meta("layers_was", v.layers)
 			v.layers = HIDDEN_LAYER
 		elif v.has_meta("layers_was"):
@@ -1066,9 +1133,13 @@ func _room_to_boss(from: Vector3, back: Vector3) -> float:
 func _place_camera(delta: float) -> void:
 	_cam_was = _cam_d
 	_lift_was = _lift
+	if eyes_in:
+		_cam_d = maxf(lerpf(_cam_d, -0.3, 1.0 - exp(-12.0 * delta)), 0.0)
+		_lift = 0.0
+		return
 	var from := pivot.global_position + (Vector3.ZERO if pivot.top_level else _cam_off)
 	var back := pivot.global_transform.basis.z.normalized()
-	var want := CAM_DIST
+	var want := cam_want
 	# map bounds and ceiling (the outer walls and ceiling are visuals without collision)
 	var lim := Scenery.ARENA - 1.5   # clear of the wall ribs too
 	for axis in [0, 2]:
@@ -1319,7 +1390,7 @@ func _can_see(e) -> bool:
 ## The nearest `count` enemies in range that can be seen, nearest first
 func _visible_nearest(radius: float, count: int) -> Array:
 	var out: Array = []
-	for e in _nearest(_enemies_in(radius, false)):
+	for e in EYES.in_view_first(self, _nearest(_enemies_in(radius, false))):
 		if _can_see(e):
 			out.append(e)
 			if out.size() >= count:
@@ -1459,6 +1530,8 @@ func _try_fire(delta: float) -> void:
 		"stars":
 			_cast_stars(list)
 	_count_attack(first)
+	if model != null:
+		model.aim_at(first.global_position + Vector3(0, first.center_y, 0))
 	if model != null and model.arm == null:   # (Emily's arm is moved by arm_aim.gd)
 		model.attack(_period())
 	net_attacks += 1
@@ -1573,6 +1646,8 @@ func show_shot(at: Vector3, dir: Vector3, target) -> Vector3:
 		if target != null:
 			_aim_yaw = atan2(target.global_position.x - global_position.x, target.global_position.z - global_position.z)
 		_aim_t = 0.35
+	if model != null:
+		model.aim_at(target.global_position + Vector3(0, target.center_y, 0) if target != null else at + dir * 8.0)
 	if weapon != "stars" or model == null or model.arm == null:
 		return at
 	_wand_to(target)
@@ -1932,7 +2007,7 @@ func _update_ability(delta: float) -> void:
 	_update_perks(delta)
 	ability_cd = maxf(0.0, ability_cd - delta)
 	shield_cd = maxf(0.0, shield_cd - delta)
-	_leech = minf(LEECH_POOL, _leech + LEECH_RATE * delta)
+	_leech = minf(LEECH_POOL, _leech + LEECH_RATE * delta * (1.0 - 0.7 * rooted))
 	if regen > 0.0 and not is_dead:
 		hp = minf(max_hp, hp + regen * delta)
 	if second_wind and not is_dead and hp < max_hp * 0.3:
@@ -1991,11 +2066,18 @@ func on_kill(pos: Vector3 = Vector3.INF, pays: bool = true) -> void:
 const THREAT := preload("res://threat.gd")
 var slain_by := ""
 var lend := 1.0   # threat.gd: more damage while friends are far ahead (host-side)   # what took you down, for the end screen ("" = no one in particular)
-var _covered := -99   # the frame of the last hit: it keeps others off for a moment...
-## ...but not a mini boss's own bite, or its small helpers' nibbles would guard you from it (enemy.gd, pack_leader.gd)
+# A hit keeps others off for a moment: COVER seconds. (2026-12-29: from everything. A moth's nibble guarded you from a
+# whole swarm and from a boss.) Now a much bigger blow gets through, less what the last one took, and bites only wait
+# BITE_GAP for each other, less still for someone who stays put: being surrounded adds up.
+const COVER := 0.25
+const BITE_GAP := 0.25
+const BITE_GAP_ROOTED := 0.22
+var _cover_t := 0.0
+var _cover_hit := 0.0
+var _covered := -99   # the frame of the last hit (test scripts look here)
+## A mini boss's own bite always lands
 func no_cover() -> void:
-	if invuln > 0.0 and invuln <= 0.25 and Engine.get_physics_frames() - _covered < 16:
-		invuln = 0.0
+	_cover_t = 0.0
 
 ## Where the last hit came from (INF: nowhere in particular), for the red edge (hud.gd). What hits without a body
 ## (a shot, a blast on the ground) says so in _struck_hint just before hurt().
@@ -2006,30 +2088,43 @@ func hurt(amount: float, from = null, who := "") -> void:   # (who: what the end
 	_struck_hint = Vector3.INF
 	if is_dead or invuln > 0.0 or entrance_safe > 0.0:
 		return
+	var foe: Enemy = from if is_instance_valid(from) and from is Enemy else null
+	var small := foe != null and foe.rank < 2 and not foe.is_boss()
+	if moves.guard_t > 0.0:   # Shield rush
+		amount *= moves.RUSH_GUARD
+	if flat_armor > 0.0:
+		amount = maxf(amount * ARMOUR_LEAST, amount - flat_armor)
+	amount = THREAT.struck(self, amount * THREAT.bite(self))   # (the tougher you are for this round, the harder they hit; and the stronger your build)
+	amount *= dmg_taken * omen_frail
+	if small:
+		amount = maxf(amount, THREAT.mob_bite(self) * (moves.RUSH_GUARD if moves.guard_t > 0.0 else 1.0))
+		if foe != null and foe.kind == "hound":   # (few get close alive, so the ones that do hang on to whoever stands there)
+			amount *= 1.0 + THREAT.HOUND_HANG * rooted
+	elif foe != null:
+		amount *= THREAT.square(self)
+	amount = minf(amount, max_hp * THREAT.ONE_BLOW)
+	if _cover_t > 0.0 and not (small and COVER - _cover_t >= lerpf(BITE_GAP, BITE_GAP_ROOTED, rooted)):
+		if rooted < 0.2 or amount < _cover_hit * lerpf(3.0, 1.5, rooted):   # (on the move it keeps everything off, as it always did)
+			return
+		amount -= _cover_hit
 	struck_from = from.global_position if is_instance_valid(from) and from is Node3D else way
 	if thorns > 0.0 and from != null and is_instance_valid(from) and not from.dead:
 		from.last_hit_by = self
 		deal(from, THREAT.blow(self, from, damage * thorns))
-	if moves.guard_t > 0.0:   # Shield rush
-		amount *= moves.RUSH_GUARD
-	if flat_armor > 0.0:
-		amount = maxf(amount * 0.5, amount - flat_armor)
 	if shield_every > 0.0 and shield_cd <= 0.0:   # Bulwark's shield eats the hit
 		shield_cd = shield_every
-		invuln = 0.25
+		_cover_t = COVER
+		_cover_hit = amount
 		Fx.burst(get_parent(), global_position + Vector3(0, 1.2, 0), Color(0.5, 0.7, 1.0), 12, 4.0)
 		_sfx("hit", -2.0, 0.5)
 		return
-	invuln = 0.25
+	_cover_t = COVER
+	_cover_hit = amount
 	_covered = Engine.get_physics_frames()
-	amount = THREAT.struck(self, amount * THREAT.bite(self))   # (the tougher you are for this round, the harder they hit; and the stronger your build)
-	if is_instance_valid(from) and from is Enemy and from.variant == "swarm":
-		var least: float = THREAT.mob_bite(self) * (moves.RUSH_GUARD if moves.guard_t > 0.0 else 1.0)
-		amount = maxf(amount, least / dmg_taken)
-	hurt_sum += minf(hp, amount * dmg_taken * omen_frail)
-	hp -= amount * dmg_taken * omen_frail
+	hurt_sum += minf(hp, amount)
+	hp -= amount
 	if omen_bond > 0.0:
-		_share_wound(amount * dmg_taken * omen_bond)
+		_share_wound(amount / omen_frail * omen_bond)
 	if net_puppet and Net.is_host() and net_peer > 1:   # (their screen shakes when it sees its health drop; this says where from)
 		Net.event_to(net_peer, "struck", [struck_from], false)
 	else:

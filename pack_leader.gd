@@ -21,7 +21,8 @@ const SWEEP := [4.6, 1.75]
 const POUNCE_R := 3.0
 const RAKE_W := 1.75
 const PIN := 1.1
-const DMG := {"bite": 6.0, "big": 9.5, "pounce": 11.0, "rake": 9.5, "sweep": 9.0}
+# (2026-12-29: 6, 9.5, 11, 9.5 and 9: a bite took a fourteenth of anyone. Now three to five of these are the end of you)
+const DMG := {"bite": 11.0, "big": 17.0, "pounce": 17.0, "rake": 14.0, "sweep": 13.5}
 const REST := {"combo": 0.75, "pounce": 1.1, "stalk": 1.1, "sweep": 0.4, "howl": 0.2, "stagger": 2.2}
 const RAGE_AT := 0.5
 const QUICK := 0.76             # times every wait and most wind-ups once it rages
@@ -447,7 +448,7 @@ func _blow(yaw: float, r: float, wide: float, dmg: float) -> Array:
 		var d := off.length()
 		if d < r + 2.0:
 			p.add_trauma(0.2)
-		if d < r and absf(p.global_position.y - e.global_position.y) < 2.4 and (d < 0.9 or absf(angle_difference(atan2(off.x, off.z), e.rotation.y + yaw)) < wide):
+		if d < r and absf(p.global_position.y - e.global_position.y) < 2.8 and (d < 0.9 or absf(angle_difference(atan2(off.x, off.z), e.rotation.y + yaw)) < wide):
 			if _hit(p, dmg):
 				got.append(p)
 	return got

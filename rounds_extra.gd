@@ -78,6 +78,16 @@ func ahead(p, secs: float) -> Vector3:
 func floor_at(pos: Vector3, y: float) -> Vector3:
 	return Vector3(pos.x, main.scenery.ground_y(pos.x, pos.z) if y > -1.0 and y < 5.0 else y, pos.z)
 
+## The same, or the top of what stands there within a man's height or two under `pos` (a log, a cap, a block): a
+## circle meant for someone up on it lies at their feet, not hidden underneath (2026-12-29)
+func perch_at(pos: Vector3, y: float) -> Vector3:
+	var low := floor_at(pos, y)
+	if y - low.y < 0.35:
+		return low
+	var q := PhysicsRayQueryParameters3D.create(Vector3(pos.x, y + 0.8, pos.z), low, 1 | preload("res://ledge.gd").RIM_LAYER)
+	var h: Dictionary = main.get_world_3d().direct_space_state.intersect_ray(q)
+	return low if h.is_empty() else Vector3(pos.x, (h["position"] as Vector3).y, pos.z)
+
 # ---------------- The bosses' beams (boss_beam.gd, fired by boss_arts.gd) ----------------
 const CRYSTAL_FX := preload("res://crystal_fx.gd")
 const BEAM := preload("res://boss_beam.gd")
@@ -194,7 +204,7 @@ const POOL_TICK := 0.5
 func zone(at: Vector3, r: float, delay: float, dmg: float, o: Dictionary = {}) -> void:
 	if absf(at.x) > Scenery.ARENA - 1.0 or absf(at.z) > Scenery.ARENA - 1.0 or _zones.size() > 150:
 		return
-	var spot := floor_at(at, at.y)
+	var spot := perch_at(at, at.y)
 	Fx.warn(main, spot, r, o.get("col", Color(1.0, 0.4, 0.2)), delay)
 	_zones.append({"at": spot, "r": r, "t": delay, "dmg": dmg, "o": o, "pool": false, "tick": 0.0})
 	if o.get("bit", "") != "":

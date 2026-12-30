@@ -69,6 +69,12 @@ const SWING_STEP := {"hound": 11.0}   # ...it throws itself after you meanwhile,
 const SWING_STEP_ANY := 6.0
 const SWING_COMMIT := 0.08    # ...until this long before it lands...
 const SWING_HOLD := 1.15      # ...and it lands if you're still within this share: a roll or a dash is out of it
+const SWING_STAYED := 0.7     # (2026-12-29) whoever hasn't moved this far since it began doesn't get away by a hand's breadth
+const REACH_UP := 2.3         # how much higher than its own feet it can hit (up at someone on a log or a cap)...
+const REACH_UP_MINI := 2.8
+const REACH_UP_BOSS := 3.6
+const REACH_DOWN := 1.6       # ...and lower
+var _swing_from := Vector3.ZERO
 # Co-op XP (2026-12-21): the killer's drop is the biggest chunk; every other hero still
 # standing gets this share of it straight away, wherever they are
 const XP_SHARE := 0.3
@@ -977,7 +983,7 @@ func _think(delta: float) -> void:
 	else:
 		if TunnelNet.current != null and (target.below or not _light and TunnelNet.current.underground(here)):   # either of you in the tunnels: by the holes and corridors
 			goal = TunnelNet.current.waypoint(here, goal)
-		if goal.y < here.y + Climb.UP:
+		if not Climb.is_up(self, goal):
 			_at_foot = false
 		else:
 			goal = Climb.floor_goal(self, goal)
@@ -1096,7 +1102,7 @@ func _think(delta: float) -> void:
 		_face(atan2(dir.x, dir.z))
 	attack_cd -= delta
 	if _swing_t > 0.0 or pack == null and attack_cd <= 0.0 and d < attack_range * SWING_START and _hunt_t <= 0.0 and _lunge_t <= 0.0 and _tell_t <= 0.0 and _tired <= 0.0:
-		_melee(delta, d, 3.4 if _is_boss else (2.2 if rank == 2 else 1.6))
+		_melee(delta, d)
 	if _tell_t > 0.0:   # winding up a slam, a lunge or a volley
 		_tell_t -= delta
 		if _tell_t <= 0.0:
@@ -1127,7 +1133,7 @@ func _think(delta: float) -> void:
 				if _wind_t <= 0.0:
 					die()
 					return
-			elif rank < 2 and d < BLOAT_AT and absf(hero.y - here.y) < 1.6:   # (2026-12-26: burst at once, with no warning)
+			elif rank < 2 and d < BLOAT_AT and absf(hero.y - here.y) < REACH_UP:   # (2026-12-26: burst at once, with no warning)
 				_wind_t = BLOAT_FUSE
 				act("swell")
 				Fx.warn(get_parent(), here, BURST_RADIUS, DungeonTheme.c("boss_trim"), BLOAT_FUSE)
@@ -1140,18 +1146,24 @@ func _think(delta: float) -> void:
 	_pace(d)
 
 ## Swings and the gate (walking, or hanging on a wall beside you: climb.gd)
-func _melee(delta: float, d: float, reach_dy: float) -> void:
+func _reaches(up: float) -> bool:
+	if up < 0.0:
+		return -up < (3.4 if _is_boss else 2.2 if rank == 2 else REACH_DOWN)
+	return up < (REACH_UP_BOSS if _is_boss else REACH_UP_MINI if rank == 2 else REACH_UP)
+
+func _melee(delta: float, d: float) -> void:
 	if _swing_t > 0.0:   # mid-swing: it lands only if you're still there (step or dash out to dodge it)
 		_swing_t -= delta
-		if _swing_t <= 0.0 and is_instance_valid(target) and not target.is_dead and d < attack_range * SWING_HOLD \
-				and absf(target.global_position.y - global_position.y) < reach_dy:
+		if _swing_t <= 0.0 and is_instance_valid(target) and not target.is_dead and _reaches(target.global_position.y - global_position.y) \
+				and (d < attack_range * SWING_HOLD or d < attack_range * (SWING_START + 0.1) and target.global_position.distance_squared_to(_swing_from) < SWING_STAYED * SWING_STAYED):
 			var before := target.hp
 			if rank == 2:
 				target.no_cover()
-			target.hurt(_hit_power() * touch_damage, self)
+			target.hurt(_hit_power() * (float(pack.DMG["bite"]) if pack != null else touch_damage), self)   # (the Pack Leader hanging on a wall bites as hard as on the floor)
 			if target.hp < before:
 				_landed(target)
-	elif d < attack_range * (SWING_START_BIG if _is_boss or rank == 2 else SWING_START) and attack_cd <= 0.0 and not burrowed and _erupt_t <= 0.0 and absf(target.global_position.y - global_position.y) < reach_dy:
+	elif d < attack_range * (SWING_START_BIG if _is_boss or rank == 2 else SWING_START) and attack_cd <= 0.0 and not burrowed and _erupt_t <= 0.0 and _reaches(target.global_position.y - global_position.y):
+		_swing_from = target.global_position
 		_swing_t = SWING_BIG if hit_r >= 1.5 else SWING_TIME
 		attack_cd = attack_delay + _swing_t
 		_play_attack()
@@ -1490,7 +1502,7 @@ func _slam() -> void:
 	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), MINI_SLAM_RADIUS, DungeonTheme.c("hit"))
 	for p in Player.living(get_tree()):
 		var to: Vector3 = p.global_position - global_position
-		if Vector2(to.x, to.z).length() < MINI_SLAM_RADIUS and absf(to.y) < 2.0:
+		if Vector2(to.x, to.z).length() < MINI_SLAM_RADIUS and absf(to.y) < REACH_UP_MINI:
 			p.add_trauma(0.4)
 			p.hurt(_hit_power() * touch_damage * MINI_SLAM_MULT, self)
 
@@ -1811,8 +1823,8 @@ func _fly(delta: float) -> void:
 				_landed(target)
 			_play_attack()
 			_dive = 0.0
-			_retreat = 1.1
-			attack_cd = attack_delay
+			_retreat = 1.1 - 0.7 * target.rooted   # (someone standing still: straight back at them)
+			attack_cd = attack_delay * (1.0 - 0.6 * target.rooted)
 		elif _dive <= 0.0:
 			_retreat = 0.8
 			_attack_anim_t = 0.0
@@ -1944,7 +1956,7 @@ func _burst() -> void:
 		var to: Vector3 = p.global_position - global_position
 		if to.length() < BURST_RADIUS + 3.0:
 			p.add_trauma(0.35)
-		if to.length() < BURST_RADIUS and absf(to.y) < 2.0:
+		if to.length() < BURST_RADIUS + 0.2 and absf(to.y) < REACH_UP + 0.1:
 			p.hurt(_hit_power() * BURST_DAMAGE, null, called())   # (null: no thorns for it, it's gone)
 
 func _shoot_fan() -> void:
@@ -2002,9 +2014,9 @@ func _take_knock() -> void:
 		return
 	var melee: bool = by.weapon in MELEE_WEAPONS
 	var k: float = KNOCK_MELEE if melee else (KNOCK_ORBS if by.weapon == "orbs" else KNOCK_RANGED)
-	k *= 0.15 if is_boss() else (0.35 if rank == 2 else (0.7 if rank == 1 else 1.0))
+	k *= (0.15 if is_boss() else (0.35 if rank == 2 else (0.7 if rank == 1 else 1.0))) * (1.0 - 0.7 * by.rooted)   # (2026-12-30: a tank who never moved kept a whole swarm at arm's length)
 	_knock = (_knock + away.normalized() * k).limit_length(KNOCK_MELEE * 1.2)
-	if melee and not is_boss() and rank < 2 and _swing_t > 0.0 and _break_cd <= 0.0:   # the swing is broken
+	if melee and not is_boss() and rank < 2 and _swing_t > 0.0 and _break_cd <= 0.0 and randf() > 0.7 * by.rooted:   # the swing is broken (less often by someone standing still)
 		_break_cd = SWING_BREAK_CD
 		_swing_t = 0.0
 		attack_cd = maxf(attack_cd, 0.35)
