@@ -12,7 +12,7 @@ extends Node
 ## The host keeps the list; joined screens get it whole whenever it changes ("rounds" event "warn")
 ## and count down by themselves.
 
-const SECS := 7.0            # to react, unless said otherwise
+const SECS := 5.0            # to react, unless said otherwise (2026-12-30: was 7. The break has said it already)
 const INTRO := preload("res://round_intro.gd")
 const BAD := Color(1.0, 0.5, 0.35)
 const GOOD := Color(0.6, 1.0, 0.6)
@@ -243,25 +243,17 @@ func show_cleared(num: int, sub: String, signs: Array, foe: Dictionary) -> void:
 	_intro.hold = func(): return main.menu != null and main.menu.visible
 	_show(_intro)
 
-## main._start_round: the number on a small cap (a boss makes its own entrance)
+## main._start_round: the break's intro makes way. (2026-12-30: no "ROUND 5 BEGINS" cap any more, the plaque at the top says it)
 func begins(num: int) -> void:
 	if Net.is_host():
 		main.rounds._tell("begins", [num])
 	show_begins(num)
 
-func show_begins(num: int) -> void:
+func show_begins(_n: int) -> void:
 	if main.hud == null or main.player == null:
 		return
 	if _up(_intro):
 		_intro.leave()
-	if _up(_signs):   # (the signs came first)
-		if _signs.t < 1.0:
-			_signs.title = "ROUND %d" % num
-			_signs.cap = true
-		return
-	_signs = _open("start", "ROUND %d" % num, "BEGINS")
-	_signs.secs = INTRO.CAP_SECS
-	_show(_signs)
 
 ## Something is coming: its sign, with the countdown
 func _open_signs() -> void:
@@ -298,23 +290,14 @@ func _tick_signs() -> void:
 # ---------------- The list under the minimap ----------------
 var _list: VBoxContainer
 var _list_sig := "-"
-const LINE_MS := 12000   # what a round's rule means stays up this long, then only its name
-var _live_at := {}
 func _tick_list() -> void:
 	if main.hud.minimap == null:
 		return
-	var now := Time.get_ticks_msec()
-	var stay := LINE_MS if items.size() < 3 else LINE_MS / 3   # (many at once: down to their names sooner)
 	var sig := ""
 	for id in items:
 		if items[id]["state"] == "coming":
 			continue   # (it has a sign)
-		if items[id]["state"] == "live" and not _live_at.has(id):
-			_live_at[id] = now
-		sig += "%s%s%s|" % [id, items[id]["state"], now - int(_live_at.get(id, 0)) < stay]
-	for id in _live_at.keys():
-		if not items.has(id) or items[id]["state"] != "live":
-			_live_at.erase(id)
+		sig += "%s%s|" % [id, items[id]["state"]]
 	var hidden: bool = _up(_intro) or (_up(_signs) and not _signs.mods.is_empty())   # (they say it all)
 	sig += str(hidden)
 	if sig == _list_sig:
@@ -347,7 +330,7 @@ func _tick_list() -> void:
 			first = false
 		var m := _sign_of(id)
 		var more := int(main.omens.get(str(id).trim_prefix("omen:"), 1)) if live else 1
-		_row(m, "%d rounds" % more if more > 1 else "", live and now - int(_live_at.get(id, 0)) < stay)
+		_row(m, "%d rounds" % more if more > 1 else "")   # (only its name: the break and the countdown have said what it does)
 
 func _label(text: String, size: int, col: Color) -> Label:
 	var l := Label.new()
@@ -361,7 +344,7 @@ func _label(text: String, size: int, col: Color) -> Label:
 	return l
 
 ## A small neon sign: what it is, and its badge at the right
-func _row(m: Dictionary, tail: String, long: bool) -> void:
+func _row(m: Dictionary, tail: String) -> void:
 	var L: Dictionary = INTRO.LOOK[m["how"]]
 	var pc := PanelContainer.new()
 	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -384,7 +367,7 @@ func _row(m: Dictionary, tail: String, long: bool) -> void:
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_theme_constant_override("separation", -1)
 	h.add_child(v)
-	for l in [_label(m["name"], 16, L["ink"])] + ([_label(m["line"], 13, INTRO.SOFT)] if long else []) + ([_label(tail, 12, INTRO.CYAN)] if tail != "" else []):
+	for l in [_label(m["name"], 16, L["ink"])] + ([_label(tail, 12, INTRO.CYAN)] if tail != "" else []):
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		v.add_child(l)
 	var b := Control.new()

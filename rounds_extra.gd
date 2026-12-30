@@ -134,7 +134,7 @@ func _tick_havens(delta: float) -> void:
 		if h["t"] > 0.0:
 			continue
 		_havens.remove_at(i)
-		Sfx.play("mega", 0.0, 0.5)
+		Sfx.play("blast", 1.0, 0.75, h["c"])
 		Fx.shockwave(main, h["c"] + Vector3(0, 0.2, 0), h["far"], h["col"])
 		for p in Player.living(get_tree()):
 			p.add_trauma(0.5)
@@ -237,7 +237,7 @@ func _tick_zones(delta: float) -> void:
 		Fx.burst(main, z["at"] + Vector3(0, 0.4, 0), col, 14, 6.0, 0.14)
 		if _zone_snd <= 0.0:
 			_zone_snd = 0.09
-			Sfx.play("boss_shoot", -7.0, 0.7)
+			Sfx.play("blast", -7.0, 1.0, z["at"])
 		var by = z["o"].get("by")
 		_hurt_in(z, z["dmg"], by if by != null and is_instance_valid(by) else null)
 		if z["o"].has("pool"):
@@ -441,7 +441,7 @@ func start_swarm(size: int = 0, kind: String = "") -> void:
 		if not side in names:
 			names.append(side)
 	_packs.append([SWARM_WARN, kind, points, size])
-	Sfx.play("howl", 2.0, 0.42)
+	Sfx.play("howl_long", 0.0, 0.8)
 	Sfx.play("boss_roar", -8.0, 0.6)
 	for p in points:
 		Fx.warn(main, p, 4.0, SWARM_COL, SWARM_WARN + 0.6)
@@ -481,7 +481,7 @@ func small_one(kind: String, at: Vector3, spread: float) -> Enemy:
 ## A boss or mini boss calls some to its side
 func call_small(at: Vector3, n: int) -> void:
 	var cap: int = SWARM_ALIVE[clampi(main.players.size(), 1, 4) - 1]
-	Sfx.play("howl", -8.0, 1.3)
+	Sfx.play("summon", -7.0, 1.0, at)
 	Fx.shockwave(main, at + Vector3(0, 0.1, 0), 4.0, SWARM_COL)
 	for i in n:
 		if get_tree().get_node_count_in_group("enemies") < cap:
@@ -543,7 +543,7 @@ func _tick_rules(delta: float) -> void:
 				e.pays = false
 				e.hp *= RISE_HP
 				e.max_hp = e.hp
-				Sfx.play("howl", -12.0, 1.5)
+				Sfx.play("erupt", -10.0, 1.15, e.global_position)
 	if main.has_rule("quake"):
 		_quake -= delta
 		if _quake <= 0.0:
@@ -569,7 +569,7 @@ func _tick_mark(delta: float) -> void:
 		var others := team.filter(func(p): return p != _mark)
 		_mark = others.pick_random() if not others.is_empty() else team[0]
 		Fx.popup(main, _mark.global_position + Vector3(0, 2.8, 0), "MARKED", CURSE_COL, 72, 0.8)
-		Sfx.play("howl", -6.0, 0.7)
+		Sfx.play("mark", -4.0)
 	_mark_beat -= delta
 	if _mark_beat > 0.0:
 		return
@@ -603,7 +603,7 @@ var _revivers := {}     # hero -> [seconds since last seen reviving, look-round 
 func reviving(p, _delta: float) -> void:
 	if not _revivers.has(p):
 		_revivers[p] = [0.0, 0.0, 0.0]
-		Sfx.play("howl", -2.0, 0.75)
+		Sfx.play("howl_long", -3.0, 0.9)
 		var line := "THEY'RE COMING FOR YOU!"
 		if p.is_local:
 			main._banner_local(line, 1.6)

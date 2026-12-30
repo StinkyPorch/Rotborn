@@ -171,6 +171,16 @@ static func _fill(main: Node3D, stage: Node3D) -> Array:
 		var ps := load("res://models/merchant/%s.glb" % file) as PackedScene
 		if ps != null:
 			place.call(ps.instantiate())
+	var heart := Node3D.new()   # (the Rot Heart, a cloud of gas and the rising rot: 40 to 100 ms each the first time)
+	place.call(heart)
+	ItemKit.rot_heart(heart, heart)
+	heart.scale = Vector3.ONE * 0.3
+	var gas := preload("res://ring_looks.gd").gas_cloud()
+	gas.preprocess = 1.0
+	place.call(gas)
+	var rot: MeshInstance3D = preload("res://ring_looks.gd").rot_surface()
+	place.call(rot)
+	rot.scale = Vector3.ONE * 0.01
 	var spots := Node3D.new()
 	place.call(spots)
 	main.proto._ring(spots, 1.0, Color.RED)

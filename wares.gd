@@ -20,6 +20,7 @@ const STONE_SPEED := 0.87
 const MIND_CD := 0.6            # Pact of the mind: Q recharge x, time between attacks x
 const MIND_DELAY := 1.15
 const PURSE_TAKEN := 1.15       # Cursed purse: coins x2, damage taken x
+const WHET_DMG := 0.08          # Whetstone: damage +8% of base. The cheap one, always there until you have it
 const DRUM_DMG := 0.1           # War drum: the whole team's damage + and speed x
 const DRUM_SPEED := 1.05
 const DICE_LOSS := 12.0         # Rot dice: max health a bad roll costs
@@ -28,6 +29,8 @@ const DICE_JACKPOT := 150       # coins that come with the jackpot's relic
 
 # limit: times one hero can buy it in a run ("team": times the whole team can)
 const WARES := {
+	"w_whet": {"name": "Whetstone", "price": 14, "limit": 1, "icon": "damage", "color": Color(0.75, 0.9, 0.95),
+		"desc": "+8% damage\nNo catch", "quip": "First one's cheap. That's how it starts."},
 	"w_blood": {"name": "Blood relic", "price": 50, "limit": 2, "icon": "crit", "color": Color(1.0, 0.3, 0.35),
 		"desc": "Pick a relic\nBUT -25% max health for good", "quip": "It drinks a little. You'll hardly notice."},
 	"w_rage": {"name": "Pact of rage", "price": 45, "limit": 1, "icon": "damage", "color": Color(1.0, 0.5, 0.25),
@@ -62,6 +65,9 @@ var stock: Array = []     # ware ids on sale this visit
 func roll_stock() -> Array:
 	var ids: Array = WARES.keys().filter(func(id): return id != "w_hire" and main.players.any(func(p): return not _used_up(p, id)))
 	ids.shuffle()
+	if ids.has("w_whet"):   # (something everyone can afford on a first visit)
+		ids.erase("w_whet")
+		ids.push_front("w_whet")
 	return ids.slice(0, STOCK_SIZE)
 
 func price(id: String) -> int:
@@ -121,6 +127,8 @@ func sell(p, id: String) -> bool:
 			p.max_hp = roundf(p.max_hp * BLOOD_HP)
 			p.hp = minf(p.hp, p.max_hp)
 			main._offer(p, "relic")
+		"w_whet":
+			p.add_damage(WHET_DMG)
 		"w_rage":
 			p.add_damage(RAGE_DMG)
 			p.dmg_taken *= RAGE_TAKEN
@@ -144,7 +152,7 @@ func sell(p, id: String) -> bool:
 		"w_purse":
 			p.coin_mult += 1
 			p.dmg_taken *= PURSE_TAKEN
-	main._sound_for(p, "mega")   # (w_hire: _process sees the trade and brings him)
+	main._sound_for(p, "buy")   # (w_hire: _process sees the trade and brings him)
 	return true
 
 func _roll_dice(p) -> void:

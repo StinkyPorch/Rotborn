@@ -154,7 +154,7 @@ Play 3 or 4 full runs in Fungal Caverns and note the round you die on each time.
 - The corner hallways are gone (the tunnel through a mountain, the three cliff grottos). New landmarks on the floor instead: fallen giant mushrooms, ruined archways, crystal gardens and fairy rings (scenery.gd _build_points_of_interest).
 
 ## Breaks, merchant, elite affixes, more ruins (2026-12-21)
-- Breaks between rounds are 30 s (main.gd BREAK_TIME); Enter starts the next round early (host / solo).
+- Breaks between rounds are 16 s after rounds 1-3, 22 s after that, 30 s with the merchant (main.gd _break_secs); Enter starts the next round early (host / solo).
 - From round 2 a travelling merchant's cart rolls in near the middle for each break (gold beam, MERCHANT sign). Walk up to shop on the strip: Relic of the deep (90), Heartwood draught +15 max health (40), Lucky spore (30), Spore pouch (20). It leaves when the round starts. Prices: MERCHANT_PRICES.
 - Elites get an affix with a coloured ring and a name over their head: Fast, Shielded (a bubble soaks half its health), Volatile (bursts on death). They drop a little more (enemy.gd AFFIXES).
 - More ruins on the floor: colonnades, rotundas, ruined walls with a window, obelisks, beside the archways (12 landmarks a map).

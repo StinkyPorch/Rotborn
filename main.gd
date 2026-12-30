@@ -143,8 +143,9 @@ const SHOP_HEAL_AMOUNT := 40.0
 # heal = SHOP_HEAL_AMOUNT + SHOP_HEAL_MAX_HP_FRAC x max health + SHOP_HEAL_PER_ROUND x round
 const SHOP_HEAL_MAX_HP_FRAC := 0.25
 const SHOP_HEAL_PER_ROUND := 3.0
-const SHOP_BLESS_COST := 25      # pick 1 of 3 upgrades...
-const SHOP_BLESS_STEP := 15      # ...and each one costs this much more than the last
+const SHOP_BLESS_FIRST := 10     # pick 1 of 3 upgrades: the first of a run is within reach of round 1's coins (2026-12-30),
+const SHOP_BLESS_COST := 25      # the second costs this...
+const SHOP_BLESS_STEP := 15      # ...and each one after that this much more than the last
 
 var player: Player
 var elapsed: float = 0.0
@@ -219,6 +220,7 @@ func _ready() -> void:
 	scenery.fx_on = Settings.get_value("fancy_fx")
 	add_child(scenery)
 	_build_map()
+	_fit_merchant()
 	LOADING.step(0.85, true)
 	set_process_input(true)
 	set_process_unhandled_input(true)
@@ -441,6 +443,7 @@ func _on_hero_down(p: Player) -> void:
 	if not Player.living(get_tree()).is_empty():
 		var mine := "You're down!\nA teammate can stand on you for %d s (or pay %d coins) to revive you. Or wait for the round to end." % [roundi(p.revive_need()), revive_cost()]
 		var theirs := "%s is down!" % p.display_name()
+		p._sfx("down", -1.0)
 		if p.is_local:
 			_banner_local(mine, 4.0)
 		else:
@@ -685,7 +688,7 @@ func _round_count() -> int:
 	var base := int(ROUND_BASE + round_num * ROUND_GROWTH)
 	var n := base
 	if round_kind == "hounds":
-		n = int(base * 1.3)
+		n = int(base * 1.3 * float(crew(round_num)["count"]))
 	elif round_kind == "boss":
 		n = maxi(3, int(base * 0.3))   # only a few grunts so the boss is the main event
 	elif round_kind == "swarm":
@@ -725,7 +728,8 @@ func king_fell() -> void:
 	king_slain = true
 	if Net.is_host():
 		Net.event_all("won")
-	Sfx.play("mega")
+	if not Net.is_client():   # (a joined screen hears the host's)
+		Sfx.play("evolve")
 	Meta.add_spores(Meta.KING_SPORES)
 
 func _start_round() -> void:
@@ -757,12 +761,12 @@ func _start_round() -> void:
 		warn.begins(round_num)
 	match round_kind:
 		"hounds":
-			warn.coming("hounds", {"name": DungeonTheme.s("hounds"), "line": "Fast but weak. Clear them for a chest"})
+			warn.coming("hounds", {"name": crew(round_num)["name"], "line": crew(round_num)["line"]})
 			spawn_cd = warn.SECS
 			if _mini_pending:   # (it comes with them)
 				_mini_due = _mini_count()
 		"boss":
-			Sfx.play("boss_roar")
+			Sfx.play("voice_" + (forced if Enemy.BOSSES.has(forced) else boss_of(round_num)))
 			for p in players:
 				p.add_trauma(0.6)
 			var who: String = forced if Enemy.BOSSES.has(forced) else boss_of(round_num)
@@ -866,7 +870,8 @@ func _pick_omens(n: int, kind: String) -> Dictionary:
 		var pool := OMENS.keys().filter(func(m):
 			var o: Dictionary = OMENS[m]
 			return not omens.has(m) and not got.has(m) and not o.has("curse") and o.get("bad", false) != good and n >= int(o.get("from", 0)) \
-				and players.size() >= int(o.get("team", 1)) and (kind != "boss" or o.get("boss", false)))
+				and players.size() >= int(o.get("team", 1)) and (kind != "boss" or o.get("boss", false)) \
+				and not (kind == "swarm" and "swarms" in str(o.get("run", ""))))   # (swarms on a swarm round: the same thing twice)
 		if pool.is_empty():
 			break
 		got[pool.pick_random()] = randi_range(1, 2)
@@ -1013,7 +1018,7 @@ func _update_round(delta: float) -> void:
 	if _mini_due > 0 and round_kind != "boss" and rounds.t > warn.SECS:
 		_spawn_mini(_mini_due)
 	if to_spawn > 0 and spawn_cd <= 0.0 and alive < _alive_cap():
-		if _spawn_enemy(rounds.swarm_kind if round_kind == "swarm" else ("hound" if round_kind == "hounds" else _pick_normal_kind()), 0, Vector3.INF, "swarm" if round_kind == "swarm" else "") != null:
+		if _spawn_enemy(rounds.swarm_kind if round_kind == "swarm" else (_crew_kind() if round_kind == "hounds" else _pick_normal_kind()), 0, Vector3.INF, "swarm" if round_kind == "swarm" else "") != null:
 			to_spawn -= 1
 			spawn_cd = _spawn_interval()
 		else:   # no room anywhere just now: try again shortly (it used to be lost)
@@ -1083,7 +1088,7 @@ func _spawn_mini(count: int = 0) -> void:
 		return
 	warn.done("mini")
 	var who: String = " and ".join(names)
-	Sfx.play("boss_roar", -4.0, 1.3)
+	Sfx.play("roar_beast", -4.0)
 	for p in players:
 		p.add_trauma(0.3)
 	if round_kind == "boss":
@@ -1091,9 +1096,24 @@ func _spawn_mini(count: int = 0) -> void:
 	else:
 		boss = first
 		boss_title = first.title
-		if planned and names.size() == 1:   # (its entrance has just shown the name)
-			_banner("Kill it for a rich drop", 2.5)
 	entrance.begin(came, true)
+
+## Who comes with the round's own mini boss (round_kind "hounds"). They all brought nothing but crawlers
+## (2026-12-30): rounds 5, 10 and 15 were the same round with another leader
+const CREW := {
+	"alpha": {"name": "CAVE CRAWLERS", "line": "Fast but weak. Clear them for a chest", "next": "Fast, and a mini boss leads them", "count": 1.0, "mix": [["hound", 1.0]]},
+	"matron": {"name": "THE BROOD", "line": "They fly, spit and burst. Clear them for a chest", "next": "They fly, spit and burst for their mother", "count": 0.65, "mix": [["bug", 0.65], ["bloater", 0.25], ["spitter", 0.1]]},
+	"maw": {"name": "THE DIGGERS", "line": "Watch the ground. Clear them for a chest", "next": "They come up under your feet", "count": 0.8, "mix": [["burrower", 0.4], ["grunt", 0.6]]},
+}
+func crew(n: int) -> Dictionary:
+	return CREW.get(big_of(n), CREW["alpha"])
+func _crew_kind() -> String:
+	var r := randf()
+	for k: Array in crew(round_num)["mix"]:
+		r -= float(k[1])
+		if r < 0.0:
+			return k[0]
+	return "hound"
 
 # Mix of enemies in normal rounds (and the grunts that come with a boss)
 func _pick_normal_kind() -> String:
@@ -1153,7 +1173,7 @@ const REST_HEAL := 0.28   # share of full health back when a round is cleared
 func _round_clear() -> void:
 	round_active = false
 	Sfx.set_mood("run")
-	intermission = BREAK_TIME
+	intermission = _break_secs()
 	if _merchant_due() and not Net.is_client():
 		_spawn_merchant(3.0)
 	Sfx.play("round_clear")
@@ -1161,6 +1181,8 @@ func _round_clear() -> void:
 	if not Net.is_client():
 		plan = _plan_round(round_num + 1, _kind_of(round_num + 1))
 	warn.round_over()
+	if not Net.is_client() and _kind_of(round_num + 1) == "hounds":
+		warn.next("kind", {"name": crew(round_num + 1)["name"], "line": crew(round_num + 1)["next"]})
 	round_ev.news()
 	for p in get_tree().get_nodes_in_group("pickups"):
 		p.attracted = true   # leftover loot flies to you
@@ -1493,6 +1515,9 @@ func _on_died() -> void:
 	if screen.team:   # everyone's cards, over the end screen
 		board.reparent(over, false)
 		screen.to_board.connect(func(): board.pin())
+	screen.to_heroes.connect(func():
+		Engine.set_meta("open_heroes", true)   # (menus.gd show_title)
+		menus._reload(true))
 	screen.to_upgrades.connect(func():
 		Engine.set_meta("open_upgrades", true)   # (menus.gd show_title)
 		menus._reload(true))
@@ -1667,17 +1692,17 @@ func _open_pouch(p: SporePouch, who: Player = null) -> void:
 		"heal":
 			var amount := who.max_hp * SporePouch.HEAL_FRAC
 			who.hp = minf(who.max_hp, who.hp + amount)
-			Sfx.play("powerup")
+			who._sfx("heal")
 			Fx.burst(self, who.global_position + Vector3(0, 1.0, 0), col, 16, 3.0, 0.08)
 			Fx.popup(self, at, "Healing spores  +%d" % roundi(amount), col, 52, 0.8)
 		"upgrade":
-			Sfx.play("mega")
+			who._sfx("bless", -2.0)
 			Fx.popup(self, at, "FREE UPGRADE", col, 60, 0.8)
 			_offer(who, "pouch")
 		_:   # one of the timed spore buffs
 			var b: Dictionary = SporePouch.BUFFS[res]
 			who.add_spore_buff(res, SporePouch.buff_time(res))
-			Sfx.play("powerup")
+			who._sfx("powerup")
 			Fx.popup(self, at, "%s\n%s, %ds" % [b["name"], b["desc"], int(SporePouch.buff_time(res))], col, 52, 1.2)
 
 ## Health a Healing draught gives hero p now (SHOP_HEAL_* above)
@@ -1686,7 +1711,8 @@ func draught_heal(p: Player) -> float:
 
 ## (2026-12-22: counts hero p's own blessings; in co-op a teammate's used to raise your price)
 func _bless_cost(p: Player = null) -> int:
-	return SHOP_BLESS_COST + SHOP_BLESS_STEP * (p if p != null else player).blessings
+	var n: int = (p if p != null else player).blessings
+	return SHOP_BLESS_FIRST if n == 0 else SHOP_BLESS_COST + SHOP_BLESS_STEP * (n - 1)
 
 func _build_shop() -> void:
 	hud.show_cards("ALTAR OFFERINGS", "You have %d coins.  %s to buy." % [player.coins, _keys(3)], _shop_items(),
@@ -1758,6 +1784,9 @@ func _update_altar_walk_in() -> void:
 		return
 	if _altar_dismissed or _shop_strip_open() or menu.visible or menus.is_open() or quick_pick or not pending.is_empty():
 		return
+	if round_active and not at_merchant:   # (fighting past the tower it kept popping up over the fight: there {key} opens it, _current_prompt)
+		_altar_dismissed = true
+		return
 	_queue_menu("merchant" if at_merchant else "shop")
 
 ## A strip choice in the shop: buy it if you can
@@ -1807,7 +1836,6 @@ func _buy(what: String) -> bool:
 			player.vials += 1
 		elif WARES.WARES.has(what):
 			_mark_sold(player, what)
-		Sfx.play("powerup" if what in ["heal", "rush"] else "mega")
 		return true
 	return buy_for(player, what)
 
@@ -1822,7 +1850,7 @@ func buy_for(p: Player, what: String) -> bool:
 			p.coins -= heal_cost(p)
 			p.draughts += 1
 			p.hp = minf(p.max_hp, p.hp + draught_heal(p))
-			_sound_for(p, "powerup")
+			_sound_for(p, "heal")
 		"rush":
 			if p.coins < rush_cost(p):
 				return false
@@ -1839,17 +1867,23 @@ func buy_for(p: Player, what: String) -> bool:
 			p.blessings += 1
 			if is_remote(p):   # (their screen has turned the shop into the pick)
 				net_world.owe(p.net_peer, "blessing")
-			_sound_for(p, "mega")
+			_sound_for(p, "bless")
 		_:   # the travelling merchant (wares.gd)
 			return merchant != null and _near_merchant(p, 3.0) and wares.sell(p, what)
 	return true
 
 # ---------------- The break and the travelling merchant (2026-12-21) ----------------
-# Breaks between rounds are 30 s, or until everyone is ready (press_ready). After every boss and mini
+# Breaks between rounds are 16 to 30 s (_break_secs), or until everyone is ready (press_ready). After every boss and mini
 # boss round (every 5th; 2026-12-22, was every round) a merchant's cart rolls in near the middle
 # for the break: a gold light beam and a sign make it easy to spot, and walking up opens his
 # wares (wares.gd) on the full card screen. He leaves when the next round starts.
-const BREAK_TIME := 30.0
+const BREAK_TIME := 30.0      # when the merchant comes (a full shelf to look through)...
+const BREAK_SHORT := 22.0     # ...ordinary breaks (2026-12-30: loot, altar and shrine take 4 to 11 s)...
+const BREAK_FIRST := 16.0     # ...and after rounds 1 to 3: they last about 22 s, and there is little to buy yet
+func _break_secs() -> float:
+	if _merchant_due():
+		return BREAK_TIME
+	return BREAK_FIRST if round_num <= 3 else BREAK_SHORT
 const MERCHANT_RANGE := 3.4
 const WARES := preload("res://wares.gd")
 var wares: Node                # his stock, prices and what each ware does
@@ -1936,6 +1970,7 @@ func _spawn_merchant(say_in: float) -> void:
 	pos.y = scenery.ground_y(pos.x, pos.z)
 	wares.stock = wares.roll_stock()
 	_merchant_at(pos)
+	get_tree().create_timer(say_in, false).timeout.connect(func(): Sfx.play("merchant", -3.0, 1.0, pos + Vector3(0, 1.5, 0)))
 	if Net.is_host():
 		Net.event_all("merchant", [pos, wares.stock])
 	get_tree().create_timer(say_in, false).timeout.connect(func():
@@ -1943,6 +1978,17 @@ func _spawn_merchant(say_in: float) -> void:
 			var news := "A travelling merchant has set up shop!\nFollow the gold beam. It leaves when the next round starts"
 			_banner_local(news, 4.0)
 			Net.event_all("banner", [news + ".", 4.0]))   # (only the host can start it early)
+
+## The shape of his cart for heroes to bump into, made while the map loads (60 ms the first time he came)
+func _fit_merchant() -> void:
+	var cart: Node3D = (load("res://models/merchant/Cart.glb") as PackedScene).instantiate()
+	var body := Scenery.hero_body(self)
+	body.add_child(cart)
+	for mi: MeshInstance3D in cart.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh != null:
+			scenery.fit(mi, body)
+	remove_child(body)
+	body.queue_free()
 
 ## The merchant's stand (2026-12-22: models made in Blender, models/merchant): a living wagon
 ## under a huge toadstool, shelves of potions, lanterns and vines, with its keeper out front.

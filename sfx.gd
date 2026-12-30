@@ -5,11 +5,28 @@ extends Node
 ## Press M in game to toggle the music.
 
 const DIR := "res://sounds/"
-const POOL_SIZE := 24
+const POOL_SIZE := 16     # heard "in your head": your own hero, the menus, the round
+const POOL_3D := 16       # heard from where it happens (play(..., at))
 # Minimum milliseconds between repeats of the same sound, so rapid events don't turn to mush
 const MIN_GAP := {"xp": 40, "coin": 40, "hit": 50, "hit_arrow": 50, "hit_blade": 45, "hit_cleave": 60, "hit_hammer": 60, "hit_scythe": 55,
 	"hit_magic": 70, "hit_stone": 60, "crit": 90, "bow": 60, "throw": 60, "die_grunt": 60, "die_hound": 45, "die_bug": 45, "die_puff": 60,
-	"swish": 30, "spit": 40, "spit_small": 40, "thud": 40, "quake": 60, "growl": 40}
+	"swish": 30, "spit": 70, "spit_small": 90, "thud": 70, "quake": 90, "growl": 70, "swing_sword": 70, "swing_hammer": 70, "swing_scythe": 70,
+	"cast_star": 70, "slab": 70, "boom": 70, "cast": 70, "die_toad": 60, "die_grub": 60, "die_man": 60, "blast": 90, "star_hit": 70,
+	"zap": 110, "nova": 120, "lob": 120, "snipe": 90, "hex": 120, "swell": 150, "aim": 150, "lock": 120, "skitter": 220, "chant": 300, "spin": 200,
+	"erupt": 120, "rockfall": 110, "tell": 120, "snarl": 120, "splash": 200, "block": 90, "kill_elite": 250, "buy": 60, "vent": 150, "beam": 420, "hurt": 160}
+# The crowd (its own bus, held even by a compressor): blows, deaths, small shots. Everything not named here or in BIG is in between.
+const CROWD := ["hit", "hit_arrow", "hit_blade", "hit_cleave", "hit_hammer", "hit_scythe", "hit_magic", "hit_stone", "crit", "bow", "throw", "swish",
+	"swing_sword", "swing_hammer", "swing_scythe", "cast_star", "spit", "spit_small", "thud", "slab", "boom", "cast", "blast", "star_hit", "zap",
+	"nova", "lob", "spin", "skitter", "chant", "erupt", "rockfall", "beam", "vent", "die_grunt", "die_hound", "die_bug", "die_puff", "die_toad", "die_grub", "die_man", "splash"]
+# What you must not miss: warnings and big moments. The crowd and the music step back under them by themselves,
+# they carry further, and nothing else may take their voice.
+const BIG := ["tell", "aim", "lock", "swell", "fuse", "snarl", "pounce", "howl_long", "roar", "roar_deep", "roar_beast", "voice_boss", "voice_boss2", "voice_boss3",
+	"voice_king", "boss_die", "die_big", "stagger", "summon", "mark", "curse", "flood", "storm", "rot_rise", "down", "revive", "evolve", "round_clear", "game_over"]
+const FAR := ["voice_boss", "voice_boss2", "voice_boss3", "voice_king", "boss_die", "die_big", "roar", "roar_deep", "howl_long", "rot_rise", "rot_end", "down", "revive"]
+# Tuned: these keep their pitch (the rest vary a little each time)
+const TUNED := ["chime", "levelup", "ready", "bless", "evolve", "merchant", "ward", "tick", "heart", "round_clear", "game_over", "lock", "powerup", "gift"]
+const AT_ONCE := 3        # voices of one sound from the crowd (more: the oldest gives way)
+const RANGE := 75.0       # metres
 # One recording doesn't stretch from a whisper to an earthquake: what the older names mean, by how low or high they
 # are asked for (2026-12-27). name -> [up to this pitch, the sound, the pitch at which that one sounds as it is]
 const ROUTES := {
@@ -28,7 +45,11 @@ const ROUTES := {
 var cache: Dictionary = {}
 var last_ms: Dictionary = {}
 var pool: Array = []
-var _steal := 0
+var pool3: Array = []
+var _what := {}           # voice -> [sound, how much it matters, since when]
+var _heat := {}           # sound -> [how much of it there was just now, when]
+var _sent := {}
+var _weight := {}         # sound -> 0 the crowd, 1 in between, 2 big (looked up once)
 var music: AudioStreamPlayer
 var music_on: bool = true
 var music_db: float = -14.0   # set from Settings (music volume)
@@ -41,16 +62,31 @@ var _bus_fx := 0
 var _dull: AudioEffectLowPassFilter
 var _duck_tw: Tween
 func _buses() -> void:
-	for n in ["Music", "Effects"]:
+	for n in ["Music", "Effects", "Crowd", "Big"]:   # (in this order: a bus can only listen to a later one)
 		if AudioServer.get_bus_index(n) < 0:
 			AudioServer.add_bus()
 			AudioServer.set_bus_name(AudioServer.bus_count - 1, n)
-			AudioServer.set_bus_send(AudioServer.bus_count - 1, "Master")
+			AudioServer.set_bus_send(AudioServer.bus_count - 1, "Effects" if n in ["Crowd", "Big"] else "Master")
 	_bus_music = AudioServer.get_bus_index("Music")
 	_bus_fx = AudioServer.get_bus_index("Effects")
 	_dull = AudioEffectLowPassFilter.new()
 	_dull.cutoff_hz = OPEN_HZ
 	AudioServer.add_bus_effect(_bus_music, _dull)
+	AudioServer.add_bus_effect(_bus_music, _press(-30.0, 1.3, 30.0, 500.0, "Big"))
+	var crowd := AudioServer.get_bus_index("Crowd")
+	AudioServer.add_bus_effect(crowd, _press(-14.0, 3.0, 4.0, 160.0, "", 4.0))
+	AudioServer.add_bus_effect(crowd, _press(-30.0, 1.28, 15.0, 300.0, "Big"))
+
+## Turns a bus down when it (or the bus it listens to) gets loud
+static func _press(from_db: float, ratio: float, attack_ms: float, release_ms: float, listens := "", lift := 0.0) -> AudioEffectCompressor:
+	var c := AudioEffectCompressor.new()
+	c.threshold = from_db
+	c.ratio = ratio
+	c.attack_us = attack_ms * 1000.0
+	c.release_ms = release_ms
+	c.sidechain = listens
+	c.gain = lift
+	return c
 
 const DUCK_DB := -9.0
 const OPEN_HZ := 20000.0
@@ -117,6 +153,14 @@ func _ready() -> void:
 		p.bus = "Effects"
 		add_child(p)
 		pool.append(p)
+	for i in POOL_3D:
+		var p := AudioStreamPlayer3D.new()
+		p.max_db = 0.0
+		p.panning_strength = 1.3
+		p.attenuation_filter_db = -14.0   # (far off: duller too)
+		p.area_mask = 0
+		add_child(p)
+		pool3.append(p)
 	music = AudioStreamPlayer.new()
 	music.volume_db = music_db
 	music.bus = "Music"
@@ -152,6 +196,8 @@ func _get_stream(sound: String) -> AudioStream:
 func ready_fight() -> void:
 	for id: String in MIN_GAP:
 		_get_stream(id)
+	for id: String in CROWD + BIG:
+		_get_stream(id)
 	for id: String in ROUTES:
 		for r: Array in ROUTES[id]:
 			_get_stream(r[1])
@@ -160,9 +206,11 @@ func ready_fight() -> void:
 ## the joined players too: net.gd)
 const LOCAL_ONLY := ["pick", "name", "click", "tick", "heart", "ui_move", "ui_press", "ui_back", "ui_open", "ui_no"]
 
-func play(sound: String, vol_db: float = 0.0, pitch: float = 1.0) -> void:
-	if Net.is_host() and not Net.quiet and not sound in LOCAL_ONLY:
-		Net.sound_all(sound, vol_db, pitch)
+## `at`: where in the world it happens, if that matters: it gets quieter with distance and comes from its side.
+## Without it, it is heard in full wherever you are (your own hero, menus, news about the round).
+func play(sound: String, vol_db: float = 0.0, pitch: float = 1.0, at := Vector3.INF) -> void:
+	if Net.is_host() and not Net.quiet and not sound in LOCAL_ONLY and may_send(sound):
+		Net.sound_all(sound, vol_db, pitch, at)
 	for r: Array in ROUTES.get(sound, []):
 		if pitch <= r[0]:
 			sound = r[1]
@@ -171,22 +219,71 @@ func play(sound: String, vol_db: float = 0.0, pitch: float = 1.0) -> void:
 	var now := Time.get_ticks_msec()
 	if now - int(last_ms.get(sound, -9999)) < int(MIN_GAP.get(sound, 0)):
 		return
+	var placed := at != Vector3.INF
+	var far: bool = placed and sound in FAR
+	if placed and not far:
+		var cam := get_viewport().get_camera_3d()
+		if cam != null and cam.global_position.distance_squared_to(at) > RANGE * RANGE:
+			return
 	var stream := _get_stream(sound)
 	if stream == null:
 		return
+	if not _weight.has(sound):
+		_weight[sound] = 0 if sound in CROWD else (2 if sound in BIG else 1)
+	var weight: int = _weight[sound]
+	var crowd := weight == 0
+	var p: Node = _voice(pool3 if placed else pool, sound, weight, crowd)
+	if p == null:
+		return
 	last_ms[sound] = now
-	var chosen: AudioStreamPlayer = null
-	for p in pool:
+	_what[p] = [sound, weight, now]
+	p.stream = stream
+	p.bus = ["Crowd", "Effects", "Big"][weight]
+	if crowd:   # the same thing over and over: a little different, and quieter the more there is of it
+		var h: Array = _heat.get(sound, [0.0, now])
+		h = [float(h[0]) * exp((int(h[1]) - now) / 400.0) + 1.0, now]
+		_heat[sound] = h
+		vol_db -= clampf((float(h[0]) - 2.0) * 0.7, 0.0, 3.5) + randf() * 1.5
+	p.volume_db = vol_db + fx_db
+	p.pitch_scale = pitch * (1.0 if sound in TUNED else randf_range(0.93, 1.07) if crowd else randf_range(0.97, 1.03))
+	if placed:
+		p.position = at
+		p.unit_size = 30.0 if far else (16.0 if weight == 2 else 10.0)
+		p.max_distance = 220.0 if far else RANGE
+	p.play()
+
+## Host: the same sound isn't sent more often than it would be heard. `to`: when it goes to one player only
+func may_send(sound: String, to := 0) -> bool:
+	var gap: int = MIN_GAP.get(sound, 0)
+	if gap == 0:
+		return true
+	var key := sound + str(to)
+	var now := Time.get_ticks_msec()
+	if now - int(_sent.get(key, -9999)) < gap:
+		return false
+	_sent[key] = now
+	return true
+
+## A free voice; or the oldest of the same sound, when there are enough of it; or the oldest that matters less. Or none
+func _voice(from: Array, sound: String, weight: int, crowd: bool) -> Node:
+	var free: Node = null
+	var same := 0
+	var old: Node = null
+	var least: Node = null
+	for p in from:
 		if not p.playing:
-			chosen = p
-			break
-	if chosen == null:   # all busy: cut a different one each time, not always the first
-		_steal = (_steal + 1) % pool.size()
-		chosen = pool[_steal]
-	chosen.stream = stream
-	chosen.volume_db = vol_db + fx_db
-	chosen.pitch_scale = pitch * randf_range(0.95, 1.05)
-	chosen.play()
+			free = p
+			continue
+		var w: Array = _what[p]
+		if w[0] == sound:
+			same += 1
+			if old == null or w[2] < _what[old][2]:
+				old = p
+		if w[1] <= weight and (least == null or w[1] < _what[least][1] or (w[1] == _what[least][1] and w[2] < _what[least][2])):
+			least = p
+	if crowd and same >= AT_ONCE:
+		return old
+	return free if free != null else least
 
 # ---------------- Music ----------------
 # Real tracks (CC0, OpenGameArt; credits in music/CREDITS.txt) picked by mood:
@@ -201,6 +298,10 @@ const MUSIC := {
 	"king": ["res://music/king_choir.ogg"],
 	"over": ["res://music/over_sinister.ogg"],
 }
+## So that every track is as loud as the next (measured, dB; the boss ones drowned the warnings)
+const TRIM := {"run_battlegrounds": -1.0, "run_choir": -2.0, "run_determined_pursuit": -1.0, "run_evil_approach": -1.0, "boss_battle": -3.0, "king_choir": -2.5}
+func _level() -> float:
+	return music_db + (float(TRIM.get(music.stream.resource_path.get_file().get_basename(), 0.0)) if music.stream != null else 0.0)
 const HARD := 9
 const MUSIC_BASE_DB := -6.0   # the tracks are normalized to about -16 LUFS
 const FADE := 1.5
@@ -242,7 +343,7 @@ func set_mood(m: String, force: bool = false) -> void:
 		_fade.kill()
 	_fade = create_tween().set_parallel(true)
 	var tw := _fade
-	tw.tween_property(music, "volume_db", music_db, FADE)
+	tw.tween_property(music, "volume_db", _level(), FADE)
 	if _music_b.playing:
 		tw.tween_property(_music_b, "volume_db", -40.0, FADE)
 		tw.chain().tween_callback(_music_b.stop)
@@ -274,7 +375,7 @@ func _loop_music(who: AudioStreamPlayer) -> void:
 		var stream := _next_track()
 		if stream != null:
 			music.stream = stream
-	music.volume_db = music_db
+	music.volume_db = _level()
 	music.play()
 
 ## Called by Settings. Volumes are 0..1.
@@ -284,7 +385,7 @@ func apply_settings(on: bool, music_vol: float, fx_vol: float) -> void:
 	if _fade != null and _fade.is_running():   # (it would carry on to the old volume)
 		_fade.kill()
 		_music_b.stop()
-	music.volume_db = music_db
+	music.volume_db = _level()
 	music_on = on and music_vol > 0.001
 	if music_on:
 		if not music.playing:

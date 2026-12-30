@@ -244,7 +244,7 @@ func _move(main, p, rot: float, delta: float) -> void:
 		if _in[id] >= CANNON_WAIT:
 			_in.erase(id)
 			_fly[id] = [inside, 0.0]
-			p._sfx("mega", -8.0, 1.5)
+			p._sfx("cannon", -4.0)
 			Fx.burst(main, at + Vector3(0, 0.8, 0), CANNON_COL, 24, 9.0, 0.14)
 		return
 	_in.erase(id)
@@ -259,7 +259,7 @@ func _move(main, p, rot: float, delta: float) -> void:
 		Ledge.throw(p, PAD_UP[n])
 		_rest[id] = 0.35
 		Fx.burst(main, at + Vector3(0, 0.4, 0), PAD_COL, 12 + n * 6, 5.0 + n * 2.0, 0.1)
-		p._sfx("jump", 0.0, 0.8 + n * 0.25)
+		p._sfx("boing", -3.0, 1.0 + n * 0.16)
 		_hint(main, p, "pad", "Bounce cap: land on another to go higher")
 		return
 	if p.is_on_floor():
@@ -346,7 +346,7 @@ func _slams(main, rot: float, delta: float) -> void:
 				continue   # (hopping on a spinning cap is not being thrown by it)
 			Fx.shockwave(main, at + Vector3(0, 0.15, 0), SLAM_R, CANNON_COL)
 			Fx.burst(main, at + Vector3(0, 0.3, 0), Color(0.75, 0.65, 0.5), 18, 7.0, 0.14)
-			_sound(main, at, "hit", -3.0, 0.6)
+			_sound(main, at, "land_slam", -3.0, 1.0)
 			_blast(at, SLAM_R, SLAM)
 
 func _blast(at: Vector3, r: float, part: float) -> void:
@@ -358,7 +358,7 @@ func _blast(at: Vector3, r: float, part: float) -> void:
 
 func _sound(main, at: Vector3, what: String, db: float, pitch: float) -> void:
 	if main.player.global_position.distance_to(at) < 32.0:
-		Sfx.play(what, db, pitch)
+		Sfx.play(what, db, pitch, at)
 
 func _touching(main, at: Vector3, r: float):
 	for p in main.players:
@@ -377,7 +377,7 @@ func _tick_booms(main, rot: float) -> void:   # (the clock itself runs in _proce
 		if b["fuse"] < 0.0:
 			if b["rest"] <= 0.0 and rot <= 0.0 and not main.game_over and _touching(main, b["pos"], BOOM_TOUCH) != null:
 				_light(i, BOOM_FUSE)
-				_sound(main, b["pos"], "slide", -4.0, 1.8)
+				_sound(main, b["pos"], "fuse", -3.0, 1.0)
 			continue
 		if b["fuse"] > 0.0:
 			continue
@@ -388,7 +388,7 @@ func _tick_booms(main, rot: float) -> void:   # (the clock itself runs in _proce
 		Fx.shockwave(main, at + Vector3(0, 0.2, 0), BOOM_R, BOOM_COL)
 		for k in 3:
 			Fx.burst(main, at + Vector3(0, 0.6 + k * 0.9, 0), [BOOM_COL, Color(1.0, 0.85, 0.4), Color(0.5, 0.3, 0.25)][k], 22, 11.0 - k * 2.0, 0.2)
-		_sound(main, at, "enemy_die", 2.0, 0.55)
+		_sound(main, at, "boom", -1.0, 0.95)
 		_blast(at, BOOM_R, BOOM_DMG)
 		for p in main.players:
 			if not p.is_dead and p.global_position.distance_to(at) < 2.4:
@@ -410,7 +410,7 @@ func _tick_snaps(main, rot: float) -> void:
 			on_net(["snap", i, e.global_position])
 			Net.event_all("toy", ["snap", i, e.global_position])
 			Fx.burst(main, e.global_position + Vector3(0, 0.8, 0), Color(0.75, 0.95, 0.25), 14, 5.0, 0.12)
-			_sound(main, s["pos"], "hit", -2.0, 0.75)
+			_sound(main, s["pos"], "snap", -2.0, 1.0)
 			e.take_damage(e.max_hp * (1.0 if e.rank == 0 and not e.is_boss() else 0.15 if not e.is_boss() else 0.01))
 			break
 
@@ -485,7 +485,7 @@ func _catch(main, p, l: Dictionary) -> void:
 		main._spawn_pickup("coin", at + Vector3(randf_range(-0.5, 0.5), 0.9, randf_range(-0.5, 0.5)))
 	Fx.burst(main, at + Vector3(0, 0.6, 0), Color(1.0, 0.85, 0.4), 20, 5.0, 0.1)
 	Fx.popup(main, at + Vector3(0, 1.8, 0), "Gotcha!", Color(1.0, 0.9, 0.5), 36)
-	Sfx.play("powerup", -8.0, 1.6)
+	Sfx.play("ready", -2.0, 1.0, at)
 
 # ---------------- Co-op ----------------
 func on_net(a: Array) -> void:

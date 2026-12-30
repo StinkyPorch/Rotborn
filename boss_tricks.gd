@@ -102,7 +102,7 @@ func _hands_at(R, p, times: int) -> void:
 				R.zone(R.ahead(p, 0.25), 2.1, 0.85, HAND_DMG * e._hit_power(), {"col": SOUL, "by": e, "bit": "hand"}))
 
 func _wisps(n: int) -> void:
-	Sfx.play("boss_shoot", -3.0, 1.4)
+	Sfx.play("hex", -3.0, 1.1, e.global_position)
 	for p in e.moves.targets():
 		var from: Vector3 = e.global_position + Vector3(0, e.center_y + 0.6, 0)
 		var to: Vector3 = (p.global_position + Vector3(0, 1, 0) - from).normalized()
@@ -137,7 +137,7 @@ func _step_out() -> void:
 			e.velocity = Vector3.ZERO
 			e.reset_physics_interpolation()
 			Fx.burst(m, at + Vector3(0, e.center_y, 0), SOUL, 30, 6.0, 0.16)
-			Sfx.play("howl", -4.0, 0.7)
+			Sfx.play("hex", -3.0, 0.85, e.global_position)
 			_ward(_main().rounds)
 			return
 
@@ -160,7 +160,7 @@ func _hide() -> void:
 	for i in n:
 		for k in 24:   # round the hero it's after, spread out, on open ground
 			var a := a0 + (i + randf_range(-0.25, 0.25) * (1.0 + k * 0.1)) * TAU / n
-			var r := randf_range(9.0, 15.0) + k * 0.25
+			var r := randf_range(7.0, 11.0) + k * 0.25   # (was 9 to 15: more walking than fighting)
 			var at := c + Vector3(cos(a) * r, 0, sin(a) * r)
 			at.x = clampf(at.x, -Scenery.FLOOR + 4.0, Scenery.FLOOR - 4.0)
 			at.z = clampf(at.z, -Scenery.FLOOR + 4.0, Scenery.FLOOR - 4.0)
@@ -176,7 +176,7 @@ func _hide() -> void:
 	if lamps.is_empty():   # (no room anywhere)
 		return
 	e.set_veil(true)
-	Sfx.play("boss_roar", -2.0, 1.4)
+	Sfx.play("voice_boss3", -2.0, 1.1, e.global_position)
 	Fx.shockwave(m, e.global_position + Vector3(0, 0.1, 0), 9.0, SOUL)
 	m._banner("%s HIDES IN %s LANTERNS\nNothing can hurt him until you break them!" % [str(m.boss_title).to_upper(), ["", "ONE", "TWO", "THREE", "FOUR"][lamps.size()]], 3.5)
 
@@ -206,10 +206,10 @@ func _come_back(broken: bool) -> void:
 		e._tell_act = ""
 		e.attack_cd = STUN
 		e.art_pose("kneel", STUN)
-		Sfx.play("boss_die", -3.0, 1.3)
+		Sfx.play("stagger", -1.0, 1.0, e.global_position)
 		m._banner("THE LANTERNS ARE OUT\nHe is stunned. Strike now!", 2.5)
 	else:
-		Sfx.play("boss_roar", -2.0, 1.0)
+		Sfx.play("voice_boss3", -2.0, 1.0, e.global_position)
 	for k in cd:
 		cd[k] = maxf(cd[k], 1.0)
 	e._phase = stage + 1
@@ -230,7 +230,7 @@ func _king(R, d: float) -> void:
 		e._tell("moves", 0.55)
 		e.art_pose("k_stamp", 0.55)
 		_later(0.55, func():
-			Sfx.play("mega", -6.0, 0.8)
+			Sfx.play("slam_big", -5.0, 0.95, e.global_position)
 			R.wave(e.global_position, 10.0, 12.0, 17.0 * e._hit_power(), 0.0, ROT, e))
 	elif stage >= 1 and cd["lines"] <= 0.0 and d < 28.0:
 		cd["lines"] = 8.0
@@ -252,7 +252,7 @@ func _spears(n: int) -> void:
 		_later(i * 0.2, func():
 			if e.dead or e.target == null:
 				return
-			Sfx.play("boss_shoot", -4.0, 1.5)
+			Sfx.play("cast", -4.0, 1.2, e.global_position)
 			for p in e.moves.targets():
 				var keep = e.target
 				e.target = p

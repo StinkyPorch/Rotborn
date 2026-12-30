@@ -90,7 +90,7 @@ const DEATH := ["Death"]
 const LOOKS := {
 	"RotHound": {"RotHound": {"deep": Color("1c0814"), "pale": Color("e08468"), "edge": Color("ff4a3c"), "span": Vector2(0.025, 0.48),
 		"shine": 3.0, "shine_col": Color(1.0, 0.42, 0.10, 0.9), "edge_power": 0.7, "wet": 0.6}},
-	"RotGrub": {"RotGrub": {"deep": Color("5a1838"), "pale": Color("ffb8a0"), "edge": Color("ff9ab8"), "span": Vector2(0.01, 0.40), "grade": 0.7,
+	"RotGrub": {"RotGrub": {"deep": Color("8a2c5c"), "pale": Color("ffb8a0"), "edge": Color("ff9ab8"), "span": Vector2(0.01, 0.40), "grade": 0.7,
 		"shine": 3.0, "edge_power": 0.6, "wet": 1.0}},
 	"RotPuffball": {"RotPuffball": {"grade": 0.0, "edge": Color("ff6a9a"), "edge_power": 0.5, "wet": 0.9, "shine": 2.6}},
 	"RotShaman": {"RotShaman": {"grade": 0.0, "edge": Color("7affc0"), "edge_power": 0.6, "wet": 0.2, "shine": 3.0}},
@@ -395,7 +395,7 @@ static func _rigged(kind: String, file: String, height: float) -> Node3D:
 			mi.get_parent().remove_child(mi)
 			mi.free()
 		elif mi.name == paint:
-			mi.material_override = _sac() if paint == "sac" else ItemKit.mat(Color.WHITE, 1.05, 0.32 if kind == "sniper" else 0.08)
+			mi.material_override = _sac() if paint == "sac" else ItemKit.mat(Color.WHITE, 1.05, 0.85 if kind == "sniper" else 0.08)
 	var ap: AnimationPlayer = m.find_children("*", "AnimationPlayer", true, false)[0]
 	holder.set_meta("anim", ap)
 	holder.set_meta("hero", null)

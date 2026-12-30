@@ -7,7 +7,16 @@
 - Tanks are in line: health, damage reduction, armor and healing count in how strong the game thinks you are
 - The Cursed Shrine stands there after every round, before bosses too
 - Tunnels are wider and taller and connect to each other, with side nooks and glowing mushroom veins. The mine cart is gone
-- Huntress throws at her target, elbows bend the right way on every hero, and Delver's bow aims up and down
+- Delver has a new look: the Packrat, with a big pack, goggles and a horn bow. The bow bends, and he takes each arrow from his quiver
+- Huntress throws at her target and dashes instead of sitting down, Sellsword cuts and spins for real, Bulwark's hammer lands with its hit, Spore Witch aims her orbs
+- 78 new sounds: footsteps, every hero's moves, bosses, warnings you can place by ear. Big fights are less loud
+- Shorter breaks and countdowns. The altar shop no longer pops up in a fight: press E
+- Tips say what a move does. Round messages show once instead of three times
+- The first blessing costs 10 coins, and the merchant sells a cheap Whetstone
+- Rounds 10 and 15 have their own enemies. The Pack Leader is easier to catch, the Deep Maw hides less
+- Moths stay out of your camera, hounds' legs match their speed, bites land when you see them
+- The short freezes at the first merchant, the Rot Heart, gas and rising rot are gone or much smaller
+- "Change hero" on the end screen when you play alone
 - New updraft, logs, rocks, shelf mushrooms, grass, ferns, trees, moss and mud volcanoes
 - Hero models in the menus are sharp at any screen size
 - No more horn at the start of a round

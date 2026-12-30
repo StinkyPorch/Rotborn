@@ -1,6 +1,7 @@
 """What the heroes hold, made like them (hero_forge.py). In metres here, handle up along Z, edge towards +X, a
 shield's face towards -Y; in the file as large as the old weapons were, so that length and grip in hero_model.gd stay.
-Run:  blender -b -P tools/blender/hero_weapons.py -- only=Claymore   (or all of them one after the other)"""
+Run:  blender -b -P tools/blender/hero_weapons.py -- only=Claymore   (or all of them one after the other)
+The bow is made with Delver himself: hero_delver.py"""
 import os
 exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "hero_forge.py"), encoding="utf-8").read(), "hero_forge.py", "exec"))
 STEEL = hexc("a4abb6"); DSTEEL = hexc("596170"); DARK = hexc("33241c"); BROWN = hexc("6b452c"); BONE = (.95, .92, .86); H = "Head"
@@ -65,21 +66,11 @@ def shield(h):
     face(.05, .132, 28, "steel", DSTEEL, .006, nv=3); h.lathe([(.082, 0), (.080, .012), (.066, .028), (.044, .042), (.040, .040)], aim((0, dome(.05) - .006, 0), (0, -1, 0)), "steel", H, 26, STEEL); a, b = ico(.036, 2, (1, .7, 1)); h.add([V((0, dome(.05) - .040, 0)) + v for v in a], b, "glow", H, (.45, .78, 1)); ring(h, (0, dome(.05) - .046, 0), (0, 1, 0), .036, .007)
     for i in range(4): a = TAU * i / 4 + TAU / 8; star(h, (math.cos(a) * .102, dome(.1) - .014, math.sin(a) * .102), (0, -1, 0), .018, "brass", H, (1, 1, 1), .004, 4, .4)
     h.tube([(0, .012, -.10), (0, .045, -.06), (0, .045, .06), (0, .012, .10)], .013, "leather", H, BROWN, seg=8)
-def bow(h):
-    F = -.095
-    for s in (1, -1):
-        L = [(F, 0, 0), (F + .004, 0, s * .10), (F - .002, 0, s * .20), (F + .070, 0, s * .40), (F + .200, 0, s * .555), (F + .325, 0, s * .640), (F + .340, 0, s * .675)]; q = spline(L, 26)
-        h.tube(q, [(.0185 - .0110 * (i / 26)) * (1 + .22 * bump(i, 7, 2.2)) for i in range(27)], "wood", H, (1.5, 1.1, .85), seg=8, flat=1.35, up=(0, 1, 0)); h.tube([p + V((-.010 + .003 * i / 26, 0, 0)) for i, p in enumerate(q[5:23])], .0065, "bone", H, BONE, .8, seg=6, flat=1.6, up=(0, 1, 0))
-        for k in (6, 12, 18): h.tube(q[k:k + 2], .021 - .0040 * (k / 6), "cloth", H, hexc("2f7772"), seg=9)
-        h.lock(q[-2], q[-1] - q[-2], .05, .010, "brass", H, up=(0, 1, 0)); ring(h, q[-3], q[-2] - q[-4], .0115, .008); ring(h, q[4], (0, 0, 1), .021, .008); h.lock(V((F - .012, 0, s * .125)), (-.5, 0, s), .055, .010, "brass", H, (1, 1, 1), (.4, 0, 0), up=(0, 1, 0))
-    wrap(h, (F, 0, -.075), (F, 0, .075), .019, DARK, 8); h.tube([(.249, 0, z) for z in (-.63, -.3, 0, .3, .63)], .0026, "cloth", H, hexc("d9d0bd"), seg=5); h.tube([(.249, 0, z) for z in (-.05, 0, .05)], .0042, "cloth", H, hexc("2f7772"), seg=6)
-    for s in (1, -1): gem(h, (F, s * .021, .098), .0085, (.35, 1, .9), (1, .6, 1.3))
-    for i in range(2): h.lock((F + .015 + .012 * i, .012, -.17), (.25 * i, .1, -1), .10 + .03 * i, .012, "leaf", H, hexc("2f7772"), up=(0, 1, 0), flat=.25)
 def wand(h):
     q = spline([(0, 0, 0), (.004, 0, .15), (-.004, 0, .32), (0, 0, .47)], 16); h.tube(q, [.0165 - .006 * i / 16 + .0016 * math.sin(i * 2.2) for i in range(17)], "wood", H, (1.3, 1.1, 1.2), seg=9); wrap(h, (0, 0, .06), (.003, 0, .17), .0155, hexc("2a3470"), 6); [ring(h, (0, 0, z), (0, 0, 1), .0175, .007) for z in (.05, .18, .455)]; h.lathe([(.004, -.012), (.018, -.004), (.014, .010)], T((0, 0, 0)), "brass", H, 10)
     for s in (1, -1): h.tube([(0, 0, .46), (s * .040, 0, .485), (s * .060, 0, .535), (s * .042, 0, .590), (s * .020, 0, .604)], [.007, .0065, .006, .005, .002], "brass", H, seg=7)
     star(h, (0, 0, .555), (0, -1, 0), .044, "glow", H, (1, .72, .92), .009, 5, .48, 0); gem(h, (0, 0, .612), .008, (1, .85, .5))
-ALL = {"Claymore": (claymore, 1 / .2199), "Dagger": (dagger, 1 / .161), "Scythe": (scythe, 1 / .3404), "Hammer_Double": (hammer, 1 / .2313), "Shield_Round": (shield, 1 / .374), "Bow_Wooden": (bow, 1 / .2483), "Wand": (wand, 1.0)}
+ALL = {"Claymore": (claymore, 1 / .2199), "Dagger": (dagger, 1 / .161), "Scythe": (scythe, 1 / .3404), "Hammer_Double": (hammer, 1 / .2313), "Shield_Round": (shield, 1 / .374), "Wand": (wand, 1.0)}
 for name, (fn, k) in ALL.items():
     if opt("only", name) != name: continue
     h = Hero("w_" + name); fn(h); h.make(1024, 6000 if name != "Shield_Round" else 8000, k)

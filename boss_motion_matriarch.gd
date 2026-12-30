@@ -96,7 +96,7 @@ func _wounds(delta: float) -> void:
 			dust(here(p), 24, 9.0, 0.17, TEAL)
 			dust(here(p), 14, 6.0, 0.24, VIOLET)
 		quake(0.45, 28.0)
-		say("boss_roar", -5.0, 0.95)
+		say("voice_boss", -5.0, 1.0)
 	_wound = now
 	_gape = move_toward(_gape, [0.0, 0.5, 1.0][now], delta * 1.1)
 	wrath(_gape)
@@ -168,7 +168,7 @@ func cue(id: String) -> void:
 			quake(0.2, 18.0)
 			say("mega", -11.0, 0.6)
 		"wail":
-			say("boss_roar", -2.0, 0.62)
+			say("voice_boss", -2.0, 0.85)
 
 const DOWN_L := Vector3(1.35, 0.42, 1.75)
 const DOWN_R := Vector3(-1.35, 0.42, 1.75)

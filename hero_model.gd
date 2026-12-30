@@ -31,7 +31,7 @@ const LOOKS := {
 	# (2026-12-22) The seven heroes' own models, made in Blender (../blender/bl_heroes.py): head,
 	# clothes and gear in one file. "whole": they replace the body's meshes instead of going on top
 	# (the bare body used to poke through the clothes). Skeleton and clips are still the body's.
-	"delver": {"name": "Delver", "body": "Superhero_Male", "outfit": "rot/Delver", "hair": [], "whole": true},
+	"delver": {"name": "Delver", "body": "Superhero_Male", "outfit": "forged/delver", "hair": [], "whole": true},
 	"huntress": {"name": "Huntress", "body": "Superhero_Female", "outfit": "rot/Huntress", "hair": [], "whole": true},
 	"sellsword": {"name": "Sellsword", "body": "Superhero_Male", "outfit": "rot/Sellsword", "hair": [], "whole": true},
 	"witch": {"name": "Spore Witch", "body": "Superhero_Female", "outfit": "rot/Witch", "hair": [], "whole": true},
@@ -129,7 +129,7 @@ func setup(p_look: String, p_weapon: String, p_map: Dictionary = {}, p_attack: S
 	_root = ps.instantiate()
 	add_child(_root)
 	skeleton = _root.find_children("*", "Skeleton3D", true, false)[0]
-	if L.get("whole", false) and _scene(L["outfit"]) != null:
+	if L.get("whole", false) and (GROWTH.forged(look_id) or _scene(L["outfit"]) != null):   # (models/heroes/rot is not in the shipped game: the bare body stayed in under the clothes)
 		for mi in skeleton.find_children("*", "MeshInstance3D", true, false):
 			mi.get_parent().remove_child(mi)
 			mi.free()
@@ -420,6 +420,8 @@ const FALL_SPEED := 1.9        # how much faster than its clip a hero goes down.
 const RISE_SPEED := 4.4        # ...and gets up again
 const RISE_MS := 470
 var _gets_up := false
+const STILL := 3               # ticks
+var _still_at := 0             # standing still since then (tick)
 var _rise_end := 0             # getting up until then (ms), 0 = not
 func set_state(s: String) -> void:
 	if not s in _states:   # (a model without the moves' poses)
@@ -438,6 +440,13 @@ func set_state(s: String) -> void:
 			if now < _rise_end:
 				return
 		_rise_end = 0
+	if s == "idle" and _state == "run" and motion != null and motion.host != null:   # (turning right round, the speed goes through nothing: that isn't standing still)
+		var at := Engine.get_physics_frames()
+		if _still_at == 0:
+			_still_at = at
+		if at - _still_at < STILL:
+			return
+	_still_at = 0
 	if s == _state or tree == null:
 		return
 	if s == "dead" and _gets_up:
@@ -533,6 +542,12 @@ func attack(period: float = 1.0) -> void:
 			life.swing()
 		if weapon in ["bow", "knives"]:   # (drawn and thrown by hero_motion.gd)
 			return
+		if life != null and life.blows != null and weapon in ["cleave", "slam", "spin"]:   # (hero_blows.gd)
+			if weapon == "spin":
+				motion.whirl(period)
+			else:
+				life.blows.blow()
+			return
 		if weapon == "spin":
 			motion.whirl(period)
 		if SWINGS.has(weapon):
@@ -551,6 +566,10 @@ func ability() -> void:
 	if arm != null:   # Emily: the wand goes up to the sky
 		arm.raise_up(0.9)
 		flare(1.8)
+		return
+	if life != null and life.blows != null and weapon in ["orbs", "cleave"]:   # (Bloom, Whirlwind: hero_blows.gd)
+		if weapon == "orbs":
+			life.blows.bloom()
 		return
 	if tree != null:
 		tree.set("parameters/ability/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
@@ -1322,6 +1341,7 @@ func _attach_weapons() -> void:
 			motion.bow_grip = basis.y.normalized()
 			motion.bow_front = -basis.x.normalized()   # the curve towards the target, the string towards Delver (was backwards)
 			motion.bow_at = grip
+			motion.bow = inst
 		if inst.has_node("Tip"):
 			_tip = inst.get_node("Tip")
 		if w.get("aims", false) and _custom_map.is_empty():

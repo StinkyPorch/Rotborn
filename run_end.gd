@@ -8,6 +8,7 @@ extends Control
 signal play_again
 signal to_title
 signal to_upgrades
+signal to_heroes       # alone: straight to the hero screen
 signal to_board      # co-op: the scoreboard (tab_board.gd)
 var team := false
 
@@ -68,6 +69,10 @@ func show_run(d: Dictionary) -> void:
 	_play.pressed.connect(func(): if modulate.a > 0.6: play_again.emit())
 	row.add_child(_play)
 	if not Net.online():   # (online it would leave the lobby)
+		if not team:
+			var who := _button("CHANGE HERO", UI.CYAN)
+			who.pressed.connect(func(): if modulate.a > 0.6: to_heroes.emit())
+			row.add_child(who)
 		var up := _button("UPGRADES", UI.SPORE)
 		up.pressed.connect(func(): if modulate.a > 0.6: to_upgrades.emit())
 		row.add_child(up)

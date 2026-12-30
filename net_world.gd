@@ -609,7 +609,7 @@ func on_event(kind: String, a: Array) -> void:
 			if mover != null and is_instance_valid(mover):
 				mover.moves.show(a[1], a[2], a[3], a[4])
 		"sound":
-			Sfx.play(a[0], a[1], a[2])
+			Sfx.play(a[0], a[1], a[2], a[3] if a.size() > 3 else Vector3.INF)
 		"mood":
 			Sfx.set_mood(a[0])
 		"banner":

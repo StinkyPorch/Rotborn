@@ -97,12 +97,22 @@ func _physics_process(delta: float) -> void:
 		if k == MARSH and p.is_on_floor() and in_pool(p.global_position):
 			p.frost(0.2)
 		if p.is_local and k != _at and not main._banner_on:
-			_at = k
-			if k >= 0 and not _said.has(k):   # the first time you walk in
+			if k < 0 or _said.has(k):
+				_at = k
+			elif _quiet(main):   # the first time you walk in, once nothing else asks to be read
+				_at = k
 				_said[k] = true
+				_last_said = main.elapsed
 				main._banner_local("%s\n%s" % [NAMES[k], RULES[k]], 3.5)
 	if not Net.is_client():
 		_rules(main, drowned)
+
+## Room for an area's name: no countdown, no round sign, no boss coming in, and not two of them close together
+const SAY_GAP := 20.0
+var _last_said := 0.0
+func _quiet(main) -> bool:
+	var w = main.warn
+	return main.elapsed - _last_said > SAY_GAP and not w._up(w._signs) and not w._up(w._intro) and not main.entrance.active and not main.quick_pick
 
 ## Where each enemy stands, for the rule it dies under; the pools slow it
 func _mark(drowned: bool) -> void:
@@ -192,7 +202,7 @@ func _tick_vents(main) -> void:
 			Fx.burst(main, at + Vector3(0, 0.5 + k * 1.8, 0), COL[EMBER].lightened(0.2), 18, 9.0, 0.2)
 		Fx.shockwave(main, at + Vector3(0, 0.1, 0), VENT_R + 1.0, COL[EMBER])
 		if main.player.global_position.distance_to(at) < 30.0:
-			Sfx.play("slide", -8.0, 0.5)
+			Sfx.play("vent", -8.0, 1.0, at)
 		for e in get_tree().get_nodes_in_group("enemies"):
 			var d: Vector3 = e.global_position - at
 			if not e.dead and d.y > -0.5 and d.y < 6.0 and Vector2(d.x, d.z).length() < VENT_R + e.hit_r:

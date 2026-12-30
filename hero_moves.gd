@@ -578,14 +578,18 @@ func show(slot: int, phase: int, from: Vector3, to: Vector3) -> void:
 	var q: bool = Net.quiet   # (each screen shows its own: nothing here is passed on)
 	Net.quiet = true
 	var col: Color = p.hero.get("color", Color.WHITE)
-	var db: float = 0.0 if p.is_local else -8.0
+	var db: float = 0.0 if p.is_local else p.OTHERS_DB
+	var where: Vector3 = Vector3.INF if p.is_local else (to if phase == 1 else from)
+	if phase == 0:
+		var own := ("shift_" if slot == 0 else "ctrl_") + str(p.hero_id)
+		Sfx.play("blink" if own == "shift_emily" else own, db - 4.0, 1.0, where)
 	var mid := Vector3(0, 1.0, 0)
 	var feet := Vector3(0, 0.12, 0)
 	var id: String = p.hero_id
 	if phase == 1:
 		Fx.shockwave(par, to + feet, LAND[id][0] if LAND.has(id) else 3.0, col)
 		Fx.burst(par, to + feet, Color(0.7, 0.65, 0.6), 16, 5.0, 0.1)
-		Sfx.play("hit", db - 1.0, 0.55)
+		Sfx.play("land_slam", db - 4.0, 1.0, where)
 		if p.is_local:
 			p.add_trauma(0.22)
 	elif slot == 0:
@@ -594,38 +598,28 @@ func show(slot: int, phase: int, from: Vector3, to: Vector3) -> void:
 				Fx.burst(par, from + mid, col, 16, 4.0, 0.07)
 				Fx.beam(par, from + mid, to + mid, col.lightened(0.3))
 				Fx.burst(par, to + mid, Color(1.0, 0.9, 0.7), 20, 5.0, 0.07)
-				Sfx.play("jump", db - 4.0, 1.8)
 			"reaper":
 				Fx.burst(par, from + mid, Color(0.3, 0.08, 0.2), 24, 3.0, 0.13)
 				Fx.burst(par, to + mid, col, 18, 4.0, 0.08)
-				Sfx.play("slide", db - 3.0, 0.7)
 			"witch":
 				Fx.burst(par, from + mid, col, 24, 3.0, 0.12)
-				Sfx.play("slide", db - 5.0, 0.8)
 			"sellsword", "bulwark":
 				Fx.burst(par, from + feet, Color(0.7, 0.65, 0.6), 14, 4.0, 0.1)
-				Sfx.play("slide", db - 2.0, 0.75)
 			_:
 				Fx.burst(par, from + mid * 0.5, col, 8, 3.0, 0.07)
-				Sfx.play("slide", db - 4.0, 1.35 if id == "huntress" else 1.0)
 	else:
 		match id:
 			"delver":
 				_rope_to(to)
 				Fx.burst(par, to, Color(0.9, 0.85, 0.7), 10, 3.0, 0.07)
-				Sfx.play("shoot", db - 4.0, 0.7)
 			"reaper":
 				Fx.slash(par, from + mid, p.body.rotation.y, VAULT[0], TAU, col)
-				Sfx.play("slide", db - 4.0, 1.4)
 			"witch", "emily":
 				Fx.burst(par, from + feet, col, 20, 4.0, 0.08)
-				Sfx.play("powerup", db - 10.0, 1.5)
 			"bulwark":
 				Fx.shockwave(par, from + feet, 2.0, col)
-				Sfx.play("jump", db - 3.0, 0.7)
 			_:
 				Fx.burst(par, from + feet, Color(0.75, 0.8, 0.8), 12, 4.0, 0.08)
-				Sfx.play("jump", db - 3.0, 0.85)
 	Net.quiet = q
 
 var _shown := ""
@@ -649,6 +643,10 @@ func look(anim: String, delta: float) -> void:
 			_echo()
 	if _prop != null and _prop.visible and p.hero_id == "emily":
 		_prop.rotation.y += delta * 3.0
+	if p.hero_id == "bulwark":
+		_wards(now == "charge", p.ability_time > 0.0 and not p.is_dead, delta)
+	elif p.hero_id == "reaper":
+		_marked(p.ability_time > 0.0 and not p.is_dead)
 	if _rope != null and _rope.visible:
 		_rope_t -= delta
 		if _rope_t <= 0.0 or (now != "hook" and _rope_t < 0.9):
@@ -679,7 +677,7 @@ func _dress(now: String) -> void:
 		_trail.emitting = now != ""
 	if p.model != null:
 		p.model.fade(0.7 if now == "mist" else 0.0)
-	var wants: bool = (now == "float" and p.hero_id in ["witch", "emily"]) or (now == "charge" and p.hero_id == "bulwark")
+	var wants: bool = (now == "float" and p.hero_id in ["witch", "emily"])
 	if wants and _prop == null:
 		_prop = _build_prop(col)
 	if _prop != null:
@@ -714,21 +712,96 @@ func _build_prop(col: Color) -> Node3D:
 				s.rotation.x = PI * 0.5
 				root.add_child(s)
 			p.add_child(root)
-		_:   # Bulwark: a wall of light in front of the shield
-			var arc := CylinderMesh.new()
-			arc.top_radius = 0.95
-			arc.bottom_radius = 0.95
-			arc.height = 0.08
-			var a := MeshInstance3D.new()
-			a.mesh = arc
-			a.material_override = glass
-			a.position = Vector3(0, 1.0, 0.95)
-			a.rotation.x = PI * 0.5
-			root.add_child(a)
-			p.body.add_child(root)
 	for mi in root.find_children("*", "GeometryInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return root
+
+# Bulwark's plates of light: three in front of him in Shield rush, five all round him in Shield wall
+const WARDS := 5
+var _ward: Array = []
+var _ward_root: Node3D
+var _ward_k: Array = []
+static var _ward_mesh: ArrayMesh
+static var _ward_mat: ShaderMaterial
+func _wards(rush: bool, wall: bool, delta: float) -> void:
+	if _ward_root == null:
+		if not rush and not wall:
+			return
+		_ward_root = Node3D.new()
+		p.body.add_child(_ward_root)
+		if _ward_mesh == null:
+			_ward_mesh = _plate(1.32, 1.95, TAU / WARDS * 0.94)
+			_ward_mat = ShaderMaterial.new()
+			_ward_mat.shader = load("res://shaders/ward.gdshader")
+			_ward_mat.set_shader_parameter("color", p.hero.get("color", Color.WHITE))
+		for i in WARDS:
+			var mi := MeshInstance3D.new()
+			mi.mesh = _ward_mesh
+			mi.material_override = _ward_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.rotation.y = i * TAU / WARDS
+			_ward_root.add_child(mi)
+			_ward.append(mi)
+			_ward_k.append(0.0)
+	if wall:
+		_ward_root.rotation.y += delta * 0.9
+	elif rush:
+		_ward_root.rotation.y = lerp_angle(_ward_root.rotation.y, 0.0, 1.0 - exp(-20.0 * delta))
+	for i in WARDS:
+		var on: bool = wall or (rush and i in [0, 1, WARDS - 1])
+		_ward_k[i] = move_toward(_ward_k[i], 1.0 if on else 0.0, delta * (9.0 - i if on else 4.0))   # (one after the other)
+		var k: float = _ward_k[i]
+		var mi: MeshInstance3D = _ward[i]
+		mi.visible = k > 0.0
+		if k > 0.0:
+			mi.layers = p.HIDDEN_LAYER if p._aside else 1
+			mi.set_instance_shader_parameter("power", k)
+			mi.scale = Vector3(1.0 + 0.25 * (1.0 - k), 0.7 + 0.3 * k, 1.0 + 0.25 * (1.0 - k))
+
+## A curved plate standing on the ground, its middle ahead (+Z)
+static func _plate(r: float, h: float, arc: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 8:
+		for c: Array in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]:
+			var u := float(i + c[0]) / 8.0
+			var a := (u - 0.5) * arc
+			st.set_uv(Vector2(u, 1.0 - c[1]))
+			st.set_normal(Vector3(sin(a), 0, cos(a)))
+			st.add_vertex(Vector3(sin(a) * r, 0.05 + h * c[1], cos(a) * r))
+	return st.commit()
+
+# Reaper's Death mark: embers rise off her as long as it lasts (nothing showed that she hit twice as hard)
+var _mark: CPUParticles3D
+func _marked(on: bool) -> void:
+	if _mark == null:
+		if not on:
+			return
+		_mark = CPUParticles3D.new()
+		_mark.amount = 26
+		_mark.lifetime = 0.8
+		_mark.local_coords = false
+		_mark.position.y = 0.15
+		_mark.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+		_mark.emission_ring_axis = Vector3.UP
+		_mark.emission_ring_radius = 0.62
+		_mark.emission_ring_inner_radius = 0.35
+		_mark.emission_ring_height = 0.3
+		_mark.direction = Vector3.UP
+		_mark.spread = 12.0
+		_mark.gravity = Vector3(0, 1.5, 0)
+		_mark.initial_velocity_min = 1.0
+		_mark.initial_velocity_max = 2.4
+		_mark.scale_amount_min = 0.5
+		_mark.scale_amount_max = 1.3
+		_mark.mesh = Fx.mote_mesh(0.07, 0.18)
+		_mark.material_override = Fx.mote_mat(Color(1.0, 0.25, 0.4))
+		_mark.scale_amount_curve = Fx._shrink()
+		_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_mark.emitting = false
+		p.add_child(_mark)
+	if _mark.emitting != on:
+		_mark.emitting = on
 
 func _rope_to(to: Vector3) -> void:
 	if _rope == null:

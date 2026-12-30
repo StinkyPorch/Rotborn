@@ -324,7 +324,7 @@ func _take_ore(main, at: Vector3) -> void:
 	for k in ORE_COINS + int(main.round_num / 10.0):
 		main._spawn_pickup("coin", at + Vector3(randf_range(-0.6, 0.6), 1.0, randf_range(-0.6, 0.6)))
 	Fx.burst(main, at + Vector3(0, 0.8, 0), Color(1.0, 0.8, 0.3), 16, 5.0, 0.1)
-	Sfx.play("hit", -2.0, 1.5)
+	Sfx.play("ore", -3.0, 1.0, at)
 
 func _take_bloom(main, p, at: Vector3) -> void:
 	p.hp = minf(p.max_hp, p.hp + p.max_hp * BLOOM_HEAL)
@@ -333,4 +333,4 @@ func _take_bloom(main, p, at: Vector3) -> void:
 		Net.event_to(p.net_peer, "event", ["breath", []])
 	Fx.burst(main, at + Vector3(0, 0.8, 0), Color(1.0, 0.5, 0.7), 18, 4.0, 0.12)
 	Fx.popup(main, at + Vector3(0, 2.0, 0), "+%d" % roundi(p.max_hp * BLOOM_HEAL), Color(1.0, 0.6, 0.75), 40)
-	Sfx.play("powerup", -6.0)
+	p._sfx("heal", -4.0)

@@ -97,6 +97,9 @@ func show_title() -> void:
 	_show(title_panel)
 	_start_title_scene()
 	Sfx.set_mood("title")
+	if Engine.has_meta("open_heroes"):   # from its Change hero button
+		Engine.remove_meta("open_heroes")
+		_open_heroes()
 	if Engine.has_meta("open_upgrades"):   # from the end screen's Upgrades button
 		Engine.remove_meta("open_upgrades")
 		_refresh_upgrades()
@@ -826,7 +829,7 @@ func _refresh_upgrades() -> void:
 		Sfx.wire(b, "")
 		b.picked.connect(func():
 			if Meta.buy(id):
-				Sfx.play("powerup")
+				Sfx.play("buy")
 				var at: int = b.get_index()   # (stay on this upgrade)
 				_refresh_upgrades()
 				(upgrades_list.get_child(1).get_child(at) if at < upgrades_list.get_child(1).get_child_count() else first_focus[upgrades_panel]).grab_focus())
@@ -1503,7 +1506,7 @@ func _hero_action() -> void:
 			return
 		_reload(false)   # straight into a run with the new hero
 	elif Heroes.buy(hero_sel):
-		Sfx.play("mega")
+		Sfx.play("bless")
 		_refresh_heroes()
 
 # ---------------- Look ----------------

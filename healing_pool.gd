@@ -27,6 +27,7 @@ func build(sc: Node3D) -> void:
 			at = p
 			break
 	position = at
+	add_to_group("healing_pool")
 	sc._reserve(at, R + 1.0, true)
 	_water = Looks.healing_pool(self, R, COL)
 

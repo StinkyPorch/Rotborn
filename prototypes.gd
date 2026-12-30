@@ -388,7 +388,7 @@ func _tick_one_heart(H: Dictionary, delta: float) -> void:
 		main.rounds.wave(at, 8.0, 15.0, dmg, 0.9, HEART_COL)
 		if main.round_num >= HEART_PULSE_TWICE:
 			main.rounds.wave(at, 8.0, 15.0, dmg, 1.75, HEART_COL)
-		Sfx.play("boss_shoot", -6.0, 0.45)
+		Sfx.play("rot_pulse", -4.0, 1.0, at)
 	H["brood"] -= delta
 	if H["brood"] <= 0.0:
 		H["brood"] = HEART_BROOD[team]
@@ -435,7 +435,7 @@ func _spawn_hearts() -> void:
 		n += int(_spawn_heart())
 	if n == 0:
 		return
-	Sfx.play("boss_roar", -8.0, 1.5)   # (the words are on the warning card)
+	Sfx.play("rot_rise", -5.0)   # (the words are on the warning card)
 
 func _spawn_heart() -> bool:
 	var at := Vector3.INF
@@ -539,7 +539,7 @@ func _end_heart(H: Dictionary, won: bool) -> void:
 	if won:
 		Fx.shockwave(main, at + Vector3(0, 0.1, 0), 9.0, Color(0.6, 1.0, 0.6))
 		Fx.burst(main, at + Vector3(0, 1.4, 0), HEART_COL, 26, 7.0, 0.16)
-		Sfx.play("mega")
+		Sfx.play("rot_end", -1.0, 1.0, at)
 		_shake_all(0.4)
 		for e in get_tree().get_nodes_in_group("enemies"):
 			if not e.dead and e.global_position.distance_to(at) < 9.0:
@@ -592,7 +592,7 @@ func _tick_shrine(delta: float) -> void:
 		_cursed_next = true
 		main.warn.next("cursed", {"name": "Cursed round", "line": "Survive it for a relic", "col": main.warn.CURSE})
 		Fx.shockwave(main, _shrine.global_position + Vector3(0, 0.1, 0), 7.0, SHRINE_COL)
-		Sfx.play("howl", -4.0, 0.6)
+		Sfx.play("curse", -3.0)
 		_shake_all(0.35)
 		main._banner("CURSE ACCEPTED\nNext round is far worse. Survive it for a relic", 3.0)
 		_drop_shrine()
@@ -757,7 +757,7 @@ func _check_evolved(p, S: Dictionary) -> void:
 			var c: Color = E["color"]
 			Fx.shockwave(main, p.global_position + Vector3(0, 0.1, 0), 7.0, c)
 			Fx.burst(main, p.global_position + Vector3(0, 1.2, 0), c, 30, 7.0, 0.14)
-			Sfx.play("mega")
+			p._sfx("evolve", -1.0)
 			var mine := "EVOLVED: %s\n%s" % [evo.to_upper(), E["desc"]]
 			if p.is_local:
 				main._banner_local(mine, 4.0)

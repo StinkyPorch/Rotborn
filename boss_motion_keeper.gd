@@ -311,8 +311,8 @@ func _cue(what: String) -> void:
 			CrystalFx.light(spot("claw_l"), CrystalFx.SOUL, 4.0, 9.0, 0.4)
 			CrystalFx.motes(spot("claw_l"), 14, 0.4, 4.0)
 		"whoosh":
-			CrystalFx.sound("slide", -8.0, 0.6)
-			CrystalFx.sound("howl", -16.0, 1.5)
+			CrystalFx.sound("slide", -8.0, 0.6, here)
+			CrystalFx.sound("howl", -16.0, 1.5, here)
 		"slam":
 			flare(1.6)
 			for i in 5:
@@ -325,17 +325,17 @@ func _cue(what: String) -> void:
 		"claw":
 			CrystalFx._quiet(func(main): Fx.slash(main, here + Vector3(0, 1.5, 0), _where().basis.get_euler().y, 4.6, TAU * 0.95, CrystalFx.SOUL))
 			CrystalFx.motes(here + Vector3(0, 1.0, 0), 22, 3.0, 3.0)
-			CrystalFx.sound("hit", -3.0, 0.6)
+			CrystalFx.sound("hit", -3.0, 0.6, here)
 			shake(0.25)
 		"raise":
 			flare(1.1)
 			CrystalFx.motes(here + Vector3(0, 0.2, 0), 32, 2.4, 5.0)
-			CrystalFx.sound("howl", -9.0, 0.8)
+			CrystalFx.sound("howl", -9.0, 0.8, here)
 		"press", "knock":
 			flare(1.6)
 			CrystalFx.ring(here + Vector3(0, 0.1, 0), 5.0, CrystalFx.SOUL)
 			CrystalFx.dust(here + Vector3(0, 0.3, 0), 18, 5.0)
-			CrystalFx.sound("mega", -9.0, 0.8)
+			CrystalFx.sound("mega", -9.0, 0.8, here)
 			CrystalFx.light(spot("lamp_m"), CrystalFx.SOUL, 4.0, 11.0, 0.4)
 			shake(0.3)
 		"shine":
@@ -343,17 +343,17 @@ func _cue(what: String) -> void:
 			shake(0.2)
 		"scream":
 			flare(2.0)
-			CrystalFx.sound("boss_roar", -3.0, 1.35)
+			CrystalFx.sound("voice_boss3", -3.0, 1.1, here)
 			CrystalFx.motes(here + Vector3(0, 2.0, 0), 40, 1.8, 6.0)
 			shake(0.35, 30.0)
 		"broken":
 			heat_to = 0.45
 			CrystalFx.motes(spot("chest"), 32, 0.8, 6.0)
-			CrystalFx.sound("hit", 0.0, 0.5)
+			CrystalFx.sound("hit", 0.0, 0.5, here)
 			shake(0.3)
 		"drop":
 			CrystalFx.dust(here + Vector3(0, 0.3, 0), 18, 5.0)
-			CrystalFx.sound("mega", -10.0, 0.7)
+			CrystalFx.sound("mega", -10.0, 0.7, here)
 			shake(0.3)
 		"dim":
 			heat_to = 0.45
@@ -371,17 +371,17 @@ func _cue(what: String) -> void:
 			heat_to = 0.3 + 0.25 * i
 			CrystalFx.light(spot("lamp_" + "mabc"[i]), CrystalFx.SOUL, 2.5, 8.0, 0.6)
 			CrystalFx.motes(spot("lamp_" + "mabc"[i]), 14, 0.3, 1.6)
-			CrystalFx.sound("pick", -8.0, 0.4 + 0.08 * i)
+			CrystalFx.sound("pick", -8.0, 0.4 + 0.08 * i, here)
 		"out0", "out1", "out2", "out3":
 			var i := int(what[3])
 			_soul_to[i] = 0.0
 			heat_to -= 0.24
 			CrystalFx.motes(spot("lamp_" + "mabc"[i]), 22, 0.3, 5.0)
 			CrystalFx.light(spot("lamp_" + "mabc"[i]), CrystalFx.SOUL, 4.0, 9.0, 0.35)
-			CrystalFx.sound("hit", -4.0, 0.7 - 0.09 * i)
+			CrystalFx.sound("hit", -4.0, 0.7 - 0.09 * i, here)
 		"ash":
 			CrystalFx.motes(here + Vector3(0, 0.6, 0), 40, 1.6, 4.0)
-			CrystalFx.sound("enemy_die", -4.0, 0.6)
+			CrystalFx.sound("enemy_die", -4.0, 0.6, here)
 
 func _settle(delta: float) -> void:
 	if not alive and _dead_t > 2.1:

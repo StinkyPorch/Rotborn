@@ -30,8 +30,10 @@ const HABITS := {
 	"bulwark": [3.8, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.16, Vector3(0.55, 0.05, 0.42), null, 0.0, 0.0, 0.0, Vector3(0.1, 1.0, 0.3)], [0.30, Vector3(0.60, -0.42, 0.42), null, 0.0, 0.1, 0.0, Vector3(0.25, 1.0, 0.25)], [0.5, Vector3(0.58, -0.30, 0.42), null, 0.4, -0.05, 0.0, Vector3(0.15, 1.0, 0.3)], [0.8, Vector3(0.58, -0.36, 0.42), null, -0.35, 0.0, 0.0, Vector3(0.2, 1.0, 0.25)]]],
 	"emily": [3.0, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.18, null, Vector3(0.30, 0.34, 0.86), 0.2, -0.1, 0.14, null], [0.32, null, Vector3(0.34, 0.60, 0.66), 0.2, -0.1, 0.10, null], [0.46, null, Vector3(0.30, 0.34, 0.86), 0.2, -0.1, 0.14, null], [0.60, null, Vector3(0.34, 0.60, 0.66), 0.2, -0.1, 0.10, null], [0.74, null, Vector3(0.30, 0.34, 0.86), 0.1, -0.05, 0.12, null]]],
 	"reaper": [4.0, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.2, Vector3(0.50, -0.20, 0.38), null, 0.0, 0.25, 0.30, null], [0.42, Vector3(0.50, -0.18, 0.38), null, 0.0, 0.2, 0.34, null], [0.56, Vector3(0.50, -0.18, 0.38), null, 0.0, 0.1, -0.34, null], [0.8, Vector3(0.50, -0.2, 0.38), null, 0.0, -0.08, -0.05, null]]]}
-const SWING := {"cleave": [7.5, 0.0], "slam": [2.5, 3.2], "knives": [6.0, 1.0], "orbs": [3.5, 0.8], "stars": [2.0, 0.0], "spin": [0.0, 0.0], "bow": [0.0, 0.0]}   # turn, bow: how hard a blow takes the trunk along
+const SWING := {"cleave": [0.0, 0.0], "slam": [0.0, 0.0], "knives": [6.0, 1.0], "orbs": [3.5, 0.8], "stars": [2.0, 0.0], "spin": [0.0, 0.0], "bow": [0.0, 0.0]}   # turn, bow: how hard a blow takes the trunk along
 
+const BLOWS := preload("res://hero_blows.gd")
+var blows: SkeletonModifier3D   # swings and casts
 var model: Node3D
 var _b := {}
 var _st: Array
@@ -72,6 +74,10 @@ static func give(hm: Node3D) -> void:
 	hm.life = me
 	hm.skeleton.add_child(me)
 	hm.skeleton.move_child(me, 0)   # before hero_heavy.gd: a strongman's bulk has the last word
+	if hm.weapon in ["cleave", "slam", "spin", "orbs", "stars"]:
+		me.blows = BLOWS.new()
+		me.blows.model = hm
+		hm.skeleton.add_child(me.blows)
 	var s := Settle.new()
 	if s.setup(hm):
 		hm.skeleton.add_child(s)
@@ -301,7 +307,8 @@ class Settle extends SkeletonModifier3D:
 		_gap = now
 		var keep := exp(-EASE * dt)
 		var free := FREE * dt * 60.0
-		var whip: bool = model.motion != null and model.motion.throwing()   # (a throw snaps: it isn't a jump to smooth over)
+		var mo = model.motion
+		var whip: bool = mo != null and (mo.throwing() or (mo._shot < 0.16 and model.weapon in ["cleave", "slam"]))   # (a throw or a blow snaps: it isn't a jump to smooth over)
 		for k in _i.size():
 			var cur := sk.get_bone_pose_rotation(_i[k]).normalized()
 			if _first:
@@ -341,7 +348,35 @@ class Settle extends SkeletonModifier3D:
 		_hip_in = at
 		if _hip_off.length() > 0.0005 * unit:
 			sk.set_bone_pose_position(_hips, at + _hip_off)
+		if mo != null and mo.host != null:
+			_step(sk, mo, unit, dt)
 		_first = false
+
+	## A foot that has to go somewhere is lifted on its way (stopping, turning on the spot): it slid there
+	const LIFT := 0.12      # metres
+	var _feet := [Vector3.INF, Vector3.INF]
+	var _lift := [0.0, 0.0]
+	func _step(sk: Skeleton3D, mo, unit: float, dt: float) -> void:
+		var stand: bool = model._state == "idle" and mo._v.length() < 3.0
+		var to_w := sk.global_transform
+		var go := [0.0, 0.0]
+		for i in 2:
+			var at: Vector3 = to_w * sk.get_bone_global_pose(mo._b[["foot_l", "foot_r"][i]]).origin
+			if stand and _feet[i] != Vector3.INF:
+				var d: Vector3 = at - _feet[i]
+				go[i] = Vector2(d.x, d.z).length() / dt
+			_feet[i] = at
+		for i in 2:
+			var want := clampf((go[i] - 0.25) * 0.09, 0.0, LIFT)
+			if go[i] < go[1 - i]:   # (one at a time)
+				want *= 0.25
+			_lift[i] = lerpf(_lift[i], want, 1.0 - exp(-22.0 * dt))
+			if _lift[i] > 0.004:
+				var s: String = ["l", "r"][i]
+				var inv := sk.global_basis.orthonormalized().inverse()
+				var foot := sk.get_bone_global_pose(mo._b["foot_" + s])
+				mo._limb(sk, mo._b["thigh_" + s], mo._b["calf_" + s], mo._b["foot_" + s], foot.origin + inv * Vector3.UP * _lift[i] * unit, inv * mo._facing(), 1.0)
+				mo._keep(sk, mo._b["foot_" + s], foot.basis)
 
 	## Hands, forearms and what they hold go round the body, and nothing they hold goes into the ground
 	func _clear(sk: Skeleton3D) -> void:

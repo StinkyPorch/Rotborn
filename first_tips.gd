@@ -7,6 +7,17 @@ extends Node
 const GIVE_UP := 16.0    # seconds until an ignored one counts as read
 const GAP := 0.8         # between two
 const UI := preload("res://mush_ui.gd")
+## What each move is for, in a few words (heroes.gd has the numbers; 2026-12-30: the name alone said nothing)
+const MOVES := {"Combat roll": "Nothing hits you while you roll", "Grapple hook": "Flies you to where you look, up rocks too",
+	"Quickstep": "Nothing hits you on the way", "Wall kick": "A long leap that throws knives",
+	"Charge": "Ram through a crowd", "Battle leap": "Slam down for a double hit",
+	"Mist step": "Drift away, nothing hits you", "Spore glide": "Fly and rain spores",
+	"Shield rush": "Shove enemies and take half damage", "Braced hop": "Lands with a blow that slows them",
+	"Star blink": "Teleport out and slow them", "Star float": "Hover and cast faster",
+	"Shadow step": "Appear behind an enemy and cut", "Scythe vault": "Flip over them, cutting",
+	"Volley": "Arrows in a ring around you", "Shadow dash": "Nothing hits you on the way", "Whirlwind": "Spin and hit all around you",
+	"Bloom": "Hurts them, heals you", "Shield wall": "Nothing hurts you for a moment", "Starfall": "Stars crash on the biggest crowd",
+	"Death mark": "Double damage for 6 seconds"}
 var main: Node
 var _todo: Array = []
 var _now := ""
@@ -47,7 +58,8 @@ func _process(delta: float) -> void:
 	var p = main.player
 	if main.menus == null or main.menus.on_title or p == null or main.game_over:
 		return
-	var calm: bool = not get_tree().paused and not p.is_dead and not main.quick_pick and not main.menu.visible and main.hud.visible
+	var calm: bool = not get_tree().paused and not p.is_dead and not main.quick_pick and not main.menu.visible and main.hud.visible \
+		and not main.entrance.active and not (main.round_active and (main.round_ev.busy() or main.warn._up(main.warn._signs) and not main.warn._signs.mods.is_empty()))   # (rot, rocks or a countdown: that is what to read)
 	if _now == "":
 		_wait -= delta
 		if _wait > 0.0 or not calm:
@@ -70,6 +82,9 @@ func _process(delta: float) -> void:
 	_t += delta
 	if _cap != _key(_now):   # (keyboard to controller, or a key changed)
 		_say()
+	if not _fits(_now, p) and _now in ["slide", "move2", "ability", "view", "fire"] and not main.round_active:   # (the round ended first: make way for the altar, and come back in the next)
+		_put_off()
+		return
 	if _t > GIVE_UP or (_t > 0.7 and _did(_now, p)):
 		_finish()
 
@@ -77,7 +92,8 @@ func _fits(t: String, p) -> bool:
 	match t:
 		"fire": return main.round_active and main.round_num >= 1 and not get_tree().get_nodes_in_group("enemies").is_empty()
 		"ability": return main.round_active and p.ability_cd <= 0.0
-		"slide", "move2", "view": return main.round_active
+		"slide", "move2": return main.round_active
+		"view": return main.round_active and not p.eyes_in
 		"shop": return not main.round_active and main.round_num >= 1 and p.coins >= main.heal_cost() and main.intermission > 6.0
 	return true
 
@@ -104,10 +120,14 @@ func _say() -> void:
 	var p = main.player
 	_cap = _key(_now)
 	_text = {"move": "Move", "jump": "Jump. Again in the air to jump twice", "fire": "Your weapon fires by itself. Keep moving",
-		"slide": p.moves.info(0).get("name", ""), "move2": p.moves.info(1).get("name", ""), "ability": p.ability_info().get("name", ""),
+		"slide": _move(p.moves.info(0)), "move2": _move(p.moves.info(1)), "ability": _move(p.ability_info()),
 		"view": "See through your hero's eyes" + ("" if Settings.BINDS.pad else ". The wheel zooms"),
 		"shop": "Spend coins at the tower in the middle"}[_now]
 	_box.queue_redraw()
+
+func _move(o: Dictionary) -> String:
+	var n: String = o.get("name", "")
+	return "%s. %s" % [n, MOVES[n]] if MOVES.has(n) else n
 
 func _draw_it() -> void:
 	var cap := _cap.to_upper()
@@ -118,6 +138,12 @@ func _draw_it() -> void:
 	if cap != "":
 		UI.key(_box, Vector2(-w * 0.5 + 18.0 + kw * 0.5, 19), cap, 16, UI.GOLD)
 	UI.text(_box, _text, Vector2(-w * 0.5 + 18.0 + kw + gap, 19), 18, UI.CREAM, -1, 4)
+
+## Not done yet: it asks again next round
+func _put_off() -> void:
+	_now = ""
+	_wait = GAP
+	_box.create_tween().tween_property(_box, "modulate:a", 0.0, 0.25)
 
 func _finish() -> void:
 	_todo.erase(_now)

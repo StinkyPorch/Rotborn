@@ -595,9 +595,9 @@ func fx_all(fx_name: String, args: Array) -> void:
 	if is_host() and not ready_peers.is_empty():
 		event_all("fx", [fx_name, args], fx_name == "warn")   # (a boss's warning circle must not get lost: it stays for seconds and hurts)
 
-func sound_all(sound: String, db: float, pitch: float) -> void:
+func sound_all(sound: String, db: float, pitch: float, at := Vector3.INF) -> void:
 	if is_host() and not ready_peers.is_empty():
-		event_all("sound", [sound, db, pitch], false)
+		event_all("sound", [sound, db, pitch] if at == Vector3.INF else [sound, db, pitch, at], false)
 
 # ---------------- Requests, joined player -> host ----------------
 ## A button press or choice on a joined player's screen: interact, ability, pick, buy...

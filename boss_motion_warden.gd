@@ -314,7 +314,7 @@ func _landed(i: int, speed: float) -> void:
 		return
 	var at: Vector3 = _feet[i]["at"]
 	CrystalFx.dust(at + Vector3(0, 0.15, 0), 7, 2.6)
-	CrystalFx.sound("mega", -21.0, randf_range(0.42, 0.5))
+	CrystalFx.sound("thud", -15.0, 0.85, at)
 	shake(0.10, 13.0)
 
 func _cue(what: String) -> void:
@@ -359,21 +359,21 @@ func _cue(what: String) -> void:
 			_quake(at, 0.55)
 		"sweep":
 			CrystalFx._quiet(func(main): Fx.slash(main, here + Vector3(0, 1.5, 0), _where().basis.get_euler().y, 4.4, 2.6, CrystalFx.BLUE))
-			CrystalFx.sound("slide", -5.0, 0.55)
+			CrystalFx.sound("slide", -5.0, 0.55, here)
 			shake(0.15, 12.0)
 		"whoosh":
-			CrystalFx.sound("slide", -9.0, 0.45)
+			CrystalFx.sound("slide", -9.0, 0.45, here)
 		"clash":
 			var at := (spot("shield") + spot("lance", Vector3(0, -1.0, 0))) * 0.5
 			CrystalFx.sparks(at, Color(0.8, 0.95, 1.0), 22, 6.0)
-			CrystalFx.sound("hit", -1.0, 0.45)
+			CrystalFx.sound("hit", -1.0, 0.45, here)
 			flare(1.0)
 		"surge":
 			flare(3.0)
 			CrystalFx.shards(spot("core"), 40, 13.0, 1.1)
 			CrystalFx.light(spot("core"), CrystalFx.BLUE, 8.0, 18.0, 0.9)
 			CrystalFx.grow("spikes", here, 3.0, randf() * TAU, 0.12, 0.9)
-			CrystalFx.sound("boss_roar", 0.0, 0.62)
+			CrystalFx.sound("voice_boss2", 0.0, 0.9, here)
 			shake(0.5, 34.0)
 		"dim":
 			heat_to = 0.45
@@ -386,25 +386,25 @@ func _cue(what: String) -> void:
 		"wake":
 			heat_to = 1.0
 			flare(1.2)
-			CrystalFx.sound("mega", -9.0, 0.5)
+			CrystalFx.sound("mega", -9.0, 0.5, here)
 			CrystalFx.shards(here + Vector3(0, 1.0, 0), 18, 5.0, 0.7)
 		"crack":
 			heat_to = 0.4
 			flare(1.8)
 			CrystalFx.shards(spot("chest", Vector3(0, 0.2, 0.9)), 40, 10.0, 1.0)
-			CrystalFx.sound("hit", 1.0, 0.4)
+			CrystalFx.sound("hit", 1.0, 0.4, here)
 			shake(0.3)
 		"drop":
 			_quake(here + _where().basis * Vector3(-0.7, 0.2, 0.3), 0.45)
 		"out":
 			heat_to = 0.0
-			CrystalFx.sound("hound_die", -6.0, 0.45)
+			CrystalFx.sound("hound_die", -6.0, 0.45, here)
 		"fall":
 			CrystalFx.shards(here + Vector3(0, 1.4, 0) + _where().basis.z * 1.2, 40, 9.0, 1.1)
 			_quake(here + _where().basis.z * 1.4, 0.7)
 		"crumble":
 			CrystalFx.motes(here + Vector3(0, 0.8, 0), 40, 2.2, 3.0, CrystalFx.BLUE)
-			CrystalFx.sound("enemy_die", -4.0, 0.5)
+			CrystalFx.sound("enemy_die", -4.0, 0.5, here)
 
 func _tip() -> Vector3:
 	var at := spot("lance", Vector3(0, -2.0, 0))
@@ -412,7 +412,7 @@ func _tip() -> Vector3:
 
 func _quake(at: Vector3, k: float) -> void:
 	CrystalFx.dust(Vector3(at.x, _where().origin.y + 0.3, at.z), 18, 6.0)
-	CrystalFx.sound("mega", -8.0, 0.62)
+	CrystalFx.sound("slam_big", -6.0, 0.9, at)
 	shake(k)
 
 func _settle(delta: float) -> void:

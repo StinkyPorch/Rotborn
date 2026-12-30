@@ -18,6 +18,7 @@ static var n := 0
 static var at := PackedVector3Array()          # where each one is
 static var r := PackedFloat32Array()           # its hit_r
 static var walks := PackedByteArray()          # 1 = on foot
+static var fly := PackedInt32Array()           # which of them fly
 static var heroes: Array = []                  # living heroes
 static var hero_at := PackedVector3Array()
 
@@ -35,11 +36,14 @@ static func refresh(tree: SceneTree) -> void:
 		r.resize(n)
 		walks.resize(n)
 		_sep_age = -9
+		fly.clear()
 		var i := 0
 		for e in now:
 			e._slot = i
 			r[i] = e.hit_r
 			walks[i] = 0 if e.flyer() else 1
+			if walks[i] == 0:
+				fly.append(i)
 			i += 1
 	var k := 0
 	for e: Node3D in list:

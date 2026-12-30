@@ -2,7 +2,7 @@ extends RefCounted
 ## (Loaded by path: const GROWTH := preload("res://hero_growth.gd"))
 ## What makes each of the seven heroes a figure of their own (2026-12-24): a build (a broad Bulwark, a
 ## small Emily), softer light with their colour on the edges (shaders/hero.gdshaderinc), and one thing the
-## cavern has grown on their back: shelves, fern wings, a red cap, bells, a shell, petals, ghost caps
+## cavern has grown on them (Delver and the Sellsword have theirs in their own model): fern wings, a red cap, bells, a shell, petals, ghost caps
 ## (models/heroes/growth, made by tools/blender/hero_growth.py).
 
 const DIR := "res://models/heroes/growth/"

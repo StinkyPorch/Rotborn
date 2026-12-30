@@ -26,12 +26,12 @@ const SPECS := {
 	# (2026-12-24) the other bosses, sculpted in Blender (tools/blender/boss_bodies.py). "grown": colour and glow
 	# in the vertices, seen in this light; UV2.x says which bone a stiff part hangs on.
 	# (2026-12-26) three mini bosses (tools/blender/mini_bodies.py)
-	"rot_brute": {"file": "res://models/enemies/rot_brute.glb", "grown": Color(1.0, 0.65, 0.5),
+	"rot_brute": {"file": "res://models/enemies/rot_brute.glb", "grown": Color(1.0, 0.65, 0.5), "tone": 1.6,
 		"pelvis": Vector3(0, -0.3, 0), "chest": Vector3(0, 0.1, 0), "neck": Vector3(0, 0.42, 0.16), "top": Vector3(0, 0.62, 0.32),
 		"shoulder": Vector3(0.46, 0.35, -0.04), "elbow": Vector3(0.65, -0.04, 0.02), "hand": Vector3(0.68, -0.44, 0.08), "tip": Vector3(0.7, -0.62, 0.09),
 		"hip": Vector3(0.2, -0.38, 0.0), "knee": Vector3(0.27, -0.62, 0.03), "ankle": Vector3(0.29, -0.88, 0.0),
 		"r_torso": 0.38, "r_head": 0.16, "r_arm": 0.16, "r_leg": 0.16, "lean": 0.2, "arm_fwd": 0.15, "step": 0.85},
-	"bramble_king": {"file": "res://models/enemies/bramble_king.glb", "grown": Color(0.65, 1.0, 0.6),
+	"bramble_king": {"file": "res://models/enemies/bramble_king.glb", "grown": Color(0.65, 1.0, 0.6), "tone": 1.5,
 		"pelvis": Vector3(0, -0.3, 0), "chest": Vector3(0, 0.08, 0), "neck": Vector3(0, 0.46, 0.0), "top": Vector3(0, 0.85, 0.05),
 		"shoulder": Vector3(0.23, 0.37, -0.02), "elbow": Vector3(0.42, 0.05, -0.02), "hand": Vector3(0.5, -0.32, 0.06), "tip": Vector3(0.52, -0.6, 0.08),
 		"hip": Vector3(0.1, -0.33, 0.0), "knee": Vector3(0.18, -0.63, 0.03), "ankle": Vector3(0.2, -0.88, 0.0),
@@ -91,6 +91,8 @@ var _turning := 0.0          # how fast it turns
 var _up := 0.0
 var _slam := 0.0
 var _dangle := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])   # how each arm hangs (left, right) and how fast it goes
+var slope := Vector2.ZERO     # how the floor rises to its side and ahead (enemy.gd)
+var _slope := Vector2.ZERO
 var _foot := 1.0             # 1: the feet stay where they are set down, 0: a pose has the legs
 var _from: Array[Quaternion] = []
 var _hit_at := 0.22          # the swing lands this long after it starts (enemy.gd SWING_TIME)
@@ -166,6 +168,7 @@ static func _build(s: Dictionary) -> Array:
 		var gm := ShaderMaterial.new()
 		gm.shader = load("res://shaders/hero_grown.gdshader")
 		gm.set_shader_parameter("hero", s["grown"])
+		gm.set_shader_parameter("tone", s.get("tone", 1.0))
 		mat = gm
 	elif mat is BaseMaterial3D and mat.resource_name == "fungal_miner":
 		mat = EnemySkins.critter(mat, EnemySkins.MINER_LOOK)
@@ -355,6 +358,8 @@ func reuse() -> void:
 	_turning = 0.0
 	_up = 0.0
 	_slam = 0.0
+	slope = Vector2.ZERO
+	_slope = Vector2.ZERO
 	_foot = 1.0
 	_own_way()
 
@@ -461,6 +466,7 @@ func _process(delta: float) -> void:
 	_kick_v += (-_kick * 190.0 - _kick_v * 15.0) * minf(delta, 0.04)
 	_kick = (_kick + _kick_v * minf(delta, 0.04)).limit_length(0.6)
 	# a stride as long as its legs allow: a walk when it is slow, a run with both feet off the floor when it's fast
+	_slope = _slope.lerp(slope, 1.0 - exp(-delta * 10.0))
 	var hip: Vector3 = spec["hip"]
 	var ankle: Vector3 = spec["ankle"]
 	var leg := hip.y - ankle.y
@@ -531,6 +537,7 @@ func _process(delta: float) -> void:
 			high = (sin(q * PI) * lerpf(0.13, 0.26, g) * float(st["lift"]) + 0.07 * (1.0 - smoothstep(0.0, 0.3, q))) * (1.0 - 0.75 * bad)
 		var dir := _vel / sp if sp > 0.05 else Vector3.BACK
 		var goal := Vector3(ankle.x * sd, ankle.y, ankle.z + (0.05 * sd * _side) * idle) + (dir * along + Vector3(0, high * leg / 0.63, 0)) * amt
+		goal.y += clampf(goal.x * _slope.x + goal.z * _slope.y, -0.3, 0.3)
 		_put_foot(7 + i * 2, qh, rest0 + hips, goal, Vector3(sd, 1, 1))
 	# arms: hang from the shoulders by a spring, so they swing on when it stops and fly up when it is hit
 	var in_z := 0.25   # left arm hangs out to +x: a negative z turn brings it in
@@ -554,7 +561,7 @@ func _process(delta: float) -> void:
 		var lag := clampf(_dangle[i + 2] * 0.035, -0.5, 0.5)
 		_rot(3 + i * 2, Vector3(_dangle[i], 0, sd * (-in_z + float(pose[1]) * ready + 0.5 * absf(_kick.x) - 0.3 * da * absf(arm_side)) + _kick.x * 0.5))
 		_rot(4 + i * 2, Vector3(-0.2 - float(pose[2]) * ready + 0.12 * sin(_life * 1.3 + i * 2.0) * float(pose[2]) - 0.7 * maxf(ua, 0.0) + 0.3 * da + lag - 0.25 * g * amt, 0, 0))
-	_root.position.y = 0.95 * h / 1.9 - _low * h
+	_root.position.y = 0.95 * h / 1.9 - _low * h - _slope.length() * 0.06 * h
 
 ## Bends a leg so that its ankle comes to `goal`; qh, at: how the hips are turned, and where they are
 func _put_foot(b: int, qh: Quaternion, at: Vector3, goal: Vector3, m: Vector3) -> void:

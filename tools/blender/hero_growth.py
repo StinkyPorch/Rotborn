@@ -1,6 +1,6 @@
 """Builds models/heroes/growth/<hero>.glb: what the cavern has grown on each hero (hero_growth.gd).
 Run:  blender -b -P tools/blender/hero_growth.py -- none
-One clear growth per hero, on the back (the side you see all game), nothing else (2026-12-24).
+(Delver's and the Sellsword's are part of their own model.) One clear growth per hero, on the back (the side you see all game), nothing else (2026-12-24).
 Each mesh is named after the bone it rides on and modelled in the body's rest pose. Uses the helpers of
 cavern_kit.py: colour in the vertices (sRGB), UV.x how much a spot glows."""
 import sys, os, math
@@ -10,7 +10,7 @@ if "--" not in sys.argv: sys.argv += ["--", "none"]
 exec(compile(open(_kit, encoding="utf-8").read(), _kit, "exec"))
 MODELS = os.path.join(HERE_, "..", "..", "models", "heroes")
 OUT = os.path.join(MODELS, "growth")
-HEROES = {"delver": "Delver", "huntress": "Huntress", "sellsword": "Sellsword", "witch": "Witch", "bulwark": "Bulwark", "emily": "Emily", "reaper": "Reaper"}
+HEROES = {"huntress": "Huntress", "sellsword": "Sellsword", "witch": "Witch", "bulwark": "Bulwark", "emily": "Emily", "reaper": "Reaper"}
 MOS = (0.3, 0.42, 0.14)
 V = Vector
 def al(p, d, roll=0.0):
@@ -57,11 +57,7 @@ def foot_moss(m, spots, r):
 def grow(h):
     b = B("spine_03"); bp, _ = surf(180, 1.36)
     T, Rz, Rx, Ry = Matrix.Translation, lambda a: Matrix.Rotation(a, 4, 'Z'), lambda a: Matrix.Rotation(a, 4, 'X'), lambda a: Matrix.Rotation(a, 4, 'Y')
-    if h == "delver":      # three shelves stepping up beside the quiver
-        c = (0.07, 0.55, 0.55)
-        for k in range(3): bracket(b, T((0.085 - 0.012 * k, bp.y - 0.03, 1.2 + 0.1 * k)) @ Rz(-0.35) @ Rx(0.12), 0.19 - 0.025 * k, 0.15 - 0.02 * k, 0.026, k, c)
-        foot_moss(b, [(0.085, bp.y - 0.012, 1.18), (0.07, bp.y - 0.012, 1.3)], 0.028)
-    elif h == "huntress":  # two small fern wings, folded down
+    if h == "huntress":  # two small fern wings, folded down
         c = (0.34, 0.66, 0.16)
         for s in (1, -1):
             for k in range(3): leaf(b, (s * 0.045, bp.y - 0.004, 1.47 - 0.055 * k), (s * (0.85 - 0.12 * k), 0.5, 0.5 - 0.55 * k), 0.36 - 0.045 * k, 0.048, mix(c, (0.12, 0.42, 0.14), 0.25 * k), up=(0, 0.6, 1), curl=0.95, glow=0.12)

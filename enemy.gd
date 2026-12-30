@@ -40,6 +40,8 @@ const BOSS2_LEAD := 0.8        # share of your movement it aims ahead for (1 = p
 const BOSS2_TELL := 0.45       # wind-up before each volley
 const BOSS2_SURGE := 1.5       # walks this much faster while its target is far...
 const BOSS2_SURGE_FROM := 11.0 # ...more than this many metres away
+const PACK_SURGE := 1.4        # the Pack Leader, between two attacks
+const PACK_SURGE_FROM := 6.0
 
 # Elites and mini bosses (rank 1 and 2, set by main.gd): bigger copies of a normal kind.
 # Their health, speed and damage come from main.gd; these are looks and moves.
@@ -122,8 +124,8 @@ var moves = null                # bosses and mini bosses, where they think: mini
 var rage_t := 0.0               # >0: running down whoever is reviving a teammate (rounds_extra.gd)
 const RAGE_SPEED := 1.4
 const SWARM_SCALE := 0.7
-const KIND_NAMES := {"grunt": "a Fungal Miner", "hound": "a Hound", "spitter": "a Spitter", "bloater": "a Bloater", "burrower": "a Burrower",
-	"shaman": "a Shaman", "bug": "a Bug", "lantern": "a Lantern"}
+const KIND_NAMES := {"grunt": "a Fungal Miner", "hound": "a Cave Crawler", "spitter": "a Spitter", "bloater": "a Bloater", "burrower": "a Burrower",
+	"shaman": "a Shaman", "bug": "a Spore Moth", "lantern": "a Lantern"}
 ## What it is called when it gets you ("Felled by ...")
 func called() -> String:
 	if is_boss():
@@ -276,6 +278,8 @@ func _ready() -> void:
 		if c is CollisionShape3D and c.shape is CapsuleShape3D:
 			body_r = c.shape.radius
 	CharLight.mark(visual)
+	if rank < 2 and not is_boss() and kind != "lantern":
+		_grow()
 	set_process(false)
 	_flash.call_deferred(false)   # puts the outline on once the model is in place
 
@@ -393,6 +397,15 @@ func _resize(s: float) -> void:
 			cap.radius = c.shape.radius * s   # the Bilemother floated 0.9 m up on what that added)
 			c.shape = cap
 			c.position *= s
+
+## It comes up out of the rot, or unfolds in the air, instead of just being there
+const GROW := 0.38
+var _grow_tw: Tween
+func _grow() -> void:
+	visual.scale = base_scale * 0.12
+	_grow_tw = create_tween()
+	_grow_tw.tween_property(visual, "scale", base_scale * Vector3(0.88, 1.14, 0.88), GROW * 0.6).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	_grow_tw.tween_property(visual, "scale", base_scale, GROW * 0.4).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
 
 # Swap the separate parts for one shared merged mesh (same look, far fewer draw calls)
 func _bake_visual() -> void:
@@ -937,11 +950,18 @@ func shove(by: Vector3) -> void:
 		move_and_collide(by)
 	_wait = 0
 
+const TURN := 13.0             # radians a second a common one turns at (it snapped round in one tick)
+const TURN_FAST := 9.0         # ...on four legs
 func _face(yaw: float) -> void:
-	if absf(yaw - rotation.y) > 0.004:
-		rotation.y = yaw
+	var by := angle_difference(rotation.y, yaw)
+	if absf(by) > 0.004:
+		if _can_light:
+			by = clampf(by, -_turn_most, _turn_most)
+		rotation.y += by
+var _turn_most := 9.0          # how far it may turn in this think
 
 func _think(delta: float) -> void:
+	_turn_most = (TURN_FAST if kind == "hound" else TURN) * delta
 	if affix == "regen":
 		_regen(delta)
 	_retarget_t -= delta
@@ -1041,6 +1061,8 @@ func _think(delta: float) -> void:
 			elif d > M_SURGE_FROM:
 				move *= M_SURGE
 			_tick_pools(delta)
+	elif pack != null and d > PACK_SURGE_FROM:   # (faster than you run: there is no walking away from a wolf)
+		move *= PACK_SURGE
 	if _tired > 0.0:
 		_tired -= delta
 	if _hunt_t > 0.0:   # to its place round the prey, and waits there
@@ -1092,7 +1114,7 @@ func _think(delta: float) -> void:
 	var moving := move > 0.01 and velocity.x * velocity.x + velocity.z * velocity.z > 0.09
 	if _gaits:
 		_animate(TICK if _near else delta, moving)
-	elif int(moving) != _was_moving or _attack_anim_t > 0.0:   # (the model is told when something changes)
+	elif int(moving) != _was_moving or _attack_anim_t > 0.0 or _on_slope or _hero_skin != null and not _light:   # (the model is told when something changes)
 		_animate(delta, moving)
 	if sliding or _tilt != 0.0:
 		_climb_look(delta)
@@ -1137,7 +1159,7 @@ func _think(delta: float) -> void:
 				_wind_t = BLOAT_FUSE
 				act("swell")
 				Fx.warn(get_parent(), here, BURST_RADIUS, DungeonTheme.c("boss_trim"), BLOAT_FUSE)
-				Sfx.play("boss_shoot", -10.0, 2.0)
+				Sfx.play("swell", -4.0, 1.0, global_position)
 		ACT_SHAMAN:
 			_shaman_tick(delta)
 			Ranged.shaman(self, delta, d)
@@ -1320,10 +1342,10 @@ func _tell(act: String, secs: float) -> void:
 	elif rank == 2 and MINI_POSE.has(variant):
 		art_pose(MINI_POSE[variant], secs)
 	if act == "spring":
-		Sfx.play("howl", -14.0, 1.7)
+		Sfx.play("snarl", -7.0, 1.2, global_position)
 	else:
 		Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), DungeonTheme.c("boss_trim").lightened(0.3), 14, 3.0, 0.12)
-		Sfx.play("boss_shoot", -9.0, 0.55)
+		Sfx.play("tell", -4.0, 0.9 if _is_boss else 1.1, global_position)
 	var col := DungeonTheme.c("boss_trim").lightened(0.3)
 	match act:
 		"slam":   # the circle stays until it lands, and is as wide as the blow
@@ -1372,11 +1394,11 @@ func _release(act: String) -> void:
 			_lunge_dir = Vector3(aim.x, 0, aim.z).normalized()
 			_lunge_t = M_CHARGE_TIME
 			_charge_hit = false
-			Sfx.play("boss_roar", -4.0, 1.2)
+			Sfx.play("voice_boss", -4.0, 1.15, global_position)
 		"m_brood":
 			var m := get_parent()
 			if m.has_method("_spawn_enemy"):
-				Sfx.play("howl", -6.0, 0.9)
+				Sfx.play("summon", -4.0, 1.0, global_position)
 				for i in (2 if _phase < 3 else 3):
 					var e = m._spawn_enemy("bloater" if i == 0 else "grunt")
 					if e != null:
@@ -1462,7 +1484,7 @@ func _boss2_attacks(delta: float) -> void:
 		_tell("aim", BOSS2_TELL * 0.8)
 
 func _shoot_aimed() -> void:
-	Sfx.play("boss_shoot", -2.0, 1.2)
+	Sfx.play("cast", -3.0, 1.15, global_position)
 	var origin := global_position + Vector3(0, center_y, 0)
 	var aim := _aim_at(origin, BOSS2_AIM_SPEED, BOSS2_LEAD)
 	for i in BOSS2_AIM_SHOTS:
@@ -1498,7 +1520,7 @@ func spring(at: Vector3, secs: float) -> void:
 	_tell("spring", secs)
 
 func _slam() -> void:
-	Sfx.play("boss_shoot", 0.0, 0.6)
+	Sfx.play("slam_big", -3.0, 1.0, global_position)
 	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), MINI_SLAM_RADIUS, DungeonTheme.c("hit"))
 	for p in Player.living(get_tree()):
 		var to: Vector3 = p.global_position - global_position
@@ -1562,6 +1584,10 @@ func _animate(delta: float, moving: bool) -> void:
 	_attack_anim_t -= delta
 	if _hero_skin != null:
 		_hero_skin.set_state("run" if moving else "idle")
+		if _hero_skin is MeshyRig and not _is_boss:
+			var s := _slope()
+			_on_slope = s != Vector2.ZERO
+			_hero_skin.slope = s
 		return
 	if _anim != null and kind == "spitter":
 		_animate_frog(delta, moving)
@@ -1574,7 +1600,8 @@ func _animate(delta: float, moving: bool) -> void:
 			want = skin.get_meta("run", "")
 		if want != "" and _anim.current_animation != want:
 			_anim.play(want, 0.2)
-		_anim.speed_scale = (clampf(speed / _walk_pace, 0.8, 2.2) if moving else 1.0) * _own_pace
+		if not moving or _flies:   # (on foot: bank)
+			_anim.speed_scale = (clampf(speed / _walk_pace, 0.8, 2.2) if moving else 1.0) * _own_pace
 		return
 	_gait_t += delta * (speed / 3.5 if moving else 0.4)
 	var t := _gait_t
@@ -1628,8 +1655,27 @@ func _animate(delta: float, moving: bool) -> void:
 			visual.rotation.x = 0.06 if moving else 0.0
 
 ## It leans into its turns (crowd.gd, each time its clip moves on)
+## Its legs go as fast as it really gets on (2026-12-30: by its top speed, so one held up in the crowd ran on the spot)
+const PACES := {"hound": 3.9}   # m/s its run covers at normal speed (EnemySkins.RIG_PACE has the others)
+const PACE_MOST := 2.6
 var _bank_yaw := INF
+var _bank_at := Vector3.INF
+var _bank_t := 0.0
+var _went := 0.0
 func bank(dt: float) -> void:
+	if not _flies and _attack_anim_t <= 0.0 and kind != "spitter":
+		_bank_t += dt
+		if _bank_at == Vector3.INF:
+			_bank_at = position
+			_went = speed
+		elif _bank_t > 0.06:
+			var gone := Vector2(position.x - _bank_at.x, position.z - _bank_at.z).length() / _bank_t
+			_bank_at = position
+			_bank_t = 0.0
+			_went = lerpf(_went, gone if gone < 40.0 else speed, 0.45)
+			if _was_moving == 1:
+				_anim.speed_scale = clampf(_went / (float(PACES.get(kind, _walk_pace)) * base_scale.y), 0.35, PACE_MOST)
+		_slope_look(dt)
 	if _bank_yaw == INF:
 		_bank_yaw = rotation.y
 	var r := clampf(wrapf(rotation.y - _bank_yaw, -PI, PI) / maxf(dt, 0.001), -6.0, 6.0)
@@ -1638,6 +1684,30 @@ func bank(dt: float) -> void:
 	var z := lerpf(visual.rotation.z, want, 1.0 - exp(-dt * 6.0))
 	if absf(z - visual.rotation.z) > 0.002:
 		visual.rotation.z = z
+
+## On a slope it lies along it, and its feet reach the ground on both sides
+func _slope() -> Vector2:   # how much the floor rises a metre to its side and in front of it
+	if _light or _flies or climbing or sliding or net_puppet or not is_on_floor():
+		return Vector2.ZERO
+	var up := get_floor_normal()
+	if up.y < 0.6 or up.y > 0.999:
+		return Vector2.ZERO
+	up = up.rotated(Vector3.UP, -rotation.y)
+	return Vector2(-up.x, -up.z) / up.y
+const FLAT_KINDS := ["hound", "burrower", "bloater", "mortar"]
+var _lies_on := Vector2.ZERO
+var _on_slope := false
+func _slope_look(dt: float) -> void:
+	if _tilt != 0.0 or not kind in FLAT_KINDS:
+		return
+	var s := _slope()
+	if s == Vector2.ZERO and _lies_on == Vector2.ZERO:
+		return
+	_lies_on = _lies_on.lerp(s, 1.0 - exp(-dt * 10.0))
+	if s == Vector2.ZERO and _lies_on.length_squared() < 0.0001:
+		_lies_on = Vector2.ZERO
+	visual.rotation.x = -atan(_lies_on.y)
+	visual.position.y = -body_r * (sqrt(1.0 + _lies_on.length_squared()) - 1.0)   # (a round foot stands off a slope)
 
 ## Spitter frog: hops instead of running (a jump clip plus a real arc), squashes on landing,
 ## puffs up before spitting, flinches when hit. Its average speed is unchanged (_hop_speed).
@@ -1711,6 +1781,8 @@ func _react() -> void:
 		return
 	if _react_tw != null:
 		_react_tw.kill()
+	if _grow_tw != null:
+		_grow_tw.kill()
 	if _hero_skin != null and _hero_skin.has_method("flash"):   # (too heavy to be squeezed)
 		var at := -_away().rotated(Vector3.UP, -rotation.y)
 		_hero_skin.rock(Vector2(at.x, -at.z) * 0.14)
@@ -1736,6 +1808,8 @@ func _away() -> Vector3:
 		d.y = 0.0
 	return d.normalized() if d.length() > 0.05 else -global_basis.z.normalized()
 
+const BITE_AT := 0.24          # when the jaws shut in the grub's bite...
+const SNAP_AT := 0.4          # ...and the hound's clip
 ## A bite or a butt: it draws back while the swing winds up, and throws itself forward as it lands
 var _lunge_tw: Tween
 func _lunge_anim() -> void:
@@ -1749,7 +1823,7 @@ func _lunge_anim() -> void:
 	var far := clampf(hit_r * 0.6, 0.25, 0.8)
 	_lunge_tw = create_tween()
 	_lunge_tw.tween_property(skin, "position", _skin_at - Vector3(0, 0.12, 0.6) * far, hit * 0.7).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
-	_lunge_tw.tween_property(skin, "position", _skin_at + Vector3(0, 0.1, 1.0) * far, hit * 0.35).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	_lunge_tw.tween_property(skin, "position", _skin_at + Vector3(0, 0.1, 1.0) * far, hit * 0.3).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	_lunge_tw.tween_property(skin, "position", _skin_at, 0.25).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
 
 func _play_attack() -> void:
@@ -1765,8 +1839,12 @@ func _play_attack() -> void:
 	elif kind == "shaman":
 		_pulse_fx()
 		_play_clip("heal")
+	var lands := SWING_BIG if hit_r >= 1.5 else SWING_TIME
 	if _rigged:
 		_play_clip(skin.get_meta("attack"))
+		if not _flies and _attack_anim_t > 0.0:   # (its jaws shut as it bites you: the big ones take longer over it)
+			_anim.speed_scale = BITE_AT / lands
+			_attack_anim_t *= lands / BITE_AT
 		return
 	if _hero_skin != null:
 		if _hero_skin is MeshyRig:
@@ -1775,9 +1853,13 @@ func _play_attack() -> void:
 		else:
 			_hero_skin.attack(0.6)
 	elif _anim != null and skin.get_meta("attack", "") != "":
-		_anim.speed_scale = 1.3
-		_anim.play(skin.get_meta("attack", ""), 0.1)
-		_attack_anim_t = 0.5
+		_anim.play(skin.get_meta("attack", ""), 0.05)
+		if kind == "hound":
+			_anim.speed_scale = SNAP_AT / lands
+			_attack_anim_t = lands + 0.16
+		else:
+			_anim.speed_scale = 1.3
+			_attack_anim_t = 0.5
 
 ## One of its own moves, here and on joined screens: aim, lob, spit, curse, rot, dive, swell
 func act(id: String) -> void:
@@ -1834,6 +1916,8 @@ func _fly(delta: float) -> void:
 		if dist < BUG_DIVE_RANGE and attack_cd <= 0.0:
 			_dive = BUG_DIVE_TIME + BUG_DIVE_TELL
 			act("dive")
+	if _dive <= 0.0:
+		goal = _out_of_view(goal)
 	var tn = TunnelNet.current
 	if tn != null and (tn.underground(me) or tn.underground(target.global_position)):
 		var twp: Vector3 = tn.waypoint(me, target.global_position)   # through the holes, not the rock
@@ -1843,6 +1927,8 @@ func _fly(delta: float) -> void:
 	var to := goal - me
 	if to.length() > 0.05:
 		velocity = velocity.move_toward(to.normalized() * spd, 30.0 * delta)
+	if _dive <= 0.0:
+		velocity = (velocity + _air_room() * 22.0 * delta).limit_length(maxf(spd, 1.0) * 1.25)
 	var next := me + velocity * TICK   # (the ticks it skipped it moved along already: _coast)
 	if tn != null and me.y < 0.3 and tn.underground(me) and not tn.cells.has(tn.cell_of(next)):
 		next = Vector3(me.x, next.y, me.z)   # in the tunnels it stays in them (no flying through the rock)
@@ -1865,6 +1951,46 @@ func _fly(delta: float) -> void:
 	if face.length() > 0.2:
 		rotation.y = atan2(face.x, face.z)
 	visual.rotation.x = clampf(-velocity.y * 0.08, -0.6, 0.6)
+
+## Your camera hangs behind and above you, right where they cruise: they go round to the front of you instead
+const VIEW_BACK := 9.0
+func _out_of_view(goal: Vector3) -> Vector3:
+	var m := get_parent()
+	if m.get("player") != target:   # (where the others look isn't known here)
+		return goal
+	var t := target.global_position
+	var back := Vector3(sin(target.yaw), 0, cos(target.yaw))
+	var off := Vector3(goal.x - t.x, 0, goal.z - t.z)
+	var behind := off.dot(back)
+	if behind > VIEW_BACK or behind < -1.5:
+		return goal
+	var wide := off - back * behind
+	var side_v := wide.normalized() if wide.length() > 0.3 else Vector3(back.z, 0, -back.x) * side
+	if kind == "bug":   # each at its own place, well out to one side: the middle stays clear
+		var role := float(posmod(net_id * 7919 + 13, 100)) / 100.0
+		side_v = Vector3(back.z, 0, -back.x) * side
+		return Vector3(t.x, goal.y + role * 0.8, t.z) - back * (role * 3.6 - 0.6) + side_v * (4.6 - role * 1.4) + wide * 0.3
+	return Vector3(t.x, goal.y, t.z) - back * 1.5 + side_v * maxf(off.length(), 1.8)
+
+## They keep off each other (a flock hung in one spot, all inside one another)
+const FLY_ROOM := 2.3
+var _air_push := Vector3.ZERO
+var _air_n := randi() % 6
+func _air_room() -> Vector3:
+	_air_n -= 1
+	if _air_n > 0:
+		return _air_push
+	_air_n = 6
+	_air_push = Vector3.ZERO
+	for i in Crowd.fly:
+		if i == _slot or i >= Crowd.n:
+			continue
+		var by := position - Crowd.at[i]
+		var gap := by.length()
+		if gap < FLY_ROOM * base_scale.x and gap > 0.01:
+			_air_push += by / gap * (1.0 - gap / (FLY_ROOM * base_scale.x))
+	_air_push = _air_push.limit_length(1.0)
+	return _air_push
 
 func _hostile_shot(origin: Vector3, dir: Vector3, dmg: float, spd: float, life: float, look: String = "") -> Projectile:
 	var pr := Projectile.new()
@@ -1899,7 +2025,7 @@ func _spit() -> void:
 func _spit_fire() -> void:
 	if net_puppet:   # (a joined screen: the host fires, this only showed the wind-up)
 		return
-	Sfx.play("boss_shoot", -10.0, 1.8)
+	Sfx.play("spit_small", -10.0, 1.0, global_position)
 	if rank == 2 and moves != null:
 		_at_each(_matron_fan)
 	else:
@@ -1928,7 +2054,7 @@ func _frog_clip(n: String) -> String:
 	return ""
 
 func _shoot_ring(off: float) -> void:
-	Sfx.play("boss_shoot", 0.0, 0.8)
+	Sfx.play("cast", 0.0, 1.0, global_position)
 	target.add_trauma(0.15)
 	var origin := global_position + Vector3(0, 1.5, 0)
 	for i in BOSS2_RING_SHOTS:
@@ -1939,7 +2065,7 @@ const BOSS2_BROOD_MAX := 8   # she stops summoning while this many spitters are 
 func _summon() -> void:
 	var m := get_parent()
 	if m.has_method("_spawn_enemy"):
-		Sfx.play("howl", -6.0, 1.4)
+		Sfx.play("summon", -5.0, 1.15, global_position)
 		if _own():
 			art_pose("call", 1.0)
 		var up := get_tree().get_nodes_in_group("enemies").filter(func(e): return e.kind == "spitter" and not e.dead).size()
@@ -1951,7 +2077,7 @@ func _summon() -> void:
 # Bloater burst: hurts the player if close (visual burst for everyone)
 func _burst() -> void:
 	Fx.burst(get_parent(), global_position + Vector3(0, 1.0, 0), DungeonTheme.c("boss_trim"), 30, 7.0, 0.14)
-	Sfx.play("boss_shoot", -2.0, 1.3)
+	Sfx.play("blast", -2.0, 1.1, global_position)
 	for p in Player.living(get_tree()):   # hurts every hero close enough, not just its target
 		var to: Vector3 = p.global_position - global_position
 		if to.length() < BURST_RADIUS + 3.0:
@@ -1960,7 +2086,7 @@ func _burst() -> void:
 			p.hurt(_hit_power() * BURST_DAMAGE, null, called())   # (null: no thorns for it, it's gone)
 
 func _shoot_fan() -> void:
-	Sfx.play("boss_shoot")
+	Sfx.play("cast", -1.0, 1.2, global_position)
 	target.add_trauma(0.2)
 	var origin := global_position + Vector3(0, center_y + 0.8, 0)
 	var aim := ((target.global_position + Vector3(0, 1.0, 0)) - origin).normalized()
@@ -2060,7 +2186,7 @@ func take_damage(amount: float, crit: bool = false) -> void:
 			shield_broke = true
 			BuffGrowth.pop(self)
 			Fx.burst(get_parent(), global_position + Vector3(0, center_y, 0), AFFIXES["shielded"][0], 22, 6.0, 0.1)
-			Sfx.play("hit", 0.0, 0.6)
+			Sfx.play("block", -3.0, 1.1, global_position)
 	if _is_boss or rank == 2:
 		amount = minf(_armour(amount), hp)
 		if arts != null and hp > amount:
@@ -2068,9 +2194,7 @@ func take_damage(amount: float, crit: bool = false) -> void:
 		elif pack != null and hp > amount:
 			pack.hurt(amount / max_hp)
 	hp -= amount
-	Sfx.play("hit_stone" if kind == "boss2" else (HIT_SOUND.get(last_hit_by.weapon, "hit") if last_hit_by != null and is_instance_valid(last_hit_by) else "hit"), -6.0)
-	if crit:
-		Sfx.play("crit", -8.0)
+	_hit_sound(crit)
 	if kind == "spitter":
 		_flinch_t = 0.15
 	_show_hit(amount, crit)
@@ -2212,6 +2336,18 @@ const HIT_SOUND := {"bow": "hit_arrow", "knives": "hit_blade", "cleave": "hit_cl
 const DIE_SOUND := {"grunt": "die_grunt", "hound": "die_hound", "spitter": "die_toad", "bloater": "die_puff", "mortar": "die_puff", "bug": "die_bug",
 	"spitfly": "die_bug", "burrower": "die_grub", "shaman": "die_man", "sniper": "die_man", "spinner": "die_man"}
 static var _elite_ms := -9999
+
+## A blow is loudest for whoever struck it; the others hear it from over there
+func _hit_sound(crit: bool) -> void:
+	var by: Player = last_hit_by if last_hit_by != null and is_instance_valid(last_hit_by) else null
+	var what: String = "hit_stone" if kind == "boss2" else (HIT_SOUND.get(by.weapon, "hit") if by != null else "hit")
+	if by == null:
+		Sfx.play(what, -6.0, 1.0, global_position)
+		return
+	by._sfx(what, -6.0, 1.0, global_position)
+	if crit:
+		by._sfx("crit", -9.0, 1.0, global_position)
+
 func die() -> void:
 	if dead:   # (a bloater shot in the frame it reached you used to die, pay out and burst twice)
 		return
@@ -2235,7 +2371,7 @@ func die() -> void:
 			if p != killer:
 				p.add_xp(orbs * XP_SHARE * p.xp_mult * Player.xp_scale)
 	Sfx.play("boss_die" if is_boss() else ("die_big" if rank == 2 else DIE_SOUND.get(kind, "die_grunt")), 0.0 if is_boss() or rank == 2 else -3.0,
-		1.0 if is_boss() or rank == 2 else (0.85 if rank == 1 else (1.2 if base_scale.x < 0.9 else 1.0)))
+		1.0 if is_boss() or rank == 2 else (0.85 if rank == 1 else (1.2 if base_scale.x < 0.9 else 1.0)), global_position)
 	if kind == "bloater" and rank < 2:
 		_burst()
 	if get_parent().get("rounds") != null:   # modifiers that do something when one dies
@@ -2252,7 +2388,7 @@ func die() -> void:
 		if now - _elite_ms > 400:
 			_elite_ms = now
 			killer.add_trauma(0.3)
-			Sfx.play("slab", -7.0, 0.9)
+			killer._sfx("kill_elite", -5.0)
 	if is_boss():
 		for i in 10:
 			_drop("coin")
@@ -2430,7 +2566,12 @@ const BURROW_SURFACE := 2.6    # surfaces when this close to its target
 const ERUPT_TELL := 0.85       # the warning ring before it bursts out
 const ERUPT_RADIUS := 2.8
 const ERUPT_DAMAGE := 14.0
-const SURFACE_TIME := 4.5      # how long it stays up before it can dive again
+const SURFACE_TIME := 4.5      # how long it stays up before it can dive again...
+const SURFACE_MINI := 9.0      # ...the Deep Maw longer (2026-12-30: over half its fight nobody could hit it)
+const UNDER_MINI := 3.0        # ...and comes up after this long down there, within 9 m of you
+var _under_t := 0.0
+func _up_for() -> float:
+	return SURFACE_MINI if rank == 2 else SURFACE_TIME
 const SHAMAN_RANGE := 11.0     # holds this far from you...
 const SHAMAN_FLEE := 6.0       # ...and backs away if you're closer than this
 const SHAMAN_EVERY := 5.0      # seconds between healing pulses
@@ -2481,20 +2622,71 @@ func _build_burrower() -> void:
 	for sx: float in [-0.3, 0.3]:
 		visual.add_child(Gfx.actor(Gfx.sphere(0.08), eye, Vector3(sx, 1.5, 0.6), true))
 
+## The floor heaved up into broken clods with the glow showing through the cracks: one mesh for all of them
+static var _mound_me: ArrayMesh
+static func _mound_mesh() -> ArrayMesh:
+	if _mound_me != null:
+		return _mound_me
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var soil := DungeonTheme.c("floor_a")
+	var st := SurfaceTool.new()
+	var lit := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	lit.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ring in 4:   # a crown in the middle, then ever flatter slabs leaning outwards
+		var many: int = [1, 7, 13, 17][ring]
+		var r: float = [0.0, 0.36, 0.72, 1.02][ring]
+		for k in many:
+			var a := TAU * (k + rng.randf_range(-0.18, 0.18)) / many + ring * 0.7
+			var at := Vector3(cos(a) * r, [0.36, 0.27, 0.13, 0.0][ring], sin(a) * r * 1.12)
+			var size: float = rng.randf_range(0.8, 1.25) * [0.33, 0.27, 0.25, 0.17][ring]
+			var tilt := Basis(Vector3(-sin(a), 0, cos(a)), rng.randf_range(-0.75, -0.25) * minf(ring, 1.0)) * Basis(Vector3.UP, rng.randf() * TAU)
+			var col := soil.darkened(rng.randf_range(0.0, 0.45)).lerp(Color(0.34, 0.2, 0.17), 0.6)
+			var top := PackedVector3Array()
+			var foot := PackedVector3Array()
+			for c in 6:
+				var u := TAU * c / 6.0
+				var w := size * rng.randf_range(0.78, 1.2)
+				top.append(at + tilt * Vector3(cos(u) * w, rng.randf_range(0.05, 0.12), sin(u) * w))
+				foot.append(at + tilt * Vector3(cos(u) * w * 1.18, -0.3, sin(u) * w * 1.18))
+			var mid := at + tilt * Vector3(0, 0.15, 0)
+			for c in 6:
+				var d := (c + 1) % 6
+				for v: Array in [[mid, 1.5], [top[c], 1.15], [top[d], 1.15], [top[c], 0.75], [foot[c], 0.35], [top[d], 0.8], [top[d], 0.8], [foot[c], 0.35], [foot[d], 0.35]]:
+					st.set_color(Color(col.r * v[1], col.g * v[1], col.b * v[1]))
+					st.add_vertex(v[0])
+	for k in 20:   # the glow underneath: a low dome, seen between the clods
+		var a0 := TAU * k / 20.0
+		var a1 := TAU * (k + 1) / 20.0
+		for v: Vector3 in [Vector3(0, 0.3, 0), Vector3(cos(a0), 0.02, sin(a0) * 1.12), Vector3(cos(a1), 0.02, sin(a1) * 1.12)]:
+			lit.add_vertex(v)
+	st.generate_normals()
+	lit.generate_normals()
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.roughness = 0.95
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	st.set_material(m)
+	var g := StandardMaterial3D.new()
+	g.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	g.albedo_color = Color(0.42, 0.1, 0.12)
+	g.cull_mode = BaseMaterial3D.CULL_DISABLED
+	lit.set_material(g)
+	_mound_me = lit.commit(st.commit())
+	return _mound_me
+
 ## What you see while it's under the ground
 func _build_mound() -> void:
 	_mound = Node3D.new()
 	add_child(_mound)
-	var dirt := Gfx.part(Gfx.shared_sphere(0.8), DungeonTheme.c("floor_a").darkened(0.35), Vector3(0, 0.0, 0))
-	dirt.scale = Vector3(1.0, 0.35, 1.2)
-	_mound.add_child(dirt)
-	for k in 5:
-		var a := randf() * TAU
-		var st := Gfx.part(Gfx.shared_box(Vector3(0.22, 0.15, 0.2)), DungeonTheme.c("floor_a").darkened(0.15), Vector3(cos(a) * 0.6, 0.12, sin(a) * 0.7))
-		st.rotation.y = randf() * TAU
-		_mound.add_child(st)
-	for k in 3:
-		_mound.add_child(Gfx.part(Gfx.shared_sphere(0.07), DungeonTheme.c("boss_trim"), Vector3(randf_range(-0.3, 0.3), 0.3, randf_range(-0.3, 0.3)), true))
+	var mi := MeshInstance3D.new()
+	mi.mesh = _mound_mesh()
+	mi.scale = Vector3.ONE * maxf(base_scale.x, 1.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_mound.add_child(mi)
 	_mound.visible = false
 
 func set_burrowed(on: bool) -> void:
@@ -2528,17 +2720,23 @@ func _burrow_move(delta: float, d: float, move: float) -> float:
 			_erupt()
 		return 0.0
 	if burrowed:
+		_under_t += delta
+		if rank == 2 and _under_t > UNDER_MINI and d < 9.0 and d >= BURROW_SURFACE:   # long enough: up it comes, and its cracks run the rest of the way
+			_erupt_t = ERUPT_TELL
+			_play_attack()
+			return 0.0
 		if d < BURROW_SURFACE:
 			if absf(target.global_position.y - global_position.y) < 1.6:
 				_erupt_t = ERUPT_TELL
 				_play_attack()   # the warning ring (joined screens too)
 				return 0.0
 			set_burrowed(false)   # you're up on a rock: it comes up anyway, or nobody could ever hit it
-			_surface_t = SURFACE_TIME
+			_surface_t = _up_for()
 			attack_cd = maxf(attack_cd, 0.8)
 			Fx.burst(get_parent(), global_position + Vector3(0, 0.3, 0), DungeonTheme.c("floor_a"), 12, 3.0, 0.12)
 			return move
 		return move * BURROW_SPEED
+	_under_t = 0.0
 	_surface_t -= delta
 	if _surface_t <= 0.0 and d > 5.0:
 		set_burrowed(true)
@@ -2547,9 +2745,9 @@ func _burrow_move(delta: float, d: float, move: float) -> float:
 
 func _erupt() -> void:
 	set_burrowed(false)
-	_surface_t = SURFACE_TIME
+	_surface_t = _up_for()
 	attack_cd = 0.8
-	Sfx.play("boss_shoot", -4.0, 0.7)
+	Sfx.play("erupt", -4.0, 1.0, global_position)
 	for p in Player.living(get_tree()):
 		var to: Vector3 = p.global_position - global_position
 		if to.length() < ERUPT_RADIUS + 3.0:
@@ -2623,7 +2821,7 @@ func _pulse_fx() -> void:
 	var at := global_position
 	var par := get_parent()
 	Fx.burst(par, at + Vector3(0, 2.0, 0), Color(0.45, 1.0, 0.5), 14, 2.5, 0.1)
-	Sfx.play("boss_shoot", -12.0, 1.6)
+	Sfx.play("chant", -10.0, 1.0, global_position)
 	var t := get_tree().create_timer(SHAMAN_CHANNEL, false)
 	t.timeout.connect(func():
 		if is_instance_valid(par):
@@ -2702,7 +2900,7 @@ func _boss1_attacks(delta: float, d: float) -> void:
 		_tell("m_fan", M_TELL * 0.75)
 
 func _enrage() -> void:
-	Sfx.play("boss_roar", 0.0, 0.85 if _phase == 2 else 0.7)
+	Sfx.play("voice_boss", 0.0, 1.0 if _phase == 2 else 0.88, global_position)
 	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 9.0, DungeonTheme.c("boss_trim"))
 	for p in Player.living(get_tree()):
 		p.add_trauma(0.5)
@@ -2717,7 +2915,7 @@ func _enrage() -> void:
 	base_scale = visual.scale
 
 func _m_fan() -> void:
-	Sfx.play("boss_shoot", 0.0, 0.9)
+	Sfx.play("spit", -1.0, 0.85, global_position)
 	target.add_trauma(0.2)
 	var origin := global_position + Vector3(0, center_y + 0.8, 0)
 	var aim := _aim_at(origin, M_FAN_SPEED, 0.6)
@@ -2727,7 +2925,7 @@ func _m_fan() -> void:
 		_hostile_shot(origin, aim.rotated(Vector3.UP, ang), M_FAN_DMG, M_FAN_SPEED, 3.0, "spore")
 
 func _m_slam() -> void:
-	Sfx.play("boss_shoot", 2.0, 0.5)
+	Sfx.play("slam_big", 0.0, 0.9, global_position)
 	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), M_SLAM_RADIUS, DungeonTheme.c("hit"))
 	Fx.burst(get_parent(), global_position + Vector3(0, 0.4, 0), DungeonTheme.c("boss_trim"), 30, 8.0, 0.15)
 	for p in Player.living(get_tree()):
@@ -2750,7 +2948,7 @@ func _m_rain() -> void:
 	for at: Vector3 in _rain_at:
 		Fx.warn(get_parent(), at, M_RAIN_RADIUS, col, M_RAIN_DELAY)
 	_rain_t = M_RAIN_DELAY
-	Sfx.play("boss_shoot", -4.0, 0.7)
+	Sfx.play("lob", -2.0, 0.85, global_position)
 	Fx.burst(get_parent(), global_position + Vector3(0, center_y + 1.5, 0), col, 20, 6.0, 0.14)
 
 func _m_rain_land() -> void:
@@ -2764,7 +2962,7 @@ func _m_rain_land() -> void:
 				p.hurt(_hit_power() * M_RAIN_DMG, self)
 		Fx.warn(get_parent(), at, M_RAIN_RADIUS * 0.8, col.darkened(0.3), M_POOL_TIME)   # the pool left behind
 		_pools.append([at, M_POOL_TIME])
-	Sfx.play("boss_shoot", -2.0, 0.6)
+	Sfx.play("blast", -2.0, 0.85, _rain_at[0] if not _rain_at.is_empty() else global_position)
 	_rain_at.clear()
 
 var _pool_tick := 0.0

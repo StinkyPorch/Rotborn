@@ -94,6 +94,10 @@ func whirl(period: float) -> void:
 	_whirl_len = clampf(period * 0.7, 0.22, 0.45)
 	_whirl = 0.0
 
+## How far round (radians): fast out of the blow, for that is when it cuts
+func whirled() -> float:
+	return (1.0 - pow(1.0 - _whirl, 2.4)) * TAU if _whirl >= 0.0 else 0.0
+
 func _physics_process(delta: float) -> void:
 	if model == null or not model.is_inside_tree():
 		return
@@ -180,6 +184,12 @@ func _process(delta: float) -> void:
 		target = Vector3.INF
 
 func _process_modification() -> void:
+	_nock = Vector3.INF
+	_pose()
+	if bow != null and get_skeleton() != null:
+		_draw_string(get_skeleton(), 1.0 / maxf(get_skeleton().global_basis.get_scale().x, 0.0001))
+
+func _pose() -> void:
 	var sk := get_skeleton()
 	if sk == null or model == null or model._state == "dead":
 		if _arrow != null:
@@ -198,7 +208,7 @@ func _process_modification() -> void:
 			_tip(sk, _b["root"], up, lean, minf(lean.length(), LEAN_MAX), Vector3.ZERO)
 	if _whirl >= 0.0:   # once round, quick in the middle
 		var root: Transform3D = sk.get_bone_global_pose(_b["root"])
-		var q := Basis(up, -smoothstep(0.0, 1.0, _whirl) * TAU)
+		var q := Basis(up, -whirled())
 		var mid := sk.get_bone_global_pose(_b["pelvis"]).origin
 		mid -= up * mid.dot(up)
 		sk.set_bone_global_pose(_b["root"], Transform3D(q * root.basis, mid + q * (root.origin - mid)))
@@ -350,24 +360,37 @@ func _throw(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
 	to = point.lerp(Vector3(0.20, -0.52, 0.30), out).lerp(point, back)
 	_reach(sk, "l", u, a, side, to, w, (side * 0.7 - u - a * 0.5 * (1.0 - back)).normalized())
 
-## Bow arm straight at the target, the other hand on the string: let go, reach, draw
+## A shot, from arrow to arrow (2026-12-30: the string was a stiff line, the arrow slid back out of thin air, and only
+## one hand moved). The string slaps home, the bow tips forward and the hand flies back past the ear; over the shoulder
+## for the next arrow; it swings round onto the string; the shoulders open as he draws to the jaw, and holds.
+## Fast bows (under FAST seconds a shot) skip the quiver.
+const FAST := 0.36
 func _draw_bow(sk: Skeleton3D, up: Vector3, fwd: Vector3, unit: float, w: float) -> void:
-	var side := up.cross(fwd).normalized()   # her left
-	for s in ["spine_02", "spine_03"]:       # the bow's shoulder comes forward
-		_yaw(sk, _b[s], up, 0.38 * w)
-	_yaw(sk, _b["Head"], up, -0.6 * w)
+	var t := clampf(_shot / _shot_len, 0.0, 1.0)
+	var calm := smoothstep(FAST, 0.6, _shot_len)   # how much time there is for the big moves
+	var slow := _shot_len >= FAST
+	var pull := smoothstep(0.60, 0.92, t) if slow else smoothstep(0.42, 0.9, t)
+	var kick := smoothstep(0.0, 0.03, _shot) * exp(-maxf(0.0, _shot - 0.03) * 11.0)
+	if t >= 1.0 and _shot > _shot_len + 0.12:   # nothing more to shoot at: he lets it down
+		pull = 1.0 - smoothstep(0.0, 0.2, _shot - _shot_len - 0.12)
+	var dip := smoothstep(0.10, 0.34, t) * (1.0 - smoothstep(0.50, 0.72, t)) * calm   # the bow sinks while he fetches one
+	var side := up.cross(fwd).normalized()   # his left
+	var turn := 0.34 + 0.12 * pull - 0.05 * dip
+	for s in ["spine_02", "spine_03"]:       # the bow's shoulder comes forward, the other goes back with the string
+		_yaw(sk, _b[s], up, turn * w)
+	_tip(sk, _b["spine_03"], up, fwd, (0.05 * kick - 0.07 * pull) * w)
+	_yaw(sk, _b["Head"], up, -(turn * 2.0 - 0.14) * w)
 	fwd = _aim(sk, up, fwd, w)
 	side = up.cross(fwd).normalized()
 	up = fwd.cross(side).normalized()
 	var sh := sk.get_bone_global_pose(_b["upperarm_r"]).origin
-	var t := clampf(_shot / _shot_len, 0.0, 1.0)
-	var kick := exp(-t * 9.0) if _shot < _shot_len else 0.0
-	var grip := sh + (fwd * (0.5 - 0.05 * kick) + side * 0.1 - up * 0.02) * unit
+	var grip := sh + (fwd * (0.51 + 0.02 * kick - 0.05 * dip) + side * 0.17 + up * (-0.035 - 0.03 * kick - 0.13 * dip)) * unit
 	_limb(sk, _b["upperarm_r"], _b["lowerarm_r"], _b["hand_r"], grip, -up - side * 0.4, w)
-	# the hand: bow upright, facing the target
-	var tilt := up.rotated(fwd, 0.16)
+	# the hand: bow upright, facing the target; it tips forward after the shot and lies over while he fetches an arrow
+	var ahead := fwd.rotated(side, 0.20 * kick + 0.22 * dip)
+	var tilt := up.rotated(side, 0.20 * kick + 0.22 * dip).rotated(ahead, 0.14 + 0.30 * dip)
 	var from := Basis(bow_grip, bow_front, bow_grip.cross(bow_front))
-	var to := Basis(tilt, fwd, tilt.cross(fwd))
+	var to := Basis(tilt, ahead, tilt.cross(ahead))
 	var hand := sk.get_bone_global_pose(_b["hand_r"])
 	var sc := hand.basis.get_scale()
 	var goal := (to * from.inverse()).orthonormalized().get_rotation_quaternion()
@@ -375,29 +398,99 @@ func _draw_bow(sk: Skeleton3D, up: Vector3, fwd: Vector3, unit: float, w: float)
 	hand.basis = Basis(q).scaled_local(sc)
 	sk.set_bone_global_pose(_b["hand_r"], hand)
 	_ease_wrist(sk, "r", w)
+	# the other hand: where the fingers are
 	var mid := hand * bow_at
-	var pull := 0.0
-	if t < 0.12:
-		pull = 1.0 + t                       # the string is gone, the hand follows through
-	elif t < 0.45:
-		pull = 1.12 * (1.0 - smoothstep(0.12, 0.45, t))
-	else:
-		pull = smoothstep(0.5, 0.95, t)
-	var string := mid - fwd * lerpf(0.17, 0.5, pull) * unit
-	_limb(sk, _b["upperarm_l"], _b["lowerarm_l"], _b["hand_l"], string - fwd * 0.08 * unit + side * 0.03 * unit, side - up * 0.15, w)
+	var rest := mid - ahead * BRACE * unit
+	var full := mid - ahead * (BRACE + DRAW) * unit
+	var sl := sk.get_bone_global_pose(_b["upperarm_l"]).origin
+	var past := full + (-fwd * 0.13 + side * 0.10 + up * 0.04) * unit
+	var quiver := sl + (-fwd * 0.10 + up * 0.24 + side * 0.03) * unit
+	var fingers := rest.lerp(full, pull)
+	var swing := 0.0          # the arrow's turn: 0 lies on the string, 1 still in the quiver
+	var elbow := side * 0.9 + up * 0.30 - fwd * 0.5
+	var have := t > 0.40
+	if t < 1.0 and pull <= 0.0:
+		if slow:
+			var fly := smoothstep(0.0, 0.08, _shot)
+			var reach := smoothstep(0.16, 0.38, t)
+			var nock := smoothstep(0.42, 0.60, t)
+			var over := quiver.lerp(rest, nock) + (up * 0.10 + side * 0.10) * sin(nock * PI) * unit   # round the shoulder, not through it
+			fingers = full.lerp(past, fly).lerp(over, reach)
+			elbow = elbow.lerp(up * 0.9 + side * 0.8 - fwd * 0.1, reach * (1.0 - nock))
+			swing = 1.0 - nock
+		else:
+			fingers = full.lerp(past, smoothstep(0.0, 0.12, t)).lerp(rest, smoothstep(0.12, 0.40, t))
+	# (the wrist sits a little behind the fingers)
+	_limb(sk, _b["upperarm_l"], _b["lowerarm_l"], _b["hand_l"], fingers - ahead * 0.075 * unit * (1.0 - swing) + side * 0.025 * unit, elbow.normalized(), w)
+	_nock = fingers if pull > 0.0 else Vector3.INF
+	_nock_w = w
 	if _arrow == null:
 		_make_arrow(sk)
-	if _arrow != null:
-		_arrow.visible = t > 0.42 and w > 0.6
-		if _arrow.visible:
-			var x := side
-			_arrow.transform = Transform3D(Basis(x, fwd, x.cross(fwd)).scaled(Vector3.ONE * unit), string)
+	_arrow.visible = have and w > 0.6 and _shot < _shot_len + 0.3
+	if _arrow.visible:
+		var point := (mid + tilt * 0.02 * unit - side * 0.015 * unit - fingers).normalized() if swing <= 0.0 else ahead.rotated(side, -4.0 * swing)
+		var x := side - point * side.dot(point)
+		x = x.normalized()
+		_arrow.transform = Transform3D(Basis(x, point, x.cross(point)).scaled(Vector3.ONE * unit), fingers)
+
+# ---- The string (the bow's own one is stiff: view_arms.gd cuts it off in first person, and so do we) ----
+const STRING_X := 1.0028    # where it is tied, in the bow's own space (as in view_arms.gd)
+const STRING_Y := 2.53
+const BRACE := 0.17     # metres from the grip to the string at rest...
+const DRAW := 0.33      # ...and how much farther he draws it
+var bow: Node3D                 # set by hero_model.gd
+var _bow_was := Transform3D.IDENTITY
+var _string: Array = []
+var _nock := Vector3.INF        # where the fingers hold it (skeleton space), INF: let go
+var _nock_w := 0.0
+
+func _string_it() -> void:
+	_bow_was = bow.transform
+	for mi: MeshInstance3D in bow.find_children("*", "MeshInstance3D", true, false):
+		mi.mesh = load("res://view_arms.gd")._unstrung(mi.mesh)   # (load: it preloads the hero's model itself)
+	for i in 2:
+		var c := CylinderMesh.new()
+		c.top_radius = 0.004
+		c.bottom_radius = 0.004
+		c.height = 1.0
+		c.radial_segments = 4
+		c.rings = 0
+		var mi := MeshInstance3D.new()
+		mi.mesh = c
+		mi.material_override = Gfx.material(Color(0.86, 0.82, 0.7), false, 0.1, 0.8)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.layers |= CharLight.LAYER
+		bow.get_parent().add_child(mi)
+		_string.append(mi)
+
+## Each frame: from the tips to the fingers, or straight and humming. Drawn, the bow bends: deeper and shorter
+func _draw_string(sk: Skeleton3D, unit: float) -> void:
+	if bow == null or not is_instance_valid(bow):
+		return
+	if _string.is_empty():
+		_string_it()
+	var at := Vector3.INF
+	var bend := 0.0
+	if _nock != Vector3.INF and _nock_w > 0.5:
+		at = sk.get_bone_global_pose(_b["hand_r"]).affine_inverse() * _nock
+		bend = clampf((at.distance_to(bow_at) / unit - BRACE) / DRAW, 0.0, 1.0)
+	bow.transform = Transform3D(_bow_was.basis * Basis.from_scale(Vector3(1.0 + 0.22 * bend, 1.0 - 0.07 * bend, 1.0)), _bow_was.origin)
+	var top := bow.transform * Vector3(STRING_X, STRING_Y, 0)
+	var low := bow.transform * Vector3(STRING_X, -STRING_Y, 0)
+	if at == Vector3.INF:
+		at = (top + low) * 0.5
+		if _shot < 0.22:
+			at += bow_front * sin(_shot * 150.0) * 0.03 * unit * (1.0 - _shot / 0.22)
+	for i in 2:
+		var end: Vector3 = [top, low][i]
+		var way := end - at
+		_string[i].transform = Transform3D(Basis(Quaternion(Vector3.UP, way.normalized())).scaled_local(Vector3(unit, way.length(), unit)), (end + at) * 0.5)
 
 ## A plain arrow, its nock at the origin, pointing up +Y
 func _make_arrow(sk: Skeleton3D) -> void:
 	_arrow = Node3D.new()
 	sk.add_child(_arrow)
-	for p in [[0.007, 0.007, 0.62, 0.31, Color(0.42, 0.28, 0.16), false], [0.0, 0.02, 0.07, 0.65, Color(0.6, 1.0, 0.95), true], [0.022, 0.012, 0.1, 0.06, Color(0.25, 0.85, 0.8), false]]:
+	for p in [[0.007, 0.007, 0.62, 0.31, Color(0.42, 0.28, 0.16), false], [0.0, 0.02, 0.07, 0.65, Color(1.0, 0.84, 0.6), true], [0.022, 0.012, 0.1, 0.06, Color(0.95, 0.42, 0.14), false]]:
 		var c := CylinderMesh.new()
 		c.top_radius = p[0]
 		c.bottom_radius = p[1]

@@ -31,11 +31,11 @@ func set_state(info: Dictionary, icon_id: String, who: int) -> void:
 		if _secs > 0.0 and secs <= 0.0:
 			_flash = 1.0
 			if chime:
-				_sound("powerup", -17.0, 1.9)
+				_sound("ready", -6.0, 1.0)
 		if info["denied"] and _deny <= 0.0 and secs > 0.0:
 			_deny = 1.0
 			if chime:
-				_sound("hit", -14.0, 0.45)
+				_sound("ui_no", -3.0, 1.0)
 	else:
 		_flash = 0.0
 		_deny = 0.0

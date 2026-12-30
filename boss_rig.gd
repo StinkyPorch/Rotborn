@@ -548,7 +548,7 @@ func say(sound: String, db: float, pitch: float) -> void:
 	if world() != null and is_visible_in_tree():
 		var q: bool = Net.quiet
 		Net.quiet = true
-		Sfx.play(sound, db, pitch)
+		Sfx.play(sound, db, pitch, _xf.origin)
 		Net.quiet = q
 
 ## The same move with the other arm

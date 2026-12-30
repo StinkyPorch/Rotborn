@@ -123,7 +123,7 @@ func _tick(main, s: Dictionary, delta: float) -> void:
 				s["foes"] = []
 				for k in 5:
 					_foe(main, s, k < 2, k * TAU / 5.0)
-				Sfx.play("howl", -2.0, 0.8)
+				Sfx.play("summon", -2.0, 1.0, s["pos"])
 			elif s["state"] == ON and left == 0:
 				_win(main, s, _near(main, s["pos"], 30.0))
 		"chimes":
@@ -133,7 +133,7 @@ func _tick(main, s: Dictionary, delta: float) -> void:
 				var at: Vector3 = s["pos"] + _bell(k)
 				if not _near(main, at, 2.2).is_empty():
 					if s["bells"][k] <= 0.0:
-						Sfx.play("xp", 0.0, 0.6 + 0.2 * lit)
+						Sfx.play("chime", -2.0, [1.0, 1.25, 1.5][mini(lit, 2)], at)
 						Fx.burst(main, at + Vector3(0, 1.6, 0), JOBS["chimes"]["col"], 14, 5.0, 0.1)
 					s["bells"][k] = CHIME_SECS
 				if s["bells"][k] > 0.0:
@@ -150,7 +150,7 @@ func _tick(main, s: Dictionary, delta: float) -> void:
 					s["state"] = ON
 					s["t"] = RUN_SECS
 					_lay_trail(main, s)
-					Sfx.play("gift", -2.0, 1.2)
+					Sfx.play("ready", 0.0, 1.0, s["pos"])
 			if s["state"] == ON:
 				s["t"] -= delta
 				extra = 8   # (the circle waits at the other end)

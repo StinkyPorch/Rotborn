@@ -20,7 +20,10 @@ const BIG := [4.9, 0.7]
 const SWEEP := [4.6, 1.75]
 const POUNCE_R := 3.0
 const RAKE_W := 1.75
+const PAST := 2.6               # it stops this far behind whoever it ran through
 const PIN := 1.1
+const BACK := 5.0               # walks back this fast while it gets its breath...
+const BACK_TO := 3.6            # ...until it stands this close
 # (2026-12-29: 6, 9.5, 11, 9.5 and 9: a bite took a fourteenth of anyone. Now three to five of these are the end of you)
 const DMG := {"bite": 11.0, "big": 17.0, "pounce": 17.0, "rake": 14.0, "sweep": 13.5}
 const REST := {"combo": 0.75, "pounce": 1.1, "stalk": 1.1, "sweep": 0.4, "howl": 0.2, "stagger": 2.2}
@@ -202,14 +205,14 @@ func hurt(share: float) -> void:
 	_t = 0.0
 	_end = REST["stagger"]
 	e.art_pose("stagger", _end)
-	Sfx.play("hound_die", 0.0, 0.5)
+	Sfx.play("stagger", -2.0, 1.15, e.global_position)
 	Fx.burst(_main(), e.global_position + Vector3(0, e.center_y, 0), Color(1.0, 0.9, 0.5), 26, 7.0, 0.16)
 
 # ---------------- Its attacks ----------------
 func _combo() -> void:
 	var n := 3 if raging else 2
 	var at := 0.0
-	Sfx.play("howl", -9.0, 0.55)
+	Sfx.play("snarl", -7.0, 0.85, e.global_position)
 	for i in n:
 		var big := i == n - 1 and (raging or randf() < 0.4)
 		var wind: float = (0.5 if i == 0 else 0.4) * lerpf(1.0, _q(), 0.5)
@@ -227,7 +230,7 @@ func _bite(at: float, wind: float, big: bool, i: int) -> void:
 		_chase = true
 		_beware(e.global_position + _fwd() * 2.4, 2.7, wind)
 		e.art_pose("bite_big" if big else ("bite_l" if i % 2 == 0 else "bite_r"), wind)
-		Sfx.play("howl", -11.0, 0.8 if big else 1.15))
+		Sfx.play("snarl", -8.0, 0.85 if big else 1.1, e.global_position))
 	_at(at + wind - COMMIT, func():   # now it can't turn any more: it guesses where you will be, and running round it fools it about half the time
 		var v := Vector2(e.target.velocity.x, e.target.velocity.z).length()   # (ahead of a run, not of a dash)
 		_look(_rounds().ahead(e.target, COMMIT * randf_range(LEAD[0], LEAD[1]) if v < 10.0 else 0.0), 0.5)
@@ -238,14 +241,14 @@ func _bite(at: float, wind: float, big: bool, i: int) -> void:
 	_at(at + wind, func():
 		_run = Vector3.ZERO
 		var s: Array = BIG if big else BITE
-		Sfx.play("hit", 1.0, 0.45 if big else 0.6)
+		Sfx.play("snap", -1.0, 0.8 if big else 1.0, e.global_position)
 		Fx.burst(_main(), e.global_position + _fwd() * 2.4 + Vector3(0, 1.1, 0), _col(), 10 if not big else 18, 5.0, 0.1)
 		_blow(0.0, s[0], s[1], _pow("big" if big else "bite")))
 
 func _pounce() -> void:
 	var n := 2 if raging else 1
 	var at := 0.0
-	Sfx.play("howl", -8.0, 0.65)
+	Sfx.play("snarl", -6.0, 0.9, e.global_position)
 	for i in n:
 		var low: float = (0.62 if i == 0 else 0.42) * lerpf(1.0, _q(), 0.5)
 		_leap(at, low, 0.55)
@@ -284,13 +287,13 @@ func _leap(at: float, low: float, air: float) -> void:
 	_at(at + low, func():
 		_from = e.global_position
 		e.art_pose("leap", air)
-		Sfx.play("howl", -4.0, 1.35)
+		Sfx.play("pounce", -3.0, 0.95, e.global_position)
 		Fx.burst(_main(), e.global_position + Vector3(0, 0.3, 0), DungeonTheme.c("floor_a").lightened(0.15), 16, 6.0, 0.16))
 	_at(at + low + air, func():
 		e.global_position = _to
 		_to = Vector3.INF
 		e.art_pose("land", 0.4)
-		Sfx.play("mega", -6.0, 0.8)
+		Sfx.play("slam_big", -5.0, 1.05, e.global_position)
 		Fx.shockwave(_main(), e.global_position + Vector3(0, 0.1, 0), POUNCE_R + 0.6, _col())
 		Fx.burst(_main(), e.global_position + Vector3(0, 0.4, 0), DungeonTheme.c("floor_a").lightened(0.15), 22, 7.0, 0.17)
 		for p in _blow(0.0, POUNCE_R, PI, _pow("pounce")):
@@ -311,7 +314,7 @@ func _plan_rest() -> void:
 func _stalk() -> void:
 	var secs := randf_range(1.1, 2.0) * _q()
 	_circle = 1.0 if randf() < 0.5 else -1.0
-	Sfx.play("howl", -7.0, 0.45)
+	Sfx.play("growl", -7.0, 0.8, e.global_position)
 	# (going round with its left side to you: circle > 0)
 	e.art_pose("stalk_l" if _circle > 0.0 else "stalk_r", secs)
 	var at := secs
@@ -326,7 +329,7 @@ func _run_through(at: float, wind: float) -> void:
 		_look(_rounds().ahead(e.target, 0.35), 9.0)
 		hits_in = wind + clampf(_flat(e.target.global_position).length() / 24.0, 0.05, 0.5)
 		e.art_pose("paw", wind)
-		Sfx.play("howl", -5.0, 1.0)
+		Sfx.play("snarl", -5.0, 1.0, e.global_position)
 		for k in 6:   # its lane
 			var spot: Vector3 = e.global_position + _fwd() * (2.2 + k * 2.4)
 			Fx.warn(_main(), _ground(spot), RAKE_W, _col(), wind + k * 0.09)
@@ -336,7 +339,7 @@ func _run_through(at: float, wind: float) -> void:
 		_raking = true
 		_run = _fwd() * 25.0
 		e.art_pose("rake", 0.56)
-		Sfx.play("slide", 0.0, 0.6))
+		Sfx.play("drag", -1.0, 1.1, e.global_position))
 	_at(at + wind + 0.56, func():
 		_raking = false
 		_run = Vector3.ZERO
@@ -347,9 +350,9 @@ func _sweep() -> void:
 	hits_in = wind
 	e.art_pose("sweep", wind)
 	_beware(e.global_position - _fwd() * 2.4, 3.0, wind)
-	Sfx.play("howl", -8.0, 0.9)
+	Sfx.play("snarl", -7.0, 0.9, e.global_position)
 	_at(wind, func():
-		Sfx.play("slide", 2.0, 0.5)
+		Sfx.play("swing_scythe", 0.0, 0.8, e.global_position)
 		Fx.slash(_main(), e.global_position + Vector3(0, 0.8, 0), e.rotation.y + PI, SWEEP[0], SWEEP[1] * 2.0, _col())
 		_blow(PI, SWEEP[0], SWEEP[1], _pow("sweep")))
 	_end = wind + 0.45
@@ -358,7 +361,7 @@ func _rage() -> void:
 	raging = true
 	_end = 1.25
 	e.art_pose("rage", 1.2)
-	Sfx.play("boss_roar", 0.0, 1.35)
+	Sfx.play("roar_beast", 0.0, 1.0, e.global_position)
 	_at(0.2, func():
 		Fx.shockwave(_main(), e.global_position + Vector3(0, 0.1, 0), 7.0, Color(1.0, 0.15, 0.08))
 		Fx.burst(_main(), e.global_position + Vector3(0, 1.6, 0), Color(1.0, 0.3, 0.1), 34, 8.0, 0.18)
@@ -372,7 +375,7 @@ func _howl() -> void:
 	_end = 1.5
 	e.art_pose("howl", 1.5)
 	_at(0.3, func():
-		Sfx.play("howl", 2.0, 0.95)
+		Sfx.play("howl_long", 0.0, 0.9, e.global_position)
 		Fx.shockwave(_main(), e.global_position + Vector3(0, 0.1, 0), 9.0, _col()))
 	_at(0.65, func():
 		Fx.shockwave(_main(), e.global_position + Vector3(0, 0.1, 0), 13.0, _col())
@@ -406,7 +409,7 @@ func _jump_in() -> void:
 	at.y = _prey.global_position.y
 	Fx.warn(_main(), _ground(at), 2.0, _col(), HUNT_WARN + HUNT_R / 19.0)
 	_beware(at, 2.0, HUNT_WARN + HUNT_R / 19.0)
-	Sfx.play("howl", -5.0, 1.2)
+	Sfx.play("howl_long", -6.0, 1.15, e.global_position)
 	for h in pack:
 		if h.global_position.distance_to(at) < 13.0:
 			h.spring(at, HUNT_WARN)
@@ -477,6 +480,9 @@ func _move(delta: float) -> void:
 	var v := _run
 	if _track:
 		_look(e.target.global_position, 8.0 * delta)
+	if open and now != "stagger" and d > BACK_TO and d < 16.0:   # out of breath, but it comes back to you
+		_look(e.target.global_position, 5.0 * delta)
+		v = _fwd() * BACK
 	if _chase and d > 2.3:
 		v = _fwd() * minf(CHASE, (d - 2.2) / maxf(delta, 0.01)) * clampf(to.normalized().dot(_fwd()), 0.0, 1.0)
 	if _circle != 0.0 and d > 0.1:
@@ -491,6 +497,9 @@ func _move(delta: float) -> void:
 			left = minf(left, x[0])
 		_t = maxf(_t, left - 0.02)
 	if _raking:
+		if to.dot(_fwd()) < -PAST:   # (it ran on for ten metres past you and got its breath back over there: half the fight was running after it)
+			_run = Vector3.ZERO
+			_raking = false
 		for p in Player.living(e.get_tree()):
 			var off := _flat(p.global_position)
 			var on := off.dot(_fwd())   # (inside the lane it marked, not behind it)

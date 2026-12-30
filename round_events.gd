@@ -277,6 +277,11 @@ const FLOOD := [
 	["hold", 28.0, 4.2, "", "It drains in %d s"],
 	["drain", 8.0, -9.1, "The rot drains away.", ""],
 ]
+const HOLD_LEAST := 8.0       # it stays up this long at least (time for the treasure)...
+## ...and then drains as soon as nothing is left but what the event itself keeps sending
+func _all_paid() -> bool:
+	return main.to_spawn <= 0 and main._mini_due == 0 and not main.rounds.busy() \
+		and not get_tree().get_nodes_in_group("enemies").any(func(e): return not e.dead and e.pays)
 const BURN := 0.08            # share of full health each time you touch it
 const BURN_EDGE := 0.02       # ...a wade through the shallow start, every half second
 const FLUSH := 0.15           # ...caught in the tunnels: it blows you out of the nearest hole
@@ -302,7 +307,7 @@ func _flood_phase(i: int) -> void:
 	if FLOOD[i][3] != "":
 		main._banner(FLOOD[i][3], 4.0)
 	if i in [2, 3, 4]:
-		Sfx.play("howl", -4.0, 0.5)
+		Sfx.play("flood", -3.0)
 		for p in main.players:
 			p.add_trauma(0.35)
 	if i == 1 and not Net.is_client():   # stepping stones, somewhere new each time (map_finds.gd)
@@ -337,6 +342,9 @@ func _flood(delta: float) -> void:
 	var ph: Array = FLOOD[phase]
 	level = lerpf(_from, ph[2], clampf(t / float(ph[1]), 0.0, 1.0))
 	_line.text = "" if ph[4] == "" else str(ph[4]) % ceili(maxf(0.0, ph[1] - t))
+	if ph[0] == "hold" and t >= HOLD_LEAST and t < ph[1] and not Net.is_client() and _all_paid():
+		_flood_phase(phase + 1)   # (the round's own enemies are dead: no standing about for the rest of it)
+		return
 	if t >= ph[1] + (1.0 if phase == 0 else 0.0) and not Net.is_client():   # (the first ends with the card)
 		if phase == FLOOD.size() - 1:
 			stop()
@@ -518,7 +526,7 @@ func _storm_fall() -> void:
 	phase = 1
 	t = 0.0
 	_tell_state()
-	Sfx.play("boss_roar", -4.0, 0.45)
+	Sfx.play("storm", -3.0)
 
 func _storm(delta: float) -> void:
 	var left: float = STORM[phase][1] - t
@@ -587,7 +595,7 @@ func _show_rock(at: Vector3) -> void:
 func _land(at: Vector3) -> void:
 	if main.game_over:
 		return
-	Sfx.play("hit", -3.0, 0.45)
+	Sfx.play("rockfall", -3.0, 1.0, at)
 	for p in Player.living(get_tree()):
 		if p.global_position.distance_to(at) < ROCK_R and float(_rock_safe.get(p.get_instance_id(), -1.0)) <= t:
 			_rock_safe[p.get_instance_id()] = t + ROCK_AGAIN

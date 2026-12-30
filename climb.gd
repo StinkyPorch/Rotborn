@@ -225,7 +225,7 @@ static func _leap(e) -> bool:
 	_begin(e, pts, true, true)
 	e._climb_crouch = 0.4
 	Fx.burst(e.get_parent(), from + Vector3(0, 0.3, 0), DungeonTheme.c("floor_a").lightened(0.2), 10, 3.0, 0.1)
-	Sfx.play("howl", -10.0, 1.6)
+	Sfx.play("skitter", -5.0, 1.0, from)
 	return true
 
 static func stop(e) -> void:

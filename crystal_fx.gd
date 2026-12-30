@@ -167,8 +167,8 @@ static func sparks(at: Vector3, col: Color, n: int, speed: float) -> void:
 static func ring(at: Vector3, r: float, col: Color) -> void:
 	_quiet(func(main): Fx.shockwave(main, at, r, col))
 
-static func sound(id: String, db: float, pitch: float) -> void:
-	_quiet(func(_main): Sfx.play(id, db, pitch))
+static func sound(id: String, db: float, pitch: float, at := Vector3.INF) -> void:
+	_quiet(func(_main): Sfx.play(id, db, pitch, at))
 
 ## The boss is on every screen, so each makes its own: nothing is sent
 static func _quiet(what: Callable) -> void:

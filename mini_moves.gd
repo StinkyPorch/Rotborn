@@ -13,7 +13,7 @@ const MINIS := {
 	"matron": {"kind": "spitter", "hp": 0.8, "name": "The Spore Matron", "color": Color(0.8, 1.0, 0.35)},
 	"thorn": {"kind": "grunt", "name": "The Bramble King", "color": Color(0.35, 0.95, 0.35)},     # rings of thorns: stay close or far
 	"bile": {"kind": "bloater", "name": "The Bilemother", "color": Color(0.75, 0.9, 0.15)},       # lobs bile at everyone, pools stay
-	"maw": {"kind": "burrower", "name": "The Deep Maw", "color": Color(1.0, 0.6, 0.2)},           # cracks race over the floor at you
+	"maw": {"kind": "burrower", "hp": 0.8, "name": "The Deep Maw", "color": Color(1.0, 0.6, 0.2)},           # cracks race over the floor at you
 	"prophet": {"kind": "shaman", "hp": 0.75, "name": "The Pale Prophet", "color": Color(0.7, 0.45, 1.0)},    # turning cross of rot, raises small ones
 	"moth": {"kind": "bug", "hp": 0.55, "name": "The Dusk Moth", "color": Color(0.45, 0.75, 1.0)},            # bombing runs from above
 }
@@ -320,7 +320,7 @@ func _enrage() -> void:
 	e.power *= ENRAGE_POWER
 	e.speed *= ENRAGE_SPEED
 	Fx.shockwave(_main(), e.global_position + Vector3(0, 0.1, 0), 7.0, Color(1.0, 0.15, 0.1))
-	Sfx.play("boss_roar", -5.0, 1.0 + anger * 0.06)
+	Sfx.play("roar_beast", -4.0, 0.95 + anger * 0.06, e.global_position)
 	if anger == 1:
 		var who: String = e.title if e.title != "" else str(_main().boss_title)
 		_main()._banner("%s HAS HAD ENOUGH\nIt grows stronger until it dies. Finish it!" % who.to_upper(), 3.0)

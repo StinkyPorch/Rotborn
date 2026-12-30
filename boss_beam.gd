@@ -183,7 +183,7 @@ func _process(delta: float) -> void:
 			_snd = 0.11
 			var q: bool = Net.quiet   # (each screen makes its own sparks and hum)
 			Net.quiet = true
-			Sfx.play("boss_shoot", -11.0, 0.5)
+			Sfx.play("beam", -6.0, 1.0, global_position)
 			for a: Array in _arms:
 				Fx.burst(main, a[0].to_global(Vector3(0, 0.6, a[5] - 0.2)), o["col"], 7, 6.0, 0.13)
 			Net.quiet = q

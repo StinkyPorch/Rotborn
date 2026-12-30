@@ -270,7 +270,7 @@ func _lift(main, p, id: int, at: Vector3, delta: float) -> void:
 			continue
 		if not _air.has(id):
 			_hint(main, p, "vent", "Ride it up, then float")
-			p._sfx("jump", -2.0, 0.7)
+			p._sfx("updraft", -3.0)
 		_air[id] = VENT_FLOAT
 		p.jumps_left = p.max_jumps
 		p.soft_land = true
@@ -312,7 +312,7 @@ func _whirl(main, p, id: int, at: Vector3, delta: float) -> void:
 		var v: Vector2 = p.move_input
 		var dir: Vector3 = Basis(Vector3.UP, p.yaw) * (Vector3(v.x, 0, v.y) if v.length() > 0.2 else Vector3(0, 0, -1))
 		_throw(p, dir.normalized() * maxf(19.0, p.speed * 1.5), 13.0, 0.9)
-		p._sfx("mega", -9.0, 1.7)
+		p._sfx("fling", -3.0)
 		Fx.burst(main, at + Vector3(0, 0.3, 0), SPIN_COL, 22, 8.0, 0.12)
 		return
 	if _on.has(id):

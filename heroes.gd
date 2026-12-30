@@ -24,7 +24,7 @@ const ROSTER := {
 		"shift": {"name": "Combat roll", "desc": "Tumble 6.5 m, untouchable for 0.4 s.", "cd": 5.0},
 		"ctrl": {"name": "Grapple hook", "desc": "Hook where you look, up to 26 m away, and fly there untouchable. Pulls you up onto rocks and ledges.", "cd": 10.0},
 		"unlock": {"type": "free"},
-		"color": Color(0.3, 0.95, 0.9),
+		"color": Color(1.0, 0.44, 0.16),
 	},
 	"huntress": {
 		"name": "Huntress", "role": "Fast skirmisher",

@@ -50,7 +50,7 @@ const POSES := {
 			[0.70, [Vector3(0.23, -0.16, -0.45), Vector3(-0.15, 0.92, -0.30), Vector3(-0.2, -0.3, -1.0)], null],
 			[1.0, [Vector3(0.24, 0.0, -0.40), Vector3(0.05, 0.95, 0.20), Vector3(-0.1, 0.1, -1.0)], null]]],
 		"wall": [Vector3(-0.16, -0.27, -0.55), Vector3(0.05, 1.0, -0.05), Vector3(1.0, 0.0, -0.05)]},
-	"spin": {"hold": -0.34, "rest": [[Vector3(0.18, -0.15, -0.48), Vector3(-0.35, 0.62, -0.70), Vector3(-0.75, 0.0, -0.75)], null],
+	"spin": {"hold": -0.34, "rest": [[Vector3(0.25, -0.17, -0.48), Vector3(-0.08, 0.84, -0.54), Vector3(-0.75, 0.0, -0.75)], null],
 		"hits": [[[0.0, [Vector3(0.28, -0.05, -0.44), Vector3(0.62, 0.62, -0.40), Vector3(-0.7, 0.3, -0.6)], null],
 			[0.12, [Vector3(0.06, -0.10, -0.56), Vector3(0.02, 0.25, -0.98), Vector3(-1.0, 0.1, 0.0)], null],
 			[0.26, [Vector3(-0.12, -0.14, -0.48), Vector3(-0.88, 0.12, -0.50), Vector3(-0.5, -0.3, 0.8)], null],
@@ -58,11 +58,11 @@ const POSES := {
 			[0.75, [Vector3(0.14, -0.12, -0.47), Vector3(-0.20, 0.93, -0.28), Vector3(-0.75, 0.0, -0.75)], null],
 			[1.0, [Vector3(0.28, -0.05, -0.44), Vector3(0.60, 0.66, -0.38), Vector3(-0.7, 0.3, -0.6)], null]]],
 		"show": [0.7, [[0.0, [Vector3(0.10, 0.02, -0.46), Vector3(-0.10, 1.0, -0.15), Vector3(-1.0, 0.0, -0.3)], null], [1.0, [Vector3(0.12, -0.02, -0.46), Vector3(-0.15, 1.0, -0.2), Vector3(-0.9, 0.0, -0.4)], null]]]},
-	"stars": {"rest": [[Vector3(0.20, -0.18, -0.46), Vector3(-0.32, 0.62, -0.72), Vector3(-0.3, -0.7, -0.6)], [Vector3(-0.22, -0.19, -0.48), Vector3(-0.55, 0.70, -0.1), Vector3(0.25, 0.25, -1.0)]],
+	"stars": {"rest": [[Vector3(0.23, -0.18, -0.46), Vector3(-0.06, 0.80, -0.60), Vector3(-0.3, -0.7, -0.6)], [Vector3(-0.22, -0.19, -0.48), Vector3(-0.55, 0.70, -0.1), Vector3(0.25, 0.25, -1.0)]],
 		"hits": [[[0.0, [Vector3(0.19, -0.07, -0.46), Vector3(0.05, 0.98, -0.10), Vector3(-0.1, 0.1, -1.0)], null],
 			[0.12, [Vector3(0.12, -0.12, -0.58), Vector3(-0.12, 0.22, -1.0), Vector3(-0.1, -1.0, -0.2)], null],
 			[0.30, [Vector3(0.14, -0.15, -0.55), Vector3(-0.18, 0.30, -0.95), Vector3(-0.1, -1.0, -0.3)], null],
-			[0.70, [Vector3(0.19, -0.16, -0.48), Vector3(-0.25, 0.65, -0.70), Vector3(-0.3, -0.7, -0.6)], null],
+			[0.70, [Vector3(0.21, -0.16, -0.48), Vector3(-0.06, 0.80, -0.60), Vector3(-0.3, -0.7, -0.6)], null],
 			[1.0, [Vector3(0.19, -0.08, -0.46), Vector3(0.0, 0.97, -0.18), Vector3(-0.1, 0.1, -1.0)], null]]],
 		"show": [0.9, [[0.0, [Vector3(0.15, 0.03, -0.48), Vector3(-0.1, 1.0, -0.15), Vector3(-0.1, 0.1, -1.0)], [Vector3(-0.20, -0.06, -0.46), Vector3(-0.8, 0.3, 0.1), Vector3(0.2, 0.7, -0.8)]], [1.0, [Vector3(0.15, 0.0, -0.48), Vector3(-0.1, 1.0, -0.2), Vector3(-0.1, 0.1, -1.0)], [Vector3(-0.20, -0.10, -0.46), Vector3(-0.8, 0.3, 0.1), Vector3(0.2, 0.7, -0.8)]]]]},
 	"orbs": {"rest": [[Vector3(0.20, -0.19, -0.46), Vector3(0.75, 0.62, 0.0), Vector3(-0.35, 0.25, -1.0)], [Vector3(-0.20, -0.19, -0.46), Vector3(-0.75, 0.62, 0.0), Vector3(0.35, 0.25, -1.0)]],
@@ -405,6 +405,9 @@ func step(p: Node3D, delta: float, turn: Vector2, shown: bool) -> void:
 	var want := {}
 	var hits: Array = P["hits"][_n % P["hits"].size()]
 	var kk := minf(k, 1.0)
+	if weapon in ["slam", "cleave", "spin"]:   # (however slow the weapon, the blow itself is quick: it landed a fifth of a second after the hit)
+		var quick := minf(_len, 0.5)
+		kk = _since / quick if _since < quick * 0.36 else minf(1.0, remap(_since, quick * 0.36, _len, 0.36, 1.0))
 	for i in 2:
 		var s: String = ["r", "l"][i]
 		if i == 1 and P.has("hold"):

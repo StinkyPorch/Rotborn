@@ -435,6 +435,7 @@ func apply_outline(on: bool) -> void:
 
 # ---------------- Animation (hero_model.gd) ----------------
 var _air_t := 0.0
+var _slide_look := "roll"      # a landing roll, or Huntress's dash (both sat down on the floor and slid, 2026-12-30)
 func _update_anim(delta: float, moving: bool) -> void:
 	moves.look(net_anim if net_puppet else anim_now(), delta)
 	if model == null:
@@ -445,7 +446,7 @@ func _update_anim(delta: float, moving: bool) -> void:
 	elif moves.busy():
 		model.set_state(moves.pose())
 	elif sliding:
-		model.set_state("slide")
+		model.set_state(_slide_look)
 	elif _air_t > 0.12:
 		model.set_state("jump")
 	elif moving:
@@ -606,7 +607,7 @@ func _physics_process(delta: float) -> void:
 		sliding = false   # jumping out of a slide or a dash keeps your momentum
 		if moves.act != "leap":
 			moves.stop()
-		_sfx("jump", -6.0)
+		_sfx("jump" if is_on_floor() else "jump_air", -6.0)
 	var was_air := not is_on_floor()
 	var was_at := global_position
 	_step_up(delta)
@@ -618,6 +619,8 @@ func _physics_process(delta: float) -> void:
 	if was_air and is_on_floor() and _aloft_was > 0.2:
 		_touch_down(-fall_v)
 	_aloft_was = _aloft
+	if is_local:
+		_footsteps(delta)
 	# caught between a steep stone and a wall: falling, but going nowhere. That is standing (jumps come back)
 	_caught_t = _caught_t + delta if not is_on_floor() and velocity.y < 0.0 and global_position.y > was_at.y - 0.0005 else 0.0
 	if _caught_t > 0.1:
@@ -648,7 +651,7 @@ func anim_now() -> String:
 	if moves.busy():
 		return moves.pose()
 	if sliding:
-		return "slide"
+		return _slide_look
 	if _air_t > 0.12:
 		return "jump"
 	return "run" if Vector2(velocity.x, velocity.z).length() > 0.8 else "idle"
@@ -692,6 +695,7 @@ func _dash_move() -> void:
 	velocity = d.normalized() * 30.0
 	invuln = 0.5
 	sliding = true
+	_slide_look = "step"
 	slide_time = 0.3
 	slide_dir = d.normalized()
 
@@ -766,13 +770,16 @@ func _clear_wants() -> void:
 
 ## Sounds: your own hero plays everything; a teammate's personal sounds (getting hurt, picking
 ## things up, leveling up, jumping) are left out and the rest is played quieter.
-const PERSONAL_SOUNDS := ["hurt", "xp", "coin", "levelup", "gift", "jump", "slide", "powerup"]
-func _sfx(sound: String, db: float = 0.0, pitch_scale: float = 1.0) -> void:
+## (2026-12-30: a teammate's come from where they are, or from `at`: what they hit.)
+const PERSONAL_SOUNDS := ["hurt", "xp", "coin", "levelup", "gift", "jump", "jump_air", "roll", "powerup", "heal", "boing", "updraft", "fling", "ready", "bless", "buy"]
+const OTHERS_DB := -6.0
+func _sfx(sound: String, db: float = 0.0, pitch_scale: float = 1.0, at := Vector3.INF) -> void:
+	var there := at if at != Vector3.INF else global_position + Vector3(0, 1.0, 0)
 	if not Net.is_host():
 		if is_local:
 			Sfx.play(sound, db, pitch_scale)
 		elif not sound in PERSONAL_SOUNDS:
-			Sfx.play(sound, db - 8.0, pitch_scale)
+			Sfx.play(sound, db + OTHERS_DB, pitch_scale, there)
 		return
 	# Hosting: the hero's owner hears it all; everyone else only the shared sounds, quieter
 	var who := 1 if is_local else (net_peer if net_puppet else 0)   # (0: a test bot, nobody to tell)
@@ -780,12 +787,38 @@ func _sfx(sound: String, db: float = 0.0, pitch_scale: float = 1.0) -> void:
 	if is_local:
 		Sfx.play(sound, db, pitch_scale)
 	elif not sound in PERSONAL_SOUNDS:
-		Sfx.play(sound, db - 8.0, pitch_scale)
+		Sfx.play(sound, db + OTHERS_DB, pitch_scale, there)
 	Net.quiet = false
+	if not Sfx.may_send(sound, get_instance_id()):
+		return
 	if who > 1:
 		Net.event_to(who, "sound", [sound, db, pitch_scale], false)
 	if not sound in PERSONAL_SOUNDS:
-		Net.event_others(who, "sound", [sound, db - 8.0, pitch_scale], false)
+		Net.event_others(who, "sound", [sound, db + OTHERS_DB, pitch_scale, there], false)
+
+## Your own footsteps: soft, a stride apart, wet in the rot and in the healing pool. Only on this screen.
+const STRIDE := 2.3
+var _stride := 0.0
+var _was_wet := false
+func _footsteps(delta: float) -> void:
+	if not is_on_floor() or is_dead or sliding or moves.busy():
+		return
+	_stride += Vector2(velocity.x, velocity.z).length() * delta
+	if _stride < STRIDE:
+		return
+	_stride = 0.0
+	var main = get_parent()
+	var wet: bool = main != null and main.get("round_ev") != null and global_position.y < main.round_ev.level + 0.1
+	for pool in get_tree().get_nodes_in_group("healing_pool"):
+		wet = wet or (pool.left > 0.0 and pool.holds(self))
+	var q: bool = Net.quiet
+	Net.quiet = true
+	if wet and not _was_wet:
+		Sfx.play("splash", -9.0)
+	_was_wet = wet
+	Sfx.play("step_wet" if wet else "step", -7.0, STEP_PITCH.get(hero_id, 1.0))
+	Net.quiet = q
+const STEP_PITCH := {"huntress": 1.15, "witch": 1.1, "emily": 1.15, "sellsword": 0.9, "bulwark": 0.8}
 
 ## Co-op, while you're down: the camera follows this teammate (null: back on your own hero).
 ## The pivot leaves the hero and trails them; you still turn the view yourself.
@@ -823,7 +856,7 @@ func revive(frac: float) -> void:
 	_fall_top = global_position.y
 	_fall_pending = 0.0
 	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 4.0, Color(0.6, 1.0, 0.7))
-	_sfx("mega")
+	_sfx("revive")
 
 # ---- Over the hero, in the world (co-op, 2026-12-20) ----
 # A downed hero gets a ring on the floor (how close to stand, filling up as they're revived)
@@ -1228,9 +1261,10 @@ func _land_roll(dmg: float, mult: float) -> void:
 	var flat := Vector3(velocity.x, 0.0, velocity.z)
 	slide_dir = flat.normalized() if flat.length() > 0.5 else Vector3(sin(body.rotation.y), 0.0, cos(body.rotation.y))
 	sliding = true
+	_slide_look = "roll"
 	slide_time = ROLL_LEN
 	slide_cd = maxf(slide_cd, ROLL_LEN + 0.15)
-	_sfx("slide", -4.0)
+	_sfx("roll", -4.0)
 	var perfect := mult <= 0.0
 	if is_local:
 		Fx.popup(get_parent(), global_position + Vector3(0, 2.4, 0), "PERFECT ROLL" if perfect else "ROLL",
@@ -1604,7 +1638,7 @@ func _slam(radius: float, amount: float) -> void:
 func _spin(radius: float, amount: float) -> void:
 	for e in _enemies_in(radius):
 		_hit(e, amount)
-	Fx.slash(get_parent(), global_position + Vector3(0, 1.0, 0), _aim_yaw, radius, TAU, hero["color"])
+	Fx.slash(get_parent(), global_position + Vector3(0, 1.0, 0), _aim_yaw, radius, TAU, hero["color"] if ability_time <= 0.0 else Color(1.0, 0.75, 0.6))   # (Death mark: white hot)
 	_sfx("swing_scythe", -4.0)
 
 # ---------------- Emily, the Starweaver ----------------
@@ -1732,7 +1766,6 @@ func _starfall() -> void:
 			best = n
 			center = e.global_position
 	center.y = global_position.y if absf(center.y - global_position.y) < 2.0 else center.y
-	_sfx("mega", -6.0, 1.4)
 	_wand_spell(_emily_color(), true)
 	for k in 7:
 		var off := Vector3(randf_range(-3.0, 3.0), 0, randf_range(-3.0, 3.0)) if k > 0 else Vector3.ZERO
@@ -1775,7 +1808,7 @@ func _star_impact(at: Vector3) -> void:
 	Fx.shockwave(get_parent(), at + Vector3(0, 0.1, 0), STAR_BLAST, _emily_color())
 	Fx.burst(get_parent(), at + Vector3(0, 0.4, 0), Color(1.0, 0.9, 0.6), 16, 6.0, 0.08)
 	add_trauma(0.12)
-	_sfx("hit", -4.0, 0.7)
+	_sfx("star_hit", -5.0, 1.0, at)
 
 # Moon ward: every few seconds a ring of pale light rolls out, slowing and shoving back
 # everything nearby. It gives her room to breathe; it does no damage.
@@ -1794,7 +1827,7 @@ func _emily_tick(delta: float) -> void:
 				push.y = 0.0
 				e.shove(push.normalized() * 2.0)
 		Fx.shockwave(get_parent(), global_position + Vector3(0, 0.15, 0), WARD_RADIUS, Color(0.75, 0.85, 1.0))
-		_sfx("powerup", -10.0, 1.6)
+		_sfx("ward", -5.0)
 	if _familiar == null:
 		_build_familiar()
 	_familiar.rotation.y += delta * 1.6   # her little star companion circles her
@@ -1895,7 +1928,7 @@ func _chain_spark(from_e) -> void:
 		_hit(e, damage * CHAIN_DMG)
 		prev = to
 	if not targets.is_empty():
-		_sfx("hit", -6.0, 1.8)
+		_sfx("zap", -7.0)
 
 ## Orb and blade hit timers: drop the expired ones now and then (one entry per enemy touched)
 func _prune_hits(d: Dictionary) -> void:
@@ -1913,7 +1946,7 @@ func _use_ability() -> void:
 	if model != null:
 		model.ability()
 	Net.event_others(net_peer, "cast", [net_peer], false)
-	_sfx("powerup", -2.0, 1.2)
+	_sfx("q_" + hero_id, -2.0)
 	match hero_id:
 		"delver":   # Volley: a ring of arrows
 			var origin := global_position + Vector3(0, 1.4, 0)
@@ -1964,7 +1997,7 @@ func _update_perks(delta: float) -> void:
 			for e in _enemies_in(6.0):
 				_hit(e, damage * 2.0)
 			Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 6.0, Color(0.55, 1.0, 0.6))
-			_sfx("hit", -8.0, 0.8)
+			_sfx("nova", -6.0)
 	if blades > 0 and weapon != "orbs":
 		_update_blades(delta)
 
@@ -2116,7 +2149,7 @@ func hurt(amount: float, from = null, who := "") -> void:   # (who: what the end
 		_cover_t = COVER
 		_cover_hit = amount
 		Fx.burst(get_parent(), global_position + Vector3(0, 1.2, 0), Color(0.5, 0.7, 1.0), 12, 4.0)
-		_sfx("hit", -2.0, 0.5)
+		_sfx("block", -3.0)
 		return
 	_cover_t = COVER
 	_cover_hit = amount
@@ -2131,13 +2164,13 @@ func hurt(amount: float, from = null, who := "") -> void:   # (who: what the end
 		add_trauma(0.45)
 	damaged.emit()
 	if hp > 0.0:
-		_sfx("hurt", 0.0, HURT_VOICE.get(hero_id, 1.0))
+		_sfx("hurt", -3.0, HURT_VOICE.get(hero_id, 1.0))
 	if hp <= 0.0 and revives > 0:   # Second heart
 		revives -= 1
 		hp = max_hp * 0.4
 		invuln = 2.0
 		Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 5.0, Color(1.0, 0.45, 0.5))
-		_sfx("mega")
+		_sfx("revive")
 		return
 	if hp <= 0.0:
 		hp = 0.0   # (a downed teammate's health bar stays on screen in co-op)
@@ -2160,7 +2193,7 @@ func add_xp(amount: float) -> void:
 		xp -= xp_needed
 		level += 1
 		xp_needed = floorf(xp_needed * 1.35 + 3.0)
-		_sfx("levelup")
+		_sfx("levelup", -2.0)
 		if not is_dead:
 			Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 2.6, Color(1.0, 0.8, 0.35))
 		leveled_up.emit()
@@ -2174,7 +2207,7 @@ func collect(kind: String) -> void:
 			_sfx("coin", -4.0)
 			coins += coin_mult
 		"potion":
-			_sfx("powerup")
+			_sfx("heal")
 			hp = minf(max_hp, hp + POTION_HEAL + POTION_MAX_HP_FRAC * max_hp)
 		"rush":
 			_sfx("powerup")
@@ -2185,6 +2218,6 @@ func collect(kind: String) -> void:
 			coins += 10
 			bonus_picked.emit("chest")
 		"relic":
-			_sfx("mega")
+			_sfx("bless")
 			hp = max_hp
 			bonus_picked.emit("relic")

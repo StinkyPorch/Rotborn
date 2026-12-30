@@ -181,7 +181,7 @@ func burst() -> String:
 	Fx.burst(get_parent(), at, glow, 30, 6.0, 0.1)
 	Fx.burst(get_parent(), at, HIDE, 10, 3.5, 0.12)
 	Fx.shockwave(get_parent(), global_position + Vector3(0, 0.08, 0), 2.5, glow)
-	Sfx.play("gift", 0.0, 1.15)
+	Sfx.play("gift", -1.0, 1.1, at)
 	var tw := create_tween()
 	tw.tween_property(_body, "scale", Vector3(1.5, 0.5, 1.5), 0.08)
 	tw.tween_callback(queue_free)

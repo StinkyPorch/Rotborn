@@ -53,7 +53,8 @@ void fragment() {
 		float bub = grow > 0.995 ? 0.10 * sin(r * m * 5.0 - TIME * 3.0 + sin(ang * 5.0 + TIME) * 1.5) : 0.0;
 		float glow_in = smoothstep(0.55, 1.0, r) * 0.22;
 		col = mix(body, warn_hot.rgb * 1.7, clamp(rim + front, 0.0, 1.0));
-		a = clamp(rim * beat + front * 0.8 + inside * (lit * (mix(0.13, 0.28, pool) + 0.10 * stripes * (1.0 - pool) + bub) + glow_in + 0.05), 0.0, 1.0);
+		// (one that has just come up is fainter: with thirty on the floor the next to land stands out)
+		a = clamp(rim * beat * mix(0.5, 1.0, smoothstep(0.1, 0.7, grow)) + front * 0.8 + inside * (lit * (mix(0.13, 0.28, pool) + 0.10 * stripes * (1.0 - pool) + bub) + glow_in + 0.05), 0.0, 1.0);
 		if (wide < 3.1) {   // a slice, with a hot line down both its sides
 			float off = wide - abs(atan(p.x, p.y));
 			float line = (1.0 - smoothstep(0.05 / m, 0.05 / m + aa, r * sin(clamp(off, 0.0, 1.57)))) * inside;

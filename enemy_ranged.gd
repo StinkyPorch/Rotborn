@@ -227,7 +227,7 @@ static func tick(e, delta: float, d: float) -> void:
 	if fire:
 		match e.kind:
 			"sniper":
-				Sfx.play("shoot", -2.0, 0.55)
+				Sfx.play("snipe", -3.0, 1.0, e.global_position)
 				e._hostile_shot(_muzzle(e), e._wind_aim, SNIPE_DAMAGE, SNIPE_SPEED, 1.2, "thorn")
 			"mortar":
 				_lob(e)
@@ -236,7 +236,7 @@ static func tick(e, delta: float, d: float) -> void:
 				e._spin_a = randf() * TAU
 				e._spin_gap = 0.0
 			"spitfly":
-				Sfx.play("boss_shoot", -9.0, 1.5)
+				Sfx.play("spit_small", -9.0, 1.1, e.global_position)
 				var o := _muzzle(e)
 				e._hostile_shot(o, e._aim_at(o, FLY_SPEED, 0.45), FLY_DAMAGE, FLY_SPEED, 2.4, "spore")
 		return
@@ -251,7 +251,7 @@ static func tick(e, delta: float, d: float) -> void:
 				e._wind_gap = 0.0
 				_wind(e, "snipe", SNIPE_TRACK + SNIPE_LOCK)
 				e.act("aim")
-				Sfx.play("boss_shoot", -14.0, 1.8)
+				Sfx.play("aim", -6.0, 1.0, e.global_position)
 		"mortar":
 			var tn = Enemy.TunnelNet.current
 			var tp: Vector3 = e.target.global_position
@@ -266,8 +266,8 @@ static func tick(e, delta: float, d: float) -> void:
 				e.shoot_cd = SPIN_EVERY
 				_wind(e, "spin", SPIN_WIND)
 				e._play_attack()   # (dervish_moves.gd; joined screens see it too)
-				Fx.charge(par, _muzzle(e), 0.9, col, SPIN_WIND)
-				Sfx.play("boss_shoot", -8.0, 1.3)
+				Fx.charge(par, _muzzle(e) + Vector3(0, 1.35 * e.base_scale.x, 0), 0.38, col, SPIN_WIND)   # (over its hat: it hid the whole dervish)
+				Sfx.play("spin", -7.0, 0.8, e.global_position)
 		"spitfly":
 			if d < STAND["spitfly"][0] + 6.0 and e._sees_player(delta):
 				e.shoot_cd = FLY_EVERY
@@ -289,7 +289,7 @@ static func _aim_tick(e, delta: float) -> void:
 		e._wind_gap = 99.0
 		e._wind_aim = e._aim_at(from, SNIPE_SPEED, 0.0)
 		Fx.aim(e.get_parent(), from, _line_end(e, from), Color(1.0, 0.9, 0.85), SNIPE_LOCK, 0.07)
-		Sfx.play("hit", -8.0, 1.9)
+		Sfx.play("lock", -5.0, 1.0, e.global_position)
 
 static func _line_end(e, from: Vector3) -> Vector3:
 	var to: Vector3 = from + e._wind_aim * SNIPE_RANGE
@@ -304,7 +304,7 @@ static func _ground(e, p: Vector3) -> Vector3:
 	return p if h.is_empty() else h["position"]
 
 static func _lob(e) -> void:
-	Sfx.play("boss_shoot", -4.0, 0.6)
+	Sfx.play("lob", -5.0, 1.0, e.global_position)
 	var t: Player = e.target
 	var ahead := Vector3(t.velocity.x, 0, t.velocity.z).limit_length(8.0) * MORTAR_FLIGHT * 0.45
 	var spots := [t.global_position + ahead]
@@ -323,7 +323,7 @@ static func _spin(e, delta: float) -> void:
 	if e._spin_gap > 0.0:
 		return
 	e._spin_gap = SPIN_GAP
-	Sfx.play("shoot", -16.0, 0.7)
+	Sfx.play("throw", -13.0, 0.9, e.global_position)
 	var from := _muzzle(e)
 	var to: Vector3 = e.target.global_position + Vector3(0, 1.0, 0) - from
 	var tilt := clampf(to.y / maxf(Vector2(to.x, to.z).length(), 2.0), -0.8, 0.8)   # up or down at your height
@@ -337,7 +337,7 @@ static func shaman(e, delta: float, d: float) -> void:
 	e._curse_cd -= delta
 	if _winding(e, delta):
 		if e._wind_act == "curse":
-			Sfx.play("boss_shoot", -5.0, 1.4)
+			Sfx.play("cast", -6.0, 1.15, e.global_position)
 			var o := _muzzle(e)
 			var pr: Projectile = e._hostile_shot(o, e._aim_at(o, CURSE_SPEED, 0.0), CURSE_DAMAGE, CURSE_SPEED, CURSE_LIFE, "curse")
 			pr.homing_hero = e.target
@@ -345,7 +345,7 @@ static func shaman(e, delta: float, d: float) -> void:
 		else:
 			var at := _ground(e, e.target.global_position)
 			blast(e.get_parent(), at, ROT_RADIUS, ROT_DELAY, e._hit_power() * ROT_DAMAGE, CURSE_COL, ROT_TIME, e._hit_power() * ROT_DPS, e.called())
-			Sfx.play("howl", -10.0, 0.6)
+			Sfx.play("hex", -8.0, 0.85, at)
 		return
 	if e._wind_t > 0.0 or e._chan_t > 0.0 or d > CURSE_RANGE:
 		return
@@ -360,7 +360,7 @@ static func shaman(e, delta: float, d: float) -> void:
 		return
 	e.act(e._wind_act)
 	Fx.charge(e.get_parent(), _muzzle(e), 0.45, CURSE_COL, CURSE_WIND)
-	Sfx.play("boss_shoot", -12.0, 1.9)
+	Sfx.play("hex", -8.0, 1.1, e.global_position)
 
 ## Spitfly: circles you at its own height and distance, and now and then swoops down beside you
 static func fly_goal(e, dist: float) -> Vector3:
@@ -412,7 +412,7 @@ class Hazard extends Node:
 			if delay > 0.0:
 				return
 			Fx.burst(get_parent(), at + Vector3(0, 0.4, 0), col, 20, 7.0, 0.14)
-			Sfx.play("boss_shoot", -6.0, 0.8)
+			Sfx.play("blast", -5.0, 1.0, at)
 			_hit(dmg, radius)
 			_bite = 0.5
 			if pool > 0.0:

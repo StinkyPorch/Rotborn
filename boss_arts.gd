@@ -184,7 +184,7 @@ func _begin(id: String) -> void:
 
 # ---------------- What they are made of ----------------
 func _roar(pitch: float) -> void:
-	Sfx.play("boss_roar", -3.0, pitch)
+	Sfx.play("voice_" + str(e.kind), -3.0, clampf(pitch, 0.85, 1.2), e.global_position)
 
 func _mouth() -> float:
 	return {"boss": 3.4, "boss2": 3.4, "boss3": 2.1, "king": 3.3}[e.kind]
@@ -222,7 +222,7 @@ func _mark(at: Vector3, r: float, secs: float) -> void:
 
 func _thump(r: float, pitch: float) -> void:
 	danger.clear()
-	Sfx.play("mega", -3.0, pitch)
+	Sfx.play("quake" if pitch <= 0.65 else "slam_big", -3.0, 1.0 if pitch <= 0.65 else pitch + 0.2, e.global_position)
 	Fx.shockwave(_main(), e.global_position + Vector3(0, 0.1, 0), r, _col())
 	Fx.burst(_main(), e.global_position + Vector3(0, 0.5, 0), DungeonTheme.c("floor_a").lightened(0.15), 26, 8.0, 0.18)
 
@@ -287,7 +287,7 @@ func _stampede() -> void:
 			var yaw := _yaw_to(to)
 			e._face(yaw)
 			e.art_pose("brace", wind)
-			Sfx.play("howl", -5.0, 0.7)
+			Sfx.play("tell", -3.0, 0.85, e.global_position)
 			var way := Vector3(sin(yaw), 0, cos(yaw))
 			var here := _ground(e.global_position) + Vector3(0, 0.12, 0)
 			for s in [-1.7, 1.7]:   # her lane
@@ -383,7 +383,7 @@ func _lances() -> void:
 		_at(draw, func(): e.art_pose("fork" if fork else "lance", wind))
 		_at(at, func():
 			_look()
-			Sfx.play("howl", -9.0, 1.3 if fork else 1.7)
+			Sfx.play("lock", -4.0, 0.85 if fork else 1.0, e.global_position)
 			for p in e.moves.targets():
 				var off: Vector3 = p.global_position - e.global_position
 				var side := clampf(2.6 / maxf(off.length(), 3.0), 0.1, 0.8)
@@ -458,10 +458,10 @@ func _rift() -> void:
 			_look()
 			e.art_pose("swing_l", 0.75)
 			_mark(e.global_position + Vector3(sin(e.rotation.y), 0, cos(e.rotation.y)) * 2.4, 2.4, 0.75)
-			Sfx.play("howl", -8.0, 0.8))
+			Sfx.play("tell", -5.0, 1.1, e.global_position))
 		_at(at + 0.75, func():
 			danger.clear()
-			Sfx.play("mega", -3.0, 0.6)
+			Sfx.play("quake", -3.0, 1.05, e.global_position)
 			var from: Vector3 = e.global_position + Vector3(sin(e.rotation.y), 0, cos(e.rotation.y)) * 2.4
 			for p in Player.living(e.get_tree()):   # right under the fist
 				var off: Vector3 = p.global_position - from
@@ -484,7 +484,7 @@ func _rift() -> void:
 func _surge() -> void:
 	_links = 0
 	e.art_pose("surge", 1.6)
-	Sfx.play("howl", -3.0, 0.5)
+	Sfx.play("voice_" + str(e.kind), -3.0, 0.85, e.global_position)
 	_mark(e.global_position, 7.5, 1.6)
 	_at(1.6, func():
 		_thump(7.5, 0.5)
@@ -547,7 +547,7 @@ func _blink(r: float) -> void:
 				e.global_position = _ground(at) + Vector3(0, 0.1, 0)
 			e.velocity = Vector3.ZERO
 			e.reset_physics_interpolation()
-			Sfx.play("howl", -6.0, randf_range(0.7, 0.95))
+			Sfx.play("hex", -4.0, 0.9, e.global_position)
 			return
 
 func _grave() -> void:
@@ -621,7 +621,7 @@ func _blade() -> void:
 			var off: Vector3 = (e.target.global_position - e.global_position).slide(Vector3.UP)
 			_go = off.normalized() * clampf((off.length() - 2.6) / wind, 0.0, 17.0 if how == "thrust" else 9.0) * (0.5 if how == "both" else 1.0)
 			_go_t = wind
-			Sfx.play("howl", -8.0, {"both": 0.8, "thrust": 1.4}.get(how, 1.1))
+			Sfx.play("tell", -5.0, {"both": 0.85, "thrust": 1.25}.get(how, 1.05), e.global_position)
 			var land: Vector3 = e.global_position + _go * wind
 			danger.append(Vector3(land.x, REACH + 0.6, land.z))
 			var tip := _ground(land) + Vector3(0, 0.15, 0)
@@ -637,7 +637,7 @@ func _blade() -> void:
 		_at(at + wind, func():
 			danger.clear()
 			var front: Vector3 = e.global_position + Basis(Vector3.UP, e.rotation.y) * Vector3(0, 0.3, 2.6)
-			Sfx.play("mega" if how == "both" else "hit", -3.0, 0.6)
+			Sfx.play("quake" if how == "both" else "thud", -3.0, 1.05, e.global_position)
 			Fx.burst(_main(), front, DungeonTheme.c("floor_a").lightened(0.15), 16 + 14 * int(how == "both"), 7.0, 0.16)
 			if how == "both":
 				Fx.shockwave(_main(), e.global_position + Vector3(0, 0.1, 0), REACH, _col())
@@ -791,7 +791,7 @@ func hurt(share: float) -> void:
 	var m = _main()
 	m.rounds.beams_off()
 	e.art_pose("kneel", _end)
-	Sfx.play("boss_die", -4.0, 1.4)
+	Sfx.play("stagger", -1.0, 0.9, e.global_position)
 	Fx.shockwave(m, e.global_position + Vector3(0, 0.1, 0), 6.0, Color(1.0, 0.9, 0.5))
 	Fx.burst(m, e.global_position + Vector3(0, e.center_y, 0), Color(1.0, 0.9, 0.5), 36, 8.0, 0.18)
 	m._banner("STANCE BROKEN\nHit it now!", 1.8)

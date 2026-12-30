@@ -254,7 +254,7 @@ func _physics_process(delta: float) -> void:
 					throw(p, s[1])
 					_rest[id] = 0.5
 					Fx.burst(sc.get_parent(), at + Vector3(0, 0.4, 0), Color(1.0, 0.6, 0.85), 14, 6.0, 0.1)
-					p._sfx("jump", 0.0, 0.7)
+					p._sfx("boing", -3.0, 0.9)
 					break
 
 

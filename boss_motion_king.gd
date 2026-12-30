@@ -78,7 +78,7 @@ func _wounds(delta: float) -> void:
 		dust(here(Vector3(0, 4.6, 0.6)), 40, 10.0, 0.22, Color(0.35, 0.42, 0.6))
 		dust(here(Vector3(0, 4.6, 0.6)), 40, 12.0, 0.16, ROT)
 		quake(0.5, 30.0)
-		say("boss_roar", -5.0, 0.7)
+		say("voice_king", -5.0, 1.0)
 	_wound = now
 	_gape = move_toward(_gape, [0.0, 0.55, 1.0][now], delta * 0.9)
 	wrath(_gape)
@@ -164,7 +164,7 @@ func cue(id: String) -> void:
 			dust(here(Vector3(0, 4.5, 1.2)), 34, 9.0, 0.16, ROT)
 			quake(0.35, 26.0)
 		"laugh":
-			say("boss_roar", -3.0, 0.55)
+			say("voice_king", -3.0, 0.88)
 		"fall":
 			dust(here(Vector3(0, 0.3, 0.6)), 34, 8.0, 0.24)
 			quake(0.6, 26.0)
