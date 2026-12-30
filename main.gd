@@ -7,6 +7,8 @@ const ROUND_GROWTH := 3.0       # extra enemies per round (2026-12-22: was 2; ro
 # Loot and experience are paid as if a round had this many enemies per hero, however many there
 # really are: more enemies and more heroes don't mean faster upgrades (_start_round, Enemy.loot).
 const LOOT_BASE := 4.0
+const LATE_XP := 0.05            # experience: this much more every round from 10 on...
+const LATE_XP_MOST := 2.0        # ...up to twice as much
 const LOOT_GROWTH := 2.0
 # Every 5th round somebody big comes, in this order (the user's, 2026-12-27), and then all over again: mini bosses
 # (with a hound pack) first, then the bosses. The other mini bosses come in between, in any order.
@@ -705,7 +707,7 @@ func _set_loot() -> void:
 	var each := (LOOT_BASE + LOOT_GROWTH * round_num) * (1.3 if round_kind == "hounds" else (0.3 if round_kind == "boss" else 1.0))
 	Enemy.loot = clampf(each * n / maxf(to_spawn, 1.0), 0.1, 1.0)
 	# (a team misses some orbs: they count for heroes within Pickup.SHARE_XP_RANGE only, and kills pay a share)
-	Player.xp_scale = clampf(each / (maxf(to_spawn, 1.0) * (1.0 if n < 2.0 else 0.85)), 0.05, 1.0)
+	Player.xp_scale = clampf(each * minf(LATE_XP_MOST, 1.0 + LATE_XP * maxi(0, round_num - 9)) / (maxf(to_spawn, 1.0) * (1.0 if n < 2.0 else 0.85)), 0.05, 1.5)
 
 ## What you bought between runs and get as this one starts (meta.gd). Alone only, like the rest of it.
 func _start_gifts() -> void:
@@ -2443,7 +2445,7 @@ func _upgrade_pool(p: Player) -> Array:
 		{"name": "Twin " + shots, "desc": _shots_desc(p, 1), "apply": _up_multi.bind(p), "icon": "multi"},
 		{"name": "Swift boots", "desc": "+10% move speed" + ("\n-20% hero move cooldown" if p.slide_cd_mult > Player.MOVE_CD_MIN + 0.001 else ""), "apply": _up_speed.bind(p), "icon": "speed"},
 		{"name": "Stout heart", "desc": "+25 max health\nHeal 25, then 0.5 a second", "apply": _up_health.bind(p), "icon": "health"},
-		{"name": "Lodestone", "desc": "+50% pickup range\n25%: extra coin per kill", "apply": _up_magnet.bind(p), "icon": "magnet"},
+		{"name": "Lodestone", "desc": "+75% pickup range\n40%: extra coin per kill\n+5% move speed", "apply": _up_magnet.bind(p), "icon": "magnet"},
 		{"name": "Feather cloak", "desc": "+1 jump\nin the air", "apply": _up_jump.bind(p), "icon": "jump"},
 		{"name": "Lucky charm", "desc": "+10% crit chance", "apply": _up_crit.bind(p), "icon": "crit"},
 		{"name": "Long reach", "desc": "+12% range\n+8% damage", "apply": func(): p.attack_range *= 1.12; p.add_damage(0.08), "icon": "area"},
@@ -2452,16 +2454,16 @@ func _upgrade_pool(p: Player) -> Array:
 			"apply": func(): p.dmg_taken *= 0.9; p.flat_armor += 2.0, "icon": "jump"},
 		{"name": "Focus", "desc": "-20% ability cooldown", "apply": func(): p.ability_cd_mult *= 0.8, "icon": "rate"},
 		# 2026-12-18 batch
-		{"name": "Barbed tips", "desc": "Pierce +1 enemy\n+8% damage", "apply": func(): p.pierce_bonus += 1; p.add_damage(0.08), "icon": "multi"},
+		{"name": "Barbed tips", "desc": "Pierce +1 enemy\n+15% damage", "apply": func(): p.pierce_bonus += 1; p.add_damage(0.15), "icon": "multi"},
 		{"name": "Executioner", "desc": "2x damage to weak enemies\nUnder 30% health" if p.execute_bonus <= 0.0 else "+100% damage to weak enemies\nUnder 30% health", "apply": func(): p.execute_bonus += 1.0, "icon": "damage"},
 		{"name": "Giant slayer", "desc": "+30% boss damage\nMini bosses too", "apply": func(): p.boss_dmg += 0.3, "icon": "damage"},
 		{"name": "Frost rime", "desc": "15% chance to slow\n+5% damage", "apply": func(): p.chill_chance += 0.15; p.add_damage(0.05), "icon": "frost"},
 		{"name": "Bloodrush", "desc": "+25% attack speed\nFor 3 s after a kill" if p.frenzy <= 0.0 else "Bloodrush +1.5 s",
 			"apply": func(): p.frenzy = 3.0 if p.frenzy <= 0.0 else p.frenzy + 1.5, "icon": "rate"},
-		{"name": "Second wind", "desc": "Heal 3 a second\nWhile under 30% health" if not p.second_wind else "+20 max health",
+		{"name": "Second wind", "desc": "Under 40% health:\nheal 5% a second" if not p.second_wind else "+30 max health",
 			"apply": _up_second_wind.bind(p), "icon": "potion"},
-		{"name": "Scavenger", "desc": "+15% experience\n+50% item drops", "apply": func(): p.drop_luck *= 1.5; p.xp_mult += 0.15, "icon": "potion"},
-		{"name": "Static field", "desc": "Zap enemies near you\n30% damage every 0.6 s" if p.aura_dmg <= 0.0 else "Stronger zaps\n+12% of your damage each",
+		{"name": "Scavenger", "desc": "+25% experience\n+75% item drops", "apply": func(): p.drop_luck *= 1.75; p.xp_mult += 0.25, "icon": "potion"},
+		{"name": "Static field", "desc": ("Zap enemies near you\n%d%% damage every 0.6 s" % roundi(30.0 * p.aura_share())) if p.aura_dmg <= 0.0 else "Stronger zaps\n+%d%% of your damage each" % roundi(12.0 * p.aura_share()),
 			"apply": func(): p.aura_dmg += 0.3 if p.aura_dmg <= 0.0 else 0.12, "icon": "bolt"},
 		{"name": FRIEND, "desc": "A friend for life\nFights with 60% of your damage", "tag": "rare find", "color": Color(0.6, 1.0, 0.5),
 			"apply": func(): p.trades["w_hire"] = 1, "icon": "star"},
@@ -2563,15 +2565,16 @@ func _up_health(p: Player) -> void:
 	p.max_hp += 25.0
 	p.hp = minf(p.max_hp, p.hp + 25.0)
 func _up_magnet(p: Player) -> void:
-	p.pickup_range *= 1.5
-	p.coin_luck += 0.25
+	p.pickup_range *= 1.75
+	p.coin_luck += 0.4
+	p.add_speed(0.05)
 func _up_jump(p: Player) -> void:
 	p.max_jumps += 1
 
 func _up_second_wind(p: Player) -> void:
 	if p.second_wind:
-		p.max_hp += 20.0
-		p.hp += 20.0
+		p.max_hp += 30.0
+		p.hp += 30.0
 	p.second_wind = true
 func _epic_hydra(p: Player) -> void:
 	p.pierce_bonus += 2

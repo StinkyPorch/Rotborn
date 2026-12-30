@@ -190,6 +190,8 @@ var slide_cd_mult: float = 1.0:  # Shift and Ctrl cooldowns (Swift boots)
 var _q_denied := 0.0             # >0 just after Q was pressed too early (the HUD slot shakes)
 var xp_mult: float = 1.0
 static var xp_scale := 1.0       # what one soul orb is worth this round (main.gd _set_loot)
+const SECOND_UNDER := 0.4       # Second wind: under this share of full health...
+const SECOND_HEAL := 0.05       # ...this much of it back a second
 var aura_dmg: float = 0.0        # Static field: damage per pulse (x damage) to enemies within 3.5 m
 var _aura_t := 0.0
 var chain_every: int = 0         # Chain spark: every Nth attack arcs to a few more enemies
@@ -473,11 +475,13 @@ const ROOT_ROOM := 1.7
 const ROOT_FROM := 0.7
 const ROOT_FULL := 2.2
 var rooted := 0.0
+var saving := 0.0           # > 0: standing on a teammate to bring them back (rounds_extra.gd reviving)
+const SAVING_TAKES := 0.5   # of every hit while at it
 var _root_t := 0.0
 var _root_at := Vector3.INF
 func _count_rooted(delta: float) -> void:
 	var here := global_position
-	if _root_at == Vector3.INF or entrance_safe > 0.0 or here.distance_squared_to(_root_at) > 36.0:   # (waiting for a boss's entrance isn't their choice)
+	if _root_at == Vector3.INF or entrance_safe > 0.0 or saving > 0.0 or here.distance_squared_to(_root_at) > 36.0:   # (waiting for a boss's entrance isn't their choice)
 		_root_at = here
 		_root_t = 0.0
 	_root_at = _root_at.lerp(here, minf(1.0, delta * 1.1))   # (a spot that trails after you: small steps to and fro don't shake it)
@@ -488,6 +492,7 @@ func _count_rooted(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	invuln -= delta
 	_cover_t -= delta
+	saving = maxf(0.0, saving - delta)
 	_count_rooted(delta)
 	slide_cd -= delta
 	_update_stamina(delta)
@@ -850,7 +855,7 @@ func revive(frac: float) -> void:
 	if _spectate != null:   # back to your own view
 		spectate(null)
 	hp = maxf(1.0, max_hp * frac)
-	invuln = 2.0
+	invuln = 3.5   # (was 2: up again in the middle of what took you down)
 	velocity = Vector3.ZERO
 	stamina = STAMINA_MAX
 	_fall_top = global_position.y
@@ -2036,6 +2041,10 @@ func _update_blades(delta: float) -> void:
 				_blade_hits[id] = _clock + 0.45
 				_hit(e, damage * BLADE_DMG * blade_mult)
 
+## Static field for the slow, heavy weapons: a share of one big blow every 0.6 s was more than their own swings
+func aura_share() -> float:
+	return clampf(0.65 / float(hero.get("delay", 0.6)), 0.45, 1.0)
+
 func _update_ability(delta: float) -> void:
 	_update_perks(delta)
 	ability_cd = maxf(0.0, ability_cd - delta)
@@ -2043,8 +2052,8 @@ func _update_ability(delta: float) -> void:
 	_leech = minf(LEECH_POOL, _leech + LEECH_RATE * delta * (1.0 - 0.7 * rooted))
 	if regen > 0.0 and not is_dead:
 		hp = minf(max_hp, hp + regen * delta)
-	if second_wind and not is_dead and hp < max_hp * 0.3:
-		hp = minf(max_hp, hp + 3.0 * delta)
+	if second_wind and not is_dead and hp < max_hp * SECOND_UNDER:
+		hp = minf(max_hp, hp + max_hp * SECOND_HEAL * delta)
 	_frenzy_t = maxf(0.0, _frenzy_t - delta)
 	if aura_dmg > 0.0 and not is_dead:
 		_aura_t -= delta
@@ -2052,7 +2061,7 @@ func _update_ability(delta: float) -> void:
 			_aura_t = 0.6
 			var near := _enemies_in(3.5, false)
 			for e in near:
-				_hit(e, damage * aura_dmg)
+				_hit(e, damage * aura_dmg * aura_share())
 			if not near.is_empty():
 				Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 3.5, Color(0.55, 0.8, 1.0))
 	if ability_time <= 0.0:
@@ -2129,6 +2138,8 @@ func hurt(amount: float, from = null, who := "") -> void:   # (who: what the end
 		amount = maxf(amount * ARMOUR_LEAST, amount - flat_armor)
 	amount = THREAT.struck(self, amount * THREAT.bite(self))   # (the tougher you are for this round, the harder they hit; and the stronger your build)
 	amount *= dmg_taken * omen_frail
+	if saving > 0.0:
+		amount *= SAVING_TAKES
 	if small:
 		amount = maxf(amount, THREAT.mob_bite(self) * (moves.RUSH_GUARD if moves.guard_t > 0.0 else 1.0))
 		if foe != null and foe.kind == "hound":   # (few get close alive, so the ones that do hang on to whoever stands there)
@@ -2187,12 +2198,16 @@ func _share_wound(amount: float) -> void:
 			p.add_trauma(0.2)
 			Fx.beam(get_parent(), global_position + Vector3(0, 1.1, 0), p.global_position + Vector3(0, 1.1, 0), Color(0.9, 0.1, 0.2))
 
+# What the next level costs next to the last. (2026-12-30: 1.35 all the way was one level in three rounds after round 10)
+const XP_MORE := 1.35
+const XP_EASY := 7            # from this level on...
+const XP_MORE_LATE := 1.1
 func add_xp(amount: float) -> void:
 	xp += amount
 	while xp >= xp_needed:
 		xp -= xp_needed
 		level += 1
-		xp_needed = floorf(xp_needed * 1.35 + 3.0)
+		xp_needed = floorf(xp_needed * (XP_MORE if level < XP_EASY else XP_MORE_LATE) + 3.0)
 		_sfx("levelup", -2.0)
 		if not is_dead:
 			Fx.shockwave(get_parent(), global_position + Vector3(0, 0.1, 0), 2.6, Color(1.0, 0.8, 0.35))

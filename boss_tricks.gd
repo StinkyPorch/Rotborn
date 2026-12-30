@@ -14,10 +14,10 @@ const SOUL := Color(0.45, 1.0, 0.72)
 const ROT := Color(1.0, 0.3, 0.16)
 const HIDES_AT := {"boss3": [0.7, 0.35], "king": [0.66, 0.33]}   # shares of its health (the King: his decrees)
 const LANTERNS := [3, 3, 4, 4]     # by heroes in the run
-const LANTERN_HP := 0.04           # of the boss's health, each
+const LANTERN_HP := 0.025           # of the boss's health, each
 const HEAL := 0.004                # of its health a second while it hides...
-const HEAL_MOST := 0.08            # ...up to this much each time
-const HIDE_MOST := 40.0            # seconds: then it comes back by itself
+const HEAL_MOST := 0.04            # ...up to this much each time
+const HIDE_MOST := 18.0            # seconds: then it comes back by itself
 const STUN := 3.2                  # stands there after the last lantern broke
 const HAND_DMG := 13.0
 const WISP_DMG := 11.0
@@ -160,7 +160,7 @@ func _hide() -> void:
 	for i in n:
 		for k in 24:   # round the hero it's after, spread out, on open ground
 			var a := a0 + (i + randf_range(-0.25, 0.25) * (1.0 + k * 0.1)) * TAU / n
-			var r := randf_range(7.0, 11.0) + k * 0.25   # (was 9 to 15: more walking than fighting)
+			var r := randf_range(6.0, 8.5) + k * 0.25   # (was 7 to 11 and before that 9 to 15: more walking than fighting)
 			var at := c + Vector3(cos(a) * r, 0, sin(a) * r)
 			at.x = clampf(at.x, -Scenery.FLOOR + 4.0, Scenery.FLOOR - 4.0)
 			at.z = clampf(at.z, -Scenery.FLOOR + 4.0, Scenery.FLOOR - 4.0)

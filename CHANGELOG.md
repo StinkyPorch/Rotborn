@@ -21,6 +21,14 @@
 - Hero models in the menus are sharp at any screen size
 - No more horn at the start of a round
 - An enemy right in front of the camera no longer fills the screen
+- Space no longer picks upgrades or buys anything: use 1-3, Enter or a click. On a controller, A waits a moment after the cards open
+- Boss entrances: no button does anything until they are over. A jump could pick an upgrade you never saw
+- Cleaner first person: closed wrists, better hands, no loose pieces, and Delver's bow stays clear of the crosshair
+- Late game: levels come faster after level 6, so round 20 gives more upgrades
+- The mother vein: every third round from 6, deep in the tunnels. An upgrade for everyone, and three tough guards
+- Reviving is safer: half damage while you do it, and 3.5 seconds of safety for the one you saved
+- The Lantern Keeper hides 18 seconds at most, with weaker, closer lanterns
+- Second wind heals more and sooner. Lodestone, Barbed tips and Scavenger are stronger. Static field is fairer on fast heroes
 
 ## 0.13.0 (December 28, 2026)
 - Controls feel sharper: a jump, dash or ability pressed a moment too early now fires instead of getting lost

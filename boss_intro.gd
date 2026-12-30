@@ -62,6 +62,12 @@ func _exit_tree() -> void:   # the run ends in the middle of one (the host left,
 		get_tree().paused = false
 	Player.entrance_safe = 0.0
 
+## Nothing you press does anything meanwhile (2026-12-30): a jump picked a card nobody could see, Esc opened the menu
+func _input(event: InputEvent) -> void:
+	if active and event.is_pressed() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton or event is InputEventJoypadMotion) \
+			and not (event is InputEventKey and event.physical_keycode == KEY_F11):
+		get_viewport().set_input_as_handled()
+
 # ---------------- Host ----------------
 ## Bosses or mini bosses that just came (all together): one entrance
 func begin(list: Array, small: bool) -> void:

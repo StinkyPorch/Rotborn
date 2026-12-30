@@ -15,7 +15,7 @@ static var hp_now := 1.0         # what this round's enemies got, for the Tab bo
 
 ## What a normal hero has by round r, times what they started with
 static func normal_power(r: float) -> float:
-	return 1.0 + 0.26 * r   # (from whole runs played by bots: about 3.5 at round 9, 5 at 14, 8 at 24)
+	return 1.0 + 0.26 * r + 0.12 * maxf(0.0, r - 10.0)   # (from whole runs played by bots: about 3.5 at round 9, 5 at 14, 8 at 24)
 static func normal_tough(r: float) -> float:
 	return 1.0 + 0.03 * r
 
@@ -36,7 +36,7 @@ static func power(p) -> float:
 	# what comes on top of the weapon, in hits of the weapon
 	var delay: float = p.fire_delay
 	var more := 0.0
-	more += p.aura_dmg * delay / 0.6 * 1.4
+	more += p.aura_dmg * p.aura_share() * delay / 0.6 * 1.4
 	more += 1.5 * 2.0 / p.chain_every if p.chain_every > 0 else 0.0
 	more += 2.0 * 2.5 * delay / p.nova_every if p.nova_every > 0.0 else 0.0
 	more += p.blossom_dmg * 0.6 if p.blossom else 0.0
@@ -58,7 +58,7 @@ static func stamina(p) -> float:
 	var harder: float = 1.0 + 0.05 * round_num
 	var small: float = SMALL_THEN * harder
 	var armour: float = small / maxf(small * p.ARMOUR_LEAST, small - p.flat_armor)
-	var heals: float = p.regen + minf(p.LEECH_RATE, 0.4 * p.heal_per_kill + 4.0 * p.lifesteal_chance) + (0.8 if p.second_wind else 0.0)
+	var heals: float = p.regen + minf(p.LEECH_RATE, 0.4 * p.heal_per_kill + 4.0 * p.lifesteal_chance) + (0.012 * p.max_hp if p.second_wind else 0.0)
 	var got: float = (p.max_hp + heals * FIGHT) / p.dmg_taken * (0.5 + 0.5 * armour)
 	if p.shield_every > 0.0:
 		got += BLOW_THEN * harder * FIGHT / p.shield_every

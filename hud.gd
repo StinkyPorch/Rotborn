@@ -744,6 +744,7 @@ func show_cards(title: String, sub: String, cards: Array, extras: Array, opts: D
 		Sfx.wire(b)
 	if not menu.visible:
 		Sfx.ui("open")
+		_cards_at = Time.get_ticks_msec()
 	menu.show()
 	if _cards_cancel.is_valid() and _cards_extra.get_child_count() > 0:
 		first = _cards_extra.get_child(-1)
@@ -888,8 +889,25 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		else:
 			Sfx.ui("no")   # sold, or not enough coins
 
+## A jump is not a choice (2026-12-30): Space never presses a card or a button beside them (1-3, Enter or a click do),
+## and a controller's A, which is also the jump, only once the cards have been there for PAD_WAIT s
+const PAD_WAIT := 700
+var _cards_at := 0
+func _slip(event: InputEvent) -> bool:
+	if not menu.visible or not event.is_pressed():
+		return false
+	var over = get_parent().get("menus")
+	if over != null and over.is_open():   # (the pause menu over them: Space is fine there)
+		return false
+	if event is InputEventKey:
+		return event.physical_keycode == KEY_SPACE or event.keycode == KEY_SPACE or event.is_action("jump")
+	return event is InputEventJoypadButton and event.is_action("ui_accept") and Time.get_ticks_msec() - _cards_at < PAD_WAIT
+
 ## Screens you can walk away from (the merchant's): E, Esc or B leaves
 func _input(event: InputEvent) -> void:
+	if _slip(event):
+		get_viewport().set_input_as_handled()
+		return
 	if not menu.visible or not _cards_cancel.is_valid() or event.is_echo():
 		return
 	if Settings.BINDS.hit(event, "interact") or event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):

@@ -167,6 +167,27 @@ static func ore(into: Node3D) -> void:
 		CavernFlora.crystal_cluster(into, Vector3.ZERO, Color(1.0, 0.78, 0.25), 5, 1.7, 0.4)
 	_find_lamp(into, Color(1.0, 0.78, 0.25))
 
+## The mother vein: the same crystals grown big, with a ring of young ones round the foot
+static func mother_vein(into: Node3D, col: Color) -> void:
+	var big := Node3D.new()
+	big.scale = Vector3.ONE * 1.7
+	into.add_child(big)
+	if not Models.ore(big):
+		CavernFlora.crystal_cluster(big, Vector3.ZERO, Color(1.0, 0.78, 0.25), 5, 1.7, 0.4)
+	for k in 4:
+		var a := k * TAU / 4.0 + 0.5
+		var s := Node3D.new()
+		s.position = Vector3(cos(a), 0, sin(a)) * 1.15
+		s.rotation.y = a * 1.7
+		s.scale = Vector3.ONE * (0.55 + 0.12 * (k % 2))
+		into.add_child(s)
+		Models.ore(s)
+	_find_lamp(into, col)
+	var l := into.get_child(-1) as OmniLight3D
+	l.omni_range = 10.0
+	l.light_energy = 3.0
+	l.position.y = 2.2
+
 static func bloom(into: Node3D) -> void:
 	var col := Color(1.0, 0.4, 0.62)
 	if Models.bloom(into, col):

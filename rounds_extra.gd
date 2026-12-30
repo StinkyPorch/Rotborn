@@ -610,6 +610,7 @@ func reviving(p, _delta: float) -> void:
 		elif main.is_remote(p):
 			Net.event_to(p.net_peer, "banner", [line, 1.6])
 	_revivers[p][0] = 0.0
+	p.saving = 0.3   # (they hold out better meanwhile: player.gd hurt)
 
 func _tick_rage(delta: float) -> void:
 	for p in _revivers.keys():

@@ -17,17 +17,17 @@ const GOLDEN := 26.0           # how quickly the hands follow (per second)
 ## hits: what an attack looks like, one after the other: keys of [when (0 the blow lands .. 1 the next one), right, left or null]
 ## show: a flourish for Q, [seconds, keys]
 const POSES := {
-	"bow": {"rest": [[Vector3(0.20, -0.17, -0.50), Vector3(-0.42, 0.90, -0.10), Vector3(-0.15, 0.0, -1.0)], [Vector3(-0.16, -0.25, -0.40), Vector3(0.45, 0.75, -0.30), Vector3(0.5, 0.1, -0.9)]],
-		"hits": [[[0.0, [Vector3(0.12, -0.10, -0.56), Vector3(-0.30, 0.95, 0.02), Vector3(-0.03, 0.03, -1.0)], [Vector3(0.055, -0.155, -0.25), Vector3(-0.2, 1.0, 0.0), Vector3(0.25, 0.05, -1.0)]],
-			[0.08, [Vector3(0.13, -0.11, -0.52), Vector3(-0.34, 0.92, -0.12), Vector3(-0.03, 0.03, -1.0)], [Vector3(0.0, -0.17, -0.22), Vector3(-0.2, 1.0, 0.1), Vector3(0.15, 0.2, -1.0)]],
-			[0.30, [Vector3(0.12, -0.12, -0.53), Vector3(-0.32, 0.94, -0.04), Vector3(-0.03, 0.03, -1.0)], [Vector3(-0.10, -0.24, -0.26), Vector3(0.3, 0.9, 0.0), Vector3(0.6, 0.1, -0.8)]],
-			[0.48, [Vector3(0.12, -0.11, -0.54), Vector3(-0.30, 0.95, 0.0), Vector3(-0.03, 0.03, -1.0)], [Vector3(0.115, -0.13, -0.40), Vector3(-0.2, 1.0, 0.0), Vector3(0.35, 0.05, -1.0)]],
-			[0.92, [Vector3(0.12, -0.10, -0.56), Vector3(-0.30, 0.95, 0.02), Vector3(-0.03, 0.03, -1.0)], [Vector3(0.055, -0.155, -0.25), Vector3(-0.2, 1.0, 0.0), Vector3(0.25, 0.05, -1.0)]]]],
+	"bow": {"rest": [[Vector3(0.19, -0.17, -0.50), Vector3(0.10, 0.97, -0.18), Vector3(-0.15, 0.0, -1.0)], [Vector3(-0.16, -0.25, -0.40), Vector3(0.45, 0.75, -0.30), Vector3(0.5, 0.1, -0.9)]],
+		"hits": [[[0.0, [Vector3(0.09, -0.075, -0.56), Vector3(0.26, 0.96, 0.02), Vector3(-0.03, 0.03, -1.0)], [Vector3(0.06, -0.17, -0.29), Vector3(-0.2, 1.0, 0.0), Vector3(0.25, 0.05, -1.0)]],
+			[0.08, [Vector3(0.10, -0.09, -0.53), Vector3(0.24, 0.95, -0.12), Vector3(-0.03, 0.03, -1.0)], [Vector3(0.02, -0.20, -0.22), Vector3(-0.2, 1.0, 0.1), Vector3(0.15, 0.2, -1.0)]],
+			[0.30, [Vector3(0.10, -0.09, -0.54), Vector3(0.24, 0.95, -0.04), Vector3(-0.03, 0.03, -1.0)], [Vector3(-0.09, -0.28, -0.27), Vector3(0.3, 0.9, 0.0), Vector3(0.6, 0.1, -0.8)]],
+			[0.48, [Vector3(0.09, -0.08, -0.55), Vector3(0.26, 0.96, 0.0), Vector3(-0.03, 0.03, -1.0)], [Vector3(0.085, -0.10, -0.42), Vector3(-0.2, 1.0, 0.0), Vector3(0.35, 0.05, -1.0)]],
+			[0.92, [Vector3(0.09, -0.075, -0.56), Vector3(0.26, 0.96, 0.02), Vector3(-0.03, 0.03, -1.0)], [Vector3(0.06, -0.17, -0.29), Vector3(-0.2, 1.0, 0.0), Vector3(0.25, 0.05, -1.0)]]]],
 		"show": [0.6, [[0.0, [Vector3(0.12, 0.0, -0.50), Vector3(-0.9, 0.4, -0.1), Vector3(0.0, 0.2, -1.0)], [Vector3(-0.24, -0.02, -0.42), Vector3(-0.3, 0.8, 0.0), Vector3(-0.5, 0.5, -0.8)]], [1.0, [Vector3(0.18, -0.10, -0.50), Vector3(-0.5, 0.85, -0.1), Vector3(0.0, 0.0, -1.0)], [Vector3(-0.28, -0.12, -0.40), Vector3(-0.3, 0.8, 0.0), Vector3(-0.3, 0.3, -0.8)]]]]},
 	"knives": {"rest": [[Vector3(0.22, -0.18, -0.44), Vector3(-0.35, 0.72, -0.60), Vector3(-0.30, -0.4, -0.9)], [Vector3(-0.22, -0.21, -0.40), Vector3(0.35, 0.90, -0.1), Vector3(0.45, 0.2, -0.9)]],
 		"hits": [[[0.0, [Vector3(0.25, 0.04, -0.34), Vector3(0.1, 0.95, 0.25), Vector3(-0.1, 0.2, -1.0)], null],
-			[0.12, [Vector3(0.07, -0.05, -0.62), Vector3(-0.15, 0.25, -1.0), Vector3(-0.25, -1.0, -0.1)], [Vector3(-0.26, -0.24, -0.34), Vector3(0.35, 0.90, 0.1), Vector3(0.45, 0.2, -0.9)]],
-			[0.30, [Vector3(-0.03, -0.20, -0.52), Vector3(-0.6, -0.1, -0.8), Vector3(-0.4, -0.9, 0.0)], null],
+			[0.12, [Vector3(0.11, -0.10, -0.54), Vector3(-0.15, 0.25, -1.0), Vector3(-0.25, -1.0, -0.1)], [Vector3(-0.26, -0.24, -0.34), Vector3(0.35, 0.90, 0.1), Vector3(0.45, 0.2, -0.9)]],
+			[0.30, [Vector3(0.0, -0.22, -0.49), Vector3(-0.6, -0.1, -0.8), Vector3(-0.4, -0.9, 0.0)], null],
 			[0.62, [Vector3(0.20, -0.20, -0.42), Vector3(-0.3, 0.75, -0.55), Vector3(-0.3, -0.3, -0.9)], null],
 			[1.0, [Vector3(0.25, 0.02, -0.34), Vector3(0.1, 0.95, 0.25), Vector3(-0.1, 0.2, -1.0)], null]]],
 		"show": [0.4, [[0.0, [Vector3(0.30, -0.12, -0.36), Vector3(0.8, 0.1, -0.5), Vector3(0.1, -0.5, -0.9)], [Vector3(-0.30, -0.12, -0.36), Vector3(-0.2, 0.9, 0.2), Vector3(-0.1, 0.0, -1.0)]], [1.0, [Vector3(0.30, -0.16, -0.36), Vector3(0.7, 0.3, -0.5), Vector3(0.1, -0.5, -0.9)], [Vector3(-0.28, -0.16, -0.36), Vector3(-0.2, 0.9, 0.2), Vector3(0.0, 0.0, -1.0)]]]]},
@@ -36,17 +36,17 @@ const POSES := {
 			[0.10, [Vector3(0.08, -0.15, -0.58), Vector3(0.05, 0.42, -0.92), Vector3(-1.0, 0.1, -0.1)], null],
 			[0.22, [Vector3(-0.16, -0.17, -0.48), Vector3(-0.90, 0.05, -0.55), Vector3(-0.6, -0.5, 0.7)], null],
 			[0.45, [Vector3(-0.19, -0.20, -0.45), Vector3(-0.90, 0.18, -0.35), Vector3(-0.4, -0.6, 0.6)], null],
-			[1.0, [Vector3(-0.13, -0.06, -0.43), Vector3(-0.68, 0.72, -0.18), Vector3(-0.5, 0.0, -0.9)], null]],
-			[[0.0, [Vector3(-0.13, -0.05, -0.43), Vector3(-0.68, 0.72, -0.18), Vector3(-0.5, 0.0, -0.9)], null],
+			[1.0, [Vector3(-0.07, -0.13, -0.48), Vector3(-0.45, 0.76, -0.45), Vector3(-0.85, 0.1, -0.55)], null]],
+			[[0.0, [Vector3(-0.07, -0.13, -0.48), Vector3(-0.45, 0.76, -0.45), Vector3(-0.85, 0.1, -0.55)], null],
 			[0.10, [Vector3(0.04, -0.09, -0.56), Vector3(-0.10, 0.30, -0.95), Vector3(-0.9, 0.5, 0.2)], null],
 			[0.22, [Vector3(0.25, -0.17, -0.47), Vector3(0.85, 0.05, -0.55), Vector3(-0.5, 0.6, -0.7)], null],
 			[0.45, [Vector3(0.27, -0.18, -0.45), Vector3(0.82, 0.25, -0.40), Vector3(-0.6, 0.6, -0.6)], null],
 			[1.0, [Vector3(0.27, -0.05, -0.42), Vector3(0.55, 0.80, -0.15), Vector3(-0.8, 0.4, -0.6)], null]]]},
 	"slam": {"rest": [[Vector3(0.23, -0.20, -0.46), Vector3(-0.22, 0.92, -0.34), Vector3(-0.2, -0.3, -1.0)], [Vector3(-0.36, -0.36, -0.50), Vector3(0.30, 1.0, -0.12), Vector3(1.0, -0.25, -0.35)]],
 		"hits": [[[0.0, [Vector3(0.24, 0.02, -0.40), Vector3(0.05, 0.95, 0.25), Vector3(-0.1, 0.1, -1.0)], null],
-			[0.09, [Vector3(0.15, -0.10, -0.60), Vector3(-0.12, 0.10, -1.0), Vector3(0.0, -1.0, -0.1)], [Vector3(-0.39, -0.39, -0.46), Vector3(0.30, 1.0, -0.12), Vector3(1.0, -0.25, -0.35)]],
-			[0.18, [Vector3(0.13, -0.22, -0.60), Vector3(-0.14, -0.30, -1.0), Vector3(0.0, -1.0, 0.2)], null],
-			[0.36, [Vector3(0.14, -0.21, -0.58), Vector3(-0.14, -0.18, -1.0), Vector3(0.0, -1.0, 0.1)], null],
+			[0.09, [Vector3(0.15, -0.15, -0.55), Vector3(-0.12, 0.10, -1.0), Vector3(0.0, -1.0, -0.1)], [Vector3(-0.39, -0.39, -0.46), Vector3(0.30, 1.0, -0.12), Vector3(1.0, -0.25, -0.35)]],
+			[0.18, [Vector3(0.13, -0.24, -0.55), Vector3(-0.14, -0.30, -1.0), Vector3(0.0, -1.0, 0.2)], null],
+			[0.36, [Vector3(0.14, -0.23, -0.54), Vector3(-0.14, -0.18, -1.0), Vector3(0.0, -1.0, 0.1)], null],
 			[0.70, [Vector3(0.23, -0.16, -0.45), Vector3(-0.15, 0.92, -0.30), Vector3(-0.2, -0.3, -1.0)], null],
 			[1.0, [Vector3(0.24, 0.0, -0.40), Vector3(0.05, 0.95, 0.20), Vector3(-0.1, 0.1, -1.0)], null]]],
 		"wall": [Vector3(-0.16, -0.27, -0.55), Vector3(0.05, 1.0, -0.05), Vector3(1.0, 0.0, -0.05)]},
@@ -76,7 +76,11 @@ const POSES := {
 }
 ## How far the fingers are closed, right and left: 0 open, 1 a fist
 const FINGERS := {"bow": [1.0, 0.7], "knives": [1.0, 0.95], "cleave": [1.0, 1.0], "slam": [1.0, 1.0], "spin": [1.0, 1.0], "stars": [1.0, 0.3], "orbs": [0.25, 0.25]}
-const SLIM := {"emily": 0.62, "sellsword": 0.8}  # wide sleeves and cuffs hide the hands
+const SLIM := {"emily": 0.62, "sellsword": 0.8, "delver": 0.78}  # wide sleeves and cuffs hide the hands
+## The gloves end in a ragged edge under the sleeve, and a bent wrist shows it: something of their colour inside
+const WRIST := {"bulwark": Color(0.13, 0.075, 0.05), "sellsword": Color(0.13, 0.075, 0.05), "huntress": Color(0.15, 0.08, 0.05), "delver": Color(0.13, 0.075, 0.05),
+	"witch": Color(0.14, 0.05, 0.2), "emily": Color(0.11, 0.13, 0.42), "reaper": Color(0.05, 0.035, 0.045)}
+const GLOVES := {"delver": "bulwark"}   # whose hands: his own are mittens, fine from behind but not this near
 const SHIELD := 0.72           # its size from behind, or it is half the screen
 const SHOULDERS := Vector3(0.0, -0.38, 0.12)   # from the eye (metres)
 
@@ -90,6 +94,7 @@ var _to_sk := Transform3D()    # from the eye's space to the skeleton's
 var _side := {}                # "r"/"l": {ua, la, ha, grip: Basis, at: Vector3}
 var _now := {}                 # "r"/"l": [where, turn] as drawn, following what is wanted
 var _arrow: Node3D
+var _cuffs := {}               # "r"/"l": [in the palm, in the sleeve]
 var _string: Array = []
 var _orb: Node3D
 var _held: Node3D              # what the right hand holds
@@ -131,6 +136,21 @@ func build(look: String, with: String) -> bool:
 			gone.append(c)
 		elif c is MeshInstance3D and c.skin != null:
 			if c in hm._outfit_meshes or hm._outfit_meshes.is_empty():
+				if GLOVES.has(look):
+					var from: String = GLOVES[look]
+					var ps: PackedScene = HeroModel._scene("forged/" + from)
+					if ps != null:
+						var e := ps.instantiate()
+						for h: MeshInstance3D in e.find_children("*", "MeshInstance3D", true, false):
+							h.owner = null
+							h.get_parent().remove_child(h)
+							_sk.add_child(h)
+							h.skeleton = NodePath("..")
+							h.mesh = _arms_of(h, from + "_hands", HANDS)
+							h.material_override = HeroModel.GROWTH.forged_mat(from, Heroes.data(from).get("color", Color.WHITE))
+						e.free()
+						c.mesh = _arms_of(c, look, SLEEVES)
+						continue
 				c.mesh = _arms_of(c, look)
 			else:
 				gone.append(c)
@@ -162,7 +182,9 @@ func build(look: String, with: String) -> bool:
 	return true
 
 ## The arms' share of the hero's mesh: every triangle that hangs on an arm, from a little below the shoulder
-func _arms_of(mi: MeshInstance3D, look: String) -> Mesh:
+const HANDS := ["hand", "index", "middle", "ring", "pinky", "thumb"]
+const SLEEVES := ["lowerarm", "upperarm"]
+func _arms_of(mi: MeshInstance3D, look: String, parts: Array = SLEEVES + HANDS) -> Mesh:
 	var key := look + str(mi.mesh.get_rid().get_id())
 	if _cut.has(key):
 		return _cut[key]
@@ -172,12 +194,19 @@ func _arms_of(mi: MeshInstance3D, look: String) -> Mesh:
 		var n := String(mi.skin.get_bind_name(b))
 		if n == "":
 			n = _sk.get_bone_name(mi.skin.get_bind_bone(b))
-		for w in ["lowerarm", "upperarm", "hand", "index", "middle", "ring", "pinky", "thumb"]:
+		for w in parts:
 			if n.begins_with(w):
 				ours[b] = true
 		if n.begins_with("upperarm"):
 			var way := _sk.get_bone_rest(_sk.find_bone(n.replace("upper", "lower"))).origin
 			upper[b] = way / way.length_squared()
+	var palms := {}   # hand -> its middle finger's root, in the bone's own space
+	for b in mi.skin.get_bind_count():
+		var n := String(mi.skin.get_bind_name(b))
+		if n == "":
+			n = _sk.get_bone_name(mi.skin.get_bind_bone(b))
+		if n.begins_with("hand_"):
+			palms[b] = _sk.get_bone_global_rest(_sk.find_bone(n)).affine_inverse() * _sk.get_bone_global_rest(_sk.find_bone(n.replace("hand_", "middle_01_"))).origin
 	var out := ArrayMesh.new()
 	for s in mi.mesh.get_surface_count():
 		var a: Array = mi.mesh.surface_get_arrays(s)
@@ -195,6 +224,9 @@ func _arms_of(mi: MeshInstance3D, look: String) -> Mesh:
 			var at: Vector3 = a[Mesh.ARRAY_VERTEX][v]
 			for b in upper:   # (shoulder plates and the hollow end of a sleeve stay out of the picture)
 				if sum > 0.55 and (mi.skin.get_bind_pose(b) * at).dot(upper[b]) < 0.45 and _hangs(bones, weights, v * per, per, b):
+					sum = 0.0
+			for b in palms if parts == HANDS else {}:   # (somebody else's glove: without the bits of their sleeve)
+				if sum > 0.55 and _hangs(bones, weights, v * per, per, b, 0.6) and (mi.skin.get_bind_pose(b) * at).dot(palms[b]) < -0.35 * palms[b].length_squared():
 					sum = 0.0
 			ok[v] = 1 if sum > 0.55 else 0
 		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
@@ -223,9 +255,9 @@ func _arms_of(mi: MeshInstance3D, look: String) -> Mesh:
 	_cut[key] = out
 	return out
 
-static func _hangs(bones, weights, from: int, per: int, b: int) -> bool:
+static func _hangs(bones, weights, from: int, per: int, b: int, most := 0.3) -> bool:
 	for k in per:
-		if int(bones[from + k]) == b and weights[from + k] > 0.3:
+		if int(bones[from + k]) == b and weights[from + k] > most:
 			return true
 	return false
 
@@ -262,7 +294,19 @@ func _place() -> void:
 		for w in HeroModel.WEAPONS.get(hm.weapon, []):
 			if w["hand"] == s and w.has("tilt"):   # (laid along the fingers: it is the wand that points)
 				grip = grip.rotated(grip.z, -float(w["tilt"]))
-		_side[s] = {"ua": _sk.find_bone("upperarm_" + s), "la": _sk.find_bone("lowerarm_" + s), "ha": h, "grip": grip, "at": m_l * 0.55, "size": _sk.get_bone_global_pose(h).basis.get_scale()}
+		_side[s] = {"ua": _sk.find_bone("upperarm_" + s), "la": _sk.find_bone("lowerarm_" + s), "ha": h, "grip": grip, "at": m_l * 0.55, "mid": m_l, "side": y, "size": _sk.get_bone_global_pose(h).basis.get_scale()}
+		_cuffs[s] = []
+		for k in 2:
+			var c := CapsuleMesh.new()
+			c.radius = 0.5
+			c.height = 3.0
+			c.radial_segments = 14
+			c.rings = 5
+			var mi := MeshInstance3D.new()
+			mi.mesh = c
+			mi.material_override = Gfx.material(WRIST.get(hm.look_id, Color(0.13, 0.08, 0.06)), false, 0.0, 0.85)
+			add_child(mi)
+			_cuffs[s].append(mi)
 		if SLIM.has(hm.look_id):
 			var thin: float = SLIM[hm.look_id]
 			_sk.set_bone_pose_scale(_side[s]["la"], Vector3(thin, 1.0, thin))
@@ -439,7 +483,7 @@ func step(p: Node3D, delta: float, turn: Vector2, shown: bool) -> void:
 	if P.has("hold"):
 		var r: Array = _now["r"]
 		var b := Basis(r[1])
-		_now["l"] = [r[0] + b.y * float(P["hold"]), (b * Basis(Vector3.UP, 0.5)).get_rotation_quaternion()]
+		_now["l"] = [r[0] + b.y * float(P["hold"]), (b * Basis(Vector3.UP, 1.3)).get_rotation_quaternion()]
 	for s in ["r", "l"]:
 		_arm(s, _now[s][0], Basis(_now[s][1]))
 	if _held != null and weapon == "knives":   # it has left the hand; the next one is drawn
@@ -459,6 +503,8 @@ static func frame(to: Vector3, knuckles: Vector3) -> Basis:
 	x = x.normalized() if x.length() > 0.01 else y.cross(Vector3.RIGHT).normalized()
 	return Basis(x, y, x.cross(y))
 
+const WRIST_WIDE := 0.58
+const WRIST_THICK := 0.40
 func _arm(s: String, at: Vector3, turn: Basis) -> void:
 	var d: Dictionary = _side[s]
 	var out := 1.0 if s == "r" else -1.0
@@ -479,6 +525,19 @@ func _arm(s: String, at: Vector3, turn: Basis) -> void:
 	h2 = _sk.get_bone_global_pose(d["ha"])
 	h2.basis = goal.scaled_local(size)
 	_sk.set_bone_global_pose(d["ha"], h2)
+	# the wrist inside the glove: from the palm to the joint, and on into the sleeve
+	var eye := _to_sk.affine_inverse()
+	var joint := eye * h2.origin
+	var palm := eye * (h2 * ((d["mid"] as Vector3) * 0.5)) - joint
+	var wide := (eye.basis * h2.basis * (d["side"] as Vector3)).normalized()
+	var len := palm.length() * 2.0
+	var back := (eye * la.origin - joint).normalized() * len * 0.7
+	for k in 2:
+		var way: Vector3 = [palm, back][k]
+		var thin := 1.0 - 0.18 * k   # (inside the sleeve, never through it)
+		var y := way.normalized()
+		var x := (wide - y * wide.dot(y)).normalized()
+		_cuffs[s][k].transform = Transform3D(Basis(x * len * WRIST_WIDE * thin, y * way.length() / 2.0, x.cross(y) * len * WRIST_THICK * thin), joint + way * 0.5)
 
 func _limb(a: int, b: int, c: int, to: Vector3, pole: Vector3) -> void:
 	var pa := _sk.get_bone_global_pose(a).origin
@@ -559,7 +618,7 @@ func _draw_string(k: float) -> void:
 		_arrow.visible = drawn
 		if drawn:
 			var rest: Vector3 = _now["r"][0] + bow.basis.y.normalized() * 0.035
-			_arrow.transform = Transform3D(Basis(Quaternion(Vector3.UP, (rest - mid).normalized())), mid)
+			_arrow.transform = Transform3D(Basis(Quaternion(Vector3.UP, (rest - mid).normalized())).scaled_local(Vector3(0.5, 1.0, 0.5)), mid)   # (this near its feathers were a plank)
 
 ## The bow without its own stiff string
 static func _unstrung(mesh: Mesh) -> Mesh:
