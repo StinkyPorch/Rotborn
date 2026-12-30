@@ -443,8 +443,15 @@ func _on_hero_down(p: Player) -> void:
 	if Net.is_host() and is_remote(p) and p.net_peer > 1:   # (for their end screen)
 		Net.event_to(p.net_peer, "extra", ["slain", [p.slain_by]])
 	if not Player.living(get_tree()).is_empty():
+		var lost := _pay_for_down(p)
 		var mine := "You're down!\nA teammate can stand on you for %d s (or pay %d coins) to revive you. Or wait for the round to end." % [roundi(p.revive_need()), revive_cost()]
 		var theirs := "%s is down!" % p.display_name()
+		if lost > 0:
+			mine += "\nYou dropped %d coins." % lost
+		if p.shaken:
+			mine += "%s-%d%% XP until you clear a round without going down." % [" " if lost > 0 else "\n", roundi((1.0 - Player.SHAKEN_XP) * 100.0)]
+		if lost > 0:
+			theirs += "\nGrab the %d coins they dropped" % lost
 		p._sfx("down", -1.0)
 		if p.is_local:
 			_banner_local(mine, 4.0)
@@ -457,6 +464,45 @@ func _on_hero_down(p: Player) -> void:
 			Net.event_others(who, "banner", [theirs, 2.5])
 		return
 	_on_died()
+
+# Going down late costs something (2026-12-30): from DROP_FROM a share of your coins lies where you fell, for whoever
+# gets there before the round ends, and from SHAKEN_FROM you earn less experience until a whole round without going down.
+const DROP_FROM := 5
+const DROP_SHARE := 1.0 / 3.0
+const SHAKEN_FROM := 10
+## Host: hero p went down with friends still up. Returns the coins it cost.
+func _pay_for_down(p: Player) -> int:
+	if Net.is_client():
+		return 0
+	p.fell_in = round_num
+	if round_num >= SHAKEN_FROM:
+		p.shaken = true
+	var n := floori(p.coins * DROP_SHARE)
+	if round_num < DROP_FROM or n < 1:
+		return 0
+	p.coins -= n
+	var bag := Pickup.new()
+	bag.kind = "purse"
+	bag.coins = n
+	bag.owner_hero = p
+	bag.whose = p.display_name()
+	add_child(bag)
+	var at := p.global_position + Vector3(0, 0.8, 0)
+	for i in 8:   # beside the body, on the first side with nothing in the way
+		var side := at + Vector3(1.2, 0, 0).rotated(Vector3.UP, i * TAU / 8.0)
+		if _spot_is_clear(side, 0.4) and get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at, side, 1)).is_empty() \
+				and not get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(side, side + Vector3(0, -2.0, 0), 1)).is_empty():   # (not over an edge)
+			at = side
+			break
+	bag.global_position = at
+	return n
+
+## Host: someone walked into a dropped purse
+func purse_taken(bag: Pickup, by: Player) -> void:
+	by.coins += bag.coins
+	by._sfx("coin", 0.0)
+	Fx.popup(self, bag.global_position + Vector3(0, 0.8, 0), "+%d coins" % bag.coins, DungeonTheme.c("coin"), 52, 0.8)
+	_banner("%s got the coins back" % by.display_name() if bag.owner_hero == by else "%s picked up %d of %s's coins" % [by.display_name(), bag.coins, bag.whose], 2.5)
 
 # ---- Spectating (co-op, 2026-12-19) ----
 # Down while teammates fight on: your camera follows one of them until the round is cleared
@@ -1187,12 +1233,17 @@ func _round_clear() -> void:
 		warn.next("kind", {"name": crew(round_num + 1)["name"], "line": crew(round_num + 1)["next"]})
 	round_ev.news()
 	for p in get_tree().get_nodes_in_group("pickups"):
+		if p.kind == "purse":   # (nobody came for it)
+			p.queue_free()
+			continue
 		p.attracted = true   # leftover loot flies to you
 	for p in players:   # heroes who went down get back up
 		if p.is_dead:
 			p.revive(0.5)
 		else:   # a breather, so one bad round doesn't doom the next (2026-12-23)
 			p.hp = minf(p.max_hp, p.hp + p.max_hp * REST_HEAL)
+		if p.fell_in < round_num:
+			p.shaken = false
 		p.revive_tier = maxi(0, p.revive_tier - 1)   # and the next stand-on revive is one step quicker (never under 5 s)
 		p.revive_progress = 0.0
 	if round_kind == "boss":

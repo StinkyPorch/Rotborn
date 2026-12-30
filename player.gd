@@ -207,6 +207,8 @@ func status_chips() -> Array:
 		out.append(["%s %.0fs" % [hero["ability"].to_upper(), ceilf(ability_time)], hero["color"]])
 	if revives > 0:
 		out.append(["SECOND HEART" + (" x%d" % revives if revives > 1 else ""), Color(1.0, 0.45, 0.5)])
+	if shaken:
+		out.append(["Shaken -%d%% XP" % roundi((1.0 - SHAKEN_XP) * 100.0), Color(1.0, 0.45, 0.4)])
 	for id in spore_buffs:
 		var b: Dictionary = SporePouch.BUFFS[id]
 		out.append(["%s %ds" % [b["name"], ceili(spore_buffs[id])], b["color"]])
@@ -2202,8 +2204,13 @@ func _share_wound(amount: float) -> void:
 const XP_MORE := 1.35
 const XP_EASY := 7            # from this level on...
 const XP_MORE_LATE := 1.1
+# Going down late in a run costs something (2026-12-30, the user's pick; main.gd _pay_for_down): coins on the ground,
+# and less experience until you get through a whole round on your feet. (While down you earn none anyway)
+const SHAKEN_XP := 0.6
+var shaken := false
+var fell_in := 0   # the round you last went down in (host)
 func add_xp(amount: float) -> void:
-	xp += amount
+	xp += amount * (SHAKEN_XP if shaken else 1.0)
 	while xp >= xp_needed:
 		xp -= xp_needed
 		level += 1

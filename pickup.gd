@@ -10,6 +10,10 @@ var kind: String = "xp"
 var player: Player        # the hero it's flying to (with several heroes: the nearest living one)
 var attracted: bool = false
 var _pick_t := 0.0
+# "purse": coins a hero dropped going down late in a run (main.gd _pay_for_down). It waits to be walked into.
+var coins := 0
+var owner_hero: Player
+var whose := ""
 const SHARE_XP_RANGE := 25.0   # co-op: soul orbs count for every teammate this close too
 # Online co-op: joined players see the host's drops as copies (net_puppet) that only move
 # where the host says; the host does the collecting
@@ -22,7 +26,7 @@ const GRAVITY := 24.0                 # m/s^2
 const MAX_FALL := 30.0                # m/s, fastest it falls
 const POP_UP := Vector2(1.5, 3.0)     # m/s, the little hop up it makes when dropped (min, max)
 const BOB_H := 0.1                    # m, bob height once landed
-const REST_H := {"xp": 0.45, "coin": 0.4, "potion": 0.35, "rush": 0.3, "chest": 0.4, "relic": 1.2}
+const REST_H := {"xp": 0.45, "coin": 0.4, "potion": 0.35, "rush": 0.3, "chest": 0.4, "relic": 1.2, "purse": 0.42}
 var _vel_y := 0.0
 var _floor_y := NAN                   # height it rests at (ground under it + REST_H), found once
 var _landed := false
@@ -50,6 +54,8 @@ func _ready() -> void:
 		"rush":   # tall vial
 			add_child(Gfx.part(Gfx.cyl(0.14, 0.5), DungeonTheme.c("rush"), Vector3.ZERO, true))
 			add_child(Gfx.part(Gfx.cyl(0.08, 0.12), Color(0.5, 0.35, 0.2), Vector3(0, 0.3, 0)))
+		"purse":
+			_purse_look()
 		"chest", "relic":
 			if kind == "chest":   # treasure chest with gold bands
 				var gold := DungeonTheme.c("coin")
@@ -83,6 +89,32 @@ func _ready() -> void:
 		_vel_y = randf_range(POP_UP.x, POP_UP.y)
 	if net_puppet:
 		set_physics_process(false)   # the host's copy falls; this one follows its positions
+
+## A tied leather bag with coins spilling round it, a soft shaft of light over it, a gold mark on the minimap
+func _purse_look() -> void:
+	var hide := Color(0.42, 0.24, 0.12)
+	var bag := Gfx.part(Gfx.sphere(0.34), hide, Vector3(0, 0.0, 0))
+	bag.scale = Vector3(1.0, 0.86, 1.0)
+	add_child(bag)
+	add_child(Gfx.part(Gfx.cyl(0.13, 0.14), hide, Vector3(0, 0.31, 0)))
+	var tie := TorusMesh.new()
+	tie.inner_radius = 0.11
+	tie.outer_radius = 0.17
+	add_child(Gfx.part(tie, DungeonTheme.c("coin"), Vector3(0, 0.28, 0)))
+	var frill := Gfx.part(Gfx.sphere(0.19), hide.lightened(0.12), Vector3(0, 0.42, 0))
+	frill.scale = Vector3(1.0, 0.5, 1.0)
+	add_child(frill)
+	for i in 5:
+		var c := Node3D.new()
+		c.position = Vector3(cos(i * 1.3) * 0.46, -0.24 + 0.03 * (i % 2), sin(i * 1.3) * 0.46)
+		c.rotation = Vector3(1.3, i * 1.1, 0.2)
+		c.scale = Vector3.ONE * 0.6
+		add_child(c)
+		if not ItemKit.drop(c, "coin"):
+			c.add_child(Gfx.part(Gfx.cyl(0.2, 0.05), DungeonTheme.c("coin"), Vector3.ZERO, true))
+	add_child(ItemKit.pillar(DungeonTheme.c("coin"), 4.0))
+	set_meta("map_mark", DungeonTheme.c("coin"))
+	add_to_group("proto_marks")   # (minimap.gd)
 
 ## Fall to the floor or ledge below, then rest there and bob (not while flying to a hero)
 func _physics_process(delta: float) -> void:
@@ -143,7 +175,7 @@ func _process(delta: float) -> void:
 	if player == null:
 		return
 	var to := (player.global_position + Vector3(0, 1.0, 0)) - global_position
-	if not attracted and player.spore_buff("magnet") > 0.0:
+	if not attracted and kind != "purse" and player.spore_buff("magnet") > 0.0:
 		attracted = true   # Drifting spores (spore_pouch.gd): everything drifts to you
 	if not attracted:
 		var reach := maxf(player.pickup_range, 10.0)   # biggest magnet any drop can have
@@ -159,7 +191,10 @@ func _process(delta: float) -> void:
 		attracted = true
 	if attracted:
 		global_position += to.normalized() * 16.0 * delta
-	if d < 1.2:
+	if d < 1.2 and kind == "purse":
+		get_parent().purse_taken(self, player)
+		queue_free()
+	elif d < 1.2:
 		player.collect(kind)
 		if kind == "xp":   # so a support hero isn't left behind on levels
 			for p in Player.living(get_tree()):

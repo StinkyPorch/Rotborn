@@ -27,6 +27,8 @@
 - Late game: levels come faster after level 6, so round 20 gives more upgrades
 - The mother vein: every third round from 6, deep in the tunnels. An upgrade for everyone, and three tough guards
 - Reviving is safer: half damage while you do it, and 3.5 seconds of safety for the one you saved
+- Going down late costs you, with friends: from round 5 you drop a third of your coins where you fell. A teammate can grab them before the round ends
+- From round 10 you also earn 40% less XP until you clear a round without going down
 - The Lantern Keeper hides 18 seconds at most, with weaker, closer lanterns
 - Second wind heals more and sooner. Lodestone, Barbed tips and Scavenger are stronger. Static field is fairer on fast heroes
 

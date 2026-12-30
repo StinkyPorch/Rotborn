@@ -22,7 +22,7 @@ const FULL := ["speed", "jump_speed", "max_jumps", "damage", "fire_delay", "proj
 	"lifesteal_chance", "chill_chance", "frenzy", "flat_armor", "second_wind", "drop_luck", "xp_mult",
 	"aura_dmg", "chain_every", "thorns", "dmg_taken", "regen", "heal_per_kill",
 	"dmg_up", "rate_up", "blossom_dmg", "blade_mult"]
-const REVIVE_STATS := ["revive_tier", "revive_progress"]   # sent with FAST: the revive ring over a downed hero
+const REVIVE_STATS := ["revive_tier", "revive_progress", "shaken"]   # sent with FAST: the revive ring over a downed hero
 const FULL_EVERY := 15     # snapshots
 const STATE_EVERY := 1.0 / 20.0   # joined: how often your hero's position goes to the host
 const PICKS := ["level", "milestone", "chest", "relic", "pouch", "blessing", "echo", "banish", "ware"]   # (the last three: wares.gd)
