@@ -2,7 +2,7 @@ extends SkeletonModifier3D
 ## (Loaded by path: const LIFE := preload("res://hero_life.gd"))
 ## How each of the seven carries themself (2026-12-27), laid over the clips they share:
 ##  - standing: their own stance, breath and shift of weight with the feet planted, eyes that wander, and
-##    now and then a habit of their own (the Sellsword shoulders his claymore, the Huntress spins a knife...);
+##    now and then a habit of their own (the Sellsword shoulders his claymore, the Huntress tosses a knife...);
 ##  - running: their own lean, roll of the hips, bounce, and arms (the Huntress runs low with hers behind her);
 ##  - swinging: the trunk goes with the blow and comes back past the middle;
 ##  - cloth and hair trail behind (shaders/hero_sway.gdshaderinc).
@@ -24,7 +24,7 @@ const STYLE := {
 ## Hands from their shoulder in arm's lengths (ahead, up, outward), null = as it is. The weapon: (ahead, up, outward).
 const HABITS := {
 	"delver": [3.6, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.16, null, Vector3(0.36, 0.62, -0.16), 0.35, -0.05, 0.0, null], [0.45, null, Vector3(0.36, 0.63, -0.12), 0.55, -0.08, 0.05, null], [0.72, null, Vector3(0.38, 0.62, -0.26), -0.5, -0.05, 0.0, null], [0.86, null, Vector3(0.38, 0.60, -0.22), -0.4, 0.0, 0.0, null]]],
-	"huntress": [2.6, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.2, Vector3(0.52, -0.30, 0.02), null, -0.15, 0.22, 0.0, null], [0.8, Vector3(0.52, -0.24, 0.02), null, -0.15, 0.22, 0.0, null]], 3.0],
+	"huntress": [2.6, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.2, Vector3(0.52, -0.30, 0.02), null, -0.15, 0.20, 0.0, null], [0.36, Vector3(0.53, -0.20, 0.04), null, -0.12, -0.02, 0.0, null], [0.48, Vector3(0.52, -0.22, 0.04), null, -0.12, -0.12, 0.0, null], [0.62, Vector3(0.52, -0.30, 0.04), null, -0.15, 0.20, 0.0, null], [0.8, Vector3(0.52, -0.26, 0.04), null, -0.15, 0.16, 0.0, null]], 2.0],
 	"sellsword": [4.4, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.2, Vector3(0.40, -0.05, 0.25), null, 0.1, 0.0, 0.0, Vector3(0.1, 1.0, 0.35)], [0.34, Vector3(0.34, -0.12, 0.28), null, 0.3, -0.05, -0.08, Vector3(-0.72, 0.62, 0.42)], [0.72, Vector3(0.34, -0.12, 0.28), null, -0.35, -0.05, -0.08, Vector3(-0.72, 0.62, 0.42)], [0.86, Vector3(0.42, -0.2, 0.25), null, 0.0, 0.0, 0.0, Vector3(0.3, 0.9, 0.3)]]],
 	"witch": [4.0, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.22, Vector3(0.52, -0.22, -0.18), Vector3(0.52, -0.22, -0.18), 0.0, 0.26, 0.08, null], [0.55, Vector3(0.54, -0.14, -0.12), Vector3(0.54, -0.14, -0.12), 0.0, 0.18, -0.08, null], [0.78, Vector3(0.40, 0.28, 0.50), Vector3(0.40, 0.28, 0.50), 0.0, -0.25, 0.0, null]]],
 	"bulwark": [3.8, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.16, Vector3(0.55, 0.05, 0.42), null, 0.0, 0.0, 0.0, Vector3(0.1, 1.0, 0.3)], [0.30, Vector3(0.60, -0.42, 0.42), null, 0.0, 0.1, 0.0, Vector3(0.25, 1.0, 0.25)], [0.5, Vector3(0.58, -0.30, 0.42), null, 0.4, -0.05, 0.0, Vector3(0.15, 1.0, 0.3)], [0.8, Vector3(0.58, -0.36, 0.42), null, -0.35, 0.0, 0.0, Vector3(0.2, 1.0, 0.25)]]],
@@ -241,9 +241,27 @@ func _do_habit(sk: Skeleton3D, mo, up: Vector3, fwd: Vector3, left: Vector3, w: 
 	if _pose[5] != null:
 		var d: Vector3 = _pose[5]
 		mo._hand(sk, (fwd * d.x + up * d.y - left * d.z).normalized(), w)
-	elif h.size() > 2 and _habit >= 0.0:   # round and round
-		var q: float = smoothstep(0.22, 0.78, _habit / h[0]) * TAU * float(h[2])
-		mo._hand(sk, (up * cos(q) + fwd * sin(q)).normalized(), w)
+	elif h.size() > 2:   # up out of her hand, round, and caught (2026-12-31: her whole hand went round, three times)
+		mo._hand(sk, (up + fwd * 0.35).normalized(), w)
+		_toss(sk, mo.knife, up, left, (_habit / h[0] - 0.36) / 0.24 if _habit >= 0.0 else 0.0, float(h[2]))
+
+const TOSS_UP := 0.42   # metres
+var _knife_at = null
+func _toss(sk: Skeleton3D, knife: Node3D, up: Vector3, left: Vector3, u: float, turns: float) -> void:
+	if knife == null or not is_instance_valid(knife):
+		return
+	if _knife_at == null:
+		_knife_at = knife.transform
+	knife.transform = _knife_at
+	if u <= 0.0 or u >= 1.0:
+		return
+	var hand := sk.get_bone_global_pose(sk.find_bone("hand_r"))
+	var it: Transform3D = hand * (_knife_at as Transform3D)
+	var c := hand * ((_knife_at as Transform3D).origin)
+	var arm: float = sk.get_bone_global_pose(sk.find_bone("hand_r")).origin.distance_to(sk.get_bone_global_pose(sk.find_bone("lowerarm_r")).origin)
+	var turn := Basis(left.normalized(), TAU * turns * u)
+	it = Transform3D(turn, c - turn * c + up * (4.0 * TOSS_UP * u * (1.0 - u) * arm / 0.25)) * it
+	knife.transform = hand.affine_inverse() * it
 
 ## Runs after everything else
 class Settle extends SkeletonModifier3D:

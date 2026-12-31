@@ -347,11 +347,6 @@ func round_started() -> void:
 	_mark = null
 	var r: int = main.round_num
 	var quiet: bool = main.round_ev.special()   # (rising rot or rockfall: that's enough)
-	if main.has_rule("minis", true):
-		main._mini_due = maxi(2, main._mini_due)
-	elif main.plan.get("roam", false):   # (decided in the break before)
-		main._mini_due = main._mini_count()
-		warn_mini()
 	if main.round_kind == "swarm":
 		_must = true
 		for i in 2 + int(r >= 12) + int(main.players.size() >= 3):   # (one on the heels of the other)
@@ -370,11 +365,6 @@ func round_started() -> void:
 func swarm_round() -> void:
 	swarm_kind = _pick_kind()
 	main.warn.coming("swarm", {"name": "Swarm: " + SWARM_NAMES[swarm_kind], "line": "Fast and from all sides", "col": SWARM_COL})
-
-## A mini boss is due in this round
-func warn_mini() -> void:
-	var one: bool = main._mini_due < 2
-	main.warn.coming("mini", {"name": "Mini boss" if one else "%d mini bosses" % main._mini_due, "line": "Something big is coming"})
 
 ## Small ones announced but not here yet (for the "left" count; joined screens get it with to_spawn)
 func coming() -> int:

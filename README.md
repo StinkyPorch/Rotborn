@@ -28,7 +28,7 @@ Press E to use them:
 All prices are guesses and live at the top of main.gd (shop).
 
 Rounds: every 5th round is a big one, in a fixed order (main.gd BIG_ORDER): 5 Pack Leader, 10 Spore Matron, 15 Deep Maw,
-20 Lantern Keeper, 25 Spore Matriarch, 30 Crystal Warden, 35 Rot King, then from the start again.
+20 Lantern Keeper, 25 Spore Matriarch, 30 Crystal Warden, 35 Rot King, then from the start again, every 3rd round (BIG_LATE).
 Mini bosses lead a hound round (fast, fragile, drops a treasure chest: full heal + free upgrade). Bosses drop a relic: pick 1 of 3 mega upgrades.
 Round numbers and boss health are tuned by the constants at the top of main.gd.
 

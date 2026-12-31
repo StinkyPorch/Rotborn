@@ -230,10 +230,6 @@ func _round_started() -> void:
 			all[n] = 1
 		main.set_omens(all)
 		main.announce_omens()
-		if main.round_kind != "boss":   # (that one is company enough)
-			main._mini_due = maxi(main._mini_due, 2 if big or main.round_num >= CURSE_MINIS_FROM else 1)
-			if not main.has_rule("minis", true):
-				main.rounds.warn_mini()
 		main.warn.coming("cursed", {"name": "Cursed round", "line": "Survive it for a relic", "col": main.warn.CURSE})
 	if on("heart") and main.round_kind in ["normal", "swarm"] and not main.round_ev.special() and main.round_num >= HEART_FROM and main.round_num % 2 == 0:
 		_heart_in = main.warn.SECS
@@ -552,16 +548,15 @@ func _end_heart(H: Dictionary, won: bool) -> void:
 # ---------------- Cursed shrine ----------------
 # Every break between rounds, a shrine stands nearby. Hold its circle for a moment and the next
 # round is cursed: more enemies, tougher, faster and stronger, one or more curses (main.gd OMENS
-# "curse") and a mini boss. A relic each and a chest if you live. Walk past it and nothing happens.
+# "curse"). A relic each and a chest if you live. Walk past it and nothing happens.
 # Index of the tables: heroes in the run - 1.
 const SHRINE_R := 2.2
 const SHRINE_SECS := 2.0
-const CURSE_COUNT := [1.4, 1.4, 1.45, 1.5]
+const CURSE_COUNT := [1.6, 1.6, 1.65, 1.7]   # (2026-12-31: was 1.4 and a mini boss: with the shrine there after every round, one came every other round)
 const CURSE_SPEED := 1.15
 const CURSE_POWER := [1.25, 1.3, 1.35, 1.4]
 const CURSE_HP := [1.3, 1.4, 1.5, 1.6]
 const CURSE_TWO_FROM := 8       # two curses at once from this round (3+ heroes: always)
-const CURSE_MINIS_FROM := 15    # two mini bosses from this round, or with 3+ heroes
 const SHRINE_COL := Color(0.72, 0.3, 1.0)
 var _shrine: Node3D
 var _shrine_disc: MeshInstance3D

@@ -24,13 +24,14 @@ const POSES := {
 			[0.48, [Vector3(0.09, -0.08, -0.55), Vector3(0.26, 0.96, 0.0), Vector3(-0.03, 0.03, -1.0)], [Vector3(0.085, -0.10, -0.42), Vector3(-0.2, 1.0, 0.0), Vector3(0.35, 0.05, -1.0)]],
 			[0.92, [Vector3(0.09, -0.075, -0.56), Vector3(0.26, 0.96, 0.02), Vector3(-0.03, 0.03, -1.0)], [Vector3(0.06, -0.17, -0.29), Vector3(-0.2, 1.0, 0.0), Vector3(0.25, 0.05, -1.0)]]]],
 		"show": [0.6, [[0.0, [Vector3(0.12, 0.0, -0.50), Vector3(-0.9, 0.4, -0.1), Vector3(0.0, 0.2, -1.0)], [Vector3(-0.24, -0.02, -0.42), Vector3(-0.3, 0.8, 0.0), Vector3(-0.5, 0.5, -0.8)]], [1.0, [Vector3(0.18, -0.10, -0.50), Vector3(-0.5, 0.85, -0.1), Vector3(0.0, 0.0, -1.0)], [Vector3(-0.28, -0.12, -0.40), Vector3(-0.3, 0.8, 0.0), Vector3(-0.3, 0.3, -0.8)]]]]},
-	"knives": {"rest": [[Vector3(0.22, -0.18, -0.44), Vector3(-0.35, 0.72, -0.60), Vector3(-0.30, -0.4, -0.9)], [Vector3(-0.22, -0.21, -0.40), Vector3(0.35, 0.90, -0.1), Vector3(0.45, 0.2, -0.9)]],
-		"hits": [[[0.0, [Vector3(0.25, 0.04, -0.34), Vector3(0.1, 0.95, 0.25), Vector3(-0.1, 0.2, -1.0)], null],
-			[0.12, [Vector3(0.11, -0.10, -0.54), Vector3(-0.15, 0.25, -1.0), Vector3(-0.25, -1.0, -0.1)], [Vector3(-0.26, -0.24, -0.34), Vector3(0.35, 0.90, 0.1), Vector3(0.45, 0.2, -0.9)]],
-			[0.30, [Vector3(0.0, -0.22, -0.49), Vector3(-0.6, -0.1, -0.8), Vector3(-0.4, -0.9, 0.0)], null],
-			[0.62, [Vector3(0.20, -0.20, -0.42), Vector3(-0.3, 0.75, -0.55), Vector3(-0.3, -0.3, -0.9)], null],
-			[1.0, [Vector3(0.25, 0.02, -0.34), Vector3(0.1, 0.95, 0.25), Vector3(-0.1, 0.2, -1.0)], null]]],
-		"show": [0.4, [[0.0, [Vector3(0.30, -0.12, -0.36), Vector3(0.8, 0.1, -0.5), Vector3(0.1, -0.5, -0.9)], [Vector3(-0.30, -0.12, -0.36), Vector3(-0.2, 0.9, 0.2), Vector3(-0.1, 0.0, -1.0)]], [1.0, [Vector3(0.30, -0.16, -0.36), Vector3(0.7, 0.3, -0.5), Vector3(0.1, -0.5, -0.9)], [Vector3(-0.28, -0.16, -0.36), Vector3(-0.2, 0.9, 0.2), Vector3(0.0, 0.0, -1.0)]]]]},
+	"knives": {"rest": [[Vector3(0.21, -0.18, -0.46), Vector3(-0.22, 0.80, -0.55), Vector3(-0.30, 0.10, -0.95)], [Vector3(-0.23, -0.24, -0.42), Vector3(0.45, 0.85, 0.0), Vector3(0.35, 0.15, -0.95)]],
+		"hits": [[[0.0, [Vector3(0.24, -0.02, -0.38), Vector3(0.05, 0.95, 0.30), Vector3(-0.1, 0.5, -0.85)], null],   # (beside her ear; out at the target, palm down and open; past it; down for the next one)
+			[0.12, [Vector3(0.10, -0.11, -0.58), Vector3(-0.92, 0.25, -0.20), Vector3(-0.15, 0.05, -1.0)], [Vector3(-0.26, -0.27, -0.36), Vector3(0.45, 0.85, 0.1), Vector3(0.35, 0.15, -0.95)]],
+			[0.28, [Vector3(0.05, -0.18, -0.53), Vector3(-0.90, 0.0, 0.10), Vector3(-0.35, -0.25, -0.90)], null],
+			[0.48, [Vector3(0.25, -0.40, -0.36), Vector3(-0.30, 0.90, -0.10), Vector3(-0.25, 0.05, -0.95)], null],
+			[0.75, [Vector3(0.22, -0.15, -0.44), Vector3(-0.15, 0.90, -0.30), Vector3(-0.25, 0.2, -0.95)], null],
+			[1.0, [Vector3(0.24, -0.03, -0.38), Vector3(0.05, 0.95, 0.28), Vector3(-0.1, 0.5, -0.85)], null]]],
+		"show": [0.75, [[0.0, [Vector3(0.15, -0.20, -0.48), Vector3(-0.10, 0.95, -0.25), Vector3(-0.28, 0.2, -0.95)], null], [0.3, [Vector3(0.14, -0.14, -0.48), Vector3(-0.10, 0.95, -0.25), Vector3(-0.28, 0.2, -0.95)], null], [0.8, [Vector3(0.14, -0.19, -0.48), Vector3(-0.10, 0.95, -0.25), Vector3(-0.28, 0.2, -0.95)], null], [1.0, [Vector3(0.17, -0.17, -0.47), Vector3(-0.15, 0.88, -0.40), Vector3(-0.28, 0.2, -0.95)], null]]]},
 	"cleave": {"hold": -0.15, "rest": [[Vector3(0.17, -0.20, -0.46), Vector3(-0.38, 0.86, -0.42), Vector3(-0.3, -0.2, -1.0)], null],
 		"hits": [[[0.0, [Vector3(0.27, -0.04, -0.42), Vector3(0.55, 0.80, -0.15), Vector3(-0.8, 0.4, -0.6)], null],
 			[0.10, [Vector3(0.08, -0.15, -0.58), Vector3(0.05, 0.42, -0.92), Vector3(-1.0, 0.1, -0.1)], null],
@@ -75,7 +76,9 @@ const POSES := {
 		"show": [0.8, [[0.0, [Vector3(0.24, -0.02, -0.50), Vector3(0.9, 0.2, 0.2), Vector3(0.2, 0.8, -0.7)], [Vector3(-0.24, -0.02, -0.50), Vector3(-0.9, 0.2, 0.2), Vector3(-0.2, 0.8, -0.7)]], [1.0, [Vector3(0.26, -0.06, -0.48), Vector3(0.9, 0.3, 0.2), Vector3(0.2, 0.6, -0.7)], [Vector3(-0.26, -0.06, -0.48), Vector3(-0.9, 0.3, 0.2), Vector3(-0.2, 0.6, -0.7)]]]]},
 }
 ## How far the fingers are closed, right and left: 0 open, 1 a fist
-const FINGERS := {"bow": [1.0, 0.7], "knives": [1.0, 0.95], "cleave": [1.0, 1.0], "slam": [1.0, 1.0], "spin": [1.0, 1.0], "stars": [1.0, 0.3], "orbs": [0.25, 0.25]}
+const FINGERS := {"bow": [1.0, 0.7], "knives": [1.0, 0.75], "cleave": [1.0, 1.0], "slam": [1.0, 1.0], "spin": [1.0, 1.0], "stars": [1.0, 0.3], "orbs": [0.25, 0.25]}
+const LEAN := {"knives": 0.42}   # how far forward the blade leans in the fist, or a level blade breaks the wrist (radians)
+const TOSS := [0.22, 0.82, 0.20]   # the knife leaves her hand, is caught again (of the flourish), and goes this high (metres)
 const SLIM := {"emily": 0.62, "sellsword": 0.8, "delver": 0.78}  # wide sleeves and cuffs hide the hands
 ## How far above the wrist a sleeve ends (metres, hidden inside the glove's cuff): torn edges and all
 const HEM := {"huntress": 0.034, "reaper": 0.034, "witch": 0.034, "bulwark": 0.024, "sellsword": 0.022}
@@ -95,6 +98,9 @@ var _arrow: Node3D
 var _string: Array = []
 var _orb: Node3D
 var _held: Node3D              # what the right hand holds
+var _held_at := Transform3D()  # ...and how
+var _open := 0.0               # her fingers let go (0 closed)
+var _open_was := 0.0
 
 # what goes on
 var _since := 99.0             # seconds since the last attack...
@@ -305,6 +311,12 @@ func _place() -> void:
 	for c in _sk.get_children():
 		if c is BoneAttachment3D and c.bone_name == "hand_r" and c.get_child_count() > 0:
 			_held = c.get_child(0)
+			if LEAN.has(weapon):
+				var d: Dictionary = _side["r"]
+				var by := Basis((d["grip"] as Basis).z, -float(LEAN[weapon]))
+				_held.transform = Transform3D(by, (d["at"] as Vector3) - by * (d["at"] as Vector3)) * _held.transform
+				d["grip"] = by * (d["grip"] as Basis)
+			_held_at = _held.transform
 		elif c is BoneAttachment3D and c.bone_name == "hand_l" and weapon == "slam" and c.get_child_count() > 0:
 			c.get_child(0).scale *= SHIELD
 
@@ -479,7 +491,12 @@ func step(p: Node3D, delta: float, turn: Vector2, shown: bool) -> void:
 	for s in ["r", "l"]:
 		_arm(s, _now[s][0], Basis(_now[s][1]))
 	if _held != null and weapon == "knives":   # it has left the hand; the next one is drawn
-		_held.visible = not (_fight > 0.5 and k > 0.10 and k < 0.42)
+		_held.visible = not (_fight > 0.5 and k > 0.07 and k < 0.46)
+		_open = move_toward(_open, 0.75 if not _held.visible and k < 0.36 else (0.55 if _show_t > show_len * TOSS[0] and _show_t < show_len * (TOSS[1] - 0.1) and _fight < 0.3 else 0.0), delta * 9.0)
+		if absf(_open - _open_was) > 0.03 or (_open == 0.0 and _open_was != 0.0):
+			_open_was = _open
+			_bend("r", FINGERS[weapon][0] - _open)
+		_toss(_show_t / maxf(show_len, 0.01))
 	if weapon == "bow":
 		_draw_string(k)
 	if _orb != null:
@@ -487,6 +504,19 @@ func step(p: Node3D, delta: float, turn: Vector2, shown: bool) -> void:
 		_orb.position = _orb.position.lerp(mid + Vector3(sin(_t * 1.3) * 0.02, 0.045 + 0.012 * sin(_t * 2.3), -0.05), 1.0 - exp(-12.0 * delta))
 		_orb.rotation.y += delta * 1.5
 		_orb.scale = Vector3.ONE * ORB * (1.0 + 0.35 * _fight * maxf(0.0, 1.0 - k * 2.0) + 0.5 * _show_w)
+
+## Up out of her hand, once round, and caught
+func _toss(f: float) -> void:
+	_held.transform = _held_at
+	var u := (f - TOSS[0]) / (TOSS[1] - TOSS[0])
+	if u <= 0.0 or u >= 1.0 or _fight > 0.3:
+		return
+	var hand := _sk.get_bone_global_pose(_side["r"]["ha"])
+	var it := _to_sk.affine_inverse() * hand * _held_at
+	var c: Vector3 = _now["r"][0] + Basis(_now["r"][1]).y * 0.10   # (about its middle, so the blade never comes down through the hand)
+	var turn := Basis(Vector3.BACK, TAU * u)
+	it = Transform3D(turn, c - turn * c + Vector3(0, 4.0 * TOSS[2] * u * (1.0 - u), 0)) * it
+	_held.transform = hand.affine_inverse() * _to_sk * it
 
 ## The way a hand turns so that what it holds points along `to` and the knuckles along `knuckles`
 static func frame(to: Vector3, knuckles: Vector3) -> Basis:

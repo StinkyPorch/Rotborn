@@ -71,7 +71,7 @@ func event_of(n: int) -> String:
 		var r := FIRST
 		var i := 0
 		while r < 400:
-			while r % main.BIG_EVERY == 0 or r % main.SWARM_EVERY == 0:
+			while main.big_no(r) > 0 or r % main.SWARM_EVERY == 0:
 				r += 1
 			_plan[r] = IDS[i % IDS.size()]
 			i += 1

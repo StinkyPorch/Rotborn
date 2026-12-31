@@ -34,7 +34,6 @@ const TIPS := {
 	"Quaking ground": "The ground breaks. Keep moving",
 	"Splitting rot": "The dead split in two",
 	"Restless dead": "Some dead rise again",
-	"Twin terrors": "Two mini bosses are coming",
 	"Champions": "Every enemy is an elite",
 	"Swarming season": "Swarm after swarm",
 	"Firing line": "Far more of them shoot",

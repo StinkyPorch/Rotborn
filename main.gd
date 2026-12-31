@@ -13,6 +13,8 @@ const LOOT_GROWTH := 2.0
 # Every 5th round somebody big comes, in this order (the user's, 2026-12-27), and then all over again: mini bosses
 # (with a hound pack) first, then the bosses. The other mini bosses come in between, in any order.
 const BIG_EVERY := 5
+const BIG_LATE_FROM := 35      # once all of them have been: every 3rd round (the user's, 2026-12-31)
+const BIG_LATE := 3
 const BIG_ORDER := ["alpha", "matron", "maw", "boss3", "boss", "boss2", "king"]   # rounds 5, 10, 15, 20, 25, 30, 35
 const BOSS_HP_BASE := 50.0      # (2026-12-22: was 80 + 12 a round: bosses died in 3-10 seconds)
 const BOSS_HP_PER_ROUND := 10.0
@@ -31,13 +33,10 @@ const BUG_FROM := 2             # flying bugs join normal rounds from this round
 const BUG_CHANCE := 0.15        # ...as this share of spawns
 const SWARM_EVERY := 4          # every 4th round (unless it's a hound or boss round) is a swarm round: rounds_extra.gd SWARM_*
 
-# Mini bosses (2026-12-20): every MINI_EVERY rounds, a big, named, glowing copy of a normal
+# Mini bosses (2026-12-20): only on BIG_ORDER's rounds (2026-12-31: strays, an omen and cursed rounds brought more), a big, named, glowing copy of a normal
 # kind with its own moves (enemy.gd MINI_*) and a rich drop. Those rounds are all hound or
 # boss rounds already: on hound rounds (5, 15, 25...) it leads the pack from the start; on
 # boss rounds (10, 20, 30...) it joins once the boss is down to MINI_AT_BOSS_HP of its health.
-const MINI_EVERY := BIG_EVERY
-const MINI_ROAM_FROM := 7       # from here a mini boss can also turn up in an ordinary round...
-const MINI_ROAM := 0.16          # ...this often
 const MINI_TOGETHER := [1, 1, 2, 2]   # how many come together, by heroes in the run...
 const MINI_MORE_AT := [20, 35]  # ...one more from each of these rounds...
 const MINI_MAX := 4             # ...at most this many
@@ -801,7 +800,7 @@ func _start_round() -> void:
 	_round_team = _team(TEAM_COUNT)
 	spawn_cd = 1.0
 	round_active = true
-	_mini_pending = round_num % MINI_EVERY == 0
+	_mini_pending = big_no(round_num) > 0
 	_mini_due = 0
 	if round_kind != "boss":
 		warn.begins(round_num)
@@ -864,7 +863,6 @@ const OMENS := {
 	"Quaking ground": {"desc": "The ground breaks open under you. Keep moving", "run": "quake", "bad": true, "boss": true},
 	"Splitting rot": {"desc": "The dead split into small ones", "run": "split", "bad": true},
 	"Restless dead": {"desc": "Some of the dead get up again", "run": "rise", "bad": true},
-	"Twin terrors": {"desc": "Two mini bosses are coming", "run": "minis", "bad": true, "from": 6},
 	"Champions": {"desc": "Every enemy is an elite", "run": "elites", "bad": true, "from": 6},
 	"Swarming season": {"desc": "Swarm after swarm", "run": "swarms", "bad": true, "from": 4},
 	"Firing line": {"desc": "Far more of them shoot", "run": "ranged", "bad": true, "from": 4},
@@ -925,17 +923,23 @@ func _pick_omens(n: int, kind: String) -> Dictionary:
 
 # ---- What the next round brings ----
 # Decided by the host the moment a round is cleared, so the break can show it (round_intro.gd):
-# {round, kind, omens (new ones: name -> rounds), roam (a stray mini boss), foe ({id, count}: who is shown)}
+# {round, kind, omens (new ones: name -> rounds), foe ({id, count}: who is shown)}
 var plan := {}
 
 func _kind_of(n: int) -> String:
-	if n % BIG_EVERY == 0:
+	if big_no(n) > 0:
 		return "boss" if Enemy.BOSSES.has(big_of(n)) else "hounds"
 	return "swarm" if n % SWARM_EVERY == 0 else "normal"
 
 ## Who round n is about (BIG_ORDER), "" for most rounds
 func big_of(n: int) -> String:
-	return BIG_ORDER[(n / BIG_EVERY - 1) % BIG_ORDER.size()] if n > 0 and n % BIG_EVERY == 0 else ""
+	return BIG_ORDER[(big_no(n) - 1) % BIG_ORDER.size()] if big_no(n) > 0 else ""
+
+## The how manieth of the big rounds n is, 0: none of them
+static func big_no(n: int) -> int:
+	if n <= BIG_LATE_FROM:
+		return n / BIG_EVERY if n > 0 and n % BIG_EVERY == 0 else 0
+	return BIG_LATE_FROM / BIG_EVERY + (n - BIG_LATE_FROM) / BIG_LATE if (n - BIG_LATE_FROM) % BIG_LATE == 0 else 0
 
 ## Its name
 func big_name(id: String) -> String:
@@ -950,18 +954,14 @@ func boss_of(n: int) -> String:
 func _plan_round(n: int, kind: String) -> Dictionary:
 	var quiet: bool = kind == "normal" and round_ev.event_of(n) != ""   # (rising rot or rockfall: that's enough)
 	var fresh := {} if quiet else _pick_omens(n, kind)
-	var twins: bool = (omens.keys() + fresh.keys()).any(func(o): return "minis" in str(OMENS[o].get("run", "")).split(" "))
-	var roam: bool = kind == "normal" and not quiet and not twins and n >= MINI_ROAM_FROM and randf() < MINI_ROAM
 	var foe := {}
 	if kind == "boss":
 		foe = {"id": boss_of(n), "count": 1}
 	else:
-		var count := _mini_count(n, kind) if roam or n % MINI_EVERY == 0 else 0
-		if twins:
-			count = maxi(2, count)
+		var count := _mini_count(n, kind) if big_no(n) > 0 else 0
 		if count > 0:
 			foe = {"id": _peek_mini(n), "count": count}
-	return {"round": n, "kind": kind, "omens": fresh, "roam": roam, "foe": foe}
+	return {"round": n, "kind": kind, "omens": fresh, "foe": foe}
 
 ## Every omen of this round goes on the card; each begins when its countdown ends
 func announce_omens() -> void:
@@ -1106,7 +1106,7 @@ func _mini_count(num := round_num, kind := round_kind) -> int:
 			n += 1
 	return mini(n, MINI_MAX)
 
-## The round's mini bosses (MINI_EVERY). Off a boss round, the first gets the boss health bar.
+## The round's mini bosses (big_no). Off a boss round, the first gets the boss health bar.
 func _spawn_mini(count: int = 0) -> void:
 	var planned := _mini_pending   # the one every 5th round pays (the balance counts on it); extra ones only a few coins
 	_mini_pending = false
@@ -1941,7 +1941,7 @@ var wares: Node                # his stock, prices and what each ware does
 
 ## Does he come in the break after the round just played?
 func _merchant_due() -> bool:
-	return round_num > 0 and (round_kind == "boss" or round_num % MINI_EVERY == 0)
+	return round_num > 0 and (round_kind == "boss" or big_no(round_num) > 0)
 
 var _sold := {}                # hero (instance id) -> wares they bought this visit
 var _trade_head: TradeHead     # the top of the merchant's screen

@@ -1,5 +1,11 @@
 # Patch notes
 
+## Next
+- Mini bosses only come every 5th round now, and every 3rd once the Rot King has been (round 35). No more extra ones from cursed rounds, omens or by chance. Cursed rounds bring more enemies instead
+- Huntress' hands in first person: her throw goes out at the target with an open hand, and her wrist isn't bent any more
+- Huntress tosses her knife and catches it, instead of spinning her whole hand round
+- The vines on the front of the ledges are gone again
+
 ## 0.15.1 (December 31, 2026)
 - Delver keeps facing the enemy he is shooting instead of spinning round for every arrow, and holds his bow low when he isn't
 - Climb down the vines too: walk off the edge at the top of one. Jump lets go, and coming off a vine never hurts

@@ -19,7 +19,6 @@ const VINE := Vector3(29.58, 14.0, -29.58)
 const UP := 5.2                       # climbing, m/s
 const DOWN := 9.5
 const GRAB := 1.15
-const MORE := [1.5, -1.2, 2.2, 6.2]     # one down the front of each ledge too: this far along (2026-12-31)
 
 static var current
 
@@ -89,17 +88,6 @@ func build(l: Ledge) -> void:
 		sc._reserve(vines[i], 2.4, true)
 		ledge.safe_spots.append((b * NEST) + Vector3(0, 0.1, 0))
 		ledge.ways.append([vines[i], b * NEST])
-	for side in 4:
-		var d := _edge(side, MORE[side]) - 1.3   # (the rock bulges out under the edge)
-		var foot := Ledge.side_point(side, MORE[side], d, 0.0)
-		var v := _mesh(self, "CaveClimb", climb_mat)
-		var turn := Basis(Vector3.UP, ins[0].signed_angle_to(Ledge.normal(side), Vector3.UP))
-		v.transform = Transform3D(turn, foot + Vector3(0, Ledge.H - NEST.y + 0.1, 0) - turn * (VINE * Vector3(1, 0, 1)))
-		vines.append(foot)
-		tops.append(Ledge.H)
-		ins.append(Ledge.normal(side))
-		sc._reserve(foot, 2.4, true)
-		ledge.ways.append([foot, Ledge.side_point(side, MORE[side], 1.5, Ledge.H)])
 	_curtains(vine_mat)
 
 func _mesh(into: Node3D, what: String, mat: Material) -> MeshInstance3D:
