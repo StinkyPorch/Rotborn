@@ -4,7 +4,7 @@ extends SceneTree
 func _initialize():
 	var d := ProjectSettings.globalize_path("res://textures/%s/" % (OS.get_environment("DIR") if OS.has_environment("DIR") else "caverns"))
 	for f in DirAccess.get_files_at(d):
-		if f.ends_with(".png") and f != "noises.png":   # (lossy blocks would show as stripes in the noises)
+		if f.ends_with(".png") and f not in ["noises.png", "rot_crust.png"]:   # (lossy blocks would show as stripes in the noises)
 			var im := Image.load_from_file(d + f)
 			im.save_webp(d + f.get_basename() + ".webp", true, 0.93)
 			DirAccess.remove_absolute(d + f)

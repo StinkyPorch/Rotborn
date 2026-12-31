@@ -599,6 +599,10 @@ func _physics_process(delta: float) -> void:
 	elif not moves.vertical(delta):
 		velocity.y -= gravity * delta
 	moves.launch()
+	if vine != null:   # on a vine: ring_caves.gd says where to
+		velocity = vine
+		jumps_left = max_jumps
+		_fall_top = global_position.y
 	if want_jump:
 		_jump_kept = JUMP_EARLY
 	elif _jump_kept > 0.0:   # pressed just before the ground (or a jump) was there
@@ -607,6 +611,9 @@ func _physics_process(delta: float) -> void:
 	if want_jump and jumps_left > 0:
 		_jump_kept = 0.0
 	if want_jump and jumps_left > 0 and _spend_stamina(JUMP_COST if is_on_floor() else AIR_JUMP_COST):
+		if vine != null:
+			vine = null
+			Ledge.current.caves.let_go(self)
 		if not is_on_floor():   # a jump in mid air breaks the fall: the drop counts from here
 			_fall_top = global_position.y
 		velocity.y = jump_speed
@@ -956,6 +963,7 @@ static func living(tree: SceneTree) -> Array:
 # (enemies ask these of every hero, all the time: crowd.gd and enemy.gd _track_kiting keep them)
 var on_open := false     # on open ground (nav_grid.gd)
 var below := false       # in the tunnels
+var vine = null         # how the vine it hangs on moves it (ring_caves.gd)
 var perched := false   # standing on a thing, not on the ground (crowd.gd)
 var circling := false    # running round in circles
 

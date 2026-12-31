@@ -31,7 +31,7 @@ const SPECS := {
 		"shoulder": Vector3(0.46, 0.35, -0.04), "elbow": Vector3(0.65, -0.04, 0.02), "hand": Vector3(0.68, -0.44, 0.08), "tip": Vector3(0.7, -0.62, 0.09),
 		"hip": Vector3(0.2, -0.38, 0.0), "knee": Vector3(0.27, -0.62, 0.03), "ankle": Vector3(0.29, -0.88, 0.0),
 		"r_torso": 0.38, "r_head": 0.16, "r_arm": 0.16, "r_leg": 0.16, "lean": 0.2, "arm_fwd": 0.15, "step": 0.85},
-	"bramble_king": {"file": "res://models/enemies/bramble_king.glb", "grown": Color(0.65, 1.0, 0.6), "tone": 1.5,
+	"bramble_king": {"file": "res://models/enemies/bramble_king.glb", "grown": Color(0.85, 1.0, 0.75), "tone": 1.25,
 		"pelvis": Vector3(0, -0.3, 0), "chest": Vector3(0, 0.08, 0), "neck": Vector3(0, 0.46, 0.0), "top": Vector3(0, 0.85, 0.05),
 		"shoulder": Vector3(0.23, 0.37, -0.02), "elbow": Vector3(0.42, 0.05, -0.02), "hand": Vector3(0.5, -0.32, 0.06), "tip": Vector3(0.52, -0.6, 0.08),
 		"hip": Vector3(0.1, -0.33, 0.0), "knee": Vector3(0.18, -0.63, 0.03), "ankle": Vector3(0.2, -0.88, 0.0),

@@ -57,9 +57,13 @@ const OPTIONS := {
 		["classic", "Spit moth (classic shapes)", "", 0.0]],
 	# (2026-12-26) mini bosses with a body of their own (tools/blender/pack_leader.py, mini_bodies.py); the last entry stands in
 	"alpha": [["pack_leader", "Pack Leader", "@beast", 1.56], ["wolf", "Cave wolf", "RotHound", 1.15, "Wolf"]],
-	"brute": [["brute", "Rot Brute", "@meshy:rot_brute", 1.95], ["mushnub", "Mushnub (cartoon)", "Mushnub", 1.6]],
+	# (2026-12-30: five of them with bones, tools/blender/mini_bosses.py and mini_rig.gd)
+	"brute": [["brute", "Rot Brute", "@mini:brute", 1.95], ["mushnub", "Mushnub (cartoon)", "Mushnub", 1.6]],
+	"matron": [["matron", "Spore Matron", "@mini:matron", 2.1], ["frog", "Spore toad (cartoon)", "Frog", 1.5]],
+	"maw": [["maw", "Deep Maw", "@mini:maw", 1.95], ["classic", "Burrower (classic shapes)", "", 0.0]],
+	"prophet": [["prophet", "Pale Prophet", "@mini:prophet", 2.5], ["classic", "Shaman (classic shapes)", "", 0.0]],
 	"thorn": [["bramble", "Bramble King", "@meshy:bramble_king", 2.15], ["mushnub", "Mushnub (cartoon)", "Mushnub", 1.6]],
-	"bile": [["bilemother", "Bilemother", "@meshy:bilemother", 1.85], ["spiky", "Spiky puffball (cartoon)", "Green_Spiky_Blob", 1.7]],
+	"bile": [["bilemother", "Bilemother", "@mini:bile", 1.45], ["spiky", "Spiky puffball (cartoon)", "Green_Spiky_Blob", 1.7]],
 	"boss": [["matriarch", "Spore Matriarch", "@boss:matriarch", 5.4],
 		["mushroom_king", "Mushroom King (cartoon)", "Mushroom_King", 5.6],
 		["classic", "Spore Matriarch (classic shapes)", "", 0.0],
@@ -277,6 +281,16 @@ static func build(kind: String, id: String = "") -> Node3D:
 		h.set_meta("anim", null)
 		h.set_meta("hero", rig)
 		return h
+	if file.begins_with("@mini:"):
+		var mini = load("res://mini_rig.gd").new()
+		if not mini.setup(file.substr(6), height):
+			mini.free()
+			return build(kind, OPTIONS[kind][1][0])
+		var hm := Node3D.new()
+		hm.add_child(mini)
+		hm.set_meta("anim", null)
+		hm.set_meta("hero", mini)
+		return hm
 	if file.begins_with("@rig:"):
 		return _rigged(kind, file.substr(5), height)
 	if file == "@beast":

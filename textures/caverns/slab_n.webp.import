@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d10vapg62qf41"
-path.bptc="res://.godot/imported/cobble_c.webp-466a5c13b314791adb52806327fba8a4.bptc.ctex"
+uid="uid://qor7jwbsevhs"
+path.bptc="res://.godot/imported/slab_n.webp-97f0cbc15a0744555647f27d1b21c744.bptc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://textures/caverns/cobble_c.webp"
-dest_files=["res://.godot/imported/cobble_c.webp-466a5c13b314791adb52806327fba8a4.bptc.ctex"]
+source_file="res://textures/caverns/slab_n.webp"
+dest_files=["res://.godot/imported/slab_n.webp-97f0cbc15a0744555647f27d1b21c744.bptc.ctex"]
 
 [params]
 

@@ -269,10 +269,8 @@ static func job(into: Node3D, kind: String, at: Vector3, side: int, col: Color) 
 		return
 	match kind:
 		"ambush":
-			for q: Array in [[-6.4, 8.4, 1.1], [6.3, 8.2, 0.95], [-7.8, 6.2, 0.85]]:
+			for q: Array in [[-1.4, 10.4, 1.1], [1.5, 10.8, 0.95], [3.3, 9.4, 0.85]]:
 				_put(into, "Grave", CavernKit.fungus(col), Ledge.side_point(side, q[0], q[1], at.y), Vector3.ONE * q[2], _facing(side) + q[0] * 0.05)
-		"run":
-			_put(into, "RunArch", CavernKit.fungus(col), Ledge.side_point(side, 6.0, 4.6, at.y), Vector3.ONE, _facing(side) + PI * 0.5)
 
 # ---------------- Healing pool ----------------
 ## Three bells bend over the pool and shine as long as there's health in it. Dry: they go grey and hang.

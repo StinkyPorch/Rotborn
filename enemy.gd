@@ -613,6 +613,7 @@ func _build_bug() -> void:
 			piv.add_child(w)
 
 # The Lantern Keeper and the Rot King (boss_tricks.gd fights for them)
+const Caves := preload("res://ring_caves.gd")
 const Tricks := preload("res://boss_tricks.gd")
 const SOUL_LANTERN := preload("res://soul_lantern.gd")
 var tricks = null
@@ -975,6 +976,13 @@ func _think(delta: float) -> void:
 	Crowd.refresh(get_tree())
 	if rage_t > 0.0:
 		rage_t -= delta
+	if dazed > 0.0:   # stands there with its head ringing (ledge_marks.gd)
+		dazed -= delta
+		velocity = Vector3.ZERO
+		_swing_t = 0.0
+		attack_cd = maxf(attack_cd, 0.5)
+		_animate(delta, false)
+		return
 	if moves != null:
 		moves.tick(delta)
 	if arts != null and arts.tick(delta) or pack != null and pack.tick(delta):
@@ -1003,6 +1011,8 @@ func _think(delta: float) -> void:
 	else:
 		if TunnelNet.current != null and (target.below or not _light and TunnelNet.current.underground(here)):   # either of you in the tunnels: by the holes and corridors
 			goal = TunnelNet.current.waypoint(here, goal)
+		if Caves.current != null and (here.y > 11.8 or hero.y > 11.8):   # the caves up there
+			goal = Caves.current.next(here, goal)
 		if not Climb.is_up(self, goal):
 			_at_foot = false
 		else:
@@ -1531,6 +1541,11 @@ func _slam() -> void:
 # Slowed (Emily's Moon ward): moves at CHILL_SPEED for a moment, tinted pale blue
 const CHILL_SPEED := 0.55
 var _chill_t := 0.0
+var dazed := 0.0
+func daze(secs: float) -> void:
+	dazed = maxf(dazed, secs)
+	_wait = 0
+
 func chill(seconds: float) -> void:
 	_chill_t = maxf(_chill_t, seconds)
 func _chill_mult() -> float:
@@ -2695,14 +2710,18 @@ func set_burrowed(on: bool) -> void:
 	if visual != null:
 		if _dig_tw != null:
 			_dig_tw.kill()
-		if on and not was and _rigged and visual.visible and _prepped:   # noses down into its hole first
-			_play_clip("dive")
+		var bones: bool = _hero_skin != null and _hero_skin.has_method("dive")   # (the Deep Maw: mini_rig.gd)
+		if on and not was and (_rigged or bones) and visual.visible and _prepped:   # noses down into its hole first
+			if bones:
+				_hero_skin.dive()
+			else:
+				_play_clip("dive")
 			_dig_tw = create_tween()
 			_dig_tw.tween_interval(0.42)
 			_dig_tw.tween_callback(func(): visual.visible = false)
 		else:
 			visual.visible = not on
-			if was and not on:
+			if was and not on and not bones:
 				_play_clip("emerge")
 	if _mound != null:
 		_mound.visible = on

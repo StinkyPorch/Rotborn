@@ -700,7 +700,7 @@ func way_up(at: Vector3) -> Vector3:
 	for i in 4:
 		if main.scenery.ledge.springs[i][0].distance_to(at) < main.scenery.ledge.springs[side][0].distance_to(at):
 			side = i
-	return Ledge.side_point(side, -9.0, 5.0, Ledge.H)
+	return Ledge.side_point(side, -6.0, 5.0, Ledge.H)
 
 ## The next step for a bot on its way to `goal`: holes, springs, caps, and round what stands on the floor
 func steer(me: Vector3, goal: Vector3) -> Vector3:

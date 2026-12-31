@@ -65,8 +65,8 @@ def brute():
 # ---------------- The Bramble King: a man-shape wound out of briars, a green heart, a crown of thorns ----------------
 def bramble():
     m = B(); rr = random.Random(5); G = (0.45, 1.0, 0.3)
-    bark = lambda i, p: mix((0.17, 0.14, 0.08), (0.56, 0.46, 0.24), clamp(0.45 + 0.9 * n3((p.x * 2, p.y * 2, p.z), 6, 2)))
-    thorn = lambda p, d, h, r: spike(m, p, d, h, r, lambda i, q: mix((0.2, 0.22, 0.08), (0.85, 0.78, 0.45), sstep(0.2, 0.95, q.z / h)), 0.0, 5)
+    bark = lambda i, p: mix((0.075, 0.06, 0.035), (0.34, 0.25, 0.13), clamp(0.45 + 0.9 * n3((p.x * 2, p.y * 2, p.z), 6, 2)))
+    thorn = lambda p, d, h, r: spike(m, p, d, h, r, lambda i, q: mix((0.13, 0.12, 0.05), (0.92, 0.80, 0.52), sstep(0.35, 0.95, q.z / h)), 0.0, 5)
     def wind(b, pts, rad, n, turns, thick, every=3, big=0.1):
         """n briars wound round a limb"""
         bone(b); P = [V(p) for p in pts]; K = 22
@@ -81,7 +81,7 @@ def bramble():
     core = lambda b, pts, r: (bone(b), rod(m, pts, r, lambda i, p: mix((0.05, 0.07, 0.03), (0.13, 0.17, 0.07), clamp(0.5 + n3(p, 9))), 0.0, 10))
     core(-1, [(0, 0, -0.32), (0, -0.02, -0.12), (0, 0.0, 0.12), (0, 0.02, 0.34), (0, 0.0, 0.5)], [0.12, 0.1, 0.17, 0.2, 0.07])
     wind(-1, [(0, 0, -0.36), (0, -0.02, -0.14), (0, 0, 0.12), (0, 0.02, 0.32), (0, 0, 0.48)], [0.15, 0.115, 0.2, 0.24, 0.07], 9, 0.7, 0.042, 4, 0.09)
-    bone(CHEST); ball(m, (0, -0.2, 0.2), 0.1, lambda i, p: mix(G, (0.95, 1.0, 0.6), sstep(0.03, 0.09, -p.y)), 1.0, 0.08, 2)   # the heart
+    bone(CHEST); ball(m, (0, -0.21, 0.2), 0.125, lambda i, p: mix(G, (0.95, 1.0, 0.6), sstep(0.03, 0.09, -p.y)), 1.0, 0.08, 2)   # the heart
     for s in (1, -1):
         for k in range(4): z = 0.33 - 0.09 * k; rod(m, [(s * 0.23, -0.05, z + 0.03), (s * 0.17, -0.21, z), (s * 0.045, -0.275, z - 0.05)], [0.034, 0.03, 0.004], bark, 0, 7)   # ribs of briar round it
         up, lo, th, sh = (ARM_L, FORE_L, THIGH_L, SHIN_L) if s > 0 else (ARM_R, FORE_R, THIGH_R, SHIN_R)
@@ -101,7 +101,7 @@ def bramble():
         for k in range(7):
             a = (k - 3) * 0.3; w = 0.2 + 0.05 * row; z = 0.42 - 0.17 * row; p = V((math.sin(a) * w * 1.15, 0.12 + math.cos(a) * w * 0.75, z)); l = 0.27 + 0.05 * rr.random()
             out = [(0, 0.03), (0.07, -0.06), (0.085, -l * 0.5), (0.03, -l * 0.85), (0, -l), (-0.05, -l * 0.8), (-0.08, -l * 0.45), (-0.065, -0.05)]
-            c0 = rr.choice(((0.15, 0.3, 0.09), (0.24, 0.36, 0.1), (0.36, 0.24, 0.07))); slab(m, out, 0.014, lambda i, q, c0=c0: mix(mix(c0, (0.05, 0.08, 0.03), 0.4), c0, clamp(-q.z * 3)), 0.0, T(p) @ RZ(-a) @ RX(0.32 + 0.05 * rr.random()))
+            c0 = rr.choice(((0.10, 0.24, 0.07), (0.17, 0.30, 0.08), (0.40, 0.13, 0.06))); slab(m, out, 0.014, lambda i, q, c0=c0: mix(mix(c0, (0.05, 0.08, 0.03), 0.4), c0, clamp(-q.z * 3)), 0.0, T(p) @ RZ(-a) @ RX(0.32 + 0.05 * rr.random()))
     # the head: a mask of bark, eyes of green fire
     bone(HEAD); t = M(); ball(t, (0, -0.05, 0.6), 0.135, 0, sq=(0.95, 1.05, 1.2)); rod(t, [(0, -0.12, 0.55), (0, -0.16, 0.43)], [0.085, 0.03], 0, 0, 9)
     for s in (1, -1): rod(t, [(s * 0.02, -0.185, 0.635), (s * 0.13, -0.13, 0.7)], [0.034, 0.03], 0, 0, 7); rod(t, [(s * 0.1, -0.13, 0.57), (s * 0.03, -0.17, 0.5)], [0.03, 0.03], 0, 0, 7)

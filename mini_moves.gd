@@ -342,13 +342,7 @@ static func dress(enemy) -> void:
 				mi.set_surface_override_material(i, m)
 	var top: float = enemy.center_y * 1.9
 	var s: float = enemy.hit_r
-	match enemy.variant:   # what they wear (the Pack Leader, the Rot Brute, the Bramble King and the Bilemother have bodies of their own)
-		"matron":
-			_worn(enemy, "matron_crown", Vector3(0, top * 0.77, 0.12 * s), 0.72 * s, true)
-		"maw":
-			_worn(enemy, "maw_spines", Vector3(0, enemy.center_y * 1.05, -0.1 * s), 0.85 * s)
-		"prophet":
-			_worn(enemy, "prophet_halo", Vector3(0, top * 0.95, -0.42 * s), 1.08 * s)
+	match enemy.variant:   # what they wear (all the others have bodies of their own)
 		"moth":
 			_worn(enemy, "moth_mantle", Vector3(0, 0.05 * s, 0.35 * s), 0.8 * s)
 	var tag := Label3D.new()

@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dwq8hbfsqit5a"
-path.bptc="res://.godot/imported/soil_c.webp-2640d8729a4ea30a0faa5c82756147d4.bptc.ctex"
+uid="uid://dgk52mbjj3bjf"
+path.bptc="res://.godot/imported/lawn_c.webp-8055912094cab3599493b3a13fcff241.bptc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://textures/caverns/soil_c.webp"
-dest_files=["res://.godot/imported/soil_c.webp-2640d8729a4ea30a0faa5c82756147d4.bptc.ctex"]
+source_file="res://textures/caverns/lawn_c.webp"
+dest_files=["res://.godot/imported/lawn_c.webp-8055912094cab3599493b3a13fcff241.bptc.ctex"]
 
 [params]
 

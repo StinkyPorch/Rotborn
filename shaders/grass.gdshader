@@ -22,7 +22,7 @@ void fragment() {
 	vec3 n = normalize(blade);
 	n *= sign(dot(n, VIEW) + 0.0001);
 	NORMAL = normalize(mix(up, n, 0.35));   // lit like the ground it grows from, with a little shape of its own
-	ALBEDO = COLOR.rgb;
+	ALBEDO = mix(vec3(dot(COLOR.rgb, vec3(0.3, 0.6, 0.1))), COLOR.rgb, 0.86) * 0.76;
 	ROUGHNESS = 0.9;
-	EMISSION = COLOR.rgb * COLOR.g * 0.10;   // the tips keep a trace of light in the dark corners
+	EMISSION = COLOR.rgb * COLOR.g * 0.05;   // the tips keep a trace of light in the dark corners
 }

@@ -52,6 +52,13 @@ static func floor_goal(e, goal: Vector3) -> Vector3:
 	var from: Vector3 = e.global_position
 	if grid == null or not is_up(e, goal) or goal != e.target.global_position:
 		return goal
+	if Enemy.Caves.current != null:   # in the caves: to the foot of the way in
+		var way: PackedVector3Array = Enemy.Caves.current.way_in(from, goal)
+		if not way.is_empty():
+			var foot := Vector3(way[0].x, from.y, way[0].z)
+			var off := Vector2(foot.x - from.x, foot.z - from.z).length()
+			e._at_foot = off < 1.6 + e.body_r or (e.blocked or e._stuck_n >= 2) and off < 7.0
+			return goal if e._at_foot else foot
 	var lim := Scenery.FLOOR - 0.6
 	var g := Vector3(clampf(goal.x, -lim, lim), 0.0, clampf(goal.z, -lim, lim))
 	var gap := Vector2(g.x - from.x, g.z - from.z).length()
@@ -70,6 +77,14 @@ static func watch(e, goal: Vector3, delta: float) -> bool:
 	e._climb_cd -= delta
 	var here: Vector3 = e.global_position
 	var up: bool = e._at_foot
+	if up and Enemy.Caves.current != null:
+		var way: PackedVector3Array = Enemy.Caves.current.way_in(here, goal)
+		if not way.is_empty():
+			if e._climb_cd > 0.0 or not _budget():
+				return false
+			e._climb_cd = REPLAN
+			_begin(e, way, true, false)
+			return true
 	if up and e.is_on_floor() and Vector2(goal.x - here.x, goal.z - here.z).length() < 5.0:
 		e._leap_wait += delta
 		if e._leap_wait > LEAP_WAIT and _budget():

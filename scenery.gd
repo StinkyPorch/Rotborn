@@ -85,6 +85,7 @@ func build() -> void:
 		skin.start()
 	_texture_rock(self)
 	Regions.paint(self, T.get("palette", []), [ground_body, ledge, weather, tunnels, healing, finds, toys, rides, fountain])
+	_calm()
 	weather.build_vents(_spore_spots())   # (before the merge below: it looks for the mushrooms)
 	_fit_heroes([ground_body, weather, under, rides])
 	CavernKit.finer(self)
@@ -108,6 +109,8 @@ func build() -> void:
 				fit(mi, face)
 		if ledge != null:
 			Ledge.Looks.Models.place_rock(self, _rock_mat, face)
+			if ledge.caves != null:
+				ledge.caves.dress(_rock_mat)
 	Loading.step(0.78, true)
 	Regions.landmarks(self, ARENA)
 	_haze_high()
@@ -180,6 +183,21 @@ func _haze_high() -> void:
 		add_child(hi)
 
 # ---------------- Drawing less (2026-12-23, 240 fps) ----------------
+## A calmer map (2026-12-30): three of every four shelf fungi go, and the glows round the rest are softer. They are
+## placed first and thinned here, so the map's dice fall as they always did.
+const SHELVES_KEPT := 4
+const HALO_SOFT := 0.45
+func _calm() -> void:
+	var k := 0
+	for n in find_children("*", "Node3D", true, false):
+		if is_instance_valid(n) and str(n.get_meta("model_name", "")) == "Mushroom_Laetiporus":
+			k += 1
+			if k % SHELVES_KEPT != 0:
+				n.free()
+	for n in find_children("*", "Sprite3D", true, false):
+		if n.has_meta("halo"):
+			(n.material_override as StandardMaterial3D).albedo_color.a *= HALO_SOFT
+
 ## The soft glows round the fungi were about 150 sprites with a draw call each: one MultiMesh now
 func _merge_halos() -> void:
 	var list: Array = []
@@ -471,9 +489,9 @@ func _build_ground() -> void:
 		mat.set_shader_parameter("glow_color", T["floor_glow"])
 		mat.set_shader_parameter("glow_color_b", T.get("floor_glow_b", T["floor_glow"]))
 		mat.set_shader_parameter("tile_size", T["tile"])
-		if ResourceLoader.exists("res://textures/caverns/cobble_c.webp"):   # 2026-12-22: ground modelled in Blender
+		if ResourceLoader.exists("res://textures/caverns/lawn_c.webp"):   # 2026-12-22: ground modelled in Blender
 			mat.shader = load("res://shaders/cavern_floor.gdshader")
-			for k in ["cobble_c", "cobble_n", "soil_c", "soil_n", "flags_c", "flags_n"]:
+			for k in ["lawn_c", "lawn_n", "slab_c", "slab_n"]:
 				mat.set_shader_parameter(k, load("res://textures/caverns/%s.webp" % k))
 			mat.set_shader_parameter("noises", load("res://textures/caverns/noises.png"))
 		floor_mat = mat

@@ -3,7 +3,9 @@ extends Node3D
 ## What's above the ground floor (2026-12-23): a broken ring. It replaced the raised walkway that ran all
 ## round the map behind a 40 coin lock. Solid cliffs go up to the roof; one ledge is left on each side,
 ## 13 m up, over one of the map's four areas, each with a job and a reward (ledge_jobs.gd). Ways up:
-##   corners   steps of mushroom caps up to a big cap, and from it cap by cap to that side's ledge
+##   corners   steps of mushroom caps up to a big cap, and from it cap by cap into the cave above, which joins
+##             both ledges round that corner (ring_caves.gd)
+##   vines     hang from a lookout in every corner: walk into one to climb it
 ##   springs   one under each ledge: throws you straight up onto it
 ##   flowers   one on each ledge fires you down to the middle of the map (playthings.gd)
 ## Enemies climb after you by themselves (climb.gd). The high places are dry when the rot rises
@@ -24,7 +26,7 @@ const LEDGE_HALF := 13.0     # half a ledge's length
 const CORNER := 46.5         # the big caps: this far out both ways
 const CORNER_TOP := 7.2
 const STEPS := [[15.0, 0.9, 2.4], [11.0, 0.25, 2.3]]   # up to the corner's big cap: how far from it, turned by, radius (2026-12-26: were four, too easy)
-const CHAIN := [[32.7, 9.2, 2.6, -5.0], [21.5, 11.2, 2.6, -4.4]]   # corner to ledge: along, top, radius, depth (were four: every hop is a double jump now)
+const CHAIN := [[31.5, 9.2, 2.6, -10.4], [21.5, 11.2, 2.6, -11.6]]   # corner to the cave's first opening: along, top, radius, depth (ring_caves.gd)
 const SPRING_R := 1.5
 const SPRING_TOUCH := SPRING_R + 0.6   # (its cap is solid: walking up against it counts too)
 const SPRING_RISE := H + 3.2
@@ -41,7 +43,9 @@ var ways: Array = []          # [foot, top]: how a bot gets up
 var stairs: Array = []        # the first step of each corner's stairs, on the floor beside it
 var safe_spots: Array = []    # dry places to stand, well above the rot
 var jobs: Node3D              # ledge_jobs.gd
+var marks: Node3D             # ledge_marks.gd
 var areas: Node3D             # area_rules.gd
+var caves: Node3D             # ring_caves.gd
 var _top_mat: Material
 var _rest := {}               # hero -> seconds until the next spring
 
@@ -72,6 +76,10 @@ func build(theme: Dictionary, top_mat: Material) -> void:
 	for i in 4:
 		_build_corner(i)
 		_build_ways(i)
+	if load("res://ring_caves.gd").ok():
+		caves = load("res://ring_caves.gd").new()
+		add_child(caves)
+		caves.build(self)
 	sc.healing = load("res://healing_pool.gd").new()
 	sc.add_child(sc.healing)
 	sc.healing.build(sc)
@@ -81,6 +89,10 @@ func build(theme: Dictionary, top_mat: Material) -> void:
 	areas = load("res://area_rules.gd").new()
 	add_child(areas)
 	areas.build(self)
+	if load("res://ledge_marks.gd").ok():
+		marks = load("res://ledge_marks.gd").new()
+		add_child(marks)
+		marks.build(self)
 	jobs = load("res://ledge_jobs.gd").new()
 	add_child(jobs)
 	jobs.build(self)
@@ -174,7 +186,7 @@ func _build_corner(i: int) -> void:
 		_cap(p, q[2], i)
 		ways.append([prev, p])
 		prev = p
-	ways.append([prev, side_point(i, LEDGE_HALF - 1.0, 1.5, H)])
+	ways.append([prev, side_point(i, 21.0, -5.0, H)])   # (into the cave)
 
 ## A walkable cap r wide with its top at `at`, on a stem down to the floor
 func _cap(at: Vector3, r: float, area: int) -> void:
@@ -209,13 +221,13 @@ func _slab_for(at: Vector3, r: float, h: float, layer: int, group: String) -> vo
 	add_child(b)
 
 func _build_ways(i: int) -> void:
-	var at := side_point(i, -9.0, -5.0)   # a spring under the ledge's other end
+	var at := side_point(i, -7.0, -5.4)   # a spring under the ledge's other end
 	Looks.spring(self, at, i)
 	springs.append([at, sqrt(2.0 * 24.0 * SPRING_RISE)])
 	sc._reserve(at, SPRING_R + 1.2, true)
-	ways.append([at, side_point(i, -9.0, 2.0, H)])
+	ways.append([at, side_point(i, -6.0, 2.0, H)])
 	var b := normal(i) * 13.0 + tangent(i) * 10.0   # and a cannon flower from it to the middle
-	launches.append([side_point(i, 8.5, 2.2, H), b])
+	launches.append([side_point(i, 5.4, 8.2, H), b])
 	sc._reserve(b, 1.8, true)
 
 ## Throw a hero up. Runs on the screen that moves it: a joined player's own is told by the host.
@@ -269,6 +281,10 @@ func over_spring(at: Vector3, rot: float) -> bool:
 # ---------------- Getting up there (test bots; enemies climb) ----------------
 ## The next place to walk (or jump) to from `from` on the way up to `goal`
 func waypoint(from: Vector3, goal: Vector3) -> Vector3:
+	if caves != null and from.y > 11.8:
+		var w: Vector3 = caves.next(from, goal)
+		if w != goal:
+			return w
 	if goal.y < from.y + 1.8:
 		return goal
 	var at := -1

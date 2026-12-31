@@ -1,5 +1,14 @@
 # Patch notes
 
+## 0.15.0 (December 30, 2026)
+- Five mini bosses have new bodies that really move: the Rot Brute, Spore Matron, Bilemother, Deep Maw and Pale Prophet. The Bramble King keeps his look, cleaned up
+- The upper ring is one place now: a cave in every corner joins the ledges, with roots growing out to four lookouts
+- Climb the thick vine under each lookout: walk into it, jump to let go
+- A landmark on every ledge that helps in a fight. The bell dazes enemies, the ember cap rains fire, the prism burns the strongest, the lily heals everyone. Each needs 75 seconds to fill again
+- Enemies follow you through the caves and onto the roots
+- New floor: dark moss lawns and big worn stones
+- Calmer map: fewer small things lying about, more hanging vines
+
 ## 0.14.0 (December 30, 2026)
 - First person: scroll all the way in or press V. Every hero has their own arms and weapon
 - Standing still is deadly now. A crowd's bites add up, enemies climb onto low caps after you, and warning circles land at your feet

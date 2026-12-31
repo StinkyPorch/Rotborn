@@ -36,8 +36,10 @@ func build(l: Ledge) -> void:
 	var kinds: Array = JOBS.keys()
 	kinds.shuffle()
 	for i in 4:
-		var at := Ledge.side_point(i, 0.0, 6.0, Ledge.H + 0.05)
-		var path: Array = [at, Ledge.side_point(i, 10.5, 5.5, Ledge.H), Ledge.side_point(i, 12.3, 1.0, Ledge.H)]   # (clear of the cannon flower)
+		var at := Ledge.side_point(i, 0.8, 4.4, Ledge.H + 0.05)
+		var path: Array = [at, Ledge.side_point(i, 7.0, 4.8, Ledge.H)]
+		if ledge.caves != null:   # through the cave and out of its first opening
+			path.append_array(ledge.caves.pts[i].slice(1, 6))
 		for k in range(Ledge.CHAIN.size() - 1, -1, -1):
 			var q: Array = Ledge.CHAIN[k]
 			path.append(Ledge.side_point(i, q[0], q[3], q[1]))
@@ -45,9 +47,8 @@ func build(l: Ledge) -> void:
 		list.append({"kind": kinds[i], "pos": at, "path": path, "state": OFF, "t": 0.0, "more": 0.0, "ready_at": 1,
 			"foes": [], "coins": [], "bells": [0.0, 0.0, 0.0], "node": null, "view": [], "sent": []})
 
-static func _bell(k: int) -> Vector3:
-	var a := k * TAU / 3.0 + 0.4
-	return Vector3(cos(a), 0, sin(a)) * CHIME_OUT
+static func _bell(k: int, side: int) -> Vector3:   # (the same on every ledge, clear of ledge_marks.gd)
+	return Ledge.tangent(side) * [4.6, -3.6, 0.6][k] + Ledge.normal(side) * [-1.6, -3.2, 5.4][k]
 
 func _main():
 	var m = ledge.sc.get_parent()
@@ -130,7 +131,7 @@ func _tick(main, s: Dictionary, delta: float) -> void:
 			var lit := 0
 			for k in 3:
 				s["bells"][k] = maxf(0.0, s["bells"][k] - delta)
-				var at: Vector3 = s["pos"] + _bell(k)
+				var at: Vector3 = s["pos"] + _bell(k, list.find(s))
 				if not _near(main, at, 2.2).is_empty():
 					if s["bells"][k] <= 0.0:
 						Sfx.play("chime", -2.0, [1.0, 1.25, 1.5][mini(lit, 2)], at)
@@ -284,7 +285,7 @@ func _show(main, s: Dictionary) -> void:
 		return
 	for k in 3:
 		var b := Node3D.new()
-		b.position = _bell(k)
+		b.position = _bell(k, list.find(s))
 		n.add_child(b)
 		Looks.chime(b, col)
 		var l := OmniLight3D.new()
