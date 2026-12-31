@@ -983,6 +983,15 @@ func _think(delta: float) -> void:
 		attack_cd = maxf(attack_cd, 0.5)
 		_animate(delta, false)
 		return
+	if scared > 0.0:   # off, away from the heroes (skull_lair.gd)
+		scared -= delta
+		if _flies:   # (_fly backs off by itself then)
+			_dive = 0.0
+			_wind_t = 0.0
+			_retreat = maxf(_retreat, 0.2)
+		elif not climbing and not burrowed and _tell_t <= 0.0 and _lunge_t <= 0.0 and _spin_t <= 0.0 and _erupt_t <= 0.0 and _chan_t <= 0.0:
+			_run_off(delta)
+			return
 	if moves != null:
 		moves.tick(delta)
 	if arts != null and arts.tick(delta) or pack != null and pack.tick(delta):
@@ -1546,6 +1555,48 @@ func daze(secs: float) -> void:
 	dazed = maxf(dazed, secs)
 	_wait = 0
 
+# Scared off (skull_lair.gd): runs from its hero and does nothing else
+const SCARED_RUN := 1.2
+var scared := 0.0
+func scare(secs: float) -> void:
+	scared = maxf(scared, secs)
+	_wait = 0
+	if climbing:   # lets go of the wall
+		Climb.stop(self)
+
+func _run_off(delta: float) -> void:
+	var off := Vector3(global_position.x - target.global_position.x, 0.0, global_position.z - target.global_position.z)
+	var d := off.length()
+	var dir := off / d if d > 0.05 else Vector3(sin(rotation.y), 0, cos(rotation.y))
+	_swing_t = 0.0
+	_wind_t = 0.0
+	_spit_wind = -1.0
+	attack_cd = maxf(attack_cd, 0.6)
+	if _detour_t > 0.0:   # along the wall for a moment
+		_detour_t -= delta
+		dir = _detour_dir
+	elif blocked and Vector2(_wall_n.x, _wall_n.z).length() > 0.1:
+		var n := Vector3(_wall_n.x, 0, _wall_n.z).normalized()
+		var t := n.cross(Vector3.UP)
+		var along := t.dot(dir)
+		t *= side if absf(along) < 0.2 else signf(along)
+		_detour_dir = (t + n * 0.25).normalized()
+		_detour_t = 0.35
+		dir = _detour_dir
+	var move := speed * _chill_mult() * omen_speed * SCARED_RUN
+	var push := _separation()
+	velocity.x = dir.x * move + push.x + _knock.x
+	velocity.z = dir.z * move + push.y + _knock.z
+	_knock = _knock.move_toward(Vector3.ZERO, _knock.length() * KNOCK_DECAY * delta + 0.5 * delta)
+	velocity.y = 0.0 if _light or is_on_floor() else velocity.y - 24.0 * delta
+	sliding = velocity.y < -4.0
+	if sliding:
+		velocity = Vector3(velocity.x * SLIDE_HUG, maxf(velocity.y, -SLIDE_SPEED), velocity.z * SLIDE_HUG)
+	blocked = _step()
+	_animate(TICK if _near else delta, true)
+	_face(atan2(dir.x, dir.z))
+	_pace(d)
+
 func chill(seconds: float) -> void:
 	_chill_t = maxf(_chill_t, seconds)
 func _chill_mult() -> float:
@@ -1900,7 +1951,7 @@ func _fly(delta: float) -> void:
 	_weave += delta * 2.3
 	var goal: Vector3
 	var spd := speed * _chill_mult() * omen_speed
-	if kind == "spitfly":
+	if kind == "spitfly" and scared <= 0.0:
 		goal = Ranged.fly_goal(self, dist)
 		if _wind_t > 0.0:   # hangs still while its sac swells
 			spd *= 0.15

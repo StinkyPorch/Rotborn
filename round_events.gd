@@ -573,6 +573,11 @@ func _rock(at: Vector3) -> void:
 	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(at.x, 34, at.z), Vector3(at.x, -0.5, at.z), 1))
 	if hit.is_empty():
 		return   # (over a hole)
+	var low := Player.living(get_tree()).any(func(p): return p.global_position.y < 11.0 and Vector2(p.global_position.x - at.x, p.global_position.z - at.z).length() < ROCK_R * 2.0)
+	if low and hit["position"].y > 9.0 and hit["position"].y < 24.0 and preload("res://ring_caves.gd").current != null and preload("res://ring_caves.gd").current.giant != null and preload("res://ring_caves.gd").current.giant.nearest(hit["position"])[1] < 9.0:   # (the dragon is no roof for who stands under it)
+		var under := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(at.x, 7.0, at.z), Vector3(at.x, -0.5, at.z), 1))
+		if not under.is_empty():
+			hit = under
 	at = hit["position"]
 	Fx.warn(main, at, ROCK_R, Color(1.0, 0.5, 0.2), ROCK_WARN)
 	_show_rock(at)

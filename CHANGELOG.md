@@ -1,6 +1,10 @@
 # Patch notes
 
 ## Next
+- New second level: the bones of a dragon lie across the whole cavern. Run along its back from one lookout to the other, over the fight and through its skull
+- Stand in the skull for 5 seconds and it roars: ordinary enemies run away for 5 seconds, elites for half that. Bosses don't care. Then it rests for 2 rounds
+- Enemies follow you up there, by its legs and from both ends
+- The dragon shows on the minimap
 - Mini bosses only come every 5th round now, and every 3rd once the Rot King has been (round 35). No more extra ones from cursed rounds, omens or by chance. Cursed rounds bring more enemies instead
 - Huntress' hands in first person: her throw goes out at the target with an open hand, and her wrist isn't bent any more
 - Huntress tosses her knife and catches it, instead of spinning her whole hand round

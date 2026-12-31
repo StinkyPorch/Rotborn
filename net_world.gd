@@ -75,6 +75,12 @@ func add_remote_hero(id: int, hero_id: String, levels: Dictionary, pname: String
 	send_names()
 	_catch_up(id)
 
+## The bone giant's skull (skull_lair.gd), once it's there
+func _lair(m):
+	var c = m.scenery.ledge.caves
+	var g = c.get("giant") if c != null else null
+	return g.lair if g != null else null
+
 ## Host: things told once, as they happen, that this player missed: before they joined, or
 ## while their game was still building the map.
 func _catch_up(id: int) -> void:
@@ -88,6 +94,8 @@ func _catch_up(id: int) -> void:
 	main.scenery.ledge.jobs.catch_up(id)
 	if main.scenery.ledge.marks != null:
 		main.scenery.ledge.marks.catch_up(id)
+	if _lair(main) != null:
+		_lair(main).catch_up(id)
 	main.scenery.finds.catch_up(id)
 	main.scenery.toys.catch_up(id)
 	if main.merchant != null and is_instance_valid(main.merchant):
@@ -689,6 +697,10 @@ func on_event(kind: String, a: Array) -> void:
 		"mark":   # what helps up there (ledge_marks.gd)
 			if m.scenery.ledge.marks != null:
 				m.scenery.ledge.marks.on_net(a[0], a[1])
+		"lair":   # the bone giant's skull (skull_lair.gd)
+			var lair = _lair(m)
+			if lair != null:
+				lair.on_net(a)
 		"finds":   # ore and blooms (map_finds.gd)
 			m.scenery.finds.on_net(a[0])
 		"toy":   # playthings.gd

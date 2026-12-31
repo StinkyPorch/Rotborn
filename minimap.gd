@@ -126,6 +126,19 @@ func _draw() -> void:
 	g.set_shader_parameter("fwd", _fwd)
 	var mine: Color = me_p.hero.get("color", MOSS) if not me_p.hero.is_empty() else MOSS
 	draw_polygon(PackedVector2Array([c, c + Vector2(-26, -46), c + Vector2(0, -53), c + Vector2(26, -46)]), PackedColorArray([Color(mine, 0.34), Color(mine, 0.0), Color(mine, 0.0), Color(mine, 0.0)]))   # what you see
+	var caves = preload("res://ring_caves.gd").current
+	if caves != null and caves.giant != null:   # the dragon overhead
+		var way := PackedVector2Array()
+		for k in range(0, caves.giant.pts.size(), 3):
+			var m := _to_map(me, caves.giant.pts[k])
+			if m.length() < R - 2.0:
+				way.append(c + m)
+			else:
+				if way.size() > 1:
+					draw_polyline(way, Color(0.85, 0.80, 0.66, 0.28), 5.0, true)
+				way.clear()
+		if way.size() > 1:
+			draw_polyline(way, Color(0.85, 0.80, 0.66, 0.28), 5.0, true)
 	# enemies: fainter when they are over or under you. The last few point the way from the rim
 	var foes := get_tree().get_nodes_in_group("enemies")
 	var few: bool = foes.size() <= LAST_FEW and main.round_active and main.to_spawn <= 0

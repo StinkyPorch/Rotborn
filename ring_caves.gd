@@ -21,6 +21,7 @@ const DOWN := 9.5
 const GRAB := 1.15
 
 static var current
+var giant: Node3D = null   # the dragon between two of the lookouts (bone_giant.gd)
 
 var ledge: Ledge
 var sc: Node3D
@@ -89,6 +90,11 @@ func build(l: Ledge) -> void:
 		ledge.safe_spots.append((b * NEST) + Vector3(0, 0.1, 0))
 		ledge.ways.append([vines[i], b * NEST])
 	_curtains(vine_mat)
+	var G := load("res://bone_giant.gd")
+	if G.ok():
+		giant = G.new()
+		add_child(giant)
+		giant.build(self)
 
 func _mesh(into: Node3D, what: String, mat: Material) -> MeshInstance3D:
 	var mi := CavernKit.node(what, mat, Vector3.ZERO)
@@ -179,6 +185,41 @@ func spot(p: Vector3) -> Array:
 
 ## The next place to go from `from` on the way to `to`, for whoever is up here or after someone who is
 func next(from: Vector3, to: Vector3) -> Vector3:
+	if giant != null:
+		var g: int = giant.spot(to)
+		var h: int = giant.spot(from)
+		if h >= 0:   # on the dragon's back
+			if g >= 0:
+				return to if absi(g - h) <= 1 else giant.step(h, g)
+			if to.y < from.y - 3.0 and to.y < 11.0:   # they're below: over the side
+				return to
+			var last: int = giant.pts.size() - 1
+			var c := _corner_for(to, h)
+			var end: int = 0 if c == giant.TAIL else last
+			return giant.step(h, end) if h != end else root[c][-1]
+		if g >= 0:   # they are on it: by its tail or its jaws
+			var at := spot(from)
+			if from.y < 11.8:
+				return to
+			var c: int = giant.TAIL if g < giant.pts.size() / 2 else giant.JAW
+			if at.is_empty():   # from a ledge: each of them has one of the two corners beside it
+				var best := INF
+				var mouth := to
+				for i: int in [giant.TAIL, giant.JAW]:
+					for e: int in [0, -1]:
+						var d: float = (pts[i][e] as Vector3).distance_squared_to(from)
+						if d < best:
+							best = d
+							mouth = pts[i][e]
+				return mouth
+			if at[0] != giant.TAIL and at[0] != giant.JAW:   # the wrong corner: out at the end nearer to theirs
+				var e := 0 if (at[0] == (c + 1) % 4) else PATH.size() - 1
+				return _step(at, e) if at[2] != e or at[1] == 1 else _nearest_mouth(c, from)
+			if at[1] == 1 and at[2] >= ROOT.size():
+				return giant.pts[0] if at[0] == giant.TAIL else giant.pts[-1]
+			if at[1] == 1:
+				return _step(at, ROOT.size())
+			return root[at[0]][0] if at[2] == MID else _step(at, MID)
 	var b := spot(to)
 	var a := spot(from)
 	if a.is_empty():
@@ -207,6 +248,20 @@ func next(from: Vector3, to: Vector3) -> Vector3:
 		if absi(OPEN[q] - k) < absi(OPEN[hole] - k):
 			hole = q
 	return (pts[i][k] as Vector3) + _out(i, k) * 7.0 if k == OPEN[hole] else _step(a, OPEN[hole])
+
+func _nearest_mouth(i: int, from: Vector3) -> Vector3:
+	var a: Vector3 = pts[i][0]
+	var b: Vector3 = pts[i][-1]
+	return a if a.distance_squared_to(from) < b.distance_squared_to(from) else b
+
+## Which end of the dragon to leave by for somebody up at `to`
+func _corner_for(to: Vector3, h: int) -> int:
+	var s := spot(to)
+	if not s.is_empty() and (s[0] == giant.TAIL or s[0] == giant.JAW):
+		return s[0]
+	var tail: float = (root[giant.TAIL][-1] as Vector3).distance_to(to) + h * 2.0
+	var jaw: float = (root[giant.JAW][-1] as Vector3).distance_to(to) + (giant.pts.size() - 1 - h) * 2.0
+	return giant.TAIL if tail < jaw else giant.JAW
 
 func _step(a: Array, goal: int) -> Vector3:
 	if a[1] == 1:
@@ -248,9 +303,22 @@ func _make_ways(i: int) -> void:
 
 ## The best way up from the floor to a hero in here: points to climb, or nothing
 func way_in(from: Vector3, hero: Vector3) -> PackedVector3Array:
+	var g: int = giant.spot(hero) if giant != null and from.y <= 9.0 else -1
+	if g >= 0:   # on the dragon: up one of its legs, or up to a lookout and along its back
+		var w: Array = giant.way_up(from, g)
+		for c: int in [giant.TAIL, giant.JAW]:
+			var end: Vector3 = root[c][-1]
+			var line := _way_to(from, [c, 1, ROOT.size()])
+			var d: float = Vector2(from.x - line[0].x, from.z - line[0].z).length() + 14.0 + 2.0 * (g if c == giant.TAIL else giant.pts.size() - 1 - g) + (0.0 if line[-1].distance_to(end) < 4.0 else 40.0)
+			if d < w[0]:
+				w = [d, line]
+		return w[1]
 	var b := spot(hero)
 	if b.is_empty() or from.y > 9.0:
 		return PackedVector3Array()
+	return _way_to(from, b)
+
+func _way_to(from: Vector3, b: Array) -> PackedVector3Array:
 	var i: int = b[0]
 	if _ways[i].is_empty():
 		_make_ways(i)
@@ -305,7 +373,8 @@ func _physics_process(delta: float) -> void:
 				sc.rides._hint(sc.get_parent(), p, "vine_down", "Walk off here to climb down. Jump lets go")
 		if not on:
 			if above:   # up on the edge: out over it, and onto the vine
-				if way.dot(-in_) < 0.45 or gap.length() > 2.3 or (at - vine).dot(in_) < -0.9:
+				var off := absf((at - vine).dot(in_.cross(Vector3.UP)))
+				if way.dot(-in_) < 0.45 or gap.length() > 2.3 or (at - vine).dot(in_) < -0.9 or off > (0.9 if giant != null and i % 2 == 0 else 2.3):   # (past two of them lies the way onto the dragon)
 					continue
 				_over[id] = true
 			else:
