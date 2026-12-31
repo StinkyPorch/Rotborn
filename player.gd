@@ -579,10 +579,11 @@ func _physics_process(delta: float) -> void:
 	# Visuals: face where you move, crouch and lean while sliding
 	var face: Vector3 = slide_dir if sliding else (moves.facing() if moves.facing() != Vector3.ZERO else dir)
 	_aim_t -= delta
+	_keep_aim(delta)
 	if _aim_t > 0.0 and not sliding and moves.facing() == Vector3.ZERO and weapon != "orbs":   # turn to face what you're hitting
-		body.rotation.y = lerp_angle(body.rotation.y, _aim_yaw, 16.0 * delta)
+		_turn_to(_aim_yaw, 15.0, delta)
 	elif face.length() > 0.1:
-		body.rotation.y = lerp_angle(body.rotation.y, atan2(face.x, face.z), 12.0 * delta)
+		_turn_to(atan2(face.x, face.z), 12.0, delta)
 	if model == null:   # the block figure squashes to slide; real models play a slide clip
 		body.scale.y = lerpf(body.scale.y, 0.55 if sliding else 1.0, 12.0 * delta)
 		body.rotation.x = lerpf(body.rotation.x, 0.7 if sliding else 0.0, 12.0 * delta)
@@ -992,6 +993,54 @@ static func hero_rids(tree: SceneTree) -> Array[RID]:
 	return _rids
 
 # ---------------- Weapons (one per hero, see heroes.gd) ----------------
+const AIMERS := ["bow", "knives", "stars"]
+const STICK := 2.5     # metres nearer another one has to be before he turns to it
+const AIM_KEEP := 0.45 # seconds he stays turned to where the last one was
+var _foe = null        # who the next shot goes to
+var _foe_t := 0.0
+var _turn_v := 0.0
+
+## A shooter keeps facing who they shoot at, from shot to shot, and turns to the next one while the arrow is
+## being drawn (2026-12-31: he faced them for a third of a second after each shot and turned back to run, right
+## round and back for every arrow, and each arrow left while he still looked the other way)
+func _keep_aim(delta: float) -> void:
+	if not weapon in AIMERS or is_dead:
+		return
+	_foe_t -= delta
+	if _foe_t <= 0.0 or not _foe_ok(_foe):
+		_foe_t = 0.12
+		_foe = _pick_foe()
+	if _foe == null:
+		return
+	var to: Vector3 = _foe.global_position - global_position
+	if Vector2(to.x, to.z).length() > 0.4:
+		_aim_yaw = atan2(to.x, to.z)
+	_aim_t = AIM_KEEP
+	if model != null and model.motion != null:
+		model.motion.follow(_foe.global_position + Vector3(0, _foe.center_y, 0))
+
+func _foe_ok(e) -> bool:
+	return e != null and is_instance_valid(e) and not e.dead and not e.veiled and not e.burrowed
+
+## The nearest they can see, but the same one again unless another is a good deal nearer
+func _pick_foe():
+	var near := _visible_nearest(attack_range, 1)
+	if near.is_empty():
+		return null
+	if _foe_ok(_foe) and _foe != near[0]:
+		var d: float = _foe.global_position.distance_to(global_position)
+		if d < attack_range and d < near[0].global_position.distance_to(global_position) + STICK and _can_see(_foe):
+			return _foe
+	return near[0]
+
+## Round to a way to face: quick, but with a start and an end to it
+func _turn_to(want: float, rate: float, delta: float) -> void:
+	var off := wrapf(want - body.rotation.y, -PI, PI)
+	if absf(off) > 2.6 and absf(_turn_v) > 1.0 and signf(off) != signf(_turn_v):   # (nearly right behind: go on the way he's going)
+		off += TAU * signf(_turn_v)
+	_turn_v = lerpf(_turn_v, clampf(off * rate, -13.0, 13.0), 1.0 - exp(-30.0 * delta))
+	body.rotation.y = wrapf(body.rotation.y + _turn_v * delta, -PI, PI)
+
 var _aim_t := 0.0
 var _aim_yaw := 0.0
 
@@ -1553,6 +1602,14 @@ func _try_fire(delta: float) -> void:
 	var list := _visible_nearest(attack_range, need)
 	if list.is_empty():
 		return
+	if weapon in AIMERS:
+		if net_puppet:   # (their own screen turns them; the host picks who is hit)
+			_foe = _pick_foe()
+		if _foe_ok(_foe) and _foe.global_position.distance_to(global_position) < attack_range + 1.0 and _can_see(_foe):   # the one he's turned to
+			list.erase(_foe)
+			list.push_front(_foe)
+			if list.size() > need:
+				list.pop_back()
 	var first = list[0]
 	if weapon == "stars" and model != null and model.arm != null and not model.arm.ready_to_shoot():
 		# the wand comes up first (a tenth of a second), so the bolt really leaves from it
@@ -1694,6 +1751,8 @@ func show_shot(at: Vector3, dir: Vector3, target) -> Vector3:
 		_aim_yaw = atan2(dir.x, dir.z)
 		if target != null:
 			_aim_yaw = atan2(target.global_position.x - global_position.x, target.global_position.z - global_position.z)
+			_foe = target
+			_foe_t = 0.12
 		_aim_t = 0.35
 	if model != null:
 		model.aim_at(target.global_position + Vector3(0, target.center_y, 0) if target != null else at + dir * 8.0)

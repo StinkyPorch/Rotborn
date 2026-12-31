@@ -1,5 +1,10 @@
 # Patch notes
 
+## Next
+- Delver keeps facing the enemy he is shooting instead of spinning round for every arrow, and holds his bow low when he isn't
+- Climb down the vines too: walk off the edge at the top of one. Jump lets go, and coming off a vine never hurts
+- A new vine to climb on the front of every ledge
+
 ## 0.15.0 (December 30, 2026)
 - Five mini bosses have new bodies that really move: the Rot Brute, Spore Matron, Bilemother, Deep Maw and Pale Prophet. The Bramble King keeps his look, cleaned up
 - The upper ring is one place now: a cave in every corner joins the ledges, with roots growing out to four lookouts

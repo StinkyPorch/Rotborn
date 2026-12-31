@@ -17,8 +17,9 @@ const SILL := [0.0, 0.45, 0.45, 0.0]
 const NEST := Vector3(32.2, 14.0, -32.2)
 const VINE := Vector3(29.58, 14.0, -29.58)
 const UP := 5.2                       # climbing, m/s
-const DOWN := 7.0
+const DOWN := 9.5
 const GRAB := 1.15
+const MORE := [1.5, -1.2, 2.2, 6.2]     # one down the front of each ledge too: this far along (2026-12-31)
 
 static var current
 
@@ -28,6 +29,9 @@ var pts: Array = []       # per corner: the floor of its cave, on the map
 var root: Array = []      # ...and of its root, the lookout last
 var vines: Array = []     # ...the vine's place on the floor
 var _ways: Array = []     # per corner, per opening: [index inside, points up the cliff]; made when first needed
+var tops: Array = []      # ...how high it goes
+var ins: Array = []       # ...and from the open map towards what it hangs from
+var _over := {}           # hero -> on the way over the edge
 var _on := {}             # hero -> hangs on the vine of this corner
 var _off := {}            # hero -> seconds until it can grab one again
 var _rocks: Array = []
@@ -56,6 +60,8 @@ func build(l: Ledge) -> void:
 		pts.append(PATH.map(func(p): return b * p))
 		root.append(ROOT.map(func(p): return b * p) + [b * NEST])
 		vines.append((b * VINE) * Vector3(1, 0, 1))
+		tops.append(NEST.y)
+		ins.append(((b * VINE) * Vector3(1, 0, 1)).normalized())
 		_ways.append([])
 		var n := Node3D.new()
 		n.basis = b
@@ -83,6 +89,17 @@ func build(l: Ledge) -> void:
 		sc._reserve(vines[i], 2.4, true)
 		ledge.safe_spots.append((b * NEST) + Vector3(0, 0.1, 0))
 		ledge.ways.append([vines[i], b * NEST])
+	for side in 4:
+		var d := _edge(side, MORE[side]) - 1.3   # (the rock bulges out under the edge)
+		var foot := Ledge.side_point(side, MORE[side], d, 0.0)
+		var v := _mesh(self, "CaveClimb", climb_mat)
+		var turn := Basis(Vector3.UP, ins[0].signed_angle_to(Ledge.normal(side), Vector3.UP))
+		v.transform = Transform3D(turn, foot + Vector3(0, Ledge.H - NEST.y + 0.1, 0) - turn * (VINE * Vector3(1, 0, 1)))
+		vines.append(foot)
+		tops.append(Ledge.H)
+		ins.append(Ledge.normal(side))
+		sc._reserve(foot, 2.4, true)
+		ledge.ways.append([foot, Ledge.side_point(side, MORE[side], 1.5, Ledge.H)])
 	_curtains(vine_mat)
 
 func _mesh(into: Node3D, what: String, mat: Material) -> MeshInstance3D:
@@ -277,46 +294,74 @@ func _physics_process(delta: float) -> void:
 			_on.erase(id)
 			continue
 		var at: Vector3 = p.global_position
+		var on: bool = _on.has(id)
 		var i := -1
-		for k in 4:
+		for k in vines.size():
 			var v: Vector3 = vines[k]
-			if absf(at.x - v.x) < 1.8 and absf(at.z - v.z) < 1.8:
+			var far := 1.8 if at.y < tops[k] - 0.4 and not on else 3.6
+			if absf(at.x - v.x) < far and absf(at.z - v.z) < far:
 				i = k
-		if i < 0 or at.y > NEST.y + 0.6:
+		if i < 0 or at.y > tops[i] + 2.2:
 			_on.erase(id)
 			continue
-		if sc.rides != null and at.y < 3.0:
-			sc.rides._hint(sc.get_parent(), p, "vine", "Walk into the vine to climb")
+		var top: float = tops[i]
 		var vine: Vector3 = vines[i]
 		var gap := Vector3(vine.x - at.x, 0, vine.z - at.z)
-		var in_ := (vine * Vector3(1, 0, 1)).normalized()   # from the middle of the map towards the lookout
+		var in_: Vector3 = ins[i]        # from the open map towards what it hangs from
 		var way: Vector3 = Basis(Vector3.UP, p.yaw) * Vector3(p.move_input.x, 0, p.move_input.y)
-		var on: bool = _on.has(id)
-		var push := way.dot((in_ if on else gap.normalized()))
+		var above: bool = at.y > top - 0.4
+		if sc.rides != null and not on:
+			if at.y < 3.0:
+				sc.rides._hint(sc.get_parent(), p, "vine", "Walk into the vine to climb")
+			elif above and gap.length() < 3.0:
+				sc.rides._hint(sc.get_parent(), p, "vine_down", "Walk off here to climb down. Jump lets go")
 		if not on:
-			if gap.length() > GRAB or push < 0.35:
-				continue
+			if above:   # up on the edge: out over it, and onto the vine
+				if way.dot(-in_) < 0.45 or gap.length() > 2.3 or (at - vine).dot(in_) < -0.9:
+					continue
+				_over[id] = true
+			else:
+				if gap.length() > GRAB or way.dot(gap.normalized()) < 0.35:
+					continue
+				_over.erase(id)
 			_on[id] = i
 			p.moves.stop()
 			p._sfx("land", -10.0, 1.3)
-		var up := 0.0
-		if push > 0.2:
-			up = UP * p.omen_speed
-		elif push < -0.3:
-			up = -DOWN
-			if p.is_on_floor():
-				_on.erase(id)
+		if not p.is_on_floor():
+			p.soft_land = true   # (coming off a vine never hurts)
+		var push := way.dot(in_)
+		var hold := vine - in_ * 0.72 - at
+		hold.y = 0.0
+		if _over.has(id):   # over the edge first, then down
+			if hold.length() > 0.35 and at.y > top - 0.9:
+				if push > 0.3:   # (thought better of it)
+					_on.erase(id)
+					_over.erase(id)
+					continue
+				p.vine = hold.normalized() * 6.0 + Vector3(0, 1.6 if hold.length() > 1.1 else 0.0, 0)
 				continue
-		if at.y > NEST.y - 0.1 and up > 0.0:   # over the edge
-			p.vine = in_ * 5.5 + Vector3(0, 5.0, 0)
-			if at.y > NEST.y + 0.45:
+			if at.y < top - 1.2:
+				_over.erase(id)
+		var up := 0.0
+		if push > 0.2 and not _over.has(id):
+			up = UP * p.omen_speed
+		elif push < -0.3 or _over.has(id):
+			up = -DOWN
+			if p.is_on_floor() and at.y < top - 2.0:
 				_on.erase(id)
 				_off[id] = 0.5
+				continue
+		if at.y > top - 0.1 and up > 0.0:   # over the edge
+			p.vine = in_ * 5.5 + Vector3(0, 5.0, 0)
+			if at.y > top + 0.45:
+				_on.erase(id)
+				_off[id] = 0.7
 			continue
-		var hold := vine - in_ * 0.72 - at
-		p.vine = Vector3(hold.x * 8.0, up, hold.z * 8.0).limit_length(9.0)
+		p.vine = Vector3(hold.x * 8.0, up, hold.z * 8.0).limit_length(maxf(9.0, DOWN))
 
 ## They jumped off (player.gd)
 func let_go(p) -> void:
 	_on.erase(p.get_instance_id())
+	_over.erase(p.get_instance_id())
 	_off[p.get_instance_id()] = 0.45
+	p.soft_land = true   # (they meant to)

@@ -86,6 +86,12 @@ func aim_at(at: Vector3) -> void:
 	elif model.weapon == "knives" and _aimed <= 3:   # (a joined screen is told of three knives, spread out: the middle)
 		target = target.lerp(at, 1.0 / _aimed)
 
+## They keep an eye on who the next one is for (player.gd)
+func follow(at: Vector3) -> void:
+	if target != Vector3.INF and Engine.get_process_frames() != _aim_frame:
+		target = at
+		_aim_age = 0.0
+
 ## Her arm is on its way from one throw into the next
 func throwing() -> bool:
 	return _whip and _shot < _shot_len
@@ -236,6 +242,8 @@ func _pose() -> void:
 		_tip(sk, _b["spine_01"], up, d, _rock.length() * 0.9)
 		_tip(sk, _b["spine_03"], up, d, _rock.length() * 0.8)
 		_tip(sk, _b["Head"], up, d, _rock.length() * -0.4)
+	if bow != null and _bow < 0.999 and model._state in ["run", "idle", "jump", "hook", "leap", "roll"]:
+		_carry(sk, up, fwd, 1.0 - smoothstep(0.0, 1.0, _bow))
 	if knife != null:   # (thrown; the next one is in her hand as it goes back)
 		knife.visible = _bow <= 0.0 or _shot_len < 0.3 or _shot > _shot_len * 0.45
 	if _bow > 0.001 and model.weapon == "knives":
@@ -329,7 +337,12 @@ func _aim(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> Vector3:
 		var flat := to - up * to.dot(up)
 		want.x = clampf(atan2(to.dot(up), flat.length()), -0.75, 0.95)
 		if flat.length() > 0.3 * absf(to.dot(up)):
-			want.y = clampf(fwd.signed_angle_to(flat, up), -0.6, 0.6)
+			want.y = fwd.signed_angle_to(flat, up)
+			if absf(want.y) > 1.4:   # (he has run past it)
+				want = Vector2.ZERO
+			want.y = clampf(want.y, -0.6, 0.6)
+		if _aim_age > 0.4:   # nobody there any more
+			want = Vector2.ZERO
 	_look = _look.lerp(want, 1.0 - exp(-22.0 * get_process_delta_time()))
 	for s in ["spine_02", "spine_03"]:
 		_tip(sk, _b[s], up, fwd, -_look.x * 0.22 * w)
@@ -360,6 +373,40 @@ func _throw(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
 	to = point.lerp(Vector3(0.20, -0.52, 0.30), out).lerp(point, back)
 	_reach(sk, "l", u, a, side, to, w, (side * 0.7 - u - a * 0.5 * (1.0 - back)).normalized())
 
+## The bow between fights: low at his side along the way he goes, its string up, whatever the arm does (it swung
+## round with the wrist, through his face in a jump)
+func _carry(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
+	var side := up.cross(fwd).normalized()   # his left
+	var fly: bool = model._state in ["jump", "hook", "leap"]
+	var a := w * (0.75 if model._state == "run" else 0.5)
+	if model._state == "roll":
+		a = 0.0
+	elif fly:
+		_reach(sk, "r", up, fwd, -side, Vector3(-0.05, -0.62, 0.62), w * smoothstep(0.0, 1.0, _air))
+	elif a > 0.0:   # the arm swings a little, not to his chin
+		var sh := sk.get_bone_global_pose(_b["upperarm_r"]).origin
+		var h := sk.get_bone_global_pose(_b["hand_r"]).origin - sh
+		var len := h.length()
+		var ahead := clampf(h.dot(fwd) / maxf(len, 0.0001), -0.35, 0.35)
+		_reach(sk, "r", up, fwd, -side, Vector3(ahead * 0.6 + 0.08, -0.84, 0.26), a)
+	var along := (fwd * 0.92 + up * (0.16 if not fly else -0.05) - side * (0.12 if not fly else 0.42)).normalized()
+	var front := (-up - side * 0.35)
+	front = (front - along * front.dot(along)).normalized()
+	var from := Basis(bow_grip, bow_front, bow_grip.cross(bow_front))
+	var to := Basis(along, front, along.cross(front))
+	var hand := sk.get_bone_global_pose(_b["hand_r"])
+	var sc := hand.basis.get_scale()
+	hand.basis = Basis(hand.basis.get_rotation_quaternion().slerp((to * from.inverse()).orthonormalized().get_rotation_quaternion(), w * (0.0 if model._state == "roll" else 0.9))).scaled_local(sc)
+	sk.set_bone_global_pose(_b["hand_r"], hand)
+	_ease_wrist(sk, "r", w)
+
+## Running bends him forward; to shoot he stands up out of it, or the bow points at the ground
+func _straighten(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
+	var line := (sk.get_bone_global_pose(_b["Head"]).origin - sk.get_bone_global_pose(_b["pelvis"]).origin).normalized()
+	var a := atan2(line.dot(fwd), line.dot(up))
+	if a > 0.06:
+		_tip(sk, _b["spine_01"], up, fwd, -(a - 0.06) * w)
+
 ## A shot, from arrow to arrow (2026-12-30: the string was a stiff line, the arrow slid back out of thin air, and only
 ## one hand moved). The string slaps home, the bow tips forward and the hand flies back past the ear; over the shoulder
 ## for the next arrow; it swings round onto the string; the shoulders open as he draws to the jaw, and holds.
@@ -380,6 +427,7 @@ func _draw_bow(sk: Skeleton3D, up: Vector3, fwd: Vector3, unit: float, w: float)
 		_yaw(sk, _b[s], up, turn * w)
 	_tip(sk, _b["spine_03"], up, fwd, (0.05 * kick - 0.07 * pull) * w)
 	_yaw(sk, _b["Head"], up, -(turn * 2.0 - 0.14) * w)
+	_straighten(sk, up, fwd, 0.7 * w)
 	fwd = _aim(sk, up, fwd, w)
 	side = up.cross(fwd).normalized()
 	up = fwd.cross(side).normalized()
