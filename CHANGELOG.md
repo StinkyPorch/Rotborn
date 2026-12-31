@@ -1,6 +1,6 @@
 # Patch notes
 
-## Next
+## 0.15.1 (December 31, 2026)
 - Delver keeps facing the enemy he is shooting instead of spinning round for every arrow, and holds his bow low when he isn't
 - Climb down the vines too: walk off the edge at the top of one. Jump lets go, and coming off a vine never hurts
 - A new vine to climb on the front of every ledge
