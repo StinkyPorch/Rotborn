@@ -903,7 +903,7 @@ func update_overlay(tag: bool, coop: bool, cost: int, named: bool = false) -> vo
 		if revive_progress > 0.01:
 			text = "Reviving %s\n%.1f / %d s" % [who, minf(revive_progress, need), roundi(need)]
 		else:
-			text = "%s is down\nStand here %d s, or pay %d coins" % [who, roundi(need), cost]
+			text = "%s is down\n%d s on them, or %d coins" % [who, roundi(need), cost]
 	elif tag and not is_dead:
 		text = (("%s  (%s)" % [who, hero_name]) if player_name != "" else who) + "\n%d / %d" % [ceili(maxf(hp, 0.0)), roundi(max_hp)]
 	elif nametag:

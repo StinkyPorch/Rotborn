@@ -116,7 +116,7 @@ func build() -> void:
 	center_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	center_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_banner_box.add_child(center_label)
-	_banner_sub = _label(17, UI.MOSS.lerp(Color.WHITE, 0.55), 5, true)
+	_banner_sub = _label(15, UI.MOSS.lerp(Color.WHITE, 0.55), 5, true)
 	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_banner_box.add_child(_banner_sub)
@@ -187,7 +187,8 @@ func show_banner(text: String) -> void:
 	center_label.text = head
 	# short headlines ("Round 4", boss names) get the big type; sentences stay readable
 	var box_w := _banner_box.offset_right - _banner_box.offset_left
-	var font_px := 34 if head.length() <= 30 else 24
+	# (2026-12-30: a line on its own is small news: small, and no box round it. Only what has something to explain gets one)
+	var font_px := (28 if head.length() <= 30 else 22) if lines.size() > 1 else 21
 	var head_w := bold.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, font_px).x + 12.0
 	if head_w > box_w:   # a little smaller before it wraps
 		font_px = maxi(20, int(font_px * box_w / head_w))
@@ -212,10 +213,12 @@ func banner_foot() -> float:
 ## Behind a banner: a dark rounded plate round the words, like the rest of the game's signs
 func _draw_banner() -> void:
 	var b := _banner_box
+	if not _banner_sub.visible:
+		return
 	var px := center_label.get_theme_font_size("font_size")
 	var w := UI.wide(center_label.text, px)
 	for l in _banner_sub.text.split("\n"):
-		w = maxf(w, UI.wide(l, 17))
+		w = maxf(w, UI.wide(l, 15))
 	w = minf(w, b.size.x) + 52.0
 	var top := center_label.position.y - 8.0
 	var foot := (_banner_sub.position.y + _banner_sub.size.y if _banner_sub.visible else center_label.position.y + center_label.size.y) + 10.0
@@ -563,10 +566,6 @@ func refresh(m: Node) -> void:
 		chips.append(["HEALING +%d/s  %d LEFT" % [int(hp_pool.HEAL), ceili(hp_pool.left)], hp_pool.COL])
 	for extra in p.status_chips():
 		chips.append(extra)
-	if watching:   # you, while you watch: down, and how far along a revive is
-		var need: float = me.revive_need()
-		chips.append(["YOU: DOWN" if me.revive_progress <= 0.01 else "YOU: REVIVING %d%%" % roundi(100.0 * minf(me.revive_progress / need, 1.0)),
-			Color(1.0, 0.4, 0.4) if me.revive_progress <= 0.01 else Color(0.55, 1.0, 0.65)])
 	_set_chips(chips)
 	# boss
 	var b = m.boss

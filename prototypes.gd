@@ -250,11 +250,11 @@ func _round_cleared() -> void:
 		if main.players.size() > 1:   # one each
 			for h in main.players.duplicate():
 				main._offer(h, "relic")
-			main._banner("THE CURSE LIFTS\nA relic for each of you, and a chest", 3.0)
+			main._banner("THE CURSE LIFTS\nA relic each, and a chest", 3.0)
 		else:
 			var p = main.player
 			main._spawn_pickup("relic", p.global_position + Basis(Vector3.UP, p.yaw) * Vector3(0, 1.2, -3.0))
-			main._banner("THE CURSE LIFTS\nA relic and a chest are yours", 3.0)
+			main._banner("THE CURSE LIFTS\nA relic and a chest", 3.0)
 	if on("lastkill") and main.round_kind != "boss":
 		_slowmo()
 	if on("shrine"):   # (after every round, before a boss too: the user wants it always there)
@@ -545,7 +545,7 @@ func _end_heart(H: Dictionary, won: bool) -> void:
 			if not e.dead and e.global_position.distance_to(at) < 9.0:
 				main.player._hit(e, main.player.damage * 3.0)
 		main._spawn_pickup("chest", at + Vector3(0, 1.2, 0))
-		main._banner("THE HEART STOPS\n%sIt leaves a treasure chest" % ("The horde slows. " if _hearts.is_empty() else "%d still beating. " % _hearts.size()), 2.8)
+		main._banner("THE HEART STOPS\n%sA chest is yours" % ("The horde slows. " if _hearts.is_empty() else "%d still beating. " % _hearts.size()), 2.8)
 	else:
 		Fx.burst(main, at + Vector3(0, 1.4, 0), HEART_COL, 12, 3.0, 0.12)
 
@@ -594,7 +594,7 @@ func _tick_shrine(delta: float) -> void:
 		Fx.shockwave(main, _shrine.global_position + Vector3(0, 0.1, 0), 7.0, SHRINE_COL)
 		Sfx.play("curse", -3.0)
 		_shake_all(0.35)
-		main._banner("CURSE ACCEPTED\nNext round is far worse. Survive it for a relic", 3.0)
+		main._banner("CURSE ACCEPTED\nA far worse round, then a relic", 3.0)
 		_drop_shrine()
 
 func _show_shrine() -> void:

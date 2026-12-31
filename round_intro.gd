@@ -177,7 +177,7 @@ func _cap_with_title(at: Vector2, s: float, o: float) -> void:
 
 # ---------------- A round begins ----------------
 func _draw_start(w: float, h: float, full: float) -> void:
-	var u := full * 0.8
+	var u := full * 0.66   # (2026-12-30: was 0.8. The break has shown them big)
 	var o := _out()
 	if cap and t < CAP_SECS:
 		var was := secs   # (the cap goes before the signs do)
@@ -204,7 +204,7 @@ func _sign(m: Dictionary, i: int, y: float, u: float, o: float) -> void:
 	var from: float = m["from"]
 	var k := _pop(from, 0.36) * (1.0 - o)
 	var a := _in(from + 0.10, 0.28) * (1.0 - o)
-	var word := _in(from + 0.24, 0.2) * (1.0 - o)
+	var word := _in(from + 0.24, 0.2) * clampf(1.0 - o * 2.5, 0.0, 1.0)   # (gone before its box closes)
 	var col: Color = L["col"]
 	var tall := 82.0 * u
 	var x0 := 60.0 * u
@@ -213,8 +213,7 @@ func _sign(m: Dictionary, i: int, y: float, u: float, o: float) -> void:
 	var lpx := _fit(m["line"], 17.5 * u, 330 * u)
 	var timed := m.has("secs")
 	var nw := _wide(nm, npx)
-	var tagw := _wide(L["tag"], 12.0 * u) + 14.4 * u
-	var need := maxf(maxf(nw + 12.0 * u + tagw, _wide(m["line"], lpx)) + 80.0 * u + (52.0 * u if timed else 0.0), 330.0 * u)
+	var need := maxf(maxf(nw, _wide(m["line"], lpx)) + 80.0 * u + (52.0 * u if timed else 0.0), 230.0 * u)   # (no DANGER tag: its colour and its badge say so)
 	var x1 := x0 + need * a
 	if a > 0.05 and x1 - x0 > 60.0 * u:
 		var box := Rect2(x0, y - tall * 0.5, x1 - x0, tall)
@@ -226,7 +225,6 @@ func _sign(m: Dictionary, i: int, y: float, u: float, o: float) -> void:
 		_spark(loop, i, u, a)
 	var tx := x0 + 56.0 * u
 	_txt(nm, Vector2(tx, y - 15.0 * u), npx, L["ink"], word, -1, 3)
-	_pill(Vector2(tx + nw + 12.0 * u, y - 15.0 * u), L["tag"], 12.0 * u, col, word)
 	_txt(m["line"], Vector2(tx, y + 16.0 * u), lpx, SOFT, word, -1, 3)
 	if timed:   # its countdown, and a line running out along the foot
 		var left: float = m["left"]

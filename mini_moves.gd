@@ -323,7 +323,7 @@ func _enrage() -> void:
 	Sfx.play("roar_beast", -4.0, 0.95 + anger * 0.06, e.global_position)
 	if anger == 1:
 		var who: String = e.title if e.title != "" else str(_main().boss_title)
-		_main()._banner("%s HAS HAD ENOUGH\nIt grows stronger until it dies. Finish it!" % who.to_upper(), 3.0)
+		_main()._banner("%s IS ENRAGED\nIt grows stronger. Finish it" % who.to_upper(), 3.0)
 
 # ---------------- Looks (every screen) ----------------
 static func dress(enemy) -> void:

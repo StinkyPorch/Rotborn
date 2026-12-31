@@ -270,12 +270,12 @@ func from_peer(p) -> void:
 # [name, seconds, height it ends at, banner, line]
 const FLOOD := [
 	["warn", 3.5, -8.9, "", ""],
-	["tunnels", 2.0, -0.7, "", "It reaches the ground in %d s"],
-	["edge", 2.0, 0.22, "CLIMB!", "Get off the ground: %d s"],
-	["low", 4.0, 1.7, "", "The rot climbs. High in %d s"],
-	["high", 5.0, 4.2, "GOLDEN CAPS CARRY TREASURE\nEvery cap sinks under you", "Still climbing: %d s"],
-	["hold", 28.0, 4.2, "", "It drains in %d s"],
-	["drain", 8.0, -9.1, "The rot drains away.", ""],
+	["tunnels", 2.0, -0.7, "", "Rot rising  %d"],
+	["edge", 2.0, 0.22, "", "Climb!  %d"],
+	["low", 4.0, 1.7, "", "Get high  %d"],
+	["high", 5.0, 4.2, "Caps sink under you. Gold ones carry treasure", "Get high  %d"],
+	["hold", 28.0, 4.2, "", "Drains in  %d"],
+	["drain", 8.0, -9.1, "The rot drains away", ""],
 ]
 const HOLD_LEAST := 8.0       # it stays up this long at least (time for the treasure)...
 ## ...and then drains as soon as nothing is left but what the event itself keeps sending
@@ -533,7 +533,7 @@ func _storm(delta: float) -> void:
 	if phase == 0:
 		_line.text = ""   # (the card counts)
 	else:
-		_line.text = ("Sheltered. %d s" if sheltered(main.player) else "In the open! %d s") % ceili(maxf(0.0, left))
+		_line.text = ("Sheltered  %d" if sheltered(main.player) else "Get underground  %d") % ceili(maxf(0.0, left))
 	if Net.is_client():
 		return
 	if phase == 0:
@@ -543,7 +543,7 @@ func _storm(delta: float) -> void:
 			main.player.add_trauma(0.12)
 		return
 	if left <= 0.0:
-		main._banner("The roof holds again.", 2.5)
+		main._banner("The rockfall is over", 2.5)
 		stop()
 		return
 	var worse: float = t / STORM[1][1]
@@ -657,7 +657,7 @@ func _looks() -> void:
 	var foot: float = main.hud.banner_foot()
 	_line.offset_top = foot + 8.0 if foot > 0.0 else (130.0 if main.boss != null else 92.0)   # (under the banner, or the boss bar)
 	_line.offset_bottom = _line.offset_top   # (as tall as its words)
-	_line.visible = _line.text != "" and not main.game_over and main.hud.visible
+	_line.visible = _line.text != "" and not main.player.is_dead and not main.game_over and main.hud.visible
 	if cur != _plate_of and COL.has(cur):
 		_plate_of = cur
 		_line.add_theme_stylebox_override("normal", preload("res://mush_ui.gd").skin(COL[cur], 14, 2, 6, 0.84))

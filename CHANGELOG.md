@@ -23,7 +23,8 @@
 - An enemy right in front of the camera no longer fills the screen
 - Space no longer picks upgrades or buys anything: use 1-3, Enter or a click. On a controller, A waits a moment after the cards open
 - Boss entrances: no button does anything until they are over. A jump could pick an upgrade you never saw
-- Cleaner first person: closed wrists, better hands, no loose pieces, and Delver's bow stays clear of the crosshair
+- New first person gloves for every hero, with real cuffs, seams and stitching, and Delver's bow stays clear of the crosshair
+- Calmer screen: shorter messages, smaller signs and tips, and far fewer boxes at once
 - Late game: levels come faster after level 6, so round 20 gives more upgrades
 - The mother vein: every third round from 6, deep in the tunnels. An upgrade for everyone, and three tough guards
 - Reviving is safer: half damage while you do it, and 3.5 seconds of safety for the one you saved

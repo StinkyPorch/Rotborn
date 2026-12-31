@@ -340,7 +340,7 @@ func _physics_process(delta: float) -> void:
 		elif _say > 0.0 and main.round_active:
 			_say -= 0.1
 			if _say <= 0.0:
-				main._banner("The mother vein is full\nDeep in the tunnels: an upgrade for everyone", 3.0)
+				main._banner("The mother vein is full\nDeep in the tunnels. An upgrade each", 3.0)
 	for p in Player.living(get_tree()):
 		for o in things:
 			if o[2] and o[1].distance_to(p.global_position) < 1.8:

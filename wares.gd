@@ -148,7 +148,7 @@ func sell(p, id: String) -> bool:
 			for h in main.players:
 				h.add_damage(DRUM_DMG)
 				h.speed *= DRUM_SPEED
-			main._banner("%s bought a war drum: everyone +10%% damage and +5%% speed" % p.display_name(), 3.0)
+			main._banner("%s's war drum: +10%% damage, +5%% speed" % p.display_name(), 3.0)
 		"w_purse":
 			p.coin_mult += 1
 			p.dmg_taken *= PURSE_TAKEN

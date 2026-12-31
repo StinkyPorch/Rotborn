@@ -444,14 +444,15 @@ func _on_hero_down(p: Player) -> void:
 		Net.event_to(p.net_peer, "extra", ["slain", [p.slain_by]])
 	if not Player.living(get_tree()).is_empty():
 		var lost := _pay_for_down(p)
-		var mine := "You're down!\nA teammate can stand on you for %d s (or pay %d coins) to revive you. Or wait for the round to end." % [roundi(p.revive_need()), revive_cost()]
+		var costs := PackedStringArray()   # (how to get up is on the sign over you)
 		var theirs := "%s is down!" % p.display_name()
 		if lost > 0:
-			mine += "\nYou dropped %d coins." % lost
+			costs.append("-%d coins" % lost)
 		if p.shaken:
-			mine += "%s-%d%% XP until you clear a round without going down." % [" " if lost > 0 else "\n", roundi((1.0 - Player.SHAKEN_XP) * 100.0)]
+			costs.append("-%d%% XP until a round without falling" % roundi((1.0 - Player.SHAKEN_XP) * 100.0))
 		if lost > 0:
-			theirs += "\nGrab the %d coins they dropped" % lost
+			theirs += " Grab their %d coins" % lost
+		var mine := "You're down!\n" + ("A friend can pick you up" if costs.is_empty() else ", ".join(costs))
 		p._sfx("down", -1.0)
 		if p.is_local:
 			_banner_local(mine, 4.0)
@@ -502,7 +503,7 @@ func purse_taken(bag: Pickup, by: Player) -> void:
 	by.coins += bag.coins
 	by._sfx("coin", 0.0)
 	Fx.popup(self, bag.global_position + Vector3(0, 0.8, 0), "+%d coins" % bag.coins, DungeonTheme.c("coin"), 52, 0.8)
-	_banner("%s got the coins back" % by.display_name() if bag.owner_hero == by else "%s picked up %d of %s's coins" % [by.display_name(), bag.coins, bag.whose], 2.5)
+	_banner("%s got the coins back" % by.display_name() if bag.owner_hero == by else "%s took %s's coins" % [by.display_name(), bag.whose], 2.5)
 
 # ---- Spectating (co-op, 2026-12-19) ----
 # Down while teammates fight on: your camera follows one of them until the round is cleared
@@ -540,12 +541,10 @@ func hud_hero() -> Player:
 func _spectate_text() -> String:
 	if spectating == null or game_over:
 		return ""
-	var line := "Watching %s      %s: next teammate" % [spectating.display_name(), BINDS.label("jump") + ("" if using_pad else " or click")]
+	var line := "%s      %s: next" % [spectating.display_name(), BINDS.label("jump") + ("" if using_pad else " or click")]
 	var need := player.revive_need()
 	if player.revive_progress > 0.01:
-		line += "\nA teammate is reviving you: %.1f / %d s" % [minf(player.revive_progress, need), roundi(need)]
-	else:
-		line += "\nRevive: a teammate stands on you %d s or pays %d coins. Or wait for the round to end." % [roundi(need), revive_cost()]
+		line = "Reviving you: %.1f / %d s" % [minf(player.revive_progress, need), roundi(need)]
 	return line
 
 # ---- Reviving teammates (co-op, 2026-12-20) ----
@@ -605,7 +604,7 @@ func _revive_hero(d: Player, paid_by: Player) -> void:
 	d.revive_tier += 1
 	if paid_by != null:
 		paid_by.saves += 1
-		_banner("%s paid %d coins: %s is back up!" % [paid_by.display_name(), revive_cost(), d.display_name()], 2.5)
+		_banner("%s is back up! %s paid" % [d.display_name(), paid_by.display_name()], 2.5)
 	else:
 		_banner("%s is back up!" % d.display_name(), 2.5)
 
@@ -706,8 +705,7 @@ func _update_day(delta: float) -> void:
 			line = ("An aurora ripples overhead. " + line).strip_edges()
 		line = line.trim_suffix(".")
 		if not (round_active and round_kind == "boss"):
-			_banner(("NIGHT FALLS\nMore enemies, double coins" if night else "DAWN\nLight seeps back through the cracks")
-				+ ("\n" + line if line != "" else ""), 3.0)
+			_banner(("NIGHT FALLS\nMore enemies, double coins" if night else "Dawn breaks"), 2.5)
 
 ## The light for the time of day (joined players call this with the host's clock)
 func _apply_daylight() -> void:
@@ -2028,9 +2026,9 @@ func _spawn_merchant(say_in: float) -> void:
 		Net.event_all("merchant", [pos, wares.stock])
 	get_tree().create_timer(say_in, false).timeout.connect(func():
 		if merchant != null and not round_active and not game_over:
-			var news := "A travelling merchant has set up shop!\nFollow the gold beam. It leaves when the next round starts"
-			_banner_local(news, 4.0)
-			Net.event_all("banner", [news + ".", 4.0]))   # (only the host can start it early)
+			var news := "A merchant is here. Follow the gold beam"
+			_banner_local(news, 3.0)
+			Net.event_all("banner", [news, 3.0]))   # (only the host can start it early)
 
 ## The shape of his cart for heroes to bump into, made while the map loads (60 ms the first time he came)
 func _fit_merchant() -> void:

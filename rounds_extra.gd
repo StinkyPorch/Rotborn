@@ -604,7 +604,7 @@ func reviving(p, _delta: float) -> void:
 	if not _revivers.has(p):
 		_revivers[p] = [0.0, 0.0, 0.0]
 		Sfx.play("howl_long", -3.0, 0.9)
-		var line := "THEY'RE COMING FOR YOU!"
+		var line := "They're coming for you!"
 		if p.is_local:
 			main._banner_local(line, 1.6)
 		elif main.is_remote(p):

@@ -178,7 +178,7 @@ func _hide() -> void:
 	e.set_veil(true)
 	Sfx.play("voice_boss3", -2.0, 1.1, e.global_position)
 	Fx.shockwave(m, e.global_position + Vector3(0, 0.1, 0), 9.0, SOUL)
-	m._banner("%s HIDES IN %s LANTERNS\nNothing can hurt him until you break them!" % [str(m.boss_title).to_upper(), ["", "ONE", "TWO", "THREE", "FOUR"][lamps.size()]], 3.5)
+	m._banner("%s HIDES IN %s LANTERNS\nBreak them to hurt him" % [str(m.boss_title).to_upper(), ["", "ONE", "TWO", "THREE", "FOUR"][lamps.size()]], 3.5)
 
 func _hiding(delta: float, d: float) -> void:
 	_hide_t += delta
@@ -207,7 +207,7 @@ func _come_back(broken: bool) -> void:
 		e.attack_cd = STUN
 		e.art_pose("kneel", STUN)
 		Sfx.play("stagger", -1.0, 1.0, e.global_position)
-		m._banner("THE LANTERNS ARE OUT\nHe is stunned. Strike now!", 2.5)
+		m._banner("STUNNED\nStrike now!", 2.5)
 	else:
 		Sfx.play("voice_boss3", -2.0, 1.0, e.global_position)
 	for k in cd:
@@ -222,7 +222,7 @@ func _decree() -> void:
 	e.arts.asked = "decree"
 	for p in Player.living(e.get_tree()):
 		p.add_trauma(0.5)
-	_main()._banner("THE KING'S DECREE: EVERYTHING BURNS\nOnly the light is safe. Follow it!", 3.0)
+	_main()._banner("EVERYTHING BURNS\nStay in the light", 3.0)
 
 func _king(R, d: float) -> void:
 	if cd["near"] <= 0.0 and d < 5.5:   # stamps: a ring to jump
