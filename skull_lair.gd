@@ -145,6 +145,7 @@ func _roar(main) -> void:
 			p.add_trauma(0.35 if p.global_position.distance_to(at) < 12.0 else 0.15)
 			Fx.popup(main, p.global_position + Vector3(0, 2.4, 0), "Enemies flee", COL, 48, 0.8)
 	_flare = 1.0
+	main.scenery.watcher.startle(at)
 	_sent = _view()
 	Net.event_all("lair", [state, 0.0, 1])
 
@@ -156,6 +157,9 @@ func on_net(a: Array) -> void:
 	t = float(a[1]) * SECS
 	if a[2] == 1:
 		_flare = 1.0
+		var main = _main()
+		if main != null:
+			main.scenery.watcher.startle(at)
 
 func _process(delta: float) -> void:
 	var main = _main()

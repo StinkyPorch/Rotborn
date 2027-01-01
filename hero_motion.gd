@@ -117,6 +117,8 @@ func _physics_process(delta: float) -> void:
 	_was = at
 	if v.length() > 45.0:   # a blink, not a run
 		v = _v
+	if model._state == "jump" and _air > 0.5 and v.y - _vy > 5.0 and v.y > 4.0 and _again <= 0.0:
+		_again = 0.38
 	_vy = lerpf(_vy, v.y, 1.0 - exp(-16.0 * delta))
 	if model._state == "leap" or model._state == "hook":
 		if not _landed:
@@ -157,6 +159,7 @@ func _process(delta: float) -> void:
 	_rock_v += (-_rock * 190.0 - _rock_v * 17.0) * delta
 	_rock = (_rock + _rock_v * delta).limit_length(0.42)
 	_shot += delta
+	_again = maxf(_again - delta, 0.0)
 	_slam += delta
 	if _whirl >= 0.0:
 		_whirl += delta / _whirl_len
@@ -251,10 +254,12 @@ func _pose() -> void:
 		_spare_wrist(sk, "r", 0.7)
 	if knife != null and _bow < 0.999 and model._state in ["run", "step", "jump", "leap"]:   # the blade ahead and away from her: it lay across her belly
 		var right := fwd.cross(up).normalized()
-		var way := fwd * 0.72 + up * 0.30 + right * 0.62 if model._state in ["run", "step"] else right * 0.9 + up * 0.35 - fwd * 0.2   # (in the air her hands are behind her)
+		var way := fwd * 0.72 + up * 0.30 + right * 0.62 if model._state in ["run", "step"] else fwd * 0.45 + up * 0.62 + right * 0.64
 		_hand(sk, way.normalized(), 0.85 * (1.0 - smoothstep(0.0, 1.0, _bow)))
 		_ease_wrist(sk, "r", 0.6)
 		_spare_wrist(sk, "r", 0.7)
+	if knife != null and _air > 0.01 and knife.visible:   # (the jump's hand is open)
+		_fist(sk, "r", smoothstep(0.0, 1.0, _air))
 	if knife != null:   # (thrown; the next one is in her hand as it goes back)
 		knife.visible = _bow <= 0.0 or _shot_len < 0.3 or _shot > _shot_len * 0.45
 	if _bow > 0.001 and model.weapon == "knives":
@@ -268,15 +273,28 @@ const LEGS := {
 	"hook": [[Vector3(-0.45, -0.72, 0.05), Vector3(-0.45, -0.72, 0.05), Vector3(-0.30, -0.8, 0.05)], [Vector3(-0.20, -0.62, 0.05), Vector3(-0.20, -0.62, 0.05), Vector3(0.0, -0.8, 0.05)]]}
 const ARMS := {
 	"jump": [Vector3(0.10, 0.10, 0.80), Vector3(0.05, 0.05, 0.86), Vector3(0.05, 0.42, 0.78)],
-	"leap": [Vector3(-0.62, -0.42, 0.40), Vector3(-0.40, 0.10, 0.75), Vector3(0.10, 0.50, 0.72)],
+	"leap": [Vector3(0.42, -0.14, 0.58), Vector3(0.16, 0.12, 0.84), Vector3(0.14, 0.46, 0.74)],
 	"hook": [Vector3(0.70, 0.60, -0.05), Vector3(0.70, 0.60, -0.05), Vector3(0.70, 0.60, -0.05)],
 	"over": [Vector3(-0.05, 0.82, 0.30), Vector3(0.0, 0.92, 0.15), Vector3(0.22, 0.88, 0.05)]}   # the strongmen swing their weapon overhead
 const BENDS := {"jump": [-0.06, 0.16, 0.10], "leap": [0.26, 0.20, 0.12], "hook": [0.1, 0.1, 0.1], "over": [-0.26, -0.18, 0.12]}   # forward
-# How each of them flies: added to where the left and the right hand go in a jump
-const JUMPS := {"huntress": [Vector3(-0.38, -0.52, -0.06), Vector3(-0.38, -0.52, -0.06)],
-	"witch": [Vector3(0.10, -0.02, 0.0), Vector3(0.10, -0.02, 0.0)], "sellsword": [Vector3(0.20, -0.35, -0.12), Vector3(-0.25, -0.35, -0.15)],
-	"emily": [Vector3(0.05, 0.02, 0.0), Vector3(0.0, 0.0, 0.0)], "reaper": [Vector3(-0.35, -0.20, -0.10), Vector3(0.30, -0.35, -0.30)]}
+# How each of them jumps (2027-01-01: one pose for all, with the elbows up and the forearms hanging back from them): the hands,
+# the left and the right one, the feet, how far the trunk bends, and how much the arms row in a long fall
+const JUMPS := {
+	"huntress": {"arms": [[Vector3(0.62, 0.02, 0.24), Vector3(0.46, -0.26, 0.50), Vector3(0.30, 0.20, 0.72)], [Vector3(0.10, -0.66, 0.44), Vector3(0.28, -0.42, 0.58), Vector3(0.18, 0.02, 0.80)]],   # a cat: one hand ahead, then low and ready
+		"legs": [[Vector3(0.44, -0.50, 0.05), Vector3(0.34, -0.50, 0.08), Vector3(0.24, -0.88, 0.08)], [Vector3(-0.46, -0.80, 0.04), Vector3(-0.30, -0.60, 0.08), Vector3(-0.16, -0.90, 0.10)]], "bend": [0.02, 0.22, 0.12], "row": 0.10},
+	"delver": {"legs": [[Vector3(0.36, -0.60, 0.08), Vector3(0.36, -0.50, 0.10), Vector3(0.26, -0.86, 0.12)], [Vector3(-0.28, -0.86, 0.06), Vector3(0.06, -0.60, 0.10), Vector3(0.04, -0.92, 0.12)]], "bend": [0.0, 0.12, 0.08]},   # (his hands are on the crossbow)
+	"sellsword": {"arms": [[Vector3(0.56, -0.16, 0.34), Vector3(0.34, -0.20, 0.66), Vector3(0.28, 0.16, 0.76)], [Vector3(0.06, -0.58, 0.60), Vector3(0.20, -0.36, 0.72), Vector3(0.24, -0.10, 0.76)]],   # a heavy man's hop, the fist ahead for balance
+		"legs": [[Vector3(0.40, -0.60, 0.10), Vector3(0.30, -0.60, 0.14), Vector3(0.20, -0.88, 0.16)], [Vector3(-0.30, -0.86, 0.10), Vector3(-0.12, -0.70, 0.14), Vector3(-0.02, -0.92, 0.16)]], "bend": [0.04, 0.14, 0.10], "row": 0.05, "tool": [Vector3(0.10, 0.50, 0.85), Vector3(0.30, 0.66, 0.70), Vector3(0.20, 0.80, 0.56)]},
+	"bulwark": {"arms": [[Vector3.ZERO, Vector3.ZERO, Vector3.ZERO], [Vector3(0.20, -0.56, 0.56), Vector3(0.34, -0.36, 0.64), Vector3(0.36, -0.14, 0.68)]],   # both knees up like a boulder
+		"legs": [[Vector3(0.22, -0.72, 0.16), Vector3(0.30, -0.60, 0.20), Vector3(0.14, -0.90, 0.20)], [Vector3(-0.10, -0.84, 0.16), Vector3(0.20, -0.62, 0.20), Vector3(0.02, -0.92, 0.20)]], "bend": [0.02, 0.12, 0.08], "row": 0.0, "tool": [Vector3(0.10, 0.92, 0.42), Vector3(0.24, 0.84, 0.50), Vector3(0.34, 0.80, 0.52)]},
+	"witch": {"arms": [[Vector3(0.18, -0.46, 0.72), Vector3(0.22, -0.02, 0.86), Vector3(0.16, 0.40, 0.76)], [Vector3(0.18, -0.46, 0.72), Vector3(0.22, -0.02, 0.86), Vector3(0.16, 0.40, 0.76)]],   # wings: pressed down, out, and up
+		"legs": [[Vector3(-0.10, -0.92, 0.03), Vector3(-0.16, -0.78, 0.04), Vector3(0.12, -0.92, 0.06)], [Vector3(-0.30, -0.80, 0.03), Vector3(-0.34, -0.66, 0.04), Vector3(-0.14, -0.90, 0.06)]], "bend": [-0.06, 0.04, 0.02], "row": 0.12},
+	"emily": {"arms": [[Vector3(0.24, 0.66, 0.46), Vector3(0.20, 0.42, 0.74), Vector3(0.24, 0.30, 0.78)], [Vector3(0.30, -0.44, 0.66), Vector3(0.24, 0.02, 0.84), Vector3(0.26, 0.20, 0.80)]],   # a child's leap: an arm thrown up, the heels kicked up behind
+		"legs": [[Vector3(0.30, -0.66, 0.08), Vector3(-0.30, -0.58, 0.12), Vector3(0.14, -0.90, 0.12)], [Vector3(-0.44, -0.66, 0.06), Vector3(-0.44, -0.50, 0.12), Vector3(-0.08, -0.90, 0.12)]], "bend": [-0.10, -0.04, 0.06], "row": 0.14, "tuck": Vector3(-0.36, -0.44, 0.12), "tool": [Vector3(0.35, 0.45, 0.80), Vector3(0.30, 0.75, 0.55), Vector3(0.20, 0.85, 0.45)]},
+	"reaper": {"arms": [[Vector3(0.30, -0.50, 0.50), Vector3(0.48, -0.16, 0.58), Vector3(0.40, 0.16, 0.68)], [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]],   # a wraith: one knee up, the other leg hanging, the free hand reaching ahead
+		"legs": [[Vector3(0.34, -0.56, 0.05), Vector3(0.28, -0.54, 0.06), Vector3(0.18, -0.86, 0.08)], [Vector3(-0.22, -0.94, 0.03), Vector3(-0.16, -0.92, 0.04), Vector3(-0.12, -0.94, 0.06)]], "bend": [0.0, 0.10, 0.06], "row": 0.04}}
 const SLAM_TIME := 0.5
+var _again := 0.0           # a second jump, off the air
 
 func _fly(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
 	var left := up.cross(fwd).normalized()
@@ -285,23 +303,43 @@ func _fly(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
 	var rise := smoothstep(1.0, 7.0, _vy)
 	var fall := smoothstep(1.0, 9.0, -_vy)
 	var top := 1.0 - rise - fall
-	var bend: Array = BENDS["over" if over else way]
+	var own: Dictionary = JUMPS.get(model.look_id, {}) if way == "jump" else {}
+	var bend: Array = BENDS["over"] if over else own.get("bend", BENDS[way])
 	_tip(sk, _b["spine_01"], up, fwd, (bend[0] * rise + bend[1] * top + bend[2] * fall) * w)
+	var tuck := sin(clampf(_again / 0.38, 0.0, 1.0) * PI) * 0.85 if way == "jump" else 0.0   # (the second jump: the knees come up once more)
 	for s in ["l", "r"]:
 		var out := left if s == "l" else -left
 		var hip := sk.get_bone_global_pose(_b["thigh_" + s]).origin
 		var knee := sk.get_bone_global_pose(_b["calf_" + s]).origin
 		var length := hip.distance_to(knee) + knee.distance_to(sk.get_bone_global_pose(_b["foot_" + s]).origin)
-		var p: Array = LEGS[way][0 if s == "l" else 1]
+		var p: Array = own.get("legs", LEGS[way])[0 if s == "l" else 1]
 		var to: Vector3 = p[0] * rise + p[1] * top + p[2] * fall
+		to = to.lerp(own.get("tuck", Vector3(0.34 if s == "l" else 0.22, -0.46, 0.10)), tuck)
 		_limb(sk, _b["thigh_" + s], _b["calf_" + s], _b["foot_" + s], hip + (fwd * to.x + up * to.y + out * to.z) * length, fwd + out * 0.15, w)
 	var free := w * (smoothstep(0.55, 0.85, _shot / _shot_len) if _shot < _shot_len else 1.0)   # (a hero who shoots needs them)
 	for s in ["l", "r"]:
-		if (s == "r" and model.arm != null) or (s == "l" and model.weapon == "slam") or (bow != null and (s == "r" or way != "hook")):   # (Emily's wand arm, the shield, hands on the crossbow)
+		if (s == "l" and model.weapon == "slam") or (bow != null and (s == "r" or way != "hook")):   # (the shield, hands on the crossbow)
 			continue
+		if s == "r" and model.arm != null:
+			if not own.has("arms"):
+				continue
+			free *= 1.0 - smoothstep(0.0, 1.0, model.arm.weight)   # (arm_aim.gd has it while she casts)
 		var h: Array = ARMS["over" if over and s == "r" else way]
-		var mine: Vector3 = JUMPS.get(model.look_id, [Vector3.ZERO, Vector3.ZERO])[0 if s == "l" else 1] if way == "jump" else Vector3.ZERO
-		_reach(sk, s, up, fwd, left if s == "l" else -left, h[0] * rise + h[1] * top + h[2] * fall + mine, w if over else free)
+		if own.has("arms"):
+			h = own["arms"][0 if s == "l" else 1]
+		var to: Vector3 = h[0] * rise + h[1] * top + h[2] * fall
+		if own.has("row"):   # a long way down
+			var o := Time.get_ticks_msec() * 0.011 + (0.0 if s == "l" else 2.4)
+			to += Vector3(cos(o), sin(o), 0.0) * own["row"] * smoothstep(9.0, 16.0, -_vy)
+		_reach(sk, s, up, fwd, left if s == "l" else -left, to, w if over else free)
+		if s == "l" or knife == null:
+			_rest_hand(sk, s, 0.75 * free)
+			_spare_wrist(sk, s, lerpf(PI, 0.18, free))
+	if own.has("tool"):   # (it lay across his face)
+		var d: Vector3 = own["tool"][0] * rise + own["tool"][1] * top + own["tool"][2] * fall
+		_hand(sk, (fwd * d.x + up * d.y - left * d.z).normalized(), free)
+		_wrist(sk, free)
+		_ease_wrist(sk, "r", free)
 	if over:
 		_hand(sk, (up * (0.55 + 0.4 * fall) - fwd * (0.85 - 0.6 * fall)).normalized(), w)
 		_wrist(sk, w)
@@ -324,8 +362,53 @@ func _reach(sk: Skeleton3D, s: String, up: Vector3, fwd: Vector3, out: Vector3, 
 		return
 	var a := sk.get_bone_global_pose(_b["upperarm_" + s]).origin
 	var e := sk.get_bone_global_pose(_b["lowerarm_" + s]).origin
-	var length := a.distance_to(e) + e.distance_to(sk.get_bone_global_pose(_b["hand_" + s]).origin)
-	_limb(sk, _b["upperarm_" + s], _b["lowerarm_" + s], _b["hand_" + s], a + (fwd * to.x + up * to.y + out * to.z) * length, out - up * 0.5 - fwd * 0.3 if pole == Vector3.ZERO else pole, w)
+	var high := a.distance_to(e)
+	var length := high + e.distance_to(sk.get_bone_global_pose(_b["hand_" + s]).origin)
+	var go := fwd * to.x + up * to.y + out * to.z
+	_limb(sk, _b["upperarm_" + s], _b["lowerarm_" + s], _b["hand_" + s], a + go * length, _elbow(sk, s, go, high / length, out - up * 0.5 - fwd * 0.3 if pole == Vector3.ZERO else pole, pole == Vector3.ZERO), w)
+
+## Which way an elbow points when the hand goes to `go` (in lengths of the arm, of which `la` is the upper arm's). An arm swung there from hanging at the side folds forwards, and
+## the shoulder can roll it from that by so much and no more: inwards (the elbow lifts) and outwards (the hand goes up beside
+## the ear). Without it the elbow stood up and out and the forearm hung back from it (2027-01-01). In the air an elbow
+## nobody has asked for anything lies where it is easiest.
+const ROLL_IN := 1.0
+const ROLL_OUT := 1.45
+func _elbow(sk: Skeleton3D, s: String, go: Vector3, la: float, pole: Vector3, loose: bool) -> Vector3:
+	var b: int = _b["spine_03"]
+	var trunk := sk.get_bone_global_pose(b).basis.orthonormalized() * sk.get_bone_global_rest(b).basis.orthonormalized().inverse()
+	var line := (trunk.inverse() * go).normalized()   # (in the trunk's own space: X left, Y up, Z ahead)
+	var side := 1.0 if s == "l" else -1.0
+	var fold := _folds(line)
+	var want := -(trunk.inverse() * pole)
+	want -= line * want.dot(line)
+	var roll := fold.signed_angle_to(want, line) * -side if want.length() > 0.01 else 0.0   # (outwards: positive)
+	if loose:
+		var easy := lerpf(-0.45, 0.75, smoothstep(0.2, 0.9, line.x * side))
+		roll = lerp_angle(roll, easy, smoothstep(0.0, 1.0, _air))
+	var d := clampf(go.length(), absf(1.0 - 2.0 * la) + 0.01, 0.999)
+	var ca := clampf((la * la + d * d - (1.0 - la) * (1.0 - la)) / (2.0 * la * d), -1.0, 1.0)
+	var sa := sqrt(1.0 - ca * ca)
+	for i in 4:   # (what counts is how the upper arm itself is rolled)
+		var bend := -fold.rotated(line, -side * roll)
+		var u := line * ca + bend * sa
+		if u.y > 0.8 or sa < 0.1:
+			break
+		var f := line * d - u * la
+		var is_at := _folds(u).signed_angle_to(f - u * f.dot(u), u) * -side
+		var over := is_at - clampf(is_at, -ROLL_IN, ROLL_OUT)
+		if absf(over) < 0.01:
+			break
+		roll -= over
+	return trunk * -fold.rotated(line, -side * roll)
+
+## Where the forearm folds to on an arm swung from hanging down to `line`
+func _folds(line: Vector3) -> Vector3:
+	return Basis(Quaternion(Vector3.DOWN, line)) * Vector3.BACK if line.y < 0.999 else Vector3.FORWARD
+
+## The hand in line with the forearm: in the clip it hangs off the wrist
+func _rest_hand(sk: Skeleton3D, s: String, w: float) -> void:
+	var h: int = _b["hand_" + s]
+	sk.set_bone_pose_rotation(h, sk.get_bone_pose_rotation(h).normalized().slerp(sk.get_bone_rest(h).basis.get_rotation_quaternion(), w))
 
 ## What the right hand holds points along `dir`
 func _hand(sk: Skeleton3D, dir: Vector3, w: float) -> void:
@@ -371,19 +454,19 @@ func _throw(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
 	var a := _aim(sk, up, fwd, w)
 	var side := up.cross(a).normalized()   # her left
 	var u := a.cross(side).normalized()
-	var ready := Vector3(-0.10, 0.42, 0.46)
+	var ready := Vector3(0.06, 0.42, 0.52)
 	var calm := smoothstep(0.25, 0.55, _shot_len)   # (throwing very fast, her hand stays out on its own side: the next knife went through her chest)
 	var low := Vector3(0.30, -0.15, 0.72).lerp(Vector3(0.10, -0.50, 0.50), calm)   # (back round the outside, not through her own shoulder)
 	var to := ready.lerp(Vector3(0.92, 0.05, 0.22).lerp(Vector3(0.98, 0.03, -0.08), calm), out).lerp(Vector3(0.62, -0.20, 0.50).lerp(Vector3(0.72, -0.46, -0.20), calm), by)
 	to = to.lerp(low, back * 2.0) if back < 0.5 else low.lerp(ready, back * 2.0 - 1.0)
-	_reach(sk, "r", u, a, -side, to, w, (-side - u * 0.55 + a * 0.35 * back).normalized())
+	_reach(sk, "r", u, a, -side, to, w, (-side - u * 0.8 + a * 0.10 * back).normalized())
 	if calm < 1.0:   # the knife points ahead and outwards meanwhile
 		_hand(sk, (a * 0.85 - side * 0.52).normalized(), w * (1.0 - calm))
 		_spare_wrist(sk, "r", 0.8)
 	if back > 0.0:   # the next knife: out to the side on its way up, then up and back over her shoulder, clear of her hood
 		_hand(sk, (a * 0.75 - side * 0.65).normalized().slerp((u * 0.75 - a * 0.10 - side * 0.66).normalized(), smoothstep(0.3, 1.0, back)), w * smoothstep(0.0, 0.25, back))
-		_ease_wrist(sk, "r", w * back)
 		_spare_wrist(sk, "r", 0.8)
+	_ease_wrist(sk, "r", w)   # (the bracer turns with the glove)
 	var point := Vector3(0.84, -0.04, -0.02)
 	to = point.lerp(Vector3(0.20, -0.52, 0.30), out).lerp(point, back)
 	_reach(sk, "l", u, a, side, to, w, (side * 0.7 - u - a * 0.5 * (1.0 - back)).normalized())

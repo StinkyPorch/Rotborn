@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bievolsgsv8af"
-path="res://.godot/imported/Altar.glb-0697ab81a509646ed484b6e5aa1e653c.scn"
+uid="uid://d2hshau15o8f5"
+path="res://.godot/imported/EyeTower.glb-753785186f01e14e056478223e72b3bd.scn"
 
 [deps]
 
-source_file="res://models/altar/Altar.glb"
-dest_files=["res://.godot/imported/Altar.glb-0697ab81a509646ed484b6e5aa1e653c.scn"]
+source_file="res://models/altar/EyeTower.glb"
+dest_files=["res://.godot/imported/EyeTower.glb-753785186f01e14e056478223e72b3bd.scn"]
 
 [params]
 

@@ -1647,7 +1647,7 @@ func _add_coin_markers() -> void:
 	var altar := CoinMarker.new()
 	altar.player = player
 	altar.ring_radius = ALTAR_RANGE - 0.5   # the ring shows how close you must stand
-	altar.tag_height = 17.5   # (over the watchtower's beacon)   # drawn on top of models, see coin_marker.gd
+	altar.eye = scenery.watcher
 	altar.info = func(): return ["Altar shop", mini(rush_cost(), mini(heal_cost(), _bless_cost())), true]
 	add_child(altar)
 	_markers.append(altar)
@@ -1766,7 +1766,7 @@ func _bless_cost(p: Player = null) -> int:
 	return SHOP_BLESS_FIRST if n == 0 else SHOP_BLESS_COST + SHOP_BLESS_STEP * (n - 1)
 
 func _build_shop() -> void:
-	hud.show_cards("ALTAR OFFERINGS", "You have %d coins.  %s to buy." % [player.coins, _keys(3)], _shop_items(),
+	hud.show_cards("THE WATCHER'S OFFERINGS", "You have %d coins.  %s to buy." % [player.coins, _keys(3)], _shop_items(),
 		[["Leave", _close_current_menu, false]])
 
 ## The altar's three offerings, for the cards (alone) or the strip (co-op)
@@ -1798,7 +1798,7 @@ func _show_shop_strip() -> void:
 		var short: int = it["price"] - player.coins
 		items.append({"name": it["name"], "desc": it["desc"], "color": it["color"], "icon": it["icon"],
 			"price": it["price"], "disabled": it["disabled"], "note": "" if short <= 0 else "need %d more" % short})
-	hud.show_quick("ALTAR OFFERINGS", items, _shop_hint())
+	hud.show_quick("THE WATCHER'S OFFERINGS", items, _shop_hint())
 	if using_pad:
 		hud.quick_highlight(_quick_sel)
 
@@ -2283,7 +2283,7 @@ func _show_quick() -> void:
 	var col: Color = {"relic": DungeonTheme.c("boss_trim").lerp(DungeonTheme.c("coin"), 0.5), "chest": Color(1.0, 0.6, 0.25),
 		"pouch": SporePouch.RARITY["upgrade"], "milestone": Color(0.75, 0.45, 1.0), "blessing": DungeonTheme.c("accent")}.get(kind, DungeonTheme.c("light"))
 	var title: String = {"relic": "RELIC FOUND", "chest": "TREASURE CHEST", "pouch": "SPORE POUCH",
-		"milestone": "LEVEL %d MILESTONE" % _pick_level(), "blessing": "ALTAR BLESSING"}.get(kind, "LEVEL %d" % _pick_level())
+		"milestone": "LEVEL %d MILESTONE" % _pick_level(), "blessing": "THE WATCHER'S BLESSING"}.get(kind, "LEVEL %d" % _pick_level())
 	if pending.size() > 1:
 		title += "   (+%d more)" % (pending.size() - 1)
 	if kind in WARES.PICKS:
@@ -2397,7 +2397,7 @@ func _rebuild_menu() -> void:
 			col = Color(0.75, 0.45, 1.0)
 			tag = "milestone"
 		"blessing":
-			title = "ALTAR BLESSING"
+			title = "THE WATCHER'S BLESSING"
 			col = DungeonTheme.c("accent")
 			tag = "blessing"
 		"echo", "banish", "ware":   # (wares.gd)

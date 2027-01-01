@@ -19,6 +19,7 @@ var tag_height := 3.0
 var ring_radius := 1.8
 var tag: Label3D
 var ring: MeshInstance3D
+var eye: Node3D            # watcher.gd: the torn ground round it is the ring, and glows when you can afford something
 var _mat_yes: StandardMaterial3D
 var _mat_no: StandardMaterial3D
 var _t := 0.0
@@ -65,8 +66,14 @@ func _process(delta: float) -> void:
 	var far := global_position.distance_squared_to(player.global_position) > SHOW_RANGE * SHOW_RANGE
 	visible = price >= 0 and not player.is_dead
 	if not visible:
+		if eye != null:
+			eye.can_buy = false
 		return
 	var ok := player.coins >= price
+	if eye != null:
+		eye.can_buy = ok
+		ring.visible = false
+		return
 	ring.material_override = _mat_yes if ok else _mat_no
 	var pulse := 1.0 + (0.08 * sin(_t * 4.0) if ok else 0.0)
 	ring.scale = Vector3(pulse, 0.3, pulse)

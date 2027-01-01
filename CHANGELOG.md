@@ -14,7 +14,12 @@
 - Bulwark's hammer stays clear of his shield, and his blows come down to the ground
 - Reaper leans on the scythe, carries it at the side and cuts with both hands. It no longer goes through the body
 - Spore Witch holds the rim of her cap as she glides, and Starcap's wand and hands stay clear of the hat
+- Every hero jumps, falls and fights in the air in their own way. Forearms no longer hang backwards from the elbows
 - No hero's feet sink into the floor at a run
+- The altar is the Watcher now: a burning eye on a tower of roots that came up through the floor and took the old tower with it. It sleeps until the first round, follows you, blinks, dozes between rounds, turns red for a boss, and likes coins
+- The ring round it is torn ground that glows when you can afford something
+- Big crystals are much smaller and stand further apart
+- Miners stoop, set their feet down flat and step into their blows
 - The vines on the front of the ledges are gone again
 
 ## 0.15.1 (December 31, 2026)

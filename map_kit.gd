@@ -1,13 +1,13 @@
 extends RefCounted
-## Blender models for the altar tower and the tunnels (2026-12-22).
-## Source: tools/blender/b_altar.py -> models/altar/Altar.glb and b_tunnel.py -> models/tunnel/Tunnel.glb, sets of named meshes: "altar/ward" is
+## Blender models for the tunnels (2026-12-22).
+## Source: tools/blender/b_tunnel.py -> models/tunnel/Tunnel.glb, a set of named meshes: "tunnel/ward" is
 ## the mesh ward in it. The map is still laid out by the old code (its shapes decide the collision
 ## and use up the shared random numbers, which co-op needs to be the same on every screen); this
 ## only swaps what they look like. A missing model leaves the old shape in place.
 ## Nothing here may call randf()/randi().
 
-const FILES := {"altar": "res://models/altar/Altar.glb", "tunnel": "res://models/tunnel/Tunnel.glb"}
-static var _meshes := {}   # "altar/ward" -> Mesh
+const FILES := {"tunnel": "res://models/tunnel/Tunnel.glb"}
+static var _meshes := {}   # "tunnel/ward" -> Mesh
 static var _plain := {}    # the same without painted colours, single surfaces (see split)
 static var _loaded := {}
 static var _mats := {}

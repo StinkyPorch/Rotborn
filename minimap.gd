@@ -5,7 +5,7 @@ extends Control
 ## - the ground: rocks, logs, ruins and the edge of the floor
 ## - enemies (red dots, fainter when over or under you; elites orange; mini bosses and bosses a skull)
 ## - the healing pool (a green cross, grey when it's dry)
-## - the altar (gold diamond) and the travelling merchant (coin), pinned to the rim when
+## - the altar (gold eye) and the travelling merchant (coin), pinned to the rim when
 ##   they're out of range so you can always find them
 ## hud.gd builds it; main is set by hud.refresh().
 
@@ -163,7 +163,7 @@ func _draw() -> void:
 			_dot(c + v, r + 1.0, Color(0, 0, 0, 0.55))
 		_dot(c + v, r, col if near else Color(col, 0.45))
 	# landmarks (pinned to the rim when out of range)
-	_mark_diamond(c + _pin(_to_map(me, main.ALTAR_POS)), 6.0, ALTAR)
+	_mark_eye(c + _pin(_to_map(me, main.ALTAR_POS)), 7.5, ALTAR)
 	if main.merchant != null and is_instance_valid(main.merchant):
 		var mp := c + _pin(_to_map(me, main.merchant.global_position))
 		UI.coin(self, mp, 7.0, MERCHANT)
@@ -201,6 +201,16 @@ func _draw() -> void:
 
 func _pin(v: Vector2) -> Vector2:
 	return v.normalized() * (R - 4.0) if v.length() > R - 4.0 else v
+
+## The Watcher (the altar): an eye
+func _mark_eye(at: Vector2, s: float, col: Color) -> void:
+	for k: Array in [[s + 1.6, Color(0, 0, 0, 0.8)], [s, col]]:
+		var line := PackedVector2Array()
+		for i in 16:
+			var a := i * TAU / 16.0
+			line.append(at + Vector2(cos(a) * k[0], sin(a) * absf(sin(a)) * k[0] * 0.66))
+		draw_colored_polygon(line, k[1])
+	draw_colored_polygon(PackedVector2Array([at + Vector2(0, -s * 0.55), at + Vector2(s * 0.24, 0), at + Vector2(0, s * 0.55), at + Vector2(-s * 0.24, 0)]), Color(0.1, 0.03, 0.0))
 
 func _mark_diamond(at: Vector2, s: float, col: Color) -> void:
 	draw_colored_polygon(PackedVector2Array([at + Vector2(0, -s - 1.5), at + Vector2(s + 1.5, 0), at + Vector2(0, s + 1.5), at + Vector2(-s - 1.5, 0)]), Color(0, 0, 0, 0.8))

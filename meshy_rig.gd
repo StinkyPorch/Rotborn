@@ -9,6 +9,7 @@ extends Node3D
 const BONES := ["hips", "chest", "head", "arm_l", "fore_l", "arm_r", "fore_r", "thigh_l", "shin_l", "thigh_r", "shin_r"]
 const ZONES := [0.0, 0.5, 1.0, 0.8, 1.0, 0.8, 1.0, 0.0, 0.0, 0.0, 0.0]   # 0 trousers, 0.5 shirt, 1 bare skin
 const PARENT := [-1, 0, 1, 1, 3, 1, 5, 0, 7, 0, 9]
+const FEET := [11, 12]       # bones of a model with "feet": ankles of its own, so its soles lie flat (2027-01-01: the miner went on tiptoe)
 
 ## Joint spots in mesh units, left side given (x > 0); the right side mirrors it.
 ## "r" = how thick each body part is, so wide parts don't pull in their neighbours.
@@ -17,7 +18,7 @@ const SPECS := {
 		"pelvis": Vector3(0, -0.22, 0), "chest": Vector3(0, 0.2, 0), "neck": Vector3(0, 0.6, 0), "top": Vector3(0, 0.95, 0),
 		"shoulder": Vector3(0.29, 0.36, -0.03), "elbow": Vector3(0.45, 0.08, 0.02), "hand": Vector3(0.51, -0.15, 0.05), "tip": Vector3(0.53, -0.22, 0.05),
 		"hip": Vector3(0.12, -0.25, 0.0), "knee": Vector3(0.23, -0.58, -0.04), "ankle": Vector3(0.27, -0.88, 0.0),
-		"r_torso": 0.22, "r_head": 0.12, "r_arm": 0.07, "r_leg": 0.09, "lean": 0.18, "arm_fwd": 0.55},
+		"r_torso": 0.22, "r_head": 0.12, "r_arm": 0.07, "r_leg": 0.09, "lean": 0.27, "arm_fwd": 0.55, "feet": true},
 	"giant": {"file": "res://models/meshy/fungal_giant_v2.glb",
 		"pelvis": Vector3(0, -0.4, 0), "chest": Vector3(0, 0.15, 0), "neck": Vector3(0, 0.55, 0), "top": Vector3(0, 0.95, 0),
 		"shoulder": Vector3(0.45, 0.3, -0.03), "elbow": Vector3(0.56, -0.05, 0.04), "hand": Vector3(0.55, -0.35, 0.06), "tip": Vector3(0.51, -0.47, 0.07),
@@ -48,17 +49,18 @@ const SPECS := {
 ## of one leg (it drags), lift: of the feet, head: how far up it looks, loll: of the head to one side
 const STYLES := {
 	"plain": {"lean": 1.0, "low": 0.03, "sway": 0.06, "twist": 0.18, "arm": [[0.0, 0.0, 0.35], [0.0, 0.0, 0.35]], "swing": 0.55, "stiff": 0.0, "lift": 1.0, "head": 0.8, "loll": 0.0},
-	"shambler": {"lean": 1.0, "low": 0.04, "sway": 0.09, "twist": 0.12, "arm": [[1.25, 0.05, 0.25], [0.95, 0.1, 0.55]], "swing": 0.16, "stiff": 0.15, "lift": 0.75, "head": 0.6, "loll": 0.22},
-	"dragger": {"lean": 1.3, "low": 0.05, "sway": 0.17, "twist": 0.26, "arm": [[0.15, 0.05, 0.12], [0.75, 0.28, 0.9]], "swing": 0.35, "stiff": 1.0, "lift": 0.8, "head": 0.7, "loll": 0.3},
-	"prowler": {"lean": 3.0, "low": 0.15, "sway": 0.07, "twist": 0.2, "arm": [[0.75, 0.22, 0.55], [0.75, 0.22, 0.55]], "swing": 0.5, "stiff": 0.0, "lift": 1.15, "head": 1.0, "loll": 0.0},
-	"runner": {"lean": 1.9, "low": 0.07, "sway": 0.05, "twist": 0.3, "arm": [[-0.55, 0.3, 0.25], [-0.55, 0.3, 0.25]], "swing": 0.3, "stiff": 0.0, "lift": 1.35, "head": 1.0, "loll": 0.0},
-	"clawer": {"lean": 1.4, "low": 0.08, "sway": 0.06, "twist": 0.2, "arm": [[1.0, 0.45, 1.5], [1.35, 0.5, 1.3]], "swing": 0.2, "stiff": 0.0, "lift": 1.0, "head": 0.9, "loll": -0.18},
-	"loose": {"lean": 0.3, "low": 0.03, "sway": 0.15, "twist": 0.42, "arm": [[0.1, 0.02, 0.1], [0.1, 0.02, 0.1]], "swing": 1.0, "stiff": 0.35, "lift": 1.1, "head": 0.1, "loll": 0.4},
+	"digger": {"lean": 1.35, "low": 0.07, "sway": 0.11, "twist": 0.22, "arm": [[0.3, 0.12, 0.3], [0.7, 0.2, 0.6]], "swing": 0.45, "stiff": 0.25, "lift": 0.9, "head": 0.85, "loll": 0.12},
+	"shambler": {"lean": 1.15, "low": 0.07, "sway": 0.09, "twist": 0.12, "arm": [[1.25, 0.05, 0.25], [0.95, 0.1, 0.55]], "swing": 0.16, "stiff": 0.15, "lift": 0.75, "head": 0.6, "loll": 0.22},
+	"dragger": {"lean": 1.4, "low": 0.08, "sway": 0.17, "twist": 0.26, "arm": [[0.15, 0.05, 0.12], [0.8, 0.24, 0.5]], "swing": 0.35, "stiff": 1.0, "lift": 0.8, "head": 0.7, "loll": 0.3},
+	"prowler": {"lean": 2.2, "low": 0.15, "sway": 0.07, "twist": 0.2, "arm": [[0.75, 0.22, 0.55], [0.75, 0.22, 0.55]], "swing": 0.5, "stiff": 0.0, "lift": 1.15, "head": 1.0, "loll": 0.0},
+	"runner": {"lean": 1.6, "low": 0.09, "sway": 0.05, "twist": 0.3, "arm": [[-0.55, 0.3, 0.25], [-0.55, 0.3, 0.25]], "swing": 0.3, "stiff": 0.0, "lift": 1.35, "head": 1.0, "loll": 0.0},
+	"clawer": {"lean": 1.3, "low": 0.10, "sway": 0.08, "twist": 0.2, "arm": [[1.0, 0.35, 0.9], [1.3, 0.35, 0.8]], "swing": 0.2, "stiff": 0.0, "lift": 1.0, "head": 0.9, "loll": -0.18},
+	"loose": {"lean": 0.8, "low": 0.06, "sway": 0.15, "twist": 0.42, "arm": [[0.1, 0.02, 0.1], [0.1, 0.02, 0.1]], "swing": 1.0, "stiff": 0.35, "lift": 1.1, "head": 0.1, "loll": 0.4},
 	"rot_brute": {"lean": 1.4, "low": 0.04, "sway": 0.12, "twist": 0.3, "arm": [[0.15, 0.12, 0.3], [0.15, 0.12, 0.3]], "swing": 0.5, "stiff": 0.0, "lift": 0.9, "head": 0.9, "loll": 0.0},
 	"bramble_king": {"lean": 0.7, "low": 0.02, "sway": 0.04, "twist": 0.13, "arm": [[0.35, 0.15, 0.7], [0.1, 0.1, 0.35]], "swing": 0.3, "stiff": 0.0, "lift": 0.8, "head": 0.9, "loll": 0.0},
 	"bilemother": {"lean": 0.4, "low": 0.02, "sway": 0.16, "twist": 0.24, "arm": [[0.35, 0.3, 0.6], [0.35, 0.3, 0.6]], "swing": 0.35, "stiff": 0.0, "lift": 1.2, "head": 0.5, "loll": 0.0},
 }
-const CROWD_STYLES := ["shambler", "shambler", "dragger", "prowler", "runner", "clawer", "loose", "plain"]
+const CROWD_STYLES := ["shambler", "shambler", "dragger", "prowler", "runner", "clawer", "loose", "digger"]
 
 static var _cache: Dictionary = {}   # id -> [ArrayMesh, Skin, rests(Array of Vector3 global)]
 static var _cannot := {}             # ids that couldn't be built (no GPU: headless)
@@ -136,6 +138,11 @@ func setup(id: String, height: float) -> bool:
 			skeleton.set_bone_parent(i, PARENT[i])
 		var local: Vector3 = rests[i] - (rests[PARENT[i]] if PARENT[i] >= 0 else Vector3.ZERO)
 		skeleton.set_bone_rest(i, Transform3D(Basis(), local))
+	if spec.has("feet"):
+		for i in 2:
+			skeleton.add_bone(["foot_l", "foot_r"][i])
+			skeleton.set_bone_parent(FEET[i], 8 + i * 2)
+			skeleton.set_bone_rest(FEET[i], Transform3D(Basis(), rests[FEET[i]] - rests[8 + i * 2]))
 	skeleton.reset_bone_poses()
 	var mi := MeshInstance3D.new()
 	mi.mesh = c[0]
@@ -248,6 +255,14 @@ static func _build(s: Dictionary) -> Array:
 		var tot := w0 + w1 + w2
 		bones[i * 4] = b0; bones[i * 4 + 1] = b1; bones[i * 4 + 2] = b2; bones[i * 4 + 3] = 0
 		weights[i * 4] = w0 / tot; weights[i * 4 + 1] = w1 / tot; weights[i * 4 + 2] = w2 / tot; weights[i * 4 + 3] = 0.0
+		if s.has("feet") and p.y < s["ankle"].y + 0.08:   # below the ankle the shin hands over to the foot
+			var k := smoothstep(s["ankle"].y + 0.08, s["ankle"].y - 0.01, p.y)
+			for q in 3:
+				var b: int = bones[i * 4 + q]
+				if (b == 8 or b == 10) and weights[i * 4 + q] > 0.0:
+					bones[i * 4 + 3] = FEET[0 if b == 8 else 1]
+					weights[i * 4 + 3] += weights[i * 4 + q] * k
+					weights[i * 4 + q] *= 1.0 - k
 	if OS.get_environment("PROBE_RIG") != "":
 		var cnt := {}
 		for i in verts.size():
@@ -259,7 +274,7 @@ static func _build(s: Dictionary) -> Array:
 		for i in verts.size():
 			var a := 0.0
 			for q in 3:
-				a += weights[i * 4 + q] * ZONES[bones[i * 4 + q]]
+				a += weights[i * 4 + q] * ZONES[bones[i * 4 + q]]   # (feet: 0, as the trousers)
 			part[i] = Color(1, 1, 1, a)
 		arrays[Mesh.ARRAY_COLOR] = part
 	arrays[Mesh.ARRAY_BONES] = bones
@@ -278,6 +293,10 @@ static func _build(s: Dictionary) -> Array:
 	var skin := Skin.new()
 	for b in BONES.size():
 		skin.add_named_bind(BONES[b], Transform3D(Basis(), rests[b]).affine_inverse())
+	if s.has("feet"):
+		for i in 2:
+			rests.append(s["ankle"] * (Vector3.ONE if i == 0 else m))
+			skin.add_named_bind(["foot_l", "foot_r"][i], Transform3D(Basis(), rests[FEET[i]]).affine_inverse())
 	return [out, skin, rests]
 
 ## Down it goes, away from the blow: on its back, its face or its side, or its knees give and it folds up
@@ -312,6 +331,9 @@ func _fall(h: float) -> void:
 	_rot(8, Vector3(1.5 * fold * limp + 0.5 * k * maxf(_side, 0.0), 0, 0))
 	_rot(9, Vector3(-0.55 * fold * limp - 0.3 * k * maxf(-_side, 0.0), 0, -0.15 * k))
 	_rot(10, Vector3(1.2 * fold * limp + 0.5 * k * maxf(-_side, 0.0), 0, 0))
+	if spec.has("feet"):
+		for f: int in FEET:
+			skeleton.set_bone_pose_rotation(f, skeleton.get_bone_pose_rotation(f).slerp(Quaternion(Vector3.RIGHT, 0.35), b * 0.3))
 	if _dead_t < 0.2 and not _from.is_empty():   # from however it stood
 		for i in BONES.size():
 			skeleton.set_bone_pose_rotation(i, _from[i].slerp(skeleton.get_bone_pose_rotation(i), b))
@@ -506,14 +528,16 @@ func _process(delta: float) -> void:
 	var bob := cos(2.0 * ph) * lerpf(0.022, -0.04, g) * amt * leg / 0.63
 	var sink: float = (float(st["low"]) + 0.03 * g * amt + 0.03 * slam + 0.02 * up) * leg / 0.63
 	var limping := stiff * maxf(0.0, -c * _side) * amt
+	var man := 1.0 if spec.has("feet") else 0.0
+	sink += man * (0.05 * slam + 0.03 * up) * leg / 0.63
 	var hips := Vector3((c * 0.045 + 0.02 * sin(_life * 0.8) * idle) * (1.0 + sway * 3.0) * (amt + idle) * leg / 0.63 + _kick.x * -0.1,
-			bob - sink - 0.05 * limping + 0.006 * breath * idle, -0.09 * up + 0.12 * slam + 0.02 * g * amt + _kick.y * 0.14)
-	var pel := Vector3(lean * 0.35 - 0.08 * up + 0.14 * slam, -s * twist * 0.8 + arm_side * (0.2 * up - 0.25 * slam), -c * sway * 0.55 * amt - _turning * 0.022 * amt + 0.03 * sin(_life * 0.8) * idle)
+			bob - sink - 0.05 * limping + 0.006 * breath * idle, -0.09 * up + (0.12 + 0.08 * man) * slam + 0.02 * g * amt + _kick.y * 0.14)
+	var pel := Vector3(lean * (0.35 + 0.2 * man) - 0.08 * up + (0.14 + 0.12 * man) * slam, -s * twist * 0.8 + arm_side * (0.2 * up - 0.25 * slam), -c * sway * 0.55 * amt - _turning * 0.022 * amt + 0.03 * sin(_life * 0.8) * idle)
 	_rot(0, pel)
 	var qh := Quaternion.from_euler(pel + (_add[0] if not _add.is_empty() else Vector3.ZERO))
 	var rest0: Vector3 = spec["pelvis"]
 	skeleton.set_bone_pose_position(0, rest0 + hips)
-	_rot(1, Vector3(lean * 0.9 + 0.025 * breath - 0.3 * up + (0.62 if bite else 0.45) * slam + _kick.y + 0.05 * cos(2.0 * ph - 0.6) * amt * (0.4 + g),
+	_rot(1, Vector3(lean * 0.9 + 0.025 * breath - (0.3 - 0.06 * man) * up + (0.62 if bite else 0.45) * slam + _kick.y + 0.05 * cos(2.0 * ph - 0.6) * amt * (0.4 + g),
 			s * twist * 1.5 + (0.4 * up - 0.55 * slam) * arm_side + _turning * 0.05, c * sway * 0.9 * amt + _kick.x - _turning * 0.02 * amt - 0.12 * limping * _side))
 	# the head keeps its eyes on you, a little late, and lolls to one side
 	var look: float = st["head"]
@@ -536,9 +560,25 @@ func _process(delta: float) -> void:
 			along = reach * (2.0 * q * q * (3.0 - 2.0 * q) - 1.0)
 			high = (sin(q * PI) * lerpf(0.13, 0.26, g) * float(st["lift"]) + 0.07 * (1.0 - smoothstep(0.0, 0.3, q))) * (1.0 - 0.75 * bad)
 		var dir := _vel / sp if sp > 0.05 else Vector3.BACK
-		var goal := Vector3(ankle.x * sd, ankle.y, ankle.z + (0.05 * sd * _side) * idle) + (dir * along + Vector3(0, high * leg / 0.63, 0)) * amt
+		var goal := Vector3(ankle.x * sd, ankle.y, ankle.z + ((0.05 + 0.07 * man) * sd * _side) * idle) + (dir * along + Vector3(0, high * leg / 0.63, 0)) * amt
+		var tip := 0.0   # the sole: toes up as the heel lands, heel up as it pushes off
+		if man > 0.0:
+			var ahead := sd == (-arm_side if arm_side != 0.0 else _side)   # he steps into a blow with the other leg
+			goal += Vector3(0, 0.10 * 4.0 * slam * (1.0 - slam) if ahead else 0.0, (0.26 if ahead else -0.10) * slam - (0.05 * up if ahead else 0.0)) * (1.0 - 0.6 * amt)
+			if w < duty:
+				var q := w / duty
+				tip = -0.38 * (1.0 - smoothstep(0.0, 0.16, q)) + 0.62 * smoothstep(0.66, 1.0, q)
+			else:
+				var q := (w - duty) / (1.0 - duty)
+				tip = lerpf(0.62, -0.38, smoothstep(0.05, 0.85, q))
+			tip = tip * amt * (1.0 - 0.5 * bad) * clampf(dir.z, -0.4, 1.0) + (0.0 if ahead else 0.45 * slam * (1.0 - 0.6 * amt))
+			if not ahead:
+				goal.y += 0.05 * slam * (1.0 - 0.6 * amt)
 		goal.y += clampf(goal.x * _slope.x + goal.z * _slope.y, -0.3, 0.3)
 		_put_foot(7 + i * 2, qh, rest0 + hips, goal, Vector3(sd, 1, 1))
+		if man > 0.0:
+			var shin := qh * skeleton.get_bone_pose_rotation(7 + i * 2) * skeleton.get_bone_pose_rotation(8 + i * 2)
+			skeleton.set_bone_pose_rotation(FEET[i], shin.inverse() * Quaternion.from_euler(Vector3(tip, 0.18 * sd, 0)))
 	# arms: hang from the shoulders by a spring, so they swing on when it stops and fly up when it is hit
 	var in_z := 0.25   # left arm hangs out to +x: a negative z turn brings it in
 	var arms: Array = st["arm"]

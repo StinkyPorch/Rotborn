@@ -368,7 +368,7 @@ static func _solid(m: Material) -> bool:
 	if m is BaseMaterial3D:
 		return m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and m.cull_mode == BaseMaterial3D.CULL_BACK
 	return m == null or m is ShaderMaterial and m.shader.resource_path.get_file() in ["vcolor.gdshader", "fungus.gdshader",
-		"sediment.gdshader", "ruin.gdshader", "altar.gdshader", "altar_cap.gdshader", "altar_door.gdshader", "crystal.gdshader", "kit_solid.gdshader", "cavern_floor.gdshader"]
+		"sediment.gdshader", "ruin.gdshader", "crystal.gdshader", "kit_solid.gdshader", "cavern_floor.gdshader"]
 
 ## The simpler versions of a mesh for shadows: [[shape error, points, indices], ...] finest first. Points that
 ## only differ in normal or colour are one here, so it simplifies much further than the visible one

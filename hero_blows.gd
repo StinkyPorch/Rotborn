@@ -299,7 +299,12 @@ func _scythe(sk: Skeleton3D, mo, _up: Vector3, _fwd: Vector3, down := false) -> 
 	if cut > 0.01:
 		hand = sk.get_bone_global_pose(mo._b["hand_r"])
 		var grip: Vector3 = hand.origin + (pole * SECOND - blade * 0.03) * big * unit
-		mo._limb(sk, mo._b["upperarm_l"], mo._b["lowerarm_l"], mo._b["hand_l"], grip, (-out - up * 0.6).normalized(), cut)
+		var sl := sk.get_bone_global_pose(mo._b["upperarm_l"]).origin
+		var el := sk.get_bone_global_pose(mo._b["lowerarm_l"]).origin
+		var half := sl.distance_to(el)
+		var length := half + el.distance_to(sk.get_bone_global_pose(mo._b["hand_l"]).origin)
+		var to := grip - sl
+		mo._limb(sk, mo._b["upperarm_l"], mo._b["lowerarm_l"], mo._b["hand_l"], grip, mo._elbow(sk, "l", to / length, half / length, (-out - up * 0.6).normalized(), false), cut)
 
 ## Fingers round what the hand holds: closed as in the standing clip
 var _grip := {"l": [], "r": []}
@@ -374,3 +379,12 @@ func _float(sk: Skeleton3D, mo, up: Vector3, fwd: Vector3, w: float) -> void:
 			mo._limb(sk, mo._b["upperarm_" + s], mo._b["lowerarm_" + s], mo._b["hand_" + s], rim, (out - up * 0.4).normalized(), w)
 		elif s == "l":
 			mo._reach(sk, s, up, fwd, out, Vector3(0.05, 0.12 + 0.10 * sway, 0.92), w)
+			mo._rest_hand(sk, s, 0.75 * w)
+			mo._spare_wrist(sk, s, lerpf(PI, 0.18, w))
+		else:   # (the wand arm too, when she isn't casting: in the clip the forearm hung from a lifted elbow)
+			var k: float = w * (1.0 - smoothstep(0.0, 1.0, model.arm.weight)) if model.arm != null else w
+			if k > 0.01:
+				mo._reach(sk, s, up, fwd, out, Vector3(0.16, 0.16 - 0.10 * sway, 0.86), k)
+				mo._hand(sk, (fwd * 0.35 + up * 0.75 + out * 0.55).normalized(), k)
+				mo._wrist(sk, k)
+				mo._ease_wrist(sk, "r", k)

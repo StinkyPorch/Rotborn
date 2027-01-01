@@ -406,7 +406,7 @@ static func build(kind: String, t: Node3D, h: float, T: Dictionary, light_ok: bo
 				var ab := _aabb(rockm)
 				rockm.scale = Vector3(2.4 / maxf(ab.size.x, 0.1), rockm.scale.y, 2.4 / maxf(ab.size.z, 0.1))
 				t.add_child(rockm)
-			crystal_cluster(t, Vector3(0, 0.45, 0), col, randi_range(4, 6), h + 1.5, 0.6)
+			crystal_cluster(t, Vector3(0, 0.45, 0), col, randi_range(4, 5), h + 0.7, 0.55)
 			crystal_shards(t, Vector3(0, 0.1, 0), col, randi_range(5, 7), 1.2, 0.9)
 			if randf() < 0.5:
 				crystal_cluster(t, Vector3(randf_range(-0.6, 0.6), 0.2, randf_range(-0.6, 0.6)), palette(T), 3, h * 0.5, 0.4)
