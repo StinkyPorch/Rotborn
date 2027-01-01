@@ -15,7 +15,7 @@ const MOVES := {"Combat roll": "Nothing hits you while you roll", "Grapple hook"
 	"Shield rush": "Shove enemies and take half damage", "Braced hop": "Lands with a blow that slows them",
 	"Star blink": "Teleport out and slow them", "Star float": "Hover and cast faster",
 	"Shadow step": "Appear behind an enemy and cut", "Scythe vault": "Flip over them, cutting",
-	"Volley": "Arrows in a ring around you", "Shadow dash": "Dash. Nothing hits you on the way", "Whirlwind": "Spin and hit all around you",
+	"Volley": "Bolts in a ring around you", "Shadow dash": "Dash. Nothing hits you on the way", "Whirlwind": "Spin and hit all around you",
 	"Bloom": "Hurts them, heals you", "Shield wall": "Nothing hurts you for a moment", "Starfall": "Stars crash on the biggest crowd",
 	"Death mark": "Double damage for 6 seconds"}
 var main: Node
@@ -38,7 +38,7 @@ func _ready() -> void:
 	if seen.is_empty() and not HighScores.best().is_empty():   # (played before these existed)
 		set_process(false)
 		return
-	_todo = ["move", "jump", "fire", "slide", "move2", "ability", "view", "shop"].filter(func(t): return not t in seen)
+	_todo = ["move", "jump", "fire", "slide", "move2", "ability", "shop"].filter(func(t): return not t in seen)
 	if _todo.is_empty():
 		set_process(false)
 		return
@@ -82,7 +82,7 @@ func _process(delta: float) -> void:
 	_t += delta
 	if _cap != _key(_now):   # (keyboard to controller, or a key changed)
 		_say()
-	if not _fits(_now, p) and _now in ["slide", "move2", "ability", "view", "fire"] and not main.round_active:   # (the round ended first: make way for the altar, and come back in the next)
+	if not _fits(_now, p) and _now in ["slide", "move2", "ability", "fire"] and not main.round_active:   # (the round ended first: make way for the altar, and come back in the next)
 		_put_off()
 		return
 	if _t > GIVE_UP or (_t > 0.7 and _did(_now, p)):
@@ -93,7 +93,6 @@ func _fits(t: String, p) -> bool:
 		"fire": return main.round_active and main.round_num >= 1 and not get_tree().get_nodes_in_group("enemies").is_empty()
 		"ability": return main.round_active and p.ability_cd <= 0.0
 		"slide", "move2": return main.round_active
-		"view": return main.round_active and not p.eyes_in
 		"shop": return not main.round_active and main.round_num >= 1 and p.coins >= main.heal_cost() and main.intermission > 6.0
 	return true
 
@@ -105,7 +104,6 @@ func _did(t: String, p) -> bool:
 		"slide": return p.moves.cd[0] > 0.0
 		"move2": return p.moves.cd[1] > 0.0
 		"ability": return p.ability_cd > 0.0
-		"view": return p.eyes_in or _t > 7.0
 	return main.round_active
 
 func _key(t: String) -> String:
@@ -121,7 +119,6 @@ func _say() -> void:
 	_cap = _key(_now)
 	_text = {"move": "Move", "jump": "Jump, and again in the air", "fire": "You attack by yourself. Keep moving",
 		"slide": _move(p.moves.info(0)), "move2": _move(p.moves.info(1)), "ability": _move(p.ability_info()),
-		"view": "First person",
 		"shop": "Spend coins at the tower"}[_now]
 	_box.queue_redraw()
 

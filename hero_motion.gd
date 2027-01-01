@@ -32,16 +32,15 @@ var _rock := Vector3.ZERO      # tilt of the upper body (world direction, radian
 var _rock_v := Vector3.ZERO
 var _whirl := -1.0
 var _whirl_len := 0.4
-var _shot := 9.0               # seconds since the last arrow...
+var _shot := 9.0               # seconds since the last shot...
 var _shot_len := 0.6           # ...and until the next
-var _bow := 0.0                # how far the bow is up
-var _arrow: Node3D
+var _bow := 0.0                # how far the crossbow or the knife is up
 var _vy := 0.0                 # how fast it rises or falls
 var _air := 0.0                # how much of the pose in the air
 var _landed := false           # the leap is over, though its pose isn't yet
 var _slam := 9.0               # seconds since a strongman's leap landed
 var grip_y := Vector3.UP       # what the right hand holds points this way, in the hand's space
-var bow_grip := Vector3.UP     # the bow's long axis and the way it shoots, in the hand's space
+var bow_grip := Vector3.UP     # the crossbow's upright and the way it shoots, in the hand's space
 var bow_front := Vector3.FORWARD
 var bow_at := Vector3.ZERO
 var knife: Node3D              # Huntress's dagger: gone from her hand for a blink after a throw
@@ -54,7 +53,7 @@ var _aim_age := 9.0
 
 func setup(m: Node3D, sk: Skeleton3D) -> bool:
 	model = m
-	for n in ["root", "pelvis", "spine_01", "spine_02", "spine_03", "Head", "thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r",
+	for n in ["root", "pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "Head", "thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r",
 			"upperarm_l", "lowerarm_l", "hand_l", "upperarm_r", "lowerarm_r", "hand_r"]:
 		_b[n] = sk.find_bone(n)
 		if _b[n] < 0:
@@ -185,21 +184,22 @@ func _process(delta: float) -> void:
 		model.tree.set("parameters/run/blend_amount", move_toward(float(model.tree.get("parameters/run/blend_amount")), w, delta * 5.0))
 	_air = move_toward(_air, 1.0 if model._state in ["jump", "leap", "hook"] and not _landed else 0.0, delta * 8.0)
 	_bow = move_toward(_bow, 1.0 if model.weapon in ["bow", "knives"] and _shot < maxf(0.9, _shot_len + 0.25) and model._state in ["run", "idle", "jump"] else 0.0, delta * (9.0 if _shot < 0.5 else 4.0))
+	_fore = move_toward(_fore, 1.0 if model._state in ["run", "idle", "jump"] else 0.0, delta * (6.0 if _off <= 0.0 else 20.0))
+	_off = move_toward(_off, 1.0 if model._state in ["roll", "hook"] else 0.0, delta * 9.0)
+	if model._state != "dead":
+		_down = 0.0
 	_aim_age += delta
 	if _bow <= 0.0 and _aim_age > 0.5:
 		target = Vector3.INF
 
 func _process_modification() -> void:
-	_nock = Vector3.INF
 	_pose()
-	if bow != null and get_skeleton() != null:
-		_draw_string(get_skeleton(), 1.0 / maxf(get_skeleton().global_basis.get_scale().x, 0.0001))
+	if bow != null and model != null and model.life == null and get_skeleton() != null:   # (else Settle in hero_life.gd does, last of all)
+		hold_on(get_skeleton())
 
 func _pose() -> void:
 	var sk := get_skeleton()
 	if sk == null or model == null or model._state == "dead":
-		if _arrow != null:
-			_arrow.visible = false
 		if knife != null:
 			knife.visible = true
 		return
@@ -242,16 +242,23 @@ func _pose() -> void:
 		_tip(sk, _b["spine_01"], up, d, _rock.length() * 0.9)
 		_tip(sk, _b["spine_03"], up, d, _rock.length() * 0.8)
 		_tip(sk, _b["Head"], up, d, _rock.length() * -0.4)
-	if bow != null and _bow < 0.999 and model._state in ["run", "idle", "jump", "hook", "leap", "roll"]:
-		_carry(sk, up, fwd, 1.0 - smoothstep(0.0, 1.0, _bow))
+	if bow != null:
+		_hold(sk, up, fwd, unit)
+	if model.weapon == "slam" and model._state in ["run", "charge", "step"]:   # the hammer ahead on its own side: it swung into his shield
+		var out := fwd.cross(up).normalized()
+		_hand(sk, (fwd * 0.72 + up * 0.30 + out * 0.72).normalized(), 0.9)
+		_ease_wrist(sk, "r", 0.6)
+		_spare_wrist(sk, "r", 0.7)
+	if knife != null and _bow < 0.999 and model._state in ["run", "step", "jump", "leap"]:   # the blade ahead and away from her: it lay across her belly
+		var right := fwd.cross(up).normalized()
+		var way := fwd * 0.72 + up * 0.30 + right * 0.62 if model._state in ["run", "step"] else right * 0.9 + up * 0.35 - fwd * 0.2   # (in the air her hands are behind her)
+		_hand(sk, way.normalized(), 0.85 * (1.0 - smoothstep(0.0, 1.0, _bow)))
+		_ease_wrist(sk, "r", 0.6)
+		_spare_wrist(sk, "r", 0.7)
 	if knife != null:   # (thrown; the next one is in her hand as it goes back)
 		knife.visible = _bow <= 0.0 or _shot_len < 0.3 or _shot > _shot_len * 0.45
 	if _bow > 0.001 and model.weapon == "knives":
 		_throw(sk, up, fwd, smoothstep(0.0, 1.0, _bow))
-	elif _bow > 0.001:
-		_draw_bow(sk, up, fwd, unit, smoothstep(0.0, 1.0, _bow))
-	elif _arrow != null:
-		_arrow.visible = false
 
 # In the air. Where feet and hands go, from the hip and the shoulder, in lengths of the leg and the arm:
 # (ahead, up, outward), for going up, the top, and coming down
@@ -263,12 +270,12 @@ const ARMS := {
 	"jump": [Vector3(0.10, 0.10, 0.80), Vector3(0.05, 0.05, 0.86), Vector3(0.05, 0.42, 0.78)],
 	"leap": [Vector3(-0.62, -0.42, 0.40), Vector3(-0.40, 0.10, 0.75), Vector3(0.10, 0.50, 0.72)],
 	"hook": [Vector3(0.70, 0.60, -0.05), Vector3(0.70, 0.60, -0.05), Vector3(0.70, 0.60, -0.05)],
-	"over": [Vector3(-0.05, 0.82, 0.30), Vector3(0.0, 0.92, 0.15), Vector3(0.22, 0.88, 0.05)]}   # the strongmen's weapon
+	"over": [Vector3(-0.05, 0.82, 0.30), Vector3(0.0, 0.92, 0.15), Vector3(0.22, 0.88, 0.05)]}   # the strongmen swing their weapon overhead
 const BENDS := {"jump": [-0.06, 0.16, 0.10], "leap": [0.26, 0.20, 0.12], "hook": [0.1, 0.1, 0.1], "over": [-0.26, -0.18, 0.12]}   # forward
 # How each of them flies: added to where the left and the right hand go in a jump
-const JUMPS := {"delver": [Vector3(0.30, -0.30, -0.30), Vector3(0.0, 0.0, 0.0)], "huntress": [Vector3(-0.55, -0.25, -0.35), Vector3(-0.55, -0.25, -0.35)],
-	"witch": [Vector3(0.10, 0.28, -0.10), Vector3(0.10, 0.28, -0.10)], "sellsword": [Vector3(0.20, -0.35, -0.12), Vector3(-0.25, -0.35, -0.15)],
-	"emily": [Vector3(-0.10, 0.45, -0.15), Vector3(0.0, 0.0, 0.0)], "reaper": [Vector3(-0.35, -0.20, -0.10), Vector3(0.30, -0.35, -0.30)]}
+const JUMPS := {"huntress": [Vector3(-0.38, -0.52, -0.06), Vector3(-0.38, -0.52, -0.06)],
+	"witch": [Vector3(0.10, -0.02, 0.0), Vector3(0.10, -0.02, 0.0)], "sellsword": [Vector3(0.20, -0.35, -0.12), Vector3(-0.25, -0.35, -0.15)],
+	"emily": [Vector3(0.05, 0.02, 0.0), Vector3(0.0, 0.0, 0.0)], "reaper": [Vector3(-0.35, -0.20, -0.10), Vector3(0.30, -0.35, -0.30)]}
 const SLAM_TIME := 0.5
 
 func _fly(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
@@ -290,13 +297,14 @@ func _fly(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
 		_limb(sk, _b["thigh_" + s], _b["calf_" + s], _b["foot_" + s], hip + (fwd * to.x + up * to.y + out * to.z) * length, fwd + out * 0.15, w)
 	var free := w * (smoothstep(0.55, 0.85, _shot / _shot_len) if _shot < _shot_len else 1.0)   # (a hero who shoots needs them)
 	for s in ["l", "r"]:
-		if (s == "r" and (model.arm != null or way == "hook")) or (s == "l" and model.weapon == "slam"):   # (Emily's wand arm, the arm with the bow, the shield)
+		if (s == "r" and model.arm != null) or (s == "l" and model.weapon == "slam") or (bow != null and (s == "r" or way != "hook")):   # (Emily's wand arm, the shield, hands on the crossbow)
 			continue
-		var h: Array = ARMS["over" if over else way]
+		var h: Array = ARMS["over" if over and s == "r" else way]
 		var mine: Vector3 = JUMPS.get(model.look_id, [Vector3.ZERO, Vector3.ZERO])[0 if s == "l" else 1] if way == "jump" else Vector3.ZERO
 		_reach(sk, s, up, fwd, left if s == "l" else -left, h[0] * rise + h[1] * top + h[2] * fall + mine, w if over else free)
 	if over:
 		_hand(sk, (up * (0.55 + 0.4 * fall) - fwd * (0.85 - 0.6 * fall)).normalized(), w)
+		_wrist(sk, w)
 		_ease_wrist(sk, "r", w)
 
 ## Down comes the weapon, the whole man behind it
@@ -305,10 +313,9 @@ func _strike(sk: Skeleton3D, up: Vector3, fwd: Vector3) -> void:
 	var w := 1.0 - smoothstep(0.26, SLAM_TIME, _slam)
 	var k := smoothstep(0.0, 0.09, _slam)
 	_tip(sk, _b["spine_01"], up, fwd, lerpf(0.05, 0.62, k) * w)
-	_reach(sk, "r", up, fwd, -left, Vector3(0.22, 0.88, 0.05).lerp(Vector3(0.66, -0.55, 0.0), k), w)
-	if model.weapon != "slam":
-		_reach(sk, "l", up, fwd, left, Vector3(0.22, 0.88, 0.05).lerp(Vector3(0.66, -0.50, -0.1), k), w)
+	_reach(sk, "r", up, fwd, -left, Vector3(0.22, 0.88, 0.05).lerp(Vector3(0.50, -0.72, 0.35), k), w)
 	_hand(sk, (up * lerpf(0.95, -0.22, k) + fwd * lerpf(-0.25, 0.95, k)).normalized(), w)
+	_wrist(sk, w)
 	_ease_wrist(sk, "r", w)
 
 ## A hand goes to a spot given from its shoulder
@@ -365,40 +372,21 @@ func _throw(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
 	var side := up.cross(a).normalized()   # her left
 	var u := a.cross(side).normalized()
 	var ready := Vector3(-0.10, 0.42, 0.46)
-	var low := Vector3(0.10, -0.50, 0.50)   # (back round the outside, not through her own shoulder)
-	var to := ready.lerp(Vector3(0.98, 0.03, -0.08), out).lerp(Vector3(0.72, -0.46, -0.20), by)
+	var calm := smoothstep(0.25, 0.55, _shot_len)   # (throwing very fast, her hand stays out on its own side: the next knife went through her chest)
+	var low := Vector3(0.30, -0.15, 0.72).lerp(Vector3(0.10, -0.50, 0.50), calm)   # (back round the outside, not through her own shoulder)
+	var to := ready.lerp(Vector3(0.92, 0.05, 0.22).lerp(Vector3(0.98, 0.03, -0.08), calm), out).lerp(Vector3(0.62, -0.20, 0.50).lerp(Vector3(0.72, -0.46, -0.20), calm), by)
 	to = to.lerp(low, back * 2.0) if back < 0.5 else low.lerp(ready, back * 2.0 - 1.0)
 	_reach(sk, "r", u, a, -side, to, w, (-side - u * 0.55 + a * 0.35 * back).normalized())
+	if calm < 1.0:   # the knife points ahead and outwards meanwhile
+		_hand(sk, (a * 0.85 - side * 0.52).normalized(), w * (1.0 - calm))
+		_spare_wrist(sk, "r", 0.8)
+	if back > 0.0:   # the next knife: out to the side on its way up, then up and back over her shoulder, clear of her hood
+		_hand(sk, (a * 0.75 - side * 0.65).normalized().slerp((u * 0.75 - a * 0.10 - side * 0.66).normalized(), smoothstep(0.3, 1.0, back)), w * smoothstep(0.0, 0.25, back))
+		_ease_wrist(sk, "r", w * back)
+		_spare_wrist(sk, "r", 0.8)
 	var point := Vector3(0.84, -0.04, -0.02)
 	to = point.lerp(Vector3(0.20, -0.52, 0.30), out).lerp(point, back)
 	_reach(sk, "l", u, a, side, to, w, (side * 0.7 - u - a * 0.5 * (1.0 - back)).normalized())
-
-## The bow between fights: low at his side along the way he goes, its string up, whatever the arm does (it swung
-## round with the wrist, through his face in a jump)
-func _carry(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
-	var side := up.cross(fwd).normalized()   # his left
-	var fly: bool = model._state in ["jump", "hook", "leap"]
-	var a := w * (0.75 if model._state == "run" else 0.5)
-	if model._state == "roll":
-		a = 0.0
-	elif fly:
-		_reach(sk, "r", up, fwd, -side, Vector3(-0.05, -0.62, 0.62), w * smoothstep(0.0, 1.0, _air))
-	elif a > 0.0:   # the arm swings a little, not to his chin
-		var sh := sk.get_bone_global_pose(_b["upperarm_r"]).origin
-		var h := sk.get_bone_global_pose(_b["hand_r"]).origin - sh
-		var len := h.length()
-		var ahead := clampf(h.dot(fwd) / maxf(len, 0.0001), -0.35, 0.35)
-		_reach(sk, "r", up, fwd, -side, Vector3(ahead * 0.6 + 0.08, -0.84, 0.26), a)
-	var along := (fwd * 0.92 + up * (0.16 if not fly else -0.05) - side * (0.12 if not fly else 0.42)).normalized()
-	var front := (-up - side * 0.35)
-	front = (front - along * front.dot(along)).normalized()
-	var from := Basis(bow_grip, bow_front, bow_grip.cross(bow_front))
-	var to := Basis(along, front, along.cross(front))
-	var hand := sk.get_bone_global_pose(_b["hand_r"])
-	var sc := hand.basis.get_scale()
-	hand.basis = Basis(hand.basis.get_rotation_quaternion().slerp((to * from.inverse()).orthonormalized().get_rotation_quaternion(), w * (0.0 if model._state == "roll" else 0.9))).scaled_local(sc)
-	sk.set_bone_global_pose(_b["hand_r"], hand)
-	_ease_wrist(sk, "r", w)
 
 ## Running bends him forward; to shoot he stands up out of it, or the bow points at the ground
 func _straighten(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
@@ -407,151 +395,166 @@ func _straighten(sk: Skeleton3D, up: Vector3, fwd: Vector3, w: float) -> void:
 	if a > 0.06:
 		_tip(sk, _b["spine_01"], up, fwd, -(a - 0.06) * w)
 
-## A shot, from arrow to arrow (2026-12-30: the string was a stiff line, the arrow slid back out of thin air, and only
-## one hand moved). The string slaps home, the bow tips forward and the hand flies back past the ear; over the shoulder
-## for the next arrow; it swings round onto the string; the shoulders open as he draws to the jaw, and holds.
-## Fast bows (under FAST seconds a shot) skip the quiver.
-const FAST := 0.36
-func _draw_bow(sk: Skeleton3D, up: Vector3, fwd: Vector3, unit: float, w: float) -> void:
-	var t := clampf(_shot / _shot_len, 0.0, 1.0)
-	var calm := smoothstep(FAST, 0.6, _shot_len)   # how much time there is for the big moves
-	var slow := _shot_len >= FAST
-	var pull := smoothstep(0.60, 0.92, t) if slow else smoothstep(0.42, 0.9, t)
-	var kick := smoothstep(0.0, 0.03, _shot) * exp(-maxf(0.0, _shot - 0.03) * 11.0)
-	if t >= 1.0 and _shot > _shot_len + 0.12:   # nothing more to shoot at: he lets it down
-		pull = 1.0 - smoothstep(0.0, 0.2, _shot - _shot_len - 0.12)
-	var dip := smoothstep(0.10, 0.34, t) * (1.0 - smoothstep(0.50, 0.72, t)) * calm   # the bow sinks while he fetches one
+## Delver's crossbow (2026-12-31: it was a longbow, which never looked right). Both hands are on it: at the shoulder
+## while there is something to shoot at, else low across his body, muzzle ahead. The right arm is set here; the left
+## hand, the string and the bolt follow at the very end (hold_on), from where the right hand came out.
+## In a roll and on the hook it is flat along his right side, in that hand alone.
+func _hold(sk: Skeleton3D, up: Vector3, fwd: Vector3, unit: float) -> void:
+	var a := smoothstep(0.0, 1.0, _bow)
+	var kick := exp(-_shot * 13.0) * smoothstep(0.0, 0.02, _shot) * clampf(_shot_len / 0.5, 0.35, 1.0)
+	var way := fwd
+	for s in ["spine_01", "spine_02", "spine_03"]:   # the left shoulder comes forward
+		_yaw(sk, _b[s], up, -lerpf(0.06, 0.11, a) * (1.0 - _off))
+	if a > 0.001:
+		_yaw(sk, _b["neck_01"], up, 0.14 * a)
+		_yaw(sk, _b["Head"], up, 0.16 * a)
+		_straighten(sk, up, fwd, 0.85 * a)
+		_tip(sk, _b["spine_03"], up, fwd, -0.06 * kick * a)
+		way = _aim(sk, up, fwd, a)
 	var side := up.cross(fwd).normalized()   # his left
-	var turn := 0.34 + 0.12 * pull - 0.05 * dip
-	for s in ["spine_02", "spine_03"]:       # the bow's shoulder comes forward, the other goes back with the string
-		_yaw(sk, _b[s], up, turn * w)
-	_tip(sk, _b["spine_03"], up, fwd, (0.05 * kick - 0.07 * pull) * w)
-	_yaw(sk, _b["Head"], up, -(turn * 2.0 - 0.14) * w)
-	_straighten(sk, up, fwd, 0.7 * w)
-	fwd = _aim(sk, up, fwd, w)
-	side = up.cross(fwd).normalized()
-	up = fwd.cross(side).normalized()
-	var sh := sk.get_bone_global_pose(_b["upperarm_r"]).origin
-	var grip := sh + (fwd * (0.51 + 0.02 * kick - 0.05 * dip) + side * 0.17 + up * (-0.035 - 0.03 * kick - 0.13 * dip)) * unit
-	_limb(sk, _b["upperarm_r"], _b["lowerarm_r"], _b["hand_r"], grip, -up - side * 0.4, w)
-	# the hand: bow upright, facing the target; it tips forward after the shot and lies over while he fetches an arrow
-	var ahead := fwd.rotated(side, 0.20 * kick + 0.22 * dip)
-	var tilt := up.rotated(side, 0.20 * kick + 0.22 * dip).rotated(ahead, 0.14 + 0.30 * dip)
-	var from := Basis(bow_grip, bow_front, bow_grip.cross(bow_front))
-	var to := Basis(tilt, ahead, tilt.cross(ahead))
+	var by := up.cross(way).normalized()
+	var top := way.cross(by).normalized()
+	var chest := sk.get_bone_global_pose(_b["spine_03"])
+	var low := chest.origin + (fwd * 0.28 - side * 0.07 - up * 0.12) * unit
+	var low_way := (fwd * 0.84 + side * 0.44 - up * 0.26).normalized()
+	if _off > 0.001:
+		var tuck := smoothstep(0.0, 1.0, _off)
+		var tall := (chest.origin - sk.get_bone_global_pose(_b["pelvis"]).origin).normalized()
+		low = low.lerp(chest.origin - (side * 0.43 + tall * 0.30) * unit, tuck)
+		low_way = low_way.slerp((fwd * 0.30 - tall - side * 0.30).normalized(), tuck)
+		_spare_wrist(sk, "l", 0.9)
+		up = up.slerp(side, tuck)
+	var at := low.lerp(sk.get_bone_global_pose(_b["upperarm_r"]).origin + (way * (0.41 - 0.045 * kick) - by * 0.03 + top * 0.02) * unit, a)
+	var ahead := low_way.slerp(way.rotated(by, -0.10 * kick), a)
+	var butt := at - ahead * 0.21 * unit   # (not into his coat, however he turns)
+	var from := butt - Geometry3D.get_closest_point_to_segment(butt, chest.origin, sk.get_bone_global_pose(_b["neck_01"]).origin)
+	at += from.normalized() * maxf(0.0, 0.24 * unit - from.length()) * (1.0 - _off)
+	var high := up.slerp(top, a)
+	high = (high - ahead * high.dot(ahead)).normalized()
 	var hand := sk.get_bone_global_pose(_b["hand_r"])
 	var sc := hand.basis.get_scale()
-	var goal := (to * from.inverse()).orthonormalized().get_rotation_quaternion()
-	var q := hand.basis.get_rotation_quaternion().slerp(goal, w)
-	hand.basis = Basis(q).scaled_local(sc)
-	sk.set_bone_global_pose(_b["hand_r"], hand)
-	_ease_wrist(sk, "r", w)
-	# the other hand: where the fingers are
-	var mid := hand * bow_at
-	var rest := mid - ahead * BRACE * unit
-	var full := mid - ahead * (BRACE + DRAW) * unit
-	var sl := sk.get_bone_global_pose(_b["upperarm_l"]).origin
-	var past := full + (-fwd * 0.13 + side * 0.10 + up * 0.04) * unit
-	var quiver := sl + (-fwd * 0.10 + up * 0.24 + side * 0.03) * unit
-	var fingers := rest.lerp(full, pull)
-	var swing := 0.0          # the arrow's turn: 0 lies on the string, 1 still in the quiver
-	var elbow := side * 0.9 + up * 0.30 - fwd * 0.5
-	var have := t > 0.40
-	if t < 1.0 and pull <= 0.0:
-		if slow:
-			var fly := smoothstep(0.0, 0.08, _shot)
-			var reach := smoothstep(0.16, 0.38, t)
-			var nock := smoothstep(0.42, 0.60, t)
-			var over := quiver.lerp(rest, nock) + (up * 0.10 + side * 0.10) * sin(nock * PI) * unit   # round the shoulder, not through it
-			fingers = full.lerp(past, fly).lerp(over, reach)
-			elbow = elbow.lerp(up * 0.9 + side * 0.8 - fwd * 0.1, reach * (1.0 - nock))
-			swing = 1.0 - nock
-		else:
-			fingers = full.lerp(past, smoothstep(0.0, 0.12, t)).lerp(rest, smoothstep(0.12, 0.40, t))
-	# (the wrist sits a little behind the fingers)
-	_limb(sk, _b["upperarm_l"], _b["lowerarm_l"], _b["hand_l"], fingers - ahead * 0.075 * unit * (1.0 - swing) + side * 0.025 * unit, elbow.normalized(), w)
-	_nock = fingers if pull > 0.0 else Vector3.INF
-	_nock_w = w
-	if _arrow == null:
-		_make_arrow(sk)
-	_arrow.visible = have and w > 0.6 and _shot < _shot_len + 0.3
-	if _arrow.visible:
-		var point := (mid + tilt * 0.02 * unit - side * 0.015 * unit - fingers).normalized() if swing <= 0.0 else ahead.rotated(side, -4.0 * swing)
-		var x := side - point * side.dot(point)
-		x = x.normalized()
-		_arrow.transform = Transform3D(Basis(x, point, x.cross(point)).scaled(Vector3.ONE * unit), fingers)
+	var turn := Basis(high, ahead, high.cross(ahead)) * Basis(bow_grip, bow_front, bow_grip.cross(bow_front)).inverse()
+	_limb(sk, _b["upperarm_r"], _b["lowerarm_r"], _b["hand_r"], at - turn.scaled_local(sc) * bow_at, (-up - side * 0.75).normalized(), 1.0)
+	_keep(sk, _b["hand_r"], turn.scaled_local(sc))
+	if _off > 0.001:
+		_spare_wrist(sk, "r", 0.95)
+	_ease_wrist(sk, "r", 1.0)
+	_fist(sk, "r", 1.0)
 
-# ---- The string (the bow's own one is stiff: view_arms.gd cuts it off in first person, and so do we) ----
-const STRING_X := 1.0028    # where it is tied, in the bow's own space (as in view_arms.gd)
-const STRING_Y := 2.53
-const BRACE := 0.17     # metres from the grip to the string at rest...
-const DRAW := 0.33      # ...and how much farther he draws it
+# In the crossbow's own space, in metres, its muzzle towards -X (crossbow() in tools/blender/hero_weapons.py)
+const TIPS := Vector3(-0.238, 0.072, 0.400)     # where the string is tied
+const COCKED := -0.075                          # the string, drawn
+const FORE := Vector3(-0.265, 0.046, 0.0)       # the left hand, under the stock...
+const BACK := 0.145                             # ...and how far it slides to draw it
+const QUICK := 0.6                              # seconds a reload takes at most
 var bow: Node3D                 # set by hero_model.gd
-var _bow_was := Transform3D.IDENTITY
+var tool: Node3D                # the scythe (hero_blows.gd turns it in her hand)...
+var tool_x := Vector3.RIGHT     # ...and which way its blade goes, in the hand's space
 var _string: Array = []
-var _nock := Vector3.INF        # where the fingers hold it (skeleton space), INF: let go
-var _nock_w := 0.0
+var _bolt: Node3D
+var _claw: Node3D               # slides along the stock with the left hand and takes the string back
+var _fore := 0.0                # how much the left hand holds the stock
+var _off := 0.0                 # how much the crossbow is out of the way (roll, hook)
+var _bow_was := Transform3D.IDENTITY
 
-func _string_it() -> void:
-	_bow_was = bow.transform
-	for mi: MeshInstance3D in bow.find_children("*", "MeshInstance3D", true, false):
-		mi.mesh = load("res://view_arms.gd")._unstrung(mi.mesh)   # (load: it preloads the hero's model itself)
-	for i in 2:
-		var c := CylinderMesh.new()
-		c.top_radius = 0.004
-		c.bottom_radius = 0.004
-		c.height = 1.0
-		c.radial_segments = 4
-		c.rings = 0
-		var mi := MeshInstance3D.new()
-		mi.mesh = c
-		mi.material_override = Gfx.material(Color(0.86, 0.82, 0.7), false, 0.1, 0.8)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.layers |= CharLight.LAYER
-		bow.get_parent().add_child(mi)
-		_string.append(mi)
-
-## Each frame: from the tips to the fingers, or straight and humming. Drawn, the bow bends: deeper and shorter
-func _draw_string(sk: Skeleton3D, unit: float) -> void:
-	if bow == null or not is_instance_valid(bow):
-		return
+## The very last thing (Settle in hero_life.gd). A shot: the string snaps forward; then the left hand slides back under the
+## stock and takes it along, and forward again with the next bolt in the groove. Quick shooters hardly move that hand
+func hold_on(sk: Skeleton3D) -> void:
 	if _string.is_empty():
 		_string_it()
-	var at := Vector3.INF
-	var bend := 0.0
-	if _nock != Vector3.INF and _nock_w > 0.5:
-		at = sk.get_bone_global_pose(_b["hand_r"]).affine_inverse() * _nock
-		bend = clampf((at.distance_to(bow_at) / unit - BRACE) / DRAW, 0.0, 1.0)
-	bow.transform = Transform3D(_bow_was.basis * Basis.from_scale(Vector3(1.0 + 0.22 * bend, 1.0 - 0.07 * bend, 1.0)), _bow_was.origin)
-	var top := bow.transform * Vector3(STRING_X, STRING_Y, 0)
-	var low := bow.transform * Vector3(STRING_X, -STRING_Y, 0)
-	if at == Vector3.INF:
-		at = (top + low) * 0.5
-		if _shot < 0.22:
-			at += bow_front * sin(_shot * 150.0) * 0.03 * unit * (1.0 - _shot / 0.22)
+	bow.transform = _bow_was
+	if model._state == "dead":
+		_lay_down(sk)
+	var t := clampf(_shot / minf(_shot_len, QUICK), 0.0, 1.0)
+	var draw := smoothstep(0.12, 0.45, t)
+	var slide := draw * (1.0 - smoothstep(0.50, 0.80, t))
+	var nock := lerpf(TIPS.x, COCKED, draw)
+	if _shot < 0.12 and draw <= 0.0:   # it hums
+		nock -= sin(_shot * 150.0) * 0.02 * (1.0 - _shot / 0.12)
 	for i in 2:
-		var end: Vector3 = [top, low][i]
-		var way := end - at
-		_string[i].transform = Transform3D(Basis(Quaternion(Vector3.UP, way.normalized())).scaled_local(Vector3(unit, way.length(), unit)), (end + at) * 0.5)
+		var end := Vector3(TIPS.x, TIPS.y, TIPS.z * (1 - 2 * i))
+		var from := Vector3(nock, lerpf(TIPS.y, 0.088, 0.8), 0.0)
+		_string[i].transform = Transform3D(Basis(Quaternion(Vector3.UP, (end - from).normalized())).scaled_local(Vector3(1, end.distance_to(from), 1)), (end + from) * 0.5)
+	_claw.position.x = lerpf(TIPS.x, COCKED, slide) - 0.012
+	_bolt.visible = t > 0.5
+	_bolt.position.x = COCKED - 0.05 * (1.0 - smoothstep(0.5, 0.8, t))
+	_bolt.scale = Vector3.ONE * smoothstep(0.5, 0.62, t) if _bolt.visible else Vector3.ONE
+	var w := smoothstep(0.0, 1.0, minf(_fore, 1.0 - model.life._hw if model.life != null else 1.0))
+	if w < 0.01:
+		return
+	var xf := sk.get_bone_global_pose(_b["hand_r"]) * bow.transform
+	var inv := sk.global_basis.orthonormalized().inverse()
+	_cradle(sk, xf * (FORE + Vector3(maxf(BACK * slide * smoothstep(0.15, 0.45, _shot_len), 0.05 * (1.0 - _bow)), 0, 0)), -xf.basis.x.normalized(), (inv * Vector3.UP).normalized(), (inv * _facing()).normalized(), w)
 
-## A plain arrow, its nock at the origin, pointing up +Y
-func _make_arrow(sk: Skeleton3D) -> void:
-	_arrow = Node3D.new()
-	sk.add_child(_arrow)
-	for p in [[0.007, 0.007, 0.62, 0.31, Color(0.42, 0.28, 0.16), false], [0.0, 0.02, 0.07, 0.65, Color(1.0, 0.84, 0.6), true], [0.022, 0.012, 0.1, 0.06, Color(0.95, 0.42, 0.14), false]]:
-		var c := CylinderMesh.new()
-		c.top_radius = p[0]
-		c.bottom_radius = p[1]
-		c.height = p[2]
-		c.radial_segments = 6
-		c.rings = 1
-		var mi := MeshInstance3D.new()
-		mi.mesh = c
-		mi.material_override = Gfx.material(p[4], p[5])
-		mi.position.y = p[3]
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.layers |= CharLight.LAYER
-		_arrow.add_child(mi)
+## The left hand under the stock: that lies across the palm, the fingers come up round it
+func _cradle(sk: Skeleton3D, at: Vector3, along: Vector3, up: Vector3, fwd: Vector3, w: float) -> void:
+	var mid := sk.get_bone_rest(sk.find_bone("middle_01_l")).origin
+	var y := (sk.get_bone_rest(sk.find_bone("index_01_l")).origin - sk.get_bone_rest(sk.find_bone("pinky_01_l")).origin).normalized()
+	var x := (mid - y * mid.dot(y)).normalized()
+	var own := Basis(x, y, x.cross(y)).transposed()
+	var was := sk.get_bone_global_pose(_b["hand_l"])
+	var size := was.basis.get_scale()
+	var to := was.basis.orthonormalized()
+	for i in 3:
+		var f := (at - sk.get_bone_global_pose(_b["lowerarm_l"]).origin).normalized()
+		var k := (f - along * f.dot(along)).normalized()
+		to = Basis(k, along, k.cross(along)) * own
+		var over := (to * x).angle_to(f) - deg_to_rad(BEND)
+		if over > 0.0:
+			to = Basis((to * x).cross(f).normalized(), over) * to
+		_limb(sk, _b["upperarm_l"], _b["lowerarm_l"], _b["hand_l"], at - to.scaled_local(size) * (mid * 0.55), (up.cross(fwd) * 0.7 - up).normalized(), w if i == 0 else w * w)
+	var q := was.basis.get_rotation_quaternion().slerp(to.get_rotation_quaternion(), w)
+	_keep(sk, _b["hand_l"], Basis(q).scaled_local(size))
+	_ease_wrist(sk, "l", w)
+	_fist(sk, "l", w)
+
+## Dead: it lies flat on the floor by his hand
+func _lay_down(sk: Skeleton3D) -> void:
+	_down = minf(_down + get_process_delta_time() * 2.0, 1.0)
+	var hand := sk.global_transform * sk.get_bone_global_pose(_b["hand_r"])
+	var now := hand * _bow_was
+	var size := now.basis.get_scale()
+	var flat := now.basis.orthonormalized()
+	var x := Vector3(flat.x.x, 0, flat.x.z)
+	x = x.normalized() if x.length() > 0.1 else model.global_basis.x.normalized()
+	var at := now.origin
+	at.y = lerpf(at.y, model.global_position.y + 0.07 * size.y, _down)
+	var lies := Basis(flat.get_rotation_quaternion().slerp(Basis(x, Vector3.UP, x.cross(Vector3.UP)).get_rotation_quaternion(), _down))
+	bow.transform = hand.affine_inverse() * Transform3D(lies.scaled_local(size), at)
+var _down := 0.0
+
+## The parts that move: the string, the claw and the bolt (its nock at 0)
+func _string_it() -> void:
+	_bow_was = bow.transform
+	for i in 2:
+		_string.append(_rod(bow, 0.0035, 0.0035, 1.0, Color(0.86, 0.82, 0.7)))
+	_claw = Node3D.new()
+	_claw.position.y = 0.084
+	bow.add_child(_claw)
+	for s in [1, -1]:
+		_rod(_claw, 0.005, 0.006, 0.045, Color(0.75, 0.52, 0.22)).position = Vector3(0, -0.012, 0.024 * s)
+	_bolt = Node3D.new()
+	_bolt.position.y = 0.091
+	bow.add_child(_bolt)
+	for p in [[0.0065, 0.0065, 0.27, 0.14, Color(0.42, 0.28, 0.16)], [0.0, 0.015, 0.055, 0.30, Color(0.55, 0.57, 0.62)], [0.017, 0.010, 0.07, 0.045, Color(0.95, 0.42, 0.14)]]:
+		var r := _rod(_bolt, p[0], p[1], p[2], p[4])
+		r.basis = Basis(Vector3.BACK, PI / 2)
+		r.position.x = -p[3]
+
+func _rod(to: Node3D, high: float, low: float, tall: float, col: Color) -> MeshInstance3D:
+	var c := CylinderMesh.new()
+	c.top_radius = high
+	c.bottom_radius = low
+	c.height = tall
+	c.radial_segments = 6
+	c.rings = 0
+	var mi := MeshInstance3D.new()
+	mi.mesh = c
+	mi.material_override = Gfx.material(col, false, 0.1, 0.8)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.layers |= CharLight.LAYER
+	to.add_child(mi)
+	return mi
 
 # ---- Small tools, all in the skeleton's space ----
 ## Tips a bone (and all above it) towards `dir` about its own spot, or about `pivot`
@@ -570,6 +573,32 @@ func _yaw(sk: Skeleton3D, bone: int, up: Vector3, a: float) -> void:
 func _keep(sk: Skeleton3D, bone: int, b: Basis) -> void:
 	sk.set_bone_global_pose(bone, Transform3D(b, sk.get_bone_global_pose(bone).origin))
 
+## The strongman's own modifier (hero_heavy.gd), or null
+var _heavy_one = null
+func _cuts():
+	if _heavy_one == null:
+		for c in get_parent().get_children():
+			if c.has_method("tidy"):
+				_heavy_one = c
+	return _heavy_one
+
+## No wrist bends further than `most` (radians): what it holds points as nearly the wanted way as it can (2027-01-01)
+var _palm := {}
+func _spare_wrist(sk: Skeleton3D, s: String, most: float) -> void:
+	if not _palm.has(s):
+		_palm[s] = sk.get_bone_rest(sk.find_bone("middle_01_" + s)).origin.normalized()
+	var h := sk.get_bone_global_pose(_b["hand_" + s])
+	var line := (h.origin - sk.get_bone_global_pose(_b["lowerarm_" + s]).origin).normalized()
+	var palm := (h.basis * (_palm[s] as Vector3)).normalized()
+	var a := palm.angle_to(line)
+	if a <= most:
+		return
+	var hinge := palm.cross(line)
+	if hinge.length() < 0.02:   # (bent right back on itself)
+		hinge = h.basis.y.cross(line)
+	h.basis = Basis(hinge.normalized(), a - most) * h.basis
+	sk.set_bone_global_pose(_b["hand_" + s], h)
+
 ## The forearm takes its share of a hand's turn, as a real one does: all of it at the wrist wrings the glove
 func _ease_wrist(sk: Skeleton3D, s: String, w: float) -> void:
 	var low: int = _b["lowerarm_" + s]
@@ -582,6 +611,47 @@ func _ease_wrist(sk: Skeleton3D, s: String, w: float) -> void:
 	p.basis = Basis((hand.origin - p.origin).normalized(), a * 0.6 * w) * p.basis
 	sk.set_bone_global_pose(low, p)
 	sk.set_bone_global_pose(h, hand)
+
+const BEND := 50.0         # degrees a strongman's wrist gives
+## The fist as it really sits on a handle: rolled about it till the knuckles follow the forearm, and bent no further
+## than a wrist goes; the weapon gives way (2027-01-01: the hammer and the claymore lay along the forearm, the hand
+## at a right angle to it)
+func _wrist(sk: Skeleton3D, w: float) -> void:
+	if w < 0.01:
+		return
+	var h := sk.get_bone_global_pose(_b["hand_r"])
+	var f := (h.origin - sk.get_bone_global_pose(_b["lowerarm_r"]).origin).normalized()
+	var g := (h.basis * grip_y).normalized()
+	var m := (h.basis * sk.get_bone_rest(sk.find_bone("middle_01_r")).origin).normalized()
+	var flat := f - g * f.dot(g)
+	var roll := (m - g * m.dot(g)).signed_angle_to(flat, g) * smoothstep(0.10, 0.45, flat.length()) * w
+	h.basis = Basis(g, roll) * h.basis
+	m = Basis(g, roll) * m
+	var over := m.angle_to(f) - deg_to_rad(BEND)
+	if over > 0.0:
+		h.basis = Basis(m.cross(f).normalized(), over * minf(w * 3.0, 1.0)) * h.basis
+	sk.set_bone_global_pose(_b["hand_r"], h)
+
+## Fingers closed round a handle, whatever the clip does with them (the jump's and the slide's hands are open). The right
+## hand's joints, as in the sword clips; the left ones are their mirror
+const FIST := {"index": [Quaternion(0.4452, -0.5494, 0.4452, 0.5494), Quaternion(0.6233, 0, 0, 0.782), Quaternion(0.6233, 0, 0, 0.782)],
+	"middle": [Quaternion(0.4321, -0.5387, 0.458, 0.5597), Quaternion(0.6233, 0, 0, 0.782), Quaternion(0.6233, 0, 0, 0.782)],
+	"ring": [Quaternion(0.4353, -0.5414, 0.4549, 0.5572), Quaternion(0.6233, 0, 0, 0.782), Quaternion(0.6233, 0, 0, 0.782)],
+	"pinky": [Quaternion(0.5041, -0.5115, 0.4352, 0.543), Quaternion(0.6232, 0.0201, -0.0149, 0.7817), Quaternion(0.6233, 0, 0, 0.782)],
+	"thumb": [Quaternion(-0.2908, 0.9496, 0.1146, -0.0212), Quaternion(0.2194, -0.0238, 0.0053, 0.9753), Quaternion(0.6874, 0, 0, 0.7263)]}
+var _fingers := {}   # "r", "l" -> [[bone, turn], ...]
+func _fist(sk: Skeleton3D, s: String, w: float) -> void:
+	if not _fingers.has(s):
+		var all := []
+		for n: String in FIST:
+			for j in 3:
+				var bone := sk.find_bone("%s_0%d_%s" % [n, j + 1, s])
+				var q: Quaternion = (FIST[n][j] as Quaternion).normalized()
+				if bone >= 0:
+					all.append([bone, q if s == "r" else Quaternion(q.x, -q.y, -q.z, q.w)])
+		_fingers[s] = all
+	for f in _fingers[s]:
+		sk.set_bone_pose_rotation(f[0], f[1] if w > 0.99 else sk.get_bone_pose_rotation(f[0]).normalized().slerp(f[1], w))
 
 ## Two-bone reach: the end of the limb goes to `to`, the joint bends towards `pole`. The upper bone rolls so that
 ## the joint folds the way elbows and knees do (about its own X, as in the clips): without it a raised arm kept

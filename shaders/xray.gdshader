@@ -7,11 +7,16 @@ shader_type spatial;
 // Not where another part of the hero is in plain sight (marked by xray_seen.gdshader).
 render_mode unshaded, depth_test_disabled, depth_draw_never, cull_back, shadows_disabled, blend_mix;
 stencil_mode read, compare_not_equal, 4;
+#include "res://shaders/hero_sway.gdshaderinc"
 
 uniform vec4 color : source_color = vec4(0.35, 0.95, 1.0, 1.0);
 uniform float strength = 0.4;    // opacity of the silhouette
 uniform float margin = 0.75;     // metres; ignores the hero's own arms, legs and bow crossing the body
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
+
+void vertex() {
+	VERTEX = swayed(VERTEX, UV2.x, MODEL_MATRIX);
+}
 
 void fragment() {
 	float d = texture(depth_tex, SCREEN_UV).r;

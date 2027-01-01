@@ -184,7 +184,7 @@ func _icon(c: Vector2, r: float, col: Color) -> void:
 			_arc(Vector2(0.35, -0.35), 0.45, -150, 60)
 			_tip(Vector2(0.55, 0.1), Vector2(-1, 0.5), 0.26)
 			_line([Vector2(0.1, -0.1), Vector2(0.75, -0.8)])
-		"delver2":   # arrows all round
+		"delver2":   # bolts all round
 			for k in 8:
 				var d := Vector2.from_angle(k * TAU / 8.0)
 				_line([d * 0.3, d * 0.7], 0.1)

@@ -10,7 +10,7 @@ var hostile: bool = false
 var crit_chance: float = 0.0
 var crit_mult: float = 2.0
 var player_ref: Player
-var look: String = ""      # "arrow", "knife" or "" (the theme's shot)
+var look: String = ""      # "bolt", "knife" or "" (the theme's shot)
 var pierce: int = 0        # how many extra enemies it can pass through
 var homing = null          # curves toward this enemy (Emily's star bolts)
 var homing_hero: Player = null   # a shaman's curse bends toward this hero
@@ -19,7 +19,7 @@ var from_name := ""              # ...and what it's called, should this be your 
 var turn: float = 7.0      # how hard it curves (radians per second, roughly)
 var on_hit: Callable       # called with the hit position (Emily's split bolts)
 var shooter: Player        # the hero who fired it: target-based upgrades (execute, boss damage, lifesteal...)
-var from_hand := false     # leaves the shooter's own weapon (not a ring of arrows or a split star)
+var from_hand := false     # leaves the shooter's own weapon (not a ring of bolts or a split star)
 var _hit_ids: Array = []
 # Online co-op: the host tells joined players about each shot when it starts flying; they
 # show a copy (net_ghost) that hurts nothing and goes when the host's shot does
@@ -98,9 +98,9 @@ func _ready() -> void:
 		trail.mesh = tm
 		trail.material_override = Gfx.material(col.lightened(0.5), true)
 		add_child(trail)
-	elif look == "arrow" or look == "knife":
+	elif look == "bolt" or look == "knife":
 		var col := DungeonTheme.c("shot")
-		var sz := Vector3(0.06, 0.06, 0.9) if look == "arrow" else Vector3(0.16, 0.03, 0.42)
+		var sz := Vector3(0.08, 0.08, 0.55) if look == "bolt" else Vector3(0.16, 0.03, 0.42)
 		m = Gfx.part(Gfx.shared_box(sz), col, Vector3.ZERO, true)
 		m.basis = Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT)
 	else:

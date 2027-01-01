@@ -62,7 +62,7 @@ func _process_modification() -> void:
 	if aim.dot(front) < 0.15:
 		aim = (aim + front * (0.15 - aim.dot(front)) * 1.6).normalized()
 	if _sky > 0.0:
-		aim = (up * 1.6 + front * 0.6).normalized()
+		aim = (up * 1.6 + front * 0.5 + right * 0.9).normalized()   # (clear of the brim of her hat)
 	var k := _flick / FLICK
 	var snap := sin(k * PI) * 0.55 if _flick > 0.0 else 0.0   # up and back down
 	var side := aim.cross(up)

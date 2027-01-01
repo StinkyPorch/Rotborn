@@ -51,8 +51,8 @@ const LOOK_ORDER := ["ranger_m", "ranger_f", "peasant_m", "peasant_f", "hero_m",
 ## handle runs through the fist. If a weapon sits wrong in game, tweak "grip" or "roll" here.
 const SHIELD_OFF := 0.07   # metres, so the fist stays behind it
 const WEAPONS := {
-	"bow": [{"file": "Bow_Wooden", "len": 1.35, "grip": 0.0, "hand": "r", "roll": PI}],   # right hand: the shoot clip raises the right arm. roll PI: it pointed backwards (2026-12-17)
-	"knives": [{"file": "Dagger", "len": 0.42, "grip": -0.1, "hand": "r", "roll": 0.0}],
+	"bow": [{"file": "Crossbow", "grip": 0.0, "hand": "r", "roll": PI}],   # (no "len": made in its real size)
+	"knives": [{"file": "Dagger", "len": 0.42, "grip": -0.1, "hand": "r", "roll": PI}],
 	"cleave": [{"file": "Claymore", "len": 1.45, "grip": 0.85, "hand": "r", "roll": 0.0}],
 	"orbs": [],
 	"stars": [{"proc": "wand", "len": 0.62, "grip": 0.12, "hand": "r", "roll": 0.0, "tilt": 0.7, "aims": true}],   # tilt: laid along the fingers, not straight across the fist
@@ -359,12 +359,14 @@ func _build_anim(lib: AnimationLibrary, map: Dictionary, existing: AnimationPlay
 		else:
 			motion.free()
 			motion = null
+	if motion != null:   # (the bones move every frame: smoothed between ticks as well, what the hands hold trailed behind them)
+		skeleton.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_attach_weapons()
 
 const LIFE := preload("res://hero_life.gd")
 var life = null              # stance, habits, swings, cloth (null: enemies)
 const MOTION := preload("res://hero_motion.gd")
-var motion = null            # leans, turning legs, landings, the bow (null: enemies)
+var motion = null            # leans, turning legs, landings, the crossbow (null: enemies)
 var paced := false
 var jog_len := 1.0
 var sprint_len := 1.0
@@ -540,7 +542,7 @@ func attack(period: float = 1.0) -> void:
 		motion.shot(period)
 		if life != null:
 			life.swing()
-		if weapon in ["bow", "knives"]:   # (drawn and thrown by hero_motion.gd)
+		if weapon in ["bow", "knives"]:   # (hero_motion.gd)
 			return
 		if life != null and life.blows != null and weapon in ["cleave", "slam", "spin"]:   # (hero_blows.gd)
 			if weapon == "spin":
@@ -570,6 +572,13 @@ func ability() -> void:
 	if life != null and life.blows != null and weapon in ["orbs", "cleave"]:   # (Bloom, Whirlwind: hero_blows.gd)
 		if weapon == "orbs":
 			life.blows.bloom()
+		return
+	if weapon == "knives":   # Shadow dash: her own run, leaning into it (the clip folded her in half, face to the ground)
+		if motion != null:
+			motion.rock(motion._facing(), 0.45)
+		return
+	if weapon == "bow" and motion != null:   # Volley: up with the crossbow, and the kick of a shot
+		motion.shot(0.62)
 		return
 	if tree != null:
 		tree.set("parameters/ability/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
@@ -1279,7 +1288,7 @@ func _attach_weapons() -> void:
 		var ps: PackedScene = null
 		if not w.has("proc"):
 			ps = _scene("weapons/" + w["file"])
-			if ps == null:
+			if ps == null and GROWTH.weapon(w["file"], look_id) == null:
 				continue
 		var side: String = w["hand"]
 		var hand := skeleton.find_bone("hand_" + side)
@@ -1307,7 +1316,7 @@ func _attach_weapons() -> void:
 		basis = basis.rotated(basis.y, w.get("roll", 0.0))
 		if w.has("tilt"):
 			basis = basis.rotated(basis.z, -float(w["tilt"]))
-		var inst: Node3D = _wand() if w.has("proc") else ps.instantiate()
+		var inst: Node3D = _wand() if w.has("proc") else ps.instantiate() if ps != null else Node3D.new()
 		var nicer := GROWTH.weapon(w.get("file", ""), look_id)
 		if nicer == null:
 			nicer = ItemKit.weapon(w.get("file", ""))
@@ -1319,7 +1328,7 @@ func _attach_weapons() -> void:
 		var model_len := maxf(aabb.size.y, 0.001)
 		# bone space units -> meters: the skeleton's own scale times our fit scale
 		var to_m := (_to_root(skeleton).basis.get_scale().x) * _root.scale.x
-		var s: float = w["len"] / model_len / maxf(to_m, 0.0001)
+		var s: float = w.get("len", model_len) / model_len / maxf(to_m, 0.0001)
 		var grip := m_l * 0.55
 		inst.transform = Transform3D(basis.scaled(Vector3.ONE * s), grip - basis.scaled(Vector3.ONE * s) * Vector3(0, w["grip"], 0))
 		att.add_child(inst)
@@ -1335,13 +1344,19 @@ func _attach_weapons() -> void:
 				held[side].append(inst.transform * Vector3(0, lerpf(aabb.position.y, aabb.end.y, q / 8.0), 0))
 		if motion != null and side == "r":
 			motion.grip_y = basis.y.normalized()
+		if motion != null and weapon == "spin":
+			motion.tool = inst
+			motion.tool_x = basis.x.normalized()
 		if motion != null and weapon == "knives":
 			motion.knife = inst
 		if motion != null and weapon == "bow":
 			motion.bow_grip = basis.y.normalized()
-			motion.bow_front = -basis.x.normalized()   # the curve towards the target, the string towards Delver (was backwards)
+			motion.bow_front = -basis.x.normalized()
 			motion.bow_at = grip
 			motion.bow = inst
+			held[side] = []
+			for q in [Vector3(0.21, 0.03, 0), Vector3(0.1, 0.045, 0), Vector3(0.02, -0.06, 0), Vector3(-0.35, 0.05, 0), Vector3(-0.44, 0.045, 0), Vector3(-0.35, 0.062, 0.2), Vector3(-0.35, 0.062, -0.2), Vector3(-0.238, 0.072, 0.4), Vector3(-0.238, 0.072, -0.4)]:
+				held[side].append(inst.transform * (q as Vector3))
 		if inst.has_node("Tip"):
 			_tip = inst.get_node("Tip")
 		if w.get("aims", false) and _custom_map.is_empty():

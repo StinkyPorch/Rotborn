@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bnkwjkt3cimoh"
-path="res://.godot/imported/witch.glb-60e47480be3079ce213c263c4fd311e5.scn"
+uid="uid://vo5fdv7ywek0"
+path="res://.godot/imported/w_Crossbow.glb-f01b3440b9b83f23216912d91e9afec6.scn"
 
 [deps]
 
-source_file="res://models/heroes/gloves/witch.glb"
-dest_files=["res://.godot/imported/witch.glb-60e47480be3079ce213c263c4fd311e5.scn"]
+source_file="res://models/heroes/forged/w_Crossbow.glb"
+dest_files=["res://.godot/imported/w_Crossbow.glb-f01b3440b9b83f23216912d91e9afec6.scn"]
 
 [params]
 

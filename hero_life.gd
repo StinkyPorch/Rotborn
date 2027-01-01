@@ -14,12 +14,12 @@ extends SkeletonModifier3D
 # run:   [lean, hips roll, trunk against the hips, bounce (m), arms out, arms trailing 0..1]
 const STYLE := {
 	"delver": {"stand": [0.30, 0.020, 0.050, 0.055, 0.22, 0.10, -0.03, 0.16], "run": [0.10, 0.05, 0.10, 0.00, 0.10, 0.0]},
-	"huntress": {"stand": [0.36, 0.030, 0.045, 0.075, 0.50, 0.13, -0.08, 0.22], "run": [0.20, 0.07, 0.04, -0.03, 0.0, 0.85]},
+	"huntress": {"stand": [0.36, 0.030, 0.045, 0.075, 0.50, 0.13, -0.08, 0.22], "run": [0.07, 0.06, 0.08, -0.02, 0.16, 0.0]},
 	"sellsword": {"stand": [0.21, 0.030, 0.030, 0.010, -0.10, 0.02, 0.05, 0.10], "run": [0.03, 0.02, 0.10, 0.00, 0.0, 0.0]},
 	"witch": {"stand": [0.24, 0.036, 0.000, 0.010, -0.28, -0.05, 0.06, 0.15], "run": [-0.02, 0.11, 0.07, -0.02, 0.22, 0.0]},
 	"bulwark": {"stand": [0.18, 0.012, 0.040, 0.020, 0.10, 0.03, 0.04, 0.08], "run": [0.06, 0.02, 0.06, 0.00, 0.0, 0.0]},
 	"emily": {"stand": [0.42, 0.030, -0.010, 0.010, 0.16, -0.03, -0.05, 0.34], "run": [0.02, 0.05, 0.12, 0.07, 0.30, 0.0]},
-	"reaper": {"stand": [0.16, 0.024, 0.000, 0.015, 0.30, 0.16, -0.12, 0.09], "run": [0.17, 0.02, 0.03, -0.05, 0.12, 0.35]}}
+	"reaper": {"stand": [0.16, 0.024, 0.000, 0.015, 0.30, 0.16, -0.12, 0.09], "run": [0.17, 0.02, 0.03, -0.05, 0.12, 0.0]}}
 ## A habit: how long, then keys [when, right hand, left hand, head turned, head down, head tilted, where the weapon points].
 ## Hands from their shoulder in arm's lengths (ahead, up, outward), null = as it is. The weapon: (ahead, up, outward).
 const HABITS := {
@@ -29,7 +29,7 @@ const HABITS := {
 	"witch": [4.0, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.22, Vector3(0.52, -0.22, -0.18), Vector3(0.52, -0.22, -0.18), 0.0, 0.26, 0.08, null], [0.55, Vector3(0.54, -0.14, -0.12), Vector3(0.54, -0.14, -0.12), 0.0, 0.18, -0.08, null], [0.78, Vector3(0.40, 0.28, 0.50), Vector3(0.40, 0.28, 0.50), 0.0, -0.25, 0.0, null]]],
 	"bulwark": [3.8, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.16, Vector3(0.55, 0.05, 0.42), null, 0.0, 0.0, 0.0, Vector3(0.1, 1.0, 0.3)], [0.30, Vector3(0.60, -0.42, 0.42), null, 0.0, 0.1, 0.0, Vector3(0.25, 1.0, 0.25)], [0.5, Vector3(0.58, -0.30, 0.42), null, 0.4, -0.05, 0.0, Vector3(0.15, 1.0, 0.3)], [0.8, Vector3(0.58, -0.36, 0.42), null, -0.35, 0.0, 0.0, Vector3(0.2, 1.0, 0.25)]]],
 	"emily": [3.0, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.18, null, Vector3(0.30, 0.34, 0.86), 0.2, -0.1, 0.14, null], [0.32, null, Vector3(0.34, 0.60, 0.66), 0.2, -0.1, 0.10, null], [0.46, null, Vector3(0.30, 0.34, 0.86), 0.2, -0.1, 0.14, null], [0.60, null, Vector3(0.34, 0.60, 0.66), 0.2, -0.1, 0.10, null], [0.74, null, Vector3(0.30, 0.34, 0.86), 0.1, -0.05, 0.12, null]]],
-	"reaper": [4.0, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.2, Vector3(0.50, -0.20, 0.38), null, 0.0, 0.25, 0.30, null], [0.42, Vector3(0.50, -0.18, 0.38), null, 0.0, 0.2, 0.34, null], [0.56, Vector3(0.50, -0.18, 0.38), null, 0.0, 0.1, -0.34, null], [0.8, Vector3(0.50, -0.2, 0.38), null, 0.0, -0.08, -0.05, null]]]}
+	"reaper": [4.0, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.2, null, null, 0.0, 0.25, 0.30, null], [0.42, null, null, 0.0, 0.2, 0.34, null], [0.56, null, null, 0.0, 0.1, -0.34, null], [0.8, null, null, 0.0, -0.08, -0.05, null]]]}
 const SWING := {"cleave": [0.0, 0.0], "slam": [0.0, 0.0], "knives": [6.0, 1.0], "orbs": [3.5, 0.8], "stars": [2.0, 0.0], "spin": [0.0, 0.0], "bow": [0.0, 0.0]}   # turn, bow: how hard a blow takes the trunk along
 
 const BLOWS := preload("res://hero_blows.gd")
@@ -241,6 +241,8 @@ func _do_habit(sk: Skeleton3D, mo, up: Vector3, fwd: Vector3, left: Vector3, w: 
 	if _pose[5] != null:
 		var d: Vector3 = _pose[5]
 		mo._hand(sk, (fwd * d.x + up * d.y - left * d.z).normalized(), w)
+		mo._wrist(sk, w)
+		mo._ease_wrist(sk, "r", w)
 	elif h.size() > 2:   # up out of her hand, round, and caught (2026-12-31: her whole hand went round, three times)
 		mo._hand(sk, (up + fwd * 0.35).normalized(), w)
 		_toss(sk, mo.knife, up, left, (_habit / h[0] - 0.36) / 0.24 if _habit >= 0.0 else 0.0, float(h[2]))
@@ -366,9 +368,41 @@ class Settle extends SkeletonModifier3D:
 		_hip_in = at
 		if _hip_off.length() > 0.0005 * unit:
 			sk.set_bone_pose_position(_hips, at + _hip_off)
+		var heavy = mo._cuts() if mo != null and model.weapon == "cleave" else null
+		if heavy != null:
+			heavy.tidy(sk, mo, "r")
+		if heavy != null:
+			heavy.tidy(sk, mo, "l")
 		if mo != null and mo.host != null:
 			_step(sk, mo, unit, dt)
+		if mo != null and mo.bow != null:
+			mo.hold_on(sk)
+		if mo != null:
+			_sole(sk, mo)
 		_first = false
+
+	## No foot goes through the floor: leaning into a run pushed the front one 10 cm under (2027-01-01)
+	var _balls := PackedInt32Array()
+	func _sole(sk: Skeleton3D, mo) -> void:
+		if not model._state in ["run", "idle", "step", "charge"]:
+			return
+		if _balls.is_empty():
+			_balls = [sk.find_bone("ball_l"), sk.find_bone("ball_r")]
+		var big: float = maxf(model.global_basis.get_scale().y, 0.01)
+		var inv := sk.global_basis.orthonormalized().inverse()
+		var up := (inv * Vector3.UP).normalized()
+		var fwd: Vector3 = (inv * model.global_basis.z).normalized()
+		for i in 2:
+			if _balls[i] < 0:
+				continue
+			var s: String = ["l", "r"][i]
+			var foot: int = mo._b["foot_" + s]
+			var at := sk.get_bone_global_pose(foot)
+			var low := minf((sk.global_transform * sk.get_bone_global_pose(_balls[i]).origin).y, (sk.global_transform * at.origin).y - 0.06 * big)
+			var under: float = model.global_position.y + 0.015 * big - low
+			if under > 0.002:
+				mo._limb(sk, mo._b["thigh_" + s], mo._b["calf_" + s], foot, at.origin + up * minf(under, 0.3 * big) / maxf(sk.global_basis.get_scale().x, 0.0001), fwd, 1.0)
+				mo._keep(sk, foot, at.basis)
 
 	## A foot that has to go somewhere is lifted on its way (stopping, turning on the spot): it slid there
 	const LIFT := 0.12      # metres

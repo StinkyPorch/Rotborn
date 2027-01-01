@@ -310,8 +310,7 @@ func _ready() -> void:
 	cam.top_level = true
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	if is_local:
-		eyes = EYES.new()
-		add_child(eyes)
+		add_child(ZOOM.new())
 
 	if model != null:   # headlamp
 		var lamp := SpotLight3D.new()
@@ -469,7 +468,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_local and event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var sens := 0.003 * Settings.mouse_sens   # Settings > Mouse sensitivity (1x = 0.003 rad per pixel)
 		yaw -= event.relative.x * sens
-		pitch = clampf(pitch - event.relative.y * sens * (-1.0 if Settings.invert_y else 1.0), -1.3, look_up)
+		pitch = clampf(pitch - event.relative.y * sens * (-1.0 if Settings.invert_y else 1.0), -1.3, LOOK_UP)
 
 # Staying in one spot (2026-12-29): 0 on the move, 1 after a couple of seconds within ROOM of the same place.
 # threat.gd: a crowd bites deeper then, and healing from fighting slows down. Counted by whoever runs the enemies.
@@ -750,7 +749,7 @@ func _read_local_input(delta: float) -> void:
 		_drop_kept()
 		return
 	yaw -= Input.get_axis("look_left", "look_right") * LOOK_SPEED * Settings.pad_sens * delta
-	pitch = clampf(pitch + Input.get_axis("look_down", "look_up") * LOOK_SPEED * 0.6 * Settings.pad_sens * (-1.0 if Settings.invert_y else 1.0) * delta, -1.3, look_up)
+	pitch = clampf(pitch + Input.get_axis("look_down", "look_up") * LOOK_SPEED * 0.6 * Settings.pad_sens * (-1.0 if Settings.invert_y else 1.0) * delta, -1.3, LOOK_UP)
 	move_input = Input.get_vector("left", "right", "fwd", "back")
 	want_jump = Input.is_action_just_pressed("jump")
 	want_slide = Input.is_action_just_pressed("slide")
@@ -1000,9 +999,9 @@ var _foe = null        # who the next shot goes to
 var _foe_t := 0.0
 var _turn_v := 0.0
 
-## A shooter keeps facing who they shoot at, from shot to shot, and turns to the next one while the arrow is
+## A shooter keeps facing who they shoot at, from shot to shot, and turns to the next one while the bolt is
 ## being drawn (2026-12-31: he faced them for a third of a second after each shot and turned back to run, right
-## round and back for every arrow, and each arrow left while he still looked the other way)
+## round and back for every shot, and each one left while he still looked the other way)
 func _keep_aim(delta: float) -> void:
 	if not weapon in AIMERS or is_dead:
 		return
@@ -1047,11 +1046,9 @@ var _aim_yaw := 0.0
 # Keep the camera on the player's side of walls, pillars and the ceiling. Without this it slid
 # behind them at the edge of the map and a wall filled the view as a big black slab.
 const CAM_DIST := 8.0
-const EYES := preload("res://first_person.gd")
-var eyes: Node = null        # your own hero only: the wheel, and the view through the hero's eyes
-var eyes_in := false         # looking through them now (on the host for every hero: net_world.gd)
-var cam_want := CAM_DIST     # metres behind, with nothing in the way (eyes sets it)
-var look_up := 0.1           # how far up the view tilts
+const ZOOM := preload("res://cam_zoom.gd")   # (your own hero only: the mouse wheel)
+var cam_want := CAM_DIST     # metres behind, with nothing in the way (cam_zoom.gd sets it)
+const LOOK_UP := 0.1         # how far up the view tilts
 const CAM_LIFT := 0.6        # metres higher while the crosshair dot is on
 var _lift := 0.0
 var _lift_was := 0.0
@@ -1120,7 +1117,7 @@ func _draw_shake(delta: float) -> void:
 		_noise = FastNoiseLite.new()
 		_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
 		_noise.frequency = 1.0
-	var shake := trauma * trauma * Settings.shake * (0.4 if eyes_in else 1.0)
+	var shake := trauma * trauma * Settings.shake
 	if shake > 0.0001:
 		_shake_t = fmod(_shake_t + delta * 11.0, 1000.0)
 		cam.h_offset = _noise.get_noise_2d(_shake_t, 0.0) * shake * 0.6
@@ -1130,7 +1127,7 @@ func _draw_shake(delta: float) -> void:
 		cam.h_offset = 0.0
 		cam.v_offset = 0.0
 		_roll = 0.0
-	var fov_target: float = eyes.fov() + (12.0 if sliding or moves.act in ["dash", "hook"] else (5.0 if moves.busy() else 0.0)) + (6.0 if rush_time > 0.0 else 0.0)
+	var fov_target: float = Settings.fov + (12.0 if sliding or moves.act in ["dash", "hook"] else (5.0 if moves.busy() else 0.0)) + (6.0 if rush_time > 0.0 else 0.0)
 	cam.fov = lerpf(cam.fov, fov_target, 1.0 - exp(-8.0 * delta))
 
 ## The camera, every rendered frame: from the hero's position as drawn (between physics ticks),
@@ -1211,29 +1208,25 @@ const BOSS_ROOM_MIN := 2.6
 func _room_to_boss(from: Vector3, back: Vector3) -> float:
 	var b = get_parent().get("boss") if get_parent() != null else null
 	if b == null or not is_instance_valid(b) or b.dead:
-		return CAM_DIST
+		return cam_want
 	var rel := Vector2(b.global_position.x - from.x, b.global_position.z - from.z)
 	var way := Vector2(back.x, back.z)
 	var r: float = b.hit_r * 0.75 + 0.4
 	var a := way.length_squared()
 	var along := rel.dot(way)
 	if a < 0.05 or along <= 0.0:   # (looking straight down, or it is in front)
-		return CAM_DIST
+		return cam_want
 	var disc := along * along - a * (rel.length_squared() - r * r)
 	if disc <= 0.0:
-		return CAM_DIST
+		return cam_want
 	var near := maxf((along - sqrt(disc)) / a - 0.3, BOSS_ROOM_MIN)
 	if from.y + back.y * near > b.global_position.y + b.center_y * 2.0:   # (over its head)
-		return CAM_DIST
-	return minf(near, CAM_DIST)
+		return cam_want
+	return minf(near, cam_want)
 
 func _place_camera(delta: float) -> void:
 	_cam_was = _cam_d
 	_lift_was = _lift
-	if eyes_in:
-		_cam_d = maxf(lerpf(_cam_d, -0.3, 1.0 - exp(-12.0 * delta)), 0.0)
-		_lift = 0.0
-		return
 	var from := pivot.global_position + (Vector3.ZERO if pivot.top_level else _cam_off)
 	var back := pivot.global_transform.basis.z.normalized()
 	var want := cam_want
@@ -1488,7 +1481,7 @@ func _can_see(e) -> bool:
 ## The nearest `count` enemies in range that can be seen, nearest first
 func _visible_nearest(radius: float, count: int) -> Array:
 	var out: Array = []
-	for e in EYES.in_view_first(self, _nearest(_enemies_in(radius, false))):
+	for e in _nearest(_enemies_in(radius, false)):
 		if _can_see(e):
 			out.append(e)
 			if out.size() >= count:
@@ -1653,7 +1646,7 @@ func _area() -> float:
 func _half_growth() -> float:
 	return 1.0 + 0.5 * maxf(0.0, damage / float(hero["damage"]) - 1.0)
 
-## Arrows and knives start at the weapon hand held out towards the target, not inside the chest
+## Bolts and knives start at the weapon hand held out towards the target, not inside the chest
 func _front_hand() -> Vector3:
 	var chest := global_position + Vector3(0, 1.4, 0)
 	var at := chest + Basis(Vector3.UP, _aim_yaw) * Vector3(-0.22, 0.05, 0.55)
@@ -1669,11 +1662,11 @@ func _shoot(list: Array) -> void:
 		var pr := Projectile.new()
 		pr.shooter = self
 		pr.from_hand = true
-		pr.pierce = 1 + pierce_bonus   # (arrows go through one enemy from the start)
+		pr.pierce = 1 + pierce_bonus   # (bolts go through one enemy from the start)
 		pr.damage = damage * dmg_mult * (1.0 if i < (3 if knives else 1) else EXTRA_SHOT)
 		pr.crit_chance = crit_chance
 		pr.crit_mult = crit_mult
-		pr.look = "knife" if knives else "arrow"
+		pr.look = "knife" if knives else "bolt"
 		var d: Vector3 = ((t.global_position + Vector3(0, t.center_y, 0)) - origin).normalized()
 		if knives:
 			d = d.rotated(Vector3.UP, ((i % 3) - 1) * 0.18)
@@ -2022,7 +2015,7 @@ func _use_ability() -> void:
 	Net.event_others(net_peer, "cast", [net_peer], false)
 	_sfx("q_" + hero_id, -2.0)
 	match hero_id:
-		"delver":   # Volley: a ring of arrows
+		"delver":   # Volley: a ring of bolts
 			var origin := global_position + Vector3(0, 1.4, 0)
 			for i in 16:
 				var a := i * TAU / 16.0
@@ -2031,7 +2024,7 @@ func _use_ability() -> void:
 				pr.damage = damage * 1.5 * dmg_mult
 				pr.crit_chance = crit_chance
 				pr.crit_mult = crit_mult
-				pr.look = "arrow"
+				pr.look = "bolt"
 				pr.pierce = 2 + pierce_bonus
 				pr.dir = Vector3(cos(a), 0, sin(a))
 				get_parent().add_child(pr)

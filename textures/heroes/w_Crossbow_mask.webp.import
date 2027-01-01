@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ukjqpwnf3dvo"
-path.bptc="res://.godot/imported/w_Bow_Wooden_normal.webp-db62eaa582ad4fd4e9a86a54e78eb5bf.bptc.ctex"
+uid="uid://cw7bm27uewocg"
+path.bptc="res://.godot/imported/w_Crossbow_mask.webp-8e5130e98e6d5f51aa464a6d8b54dc58.bptc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://textures/heroes/w_Bow_Wooden_normal.webp"
-dest_files=["res://.godot/imported/w_Bow_Wooden_normal.webp-db62eaa582ad4fd4e9a86a54e78eb5bf.bptc.ctex"]
+source_file="res://textures/heroes/w_Crossbow_mask.webp"
+dest_files=["res://.godot/imported/w_Crossbow_mask.webp-8e5130e98e6d5f51aa464a6d8b54dc58.bptc.ctex"]
 
 [params]
 

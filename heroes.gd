@@ -11,16 +11,16 @@ extends RefCounted
 const PATH := "user://heroes.cfg"
 const SAFE_CFG := preload("res://safe_cfg.gd")
 
-## weapon: bow, knives, cleave, orbs, slam, spin, stars   (player.gd runs them)
+## weapon: bow (a crossbow), knives, cleave, orbs, slam, spin, stars   (player.gd runs them)
 ## look: default model option (hero_model.gd LOOKS)
 const ROSTER := {
 	"delver": {
 		"name": "Delver", "role": "Ranged hunter",
-		"look": "delver", "weapon": "bow", "weapon_name": "Longbow",
-		"weapon_desc": "Arrows at the nearest enemy, passing through one. Long range.",
+		"look": "delver", "weapon": "bow", "weapon_name": "Crossbow",
+		"weapon_desc": "Bolts at the nearest enemy, passing through one. Long range.",
 		"range": 18.0, "damage": 1.15, "delay": 0.62, "hp": 100.0, "speed": 8.0,   # (balance 2026-12-21: was 0.75 / 0.7, the weakest)
 		"passive": "Keen eye: +5% critical chance.",
-		"ability": "Volley", "ability_desc": "Loose 16 arrows in a ring around you.", "cooldown": 12.0,
+		"ability": "Volley", "ability_desc": "Loose 16 bolts in a ring around you.", "cooldown": 12.0,
 		"shift": {"name": "Combat roll", "desc": "Tumble 6.5 m, untouchable for 0.4 s.", "cd": 5.0},
 		"ctrl": {"name": "Grapple hook", "desc": "Hook where you look, up to 26 m away, and fly there untouchable. Pulls you up onto rocks and ledges.", "cd": 10.0},
 		"unlock": {"type": "free"},

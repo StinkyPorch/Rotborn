@@ -155,13 +155,15 @@ static func shot(p: Node3D, look: String, hostile: bool, dir: Vector3) -> MeshIn
 		if h[2] > 0 and (Settings.get_value("fancy_fx") or look == "thorn"):   # (heavy effects off: no drips)
 			p.add_child(Projectile._trail({"thorn": HOT, "curse": Color(0.72, 0.3, 1.0)}.get(look, DungeonTheme.c("enemy_shot")), h[2], h[3], h[4]))
 		return m
-	var name: String = look if look in ["arrow", "knife", "star"] else "shard"
+	var name: String = {"bolt": "arrow", "knife": "knife", "star": "star"}.get(look, "shard")
 	var col := DungeonTheme.c("shot")
 	if look == "star":
 		col = Heroes.data("emily").get("color", Color(1.0, 0.7, 0.95))
 	var s := make(name, col, 1.15, 0.08)
 	if s != null and name != "star":
 		s.basis = aimed(dir)
+	if s != null and look == "bolt":   # shorter and thicker than an arrow
+		s.basis = s.basis.scaled_local(Vector3(1.25, 1.25, 0.62))
 	return s
 
 # ---------------- Rings on the ground ----------------

@@ -10,6 +10,7 @@ const LEGS := 0.86         # leg length, 1 = as modelled
 const DROP := 0.8         # how much of that the hips come down
 const LYING := 0.09       # metres
 const ARMS_OUT := 0.5      # radians, for an arm hanging down
+const ARMS_SLIM := 0.26    # ...the Sellsword's: he looked stuffed with his arms that far out
 const SHIELD_OUT := 0.75   # the shield is held in front of the belly
 # The shield arm is carried, not swung (2026-12-26): the clips wave it about, and the shield with it. Which way
 # the upper arm, the forearm and the shield's face point, as seen from the trunk (X left, Y up, Z ahead):
@@ -20,6 +21,8 @@ const CARRIED_IN := ["idle", "run", "jump", "charge", "leap"]
 # the bulk that arms and weapons go round (rest pose, metres): middle and half sizes
 const BULK_AT := Vector3(0, 1.17, 0.09)
 const BULK := Vector3(0.42, 0.36, 0.39)
+const SLIM_AT := Vector3(0, 1.14, 0.05)     # the Sellsword's (2026-12-31: with the other one his arms stood off him, and the
+const SLIM := Vector3(0.32, 0.37, 0.29)     # left one never got to the claymore's handle)
 const WADDLE := 0.42
 const SINK := 0.03         # metres, how far the whole weight comes down on a landing foot
 
@@ -76,6 +79,9 @@ func _process_modification() -> void:
 	pv.basis = Basis(fwd, _roll * 0.5) * pv.basis
 	sk.set_bone_global_pose(_b["pelvis"], pv)
 	_barrel(sk, Basis(fwd, _roll * 0.6))
+	if model.motion != null and model._state != "dead":   # (the jump's open hands held nothing)
+		model.motion._fist(sk, "r", 1.0)
+		model.motion._fist(sk, "l", 1.0 if model.weapon == "slam" else 0.65)
 	if model._state != "dead":
 		if model.weapon == "slam":
 			var host = model.motion.host if model.motion != null else null
@@ -109,7 +115,7 @@ func _barrel(sk: Skeleton3D, tilt: Basis) -> void:
 func _arm(sk: Skeleton3D, s: String, up: Vector3, fwd: Vector3, side: Vector3, k: float) -> void:
 	var a := sk.get_bone_global_pose(_b["upperarm_" + s])
 	var e := (sk.get_bone_global_pose(_b["lowerarm_" + s]).origin - a.origin).normalized()
-	a.basis = Basis(fwd, ARMS_OUT * k * clampf(-e.dot(up), 0.0, 1.0)) * a.basis
+	a.basis = Basis(fwd, (ARMS_OUT if model.weapon == "slam" else ARMS_SLIM) * k * clampf(-e.dot(up), 0.0, 1.0)) * a.basis
 	if s == "l" and model.weapon == "slam":
 		a.basis = Basis(side, -SHIELD_OUT) * a.basis
 	sk.set_bone_global_pose(_b["upperarm_" + s], a)
@@ -142,9 +148,9 @@ func _set_turn(sk: Skeleton3D, bone: int, to: Basis) -> void:
 	sk.set_bone_global_pose(bone, Transform3D(Basis(q).scaled_local(size), a.origin))
 
 ## How far (and which way) a spot has to go to be out of the bulk, with r to spare. Rest pose, metres.
-static func out_of_bulk(p: Vector3, r: float) -> Vector3:
-	var size := BULK + Vector3.ONE * r
-	var q := (p - BULK_AT) / size
+static func out_of_bulk(p: Vector3, r: float, slim := false) -> Vector3:
+	var size := (SLIM if slim else BULK) + Vector3.ONE * r
+	var q := (p - (SLIM_AT if slim else BULK_AT)) / size
 	var h := 1.0 - q.y * q.y * q.y * q.y
 	if h <= 0.0:
 		return Vector3.ZERO
@@ -183,6 +189,16 @@ func _clear(sk: Skeleton3D, s: String, body: Transform3D) -> void:
 		if not _push(sk, ha, pts, body, inv):
 			break
 
+## After the smoothing (hero_life.gd Settle), which eases every joint by itself: in the middle of a quick cut that bent
+## a wrist to 90 degrees and put a forearm in his chest for a frame
+func tidy(sk: Skeleton3D, mo, s: String) -> void:
+	if model._state == "dead":
+		return
+	var b := sk.find_bone("spine_02")
+	var body := sk.get_bone_global_pose(b) * sk.get_bone_global_rest(b).affine_inverse()
+	_clear(sk, s, body)
+	mo._spare_wrist(sk, s, 0.92)
+
 ## Turns a bone so that the deepest of the points comes out
 func _push(sk: Skeleton3D, bone: int, pts: Array, body: Transform3D, inv: Transform3D) -> bool:
 	var a := sk.get_bone_global_pose(bone)
@@ -190,7 +206,7 @@ func _push(sk: Skeleton3D, bone: int, pts: Array, body: Transform3D, inv: Transf
 	var from := Vector3.ZERO
 	var to := Vector3.ZERO
 	for p in pts:
-		var o := out_of_bulk(inv * (p[0] as Vector3), p[1])
+		var o := out_of_bulk(inv * (p[0] as Vector3), p[1], model.weapon == "cleave")
 		if o.length() > deep and (p[0] - a.origin).length() > 0.12:
 			deep = o.length()
 			from = p[0] - a.origin

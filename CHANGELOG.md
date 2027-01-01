@@ -6,8 +6,15 @@
 - Enemies follow you up there, by its legs and from both ends
 - The dragon shows on the minimap
 - Mini bosses only come every 5th round now, and every 3rd once the Rot King has been (round 35). No more extra ones from cursed rounds, omens or by chance. Cursed rounds bring more enemies instead
-- Huntress' hands in first person: her throw goes out at the target with an open hand, and her wrist isn't bent any more
-- Huntress tosses her knife and catches it, instead of spinning her whole hand round
+- First person is gone. The mouse wheel still brings the camera nearer, and now really goes all the way out
+- Outlines are off by default. Turn them on in Settings with Outline strength
+- Delver has a crossbow now instead of his bow. Same damage, range and speed
+- Huntress: her knife was held backwards and went through her hip, belly and hood. New run, throw and dash, and she tosses her knife and catches it
+- Sellsword swings his claymore with one hand and his whole body. His shoulders don't fold into his chest any more
+- Bulwark's hammer stays clear of his shield, and his blows come down to the ground
+- Reaper leans on the scythe, carries it at the side and cuts with both hands. It no longer goes through the body
+- Spore Witch holds the rim of her cap as she glides, and Starcap's wand and hands stay clear of the hat
+- No hero's feet sink into the floor at a run
 - The vines on the front of the ledges are gone again
 
 ## 0.15.1 (December 31, 2026)

@@ -7,7 +7,7 @@ column counts again.
 
 | Hero | Unlock (off) | Weapon (auto) | Hit / every | Range | Health / speed | Passive | Q ability (cooldown) |
 |---|---|---|---|---|---|---|---|
-| Delver | Free | Longbow: arrows at the nearest enemy | 9 / 0.62 s | 18 m | 100 / 8.0 | +5% crit (10% in all) | Volley: ring of 16 arrows at 1.5x damage that pierce 2 (12 s) |
+| Delver | Free | Crossbow: bolts at the nearest enemy | 9 / 0.62 s | 18 m | 100 / 8.0 | +5% crit (10% in all) | Volley: ring of 16 bolts at 1.5x damage that pierce 2 (12 s) |
 | Huntress | Kill 300 enemies in total | Throwing knives: fans of 3 that pierce one enemy | 4.5 each / 0.6 s | 12 m | 85 / 9.2 | Faster runner | Shadow dash: about 6 m, can't be hurt for 0.5 s (6 s) |
 | Sellsword | 150 coins | Claymore: 150 degree cleave in front | 22 / 1.0 s | 3.6 m | 140 / 7.6 | Takes 15% less damage | Whirlwind: 2.5 s spin, 60% damage 4 times a second within 4.5 m (10 s) |
 | Spore Witch | Reach round 10 | 3 spore orbs circle you and hurt what they touch | 7.5 / 0.5 s per enemy | 2.8 m orbit | 95 / 8.0 | Heals 1 hp per second | Bloom: 60 damage within 7 m, heal 20, orbs swing wider for 3 s (14 s) |
@@ -36,7 +36,7 @@ Bloom and Starfall do a fixed amount of damage: damage upgrades don't raise them
 
 ## Upgrades by weapon
 Nearly every upgrade works for every hero. What differs (main.gd `_shots_desc`, `_shoots`):
-- "+1 shot" cards add an arrow (Delver), a star bolt (Emily), a fan of 3 knives (Huntress), an orb
+- "+1 shot" cards add a bolt (Delver), a star bolt (Emily), a fan of 3 knives (Huntress), an orb
   (Spore Witch), or 12% wider swings (Sellsword, Bulwark, Reaper).
 - "Shots pass through more enemies" (Barbed tips, Hydra fangs) is only offered to heroes who shoot.
 - Attack speed makes the Spore Witch's orbs circle faster and hit the same enemy again sooner.

@@ -1,7 +1,7 @@
 """What the heroes hold, made like them (hero_forge.py). In metres here, handle up along Z, edge towards +X, a
 shield's face towards -Y; in the file as large as the old weapons were, so that length and grip in hero_model.gd stay.
 Run:  blender -b -P tools/blender/hero_weapons.py -- only=Claymore   (or all of them one after the other)
-The bow is made with Delver himself: hero_delver.py"""
+"""
 import os
 exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "hero_forge.py"), encoding="utf-8").read(), "hero_forge.py", "exec"))
 STEEL = hexc("a4abb6"); DSTEEL = hexc("596170"); DARK = hexc("33241c"); BROWN = hexc("6b452c"); BONE = (.95, .92, .86); H = "Head"
@@ -70,7 +70,29 @@ def wand(h):
     q = spline([(0, 0, 0), (.004, 0, .15), (-.004, 0, .32), (0, 0, .47)], 16); h.tube(q, [.0165 - .006 * i / 16 + .0016 * math.sin(i * 2.2) for i in range(17)], "wood", H, (1.3, 1.1, 1.2), seg=9); wrap(h, (0, 0, .06), (.003, 0, .17), .0155, hexc("2a3470"), 6); [ring(h, (0, 0, z), (0, 0, 1), .0175, .007) for z in (.05, .18, .455)]; h.lathe([(.004, -.012), (.018, -.004), (.014, .010)], T((0, 0, 0)), "brass", H, 10)
     for s in (1, -1): h.tube([(0, 0, .46), (s * .040, 0, .485), (s * .060, 0, .535), (s * .042, 0, .590), (s * .020, 0, .604)], [.007, .0065, .006, .005, .002], "brass", H, seg=7)
     star(h, (0, 0, .555), (0, -1, 0), .044, "glow", H, (1, .72, .92), .009, 5, .48, 0); gem(h, (0, 0, .612), .008, (1, .85, .5))
-ALL = {"Claymore": (claymore, 1 / .2199), "Dagger": (dagger, 1 / .161), "Scythe": (scythe, 1 / .3404), "Hammer_Double": (hammer, 1 / .2313), "Shield_Round": (shield, 1 / .374), "Wand": (wand, 1.0)}
+def crossbow(h):
+    """points towards -X, the grip at 0. Its string and its bolt are drawn by hero_motion.gd: STRING, COCKED, TIPS there"""
+    WOOD = (2.0, 1.6, 1.35); IRON = hexc("4a4d55"); HORN = hexc("cdbd98"); ORA = hexc("c8460e"); n = 18; pw = lambda x: math.copysign(abs(x) ** .62, x)
+    def stock(secs, tint, sub=5):   # (x, half as wide, half as high, its middle's height)
+        q = []
+        for a, b in zip(secs, secs[1:]): q += [[lerp(u, v, sstep(0, 1, i / sub) if k else i / sub) for k, (u, v) in enumerate(zip(a, b))] for i in range(sub)]
+        q.append(secs[-1]); vs = [V((x, pw(math.cos(TAU * i / n)) * w, z + pw(math.sin(TAU * i / n)) * g)) for x, w, g, z in q for i in range(n)]
+        fs = [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(len(q) - 1) for i in range(n)] + [tuple(range(n)), tuple((len(q) - 1) * n + i for i in range(n))]; h.add(vs, fs, "wood", H, tint)
+    stock([(.205, .019, .046, .032), (.14, .019, .037, .037), (.075, .017, .024, .050), (.02, .021, .026, .055), (-.10, .023, .025, .056), (-.34, .022, .022, .058), (-.385, .018, .018, .060)], WOOD)
+    stock([(.218, .021, .050, .031), (.200, .021, .050, .031)], (1, .9, .9), 1)   # the butt
+    h.tube([(.02, 0, .045), (.008, 0, .0), (.022, 0, -.066)], [.019, .0175, .020], "wood", H, WOOD, seg=10); wrap(h, (.010, 0, .018), (.018, 0, -.054), .0195, BROWN, 6)
+    for x in (.0, -.05, -.10, -.15, -.20, -.25, -.30): h.tube([(x, .0, .0805), (x - .05, 0, .0805)], .0052, "black", H, (.03, .018, .012), seg=6)   # the groove
+    h.tube([(-.022, 0, .034), (-.030, 0, .004), (-.055, 0, -.006), (-.080, 0, .008), (-.084, 0, .034)], .0042, "brass", H, seg=6); h.tube([(-.040, 0, .034), (-.046, 0, .016), (-.041, 0, .004)], .0042, "steel", H, IRON, seg=6)   # trigger and its guard
+    for s in (1, -1): h.lathe([(.015, 0), (.015, .004), (.008, .007)], aim((-.055, s * .022, .060), (0, s, 0)), "brass", H, 14)   # the nut's axle
+    # the limbs: a pair of horns bound in orange, in an iron shoe
+    for s in (1, -1):
+        q = spline([(-.352, 0, .060), (-.356, s * .07, .060), (-.350, s * .19, .062), (-.312, s * .305, .066), (-.238, s * .400, .072)], 24); R = [lerp(.0225, .0095, (i / 24) ** .9) for i in range(25)]; h.tube(q, R, "bone", H, HORN, lambda k: .3 + .7 * k, seg=10, flat=.72, up=(0, 0, 1))
+        for k in (5, 6, 19, 20): h.tube(q[k:k + 2], R[k] + .0035, "cloth", H, ORA, seg=10, flat=.78, up=(0, 0, 1))
+        ring(h, q[24], q[24] - q[22], .0105, .008)
+        h.tube(q[:4], .0262, "steel", H, IRON, seg=10, flat=.85, up=(0, 0, 1))
+    for x in (-.325, -.375): h.lathe([(.0265, -.008), (.0285, 0), (.0265, .008)], aim((x, 0, .059), (1, 0, 0)), "steel", H, 18, IRON, 0, (.95, .95))
+    h.tube([(-.378, .026, .056), (-.405, .036, .052), (-.438, .030, .047), (-.448, 0, .045), (-.438, -.030, .047), (-.405, -.036, .052), (-.378, -.026, .056)], .0062, "steel", H, IRON, seg=8)   # the stirrup
+ALL = {"Claymore": (claymore, 1 / .2199), "Dagger": (dagger, 1 / .161), "Scythe": (scythe, 1 / .3404), "Hammer_Double": (hammer, 1 / .2313), "Shield_Round": (shield, 1 / .374), "Wand": (wand, 1.0), "Crossbow": (crossbow, 1.0)}
 for name, (fn, k) in ALL.items():
     if opt("only", name) != name: continue
     h = Hero("w_" + name); fn(h); h.make(1024, 6000 if name != "Shield_Round" else 8000, k)
