@@ -8,7 +8,9 @@ extends RefCounted
 
 const FILE := "res://models/items/Items.glb"
 const SHIELD := "res://models/items/Shield.glb"   # (tools/blender/hero_shield.py)
+const GEAR := "res://models/monsters/Gear.glb"   # (tools/blender/foe_gear.py: what the ranged enemies are made of, 2027-01-01)
 static var _meshes := {}
+static var _gear := {}    # names that came from GEAR
 static var _loaded := false
 static var _mats := {}
 static var _fresh := {}   # materials by look
@@ -25,15 +27,29 @@ static func mat(tint: Color = Color.WHITE, energy: float = 1.0, fill: float = 0.
 		_mats[key] = m
 	return _mats[key]
 
+## The same for the enemies' own pieces (shaders/foe_gear.gdshader): bark, cloth, horn, leather, by what each corner says
+static func gear_mat(tint: Color = Color.WHITE, energy: float = 1.0) -> ShaderMaterial:
+	var key := "gear|%s|%s" % [tint.to_html(), energy]
+	if not _mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/foe_gear.gdshader")
+		m.set_shader_parameter("detail", load("res://textures/boss_detail.png"))
+		m.set_shader_parameter("tint", tint)
+		m.set_shader_parameter("energy", energy)
+		_mats[key] = m
+	return _mats[key]
+
 static func mesh(name: String) -> Mesh:
 	if not _loaded:
 		_loaded = true
-		for file in [FILE, SHIELD]:
+		for file in [FILE, SHIELD, GEAR]:
 			var ps := load(file) as PackedScene if ResourceLoader.exists(file) else null
 			if ps != null:
 				var root := ps.instantiate()
 				for mi in root.find_children("*", "MeshInstance3D", true, false):
 					_meshes[String(mi.name)] = mi.mesh
+					if file == GEAR:
+						_gear[String(mi.name)] = true
 				root.free()
 	return _meshes.get(name)
 
@@ -50,7 +66,7 @@ static func make(name: String, tint: Color = Color.WHITE, energy: float = 1.0, f
 		return null
 	var mi := MeshInstance3D.new()
 	mi.mesh = me
-	mi.material_override = mat(tint, energy, fill)
+	mi.material_override = gear_mat(tint, energy) if _gear.has(name) and name != "sac" else mat(tint, energy, fill)
 	return mi
 
 ## Adds a model to parent; null if it's missing

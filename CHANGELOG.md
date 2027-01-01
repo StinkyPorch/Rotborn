@@ -20,6 +20,8 @@
 - The ring round it is torn ground that glows when you can afford something
 - Big crystals are much smaller and stand further apart
 - Miners stoop, set their feet down flat and step into their blows
+- Ordinary enemies and mini bosses have real surfaces: fur, wet skin, cracked hide, bark, woven cloth and veined wings
+- Enemies reel back when you hit them. Hounds walk when they have to wait, toads breathe, and heavy ones lean into a start and a stop
 - The vines on the front of the ledges are gone again
 
 ## 0.15.1 (December 31, 2026)

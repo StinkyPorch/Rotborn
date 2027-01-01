@@ -183,9 +183,9 @@ static func _tint(root: Node, kind: String) -> void:
 				var m: Material = src.duplicate()
 				var t: Color = TINTS[kind]
 				if own and src.get_shader_parameter("bump") == null:   # its wings: acid green, so you know it from the diving kind
-					m.set_shader_parameter("inner", Color(0.02, 0.30, 0.20))
-					m.set_shader_parameter("outer", Color(0.72, 0.95, 0.16))
-					m.set_shader_parameter("rims", Color(1.0, 0.95, 0.45, 0.85))
+					m.set_shader_parameter("inner", Color(0.10, 0.26, 0.17))
+					m.set_shader_parameter("outer", Color(0.50, 0.58, 0.24))
+					m.set_shader_parameter("rims", Color(0.93, 0.88, 0.60))
 				elif own:
 					m.set_shader_parameter("tint", Vector4(t.r, t.g, t.b, 1.0))
 				else:

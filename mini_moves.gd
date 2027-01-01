@@ -371,7 +371,8 @@ static func _worn(enemy, what: String, at: Vector3, size: float, on_head := fals
 		return
 	if _wear_mat == null:
 		_wear_mat = ShaderMaterial.new()
-		_wear_mat.shader = load("res://shaders/hero_grown.gdshader")
+		_wear_mat.shader = load("res://shaders/foe_grown.gdshader")
+		_wear_mat.set_shader_parameter("detail", load("res://textures/boss_detail.png"))
 		_wear_mat.set_shader_parameter("hero", Color(1.0, 0.95, 0.9))
 	var n := MeshInstance3D.new()
 	n.name = "Worn"

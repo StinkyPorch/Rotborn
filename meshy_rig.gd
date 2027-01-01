@@ -173,7 +173,8 @@ static func _build(s: Dictionary) -> Array:
 	var mat: Material = src.get_active_material(0)
 	if s.has("grown"):
 		var gm := ShaderMaterial.new()
-		gm.shader = load("res://shaders/hero_grown.gdshader")
+		gm.shader = load("res://shaders/foe_grown.gdshader")
+		gm.set_shader_parameter("detail", load("res://textures/boss_detail.png"))
 		gm.set_shader_parameter("hero", s["grown"])
 		gm.set_shader_parameter("tone", s.get("tone", 1.0))
 		mat = gm
@@ -277,6 +278,15 @@ static func _build(s: Dictionary) -> Array:
 				a += weights[i * 4 + q] * ZONES[bones[i * 4 + q]]   # (feet: 0, as the trousers)
 			part[i] = Color(1, 1, 1, a)
 		arrays[Mesh.ARRAY_COLOR] = part
+	if s.has("grown"):   # where each corner lay at rest, for the grain of foe_grown.gdshader (the pins above are read by now)
+		var spot: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+		var spot2 := PackedVector2Array()
+		spot2.resize(verts.size())
+		for i in verts.size():
+			spot[i].y = verts[i].x
+			spot2[i] = Vector2(verts[i].y - 10.0, verts[i].z)   # (below zero, or outlines take it for cloth that swings: hero_sway.gdshaderinc)
+		arrays[Mesh.ARRAY_TEX_UV] = spot
+		arrays[Mesh.ARRAY_TEX_UV2] = spot2
 	arrays[Mesh.ARRAY_BONES] = bones
 	arrays[Mesh.ARRAY_WEIGHTS] = weights
 	# Simplified versions (LODs) so distant enemies in a big crowd cost a fraction of the

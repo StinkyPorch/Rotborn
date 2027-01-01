@@ -89,22 +89,19 @@ const IDLE := ["Idle", "Flying_Idle", "Idle_2"]
 const ATTACK := ["Punch", "Bite_Front", "Attack", "Headbutt", "Weapon"]
 const DEATH := ["Death"]
 
-## Skins of their own colours (shaders/critter.gdshader) for the ones that were as brown as the floor:
-## file -> its material -> settings. One material per kind, put on the model itself, so all its bodies share it.
+## How the light falls on the skins (shaders/critter.gdshader): file -> its material -> settings. The colours themselves are
+## painted into the files' pictures (tools/blender/skin_paint.py). One material per kind, put on the model itself, so all
+## its bodies share it.
+const GROWTH := {"edge": Color("ffd8b0"), "edge_power": 0.4, "wet": 0.35, "shine": 0.9}   # mushrooms, leaves, claws on any of them
 const LOOKS := {
-	"RotHound": {"RotHound": {"deep": Color("1c0814"), "pale": Color("e08468"), "edge": Color("ff4a3c"), "span": Vector2(0.025, 0.48),
-		"shine": 3.0, "shine_col": Color(1.0, 0.42, 0.10, 0.9), "edge_power": 0.7, "wet": 0.6}},
-	"RotGrub": {"RotGrub": {"deep": Color("8a2c5c"), "pale": Color("ffb8a0"), "edge": Color("ff9ab8"), "span": Vector2(0.01, 0.40), "grade": 0.7,
-		"shine": 3.0, "edge_power": 0.6, "wet": 1.0}},
-	"RotPuffball": {"RotPuffball": {"grade": 0.0, "edge": Color("ff6a9a"), "edge_power": 0.5, "wet": 0.9, "shine": 2.6}},
-	"RotShaman": {"RotShaman": {"grade": 0.0, "edge": Color("7affc0"), "edge_power": 0.6, "wet": 0.2, "shine": 3.0}},
-	"RotToad": {"RotToad": {"grade": 0.0, "edge": Color("c8f046"), "edge_power": 0.35, "wet": 0.9}},
-	"RotMoth": {"RotMoth": {"deep": Color("35124a"), "pale": Color("ffc46a"), "edge": Color("ff8ad0"), "span": Vector2(0.02, 0.42),
-		"shine": 3.0, "edge_power": 0.5, "wet": 0.3}, "fungus.001": {}},
+	"RotHound": {"RotHound": {"edge": Color("ff8a5c"), "shine": 2.2, "shine_col": Color(1.0, 0.42, 0.10, 0.9), "edge_power": 0.5, "wet": 0.25}, "fungus": GROWTH},
+	"RotGrub": {"RotGrub": {"edge": Color("ffb0b8"), "shine": 2.2, "edge_power": 0.5, "wet": 0.9}, "fungus": GROWTH},
+	"RotPuffball": {"RotPuffball": {"edge": Color("ff9aa8"), "edge_power": 0.4, "wet": 0.8, "shine": 1.5}, "fungus": GROWTH},
+	"RotShaman": {"RotShaman": {"edge": Color("a8e0b0"), "edge_power": 0.5, "wet": 0.15, "shine": 2.4}, "fungus": GROWTH},
+	"RotToad": {"RotToad": {"edge": Color("d0e880"), "edge_power": 0.4, "wet": 0.55, "shine": 1.2}, "fungus": GROWTH},
+	"RotMoth": {"RotMoth": {"edge": Color("ffc0a0"), "shine": 1.8, "edge_power": 0.5, "wet": 0.1}, "fungus": GROWTH, "fungus.001": {}},
 }
-const MINER_LOOK := {"deep": Color("20302e"), "pale": Color("a3b27c"), "edge": Color("d8a8f0"), "span": Vector2(0.005, 0.42),
-	"shine": 5.0, "edge_power": 0.5, "wet": 0.45, "grade": 0.9, "zones": 1.0, "legs_deep": Color("1c1022"), "legs_pale": Color("7a4a72"),
-	"shirt_deep": Color("4a1420"), "shirt_pale": Color("c0603c")}
+const MINER_LOOK := {"edge": Color("d8b0e0"), "shine": 5.0, "edge_power": 0.5, "wet": 0.25}
 
 static var _scenes: Dictionary = {}
 static var _fungus_mats: Dictionary = {}
@@ -149,7 +146,7 @@ static func _dress(ps: PackedScene, looks: Dictionary) -> void:
 static func critter(src: BaseMaterial3D, look: Dictionary) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/critter_wing.gdshader" if look.is_empty() else "res://shaders/critter.gdshader")
-	m.set_shader_parameter("tex", src.albedo_texture)
+	m.set_shader_parameter("tex", src.albedo_texture if not look.is_empty() else load("res://textures/boss_detail.png"))
 	if not look.is_empty():
 		m.set_shader_parameter("bump", src.normal_texture)
 		m.set_shader_parameter("glow", src.emission_texture)
@@ -339,10 +336,15 @@ static func build(kind: String, id: String = "") -> Node3D:
 		holder.set_meta("idle", _find(ap, IDLE))
 		holder.set_meta("attack", _find(ap, ATTACK))
 		holder.set_meta("death", _find(ap, DEATH))
+		if kind == "hound":
+			holder.set_meta("walk", _find(ap, ["Walk"]))
+			var other := _find(ap, ["Idle_2"])
+			if other != "":
+				ap.get_animation(other).loop_mode = Animation.LOOP_LINEAR
 		if kind == "spitter":
 			_add_spit(ap, m.find_child("Skeleton3D", true, false) as Skeleton3D)
-		for key in ["run", "idle"]:
-			var n: String = holder.get_meta(key)
+		for key in ["run", "idle", "walk"]:
+			var n: String = holder.get_meta(key, "")
 			if n != "":
 				ap.get_animation(n).loop_mode = Animation.LOOP_LINEAR
 		var r: String = holder.get_meta("run")
@@ -409,7 +411,7 @@ static func _rigged(kind: String, file: String, height: float) -> Node3D:
 			mi.get_parent().remove_child(mi)
 			mi.free()
 		elif mi.name == paint:
-			mi.material_override = _sac() if paint == "sac" else ItemKit.mat(Color.WHITE, 1.05, 0.85 if kind == "sniper" else 0.08)
+			mi.material_override = _sac() if paint == "sac" else ItemKit.gear_mat(Color.WHITE, 1.05)
 	var ap: AnimationPlayer = m.find_children("*", "AnimationPlayer", true, false)[0]
 	holder.set_meta("anim", ap)
 	holder.set_meta("hero", null)

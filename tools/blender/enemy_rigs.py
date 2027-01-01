@@ -1,7 +1,7 @@
 # Skeletons and clips for the enemies that were one stiff piece (2026-12-26):
 #   shaman, tunnel grub, moth (with the spit moth's sac), puffball (with the mortar's pot), thorn marksman.
 # Takes the stiff models/monsters/Rot*.glb as they were before (from git, commit STIFF) and the marksman's
-# parts from models/items/Items.glb, puts bones in, decides by place which bone moves what, keys the clips
+# parts from models/monsters/Gear.glb, puts bones in, decides by place which bone moves what, keys the clips
 # below and writes models/monsters/Rot*.glb (the marksman gets a file of its own, RotMarksman.glb).
 #   blender -b -P enemy_rigs.py [-- shaman grub moth puffball marksman]
 # Enemies look to -Y, their left hand is +X. Every bone's axes are the world's, so in a pose
@@ -11,7 +11,7 @@ from mathutils import Vector, Euler, Quaternion
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MON = os.path.join(HERE, "../../models/monsters/")
-ITEMS = os.path.join(HERE, "../../models/items/Items.glb")
+ITEMS = os.path.join(HERE, "../../models/monsters/Gear.glb")   # (foe_gear.py; before 2027-01-01 models/items/Items.glb)
 STIFF = "fd309b7"
 FPS = 30
 def stiff(name):
@@ -249,11 +249,37 @@ def grub():
     rig([o], bones, {"idle": (2.0, True, idle), "run": (2 / 3, True, run), "emerge": (.75, False, emerge), "bite": (.55, False, bite), "dive": (.45, False, dive), "death": (1.15, False, death)}, MON + "RotGrub.glb")
 
 # ---------------- Moth, and the spit moth's sac ----------------
+def wing_skin(o, k):   # a new sheet in the place of an old wing: round scalloped rim, a soft camber; UV.x back to front, UV.y root to rim (critter_wing.gdshader)
+    side = -1 if k > 2 else 1; front = k in (1, 3); me = o.data; old = [v.co.copy() for v in me.vertices]; mat = me.materials[:]
+    root, out = ((.10, -.088), ((-43, .68), (-30, .75), (-10, .85), (4, .92), (17, .96), (30, 1.02), (44, 1.07), (57, 1.05))) if front else ((.10, .143), ((-75, .57), (-58, .62), (-36, .70), (-22, .75), (-8, .78), (8, .765), (20, .715), (28, .67)))
+    def R(a):
+        for (a0, r0), (a1, r1) in zip(out, out[1:]):
+            if a <= a1: t = (a - a0) / (a1 - a0); t = t * t * (3 - 2 * t); return r0 + (r1 - r0) * t
+        return out[-1][1]
+    N = 32; lobes = 8 if front else 7; ts = (.0, .18, .40, .60, .78, .91, 1.0); A0, A1 = out[0][0], out[-1][0]; vs = []; uv = []
+    for i in range(N + 1):
+        u = i / N; a = A0 + (A1 - A0) * u; end = min(1, min(u, 1 - u) / .09); r = R(a) * (.90 + .10 * math.sqrt(end * (2 - end))) * (1 - .030 * abs(math.cos(u * lobes * math.pi)) ** 3)
+        for t in ts:
+            s = .035 + (r - .035) * t; x = root[0] + math.cos(math.radians(a)) * s; y = root[1] - math.sin(math.radians(a)) * s; c = Vector((x * side, y, 0))
+            near = sorted(((v.x - c.x) ** 2 + (v.y - c.y) ** 2, v.z) for v in old)[:10]; w = [1 / (d + .002) for d, _ in near]; z = sum(q[1] * p for q, p in zip(near, w)) / sum(w)
+            vs.append((c.x, c.y, z + .012 * math.sin(u * lobes * math.tau) * t)); uv.append((u, t))
+    M = len(ts); fs = [(i * M + j, i * M + j + 1, (i + 1) * M + j + 1, (i + 1) * M + j) for i in range(N) for j in range(M - 1)]
+    if side < 0: fs = [f[::-1] for f in fs]
+    nm = me.uv_layers[0].name; ca = next((x.data.color_attributes[0] for x in bpy.data.objects if x.type == "MESH" and x.data.color_attributes), None); cn = ca.name if ca else "Color"; ct = (ca.data_type, ca.domain) if ca else ("FLOAT_COLOR", "CORNER"); new = bpy.data.meshes.new(o.name); new.from_pydata(vs, [], fs); u_ = new.uv_layers.new(name=nm); cl = new.color_attributes.new(cn, *ct)
+    for l in new.loops: u_.data[l.index].uv = (uv[l.vertex_index][0], 1 - uv[l.vertex_index][1])   # (the file turns v over)
+    for i, d in enumerate(cl.data): v = vs[i if ct[1] == "POINT" else new.loops[i].vertex_index]; d.color = (abs(v[0]) / 1.1, .5 - v[1] / 1.8, 1.0 if front else 0.0, 1)
+    for p in new.polygons: p.use_smooth = True
+    for m in mat: new.materials.append(m)
+    w = new.attributes.new("wing", "INT", "POINT"); w.data.foreach_set("value", [k] * len(vs)); o.data = new
 def moth():
     ob = fresh(stiff("RotMoth")); W = {"wing_l_0": 1, "wing_l_1": 2, "wing_r_0": 3, "wing_r_1": 4}
     first = {n: next((x for x in ob if x.name == n), None) for n in W}
     for n, k in W.items():
         a = first[n].data.attributes.new("wing", "INT", "POINT"); a.data.foreach_set("value", [k] * len(first[n].data.vertices))
+    for n in W: wing_skin(first[n], W[n])
+    for x in ob:
+        if not x.data.color_attributes:
+            a = x.data.color_attributes.new(first["wing_l_0"].data.color_attributes[0].name, "FLOAT_COLOR", "CORNER"); a.data.foreach_set("color", [1.0] * (4 * len(a.data)))
     o = join(sorted(ob, key=lambda x: x.name != "body"), "body")
     a = o.data.attributes.get("wing"); wing = [0] * len(o.data.vertices); a.data.foreach_get("value", wing); o.data.attributes.remove(a)
     sac = item("sac")
@@ -357,6 +383,8 @@ def marksman():
         if lo.z > 1.72 or (mid.z > 1.58 and abs(mid.x) < .3 and mid.y < .15): return {"head": 1}
         for A in (AR, AL):
             t, d = along(mid, A)
+            if d < .1 and n > 200 and t > .9: return {"gun": 1}   # the hands (they hung in the air by the chest)
+            if d < .1 and n == 16: k = ss(.12, .75, t); return {"chest": 1 - k, "gun": k}   # thorns on the arms go with the spot they sit on
             tube = d < .16 and (lo.x > .19 and hi.x < .56 or lo.y < -.35) and n < 200 and mid.z < 1.46 and mid.y < .16
             if tube:
                 t, d = along(p, A); k = ss(.12, .75, t); return {"chest": 1 - k, "gun": k}

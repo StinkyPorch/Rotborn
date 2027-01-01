@@ -1664,6 +1664,11 @@ func _animate(delta: float, moving: bool) -> void:
 		var want: String = skin.get_meta("run", "") if moving else skin.get_meta("idle", "")
 		if want == "":
 			want = skin.get_meta("run", "")
+		if kind == "hound":   # (held up in the crowd it walks: a gallop that slow looked like swimming)
+			if moving and _trots:
+				want = skin.get_meta("walk")
+			elif not moving and _stands != "" and _anim.has_animation(_stands):
+				want = _stands
 		if want != "" and _anim.current_animation != want:
 			_anim.play(want, 0.2)
 		if not moving or _flies:   # (on foot: bank)
@@ -1720,10 +1725,17 @@ func _animate(delta: float, moving: bool) -> void:
 			visual.rotation.z = sin(t * 3.5) * 0.07
 			visual.rotation.x = 0.06 if moving else 0.0
 
+var _trots := false
+var _stands := "Idle_2" if randf() < 0.5 else ""   # (a hound's other way of standing)
 ## It leans into its turns (crowd.gd, each time its clip moves on)
 ## Its legs go as fast as it really gets on (2026-12-30: by its top speed, so one held up in the crowd ran on the spot)
 const PACES := {"hound": 3.9}   # m/s its run covers at normal speed (EnemySkins.RIG_PACE has the others)
 const PACE_MOST := 2.6
+const WALK_PACE := 1.3          # ...and the hound's walk
+# How far the body tips forward as it sets off, and back as it stops: radians for 1 m/s in a second, and at most
+const HEAVES := {"hound": [0.004, 0.06], "sniper": [0.014, 0.20], "shaman": [0.012, 0.16], "burrower": [0.005, 0.07], "bloater": [0.010, 0.14], "mortar": [0.010, 0.12]}
+var _heave := 0.0
+var _heave_to := 0.0
 var _bank_yaw := INF
 var _bank_at := Vector3.INF
 var _bank_t := 0.0
@@ -1738,9 +1750,17 @@ func bank(dt: float) -> void:
 			var gone := Vector2(position.x - _bank_at.x, position.z - _bank_at.z).length() / _bank_t
 			_bank_at = position
 			_bank_t = 0.0
+			var was := _went
 			_went = lerpf(_went, gone if gone < 40.0 else speed, 0.45)
+			if HEAVES.has(kind):
+				_heave_to = clampf((_went - was) / 0.07 * HEAVES[kind][0], -HEAVES[kind][1], HEAVES[kind][1])
+			if kind == "hound" and skin.get_meta("walk", "") != "" and _trots != (_went < (2.6 if _trots else 2.0) * base_scale.y):
+				_trots = not _trots
+				if _was_moving == 1:
+					_anim.play(skin.get_meta("walk" if _trots else "run"), 0.25)
 			if _was_moving == 1:
-				_anim.speed_scale = clampf(_went / (float(PACES.get(kind, _walk_pace)) * base_scale.y), 0.35, PACE_MOST)
+				_anim.speed_scale = clampf(_went / ((WALK_PACE if _trots else float(PACES.get(kind, _walk_pace))) * base_scale.y), 0.35, PACE_MOST)
+		_heave = lerpf(_heave, _heave_to, 1.0 - exp(-dt * 8.0))
 		_slope_look(dt)
 	if _bank_yaw == INF:
 		_bank_yaw = rotation.y
@@ -1764,15 +1784,17 @@ const FLAT_KINDS := ["hound", "burrower", "bloater", "mortar"]
 var _lies_on := Vector2.ZERO
 var _on_slope := false
 func _slope_look(dt: float) -> void:
-	if _tilt != 0.0 or not kind in FLAT_KINDS:
+	if _tilt != 0.0:
 		return
-	var s := _slope()
+	var s := _slope() if kind in FLAT_KINDS else Vector2.ZERO
 	if s == Vector2.ZERO and _lies_on == Vector2.ZERO:
+		if absf(visual.rotation.x - _heave) > 0.002:
+			visual.rotation.x = _heave
 		return
 	_lies_on = _lies_on.lerp(s, 1.0 - exp(-dt * 10.0))
 	if s == Vector2.ZERO and _lies_on.length_squared() < 0.0001:
 		_lies_on = Vector2.ZERO
-	visual.rotation.x = -atan(_lies_on.y)
+	visual.rotation.x = _heave - atan(_lies_on.y)
 	visual.position.y = -body_r * (sqrt(1.0 + _lies_on.length_squared()) - 1.0)   # (a round foot stands off a slope)
 
 ## Spitter frog: hops instead of running (a jump clip plus a real arc), squashes on landing,
@@ -1815,8 +1837,9 @@ func _animate_frog(delta: float, moving: bool) -> void:
 		if _attack_anim_t <= 0.0 and idle != "" and _anim.current_animation != idle:
 			_anim.play(idle, 0.2)
 			_anim.speed_scale = 1.0
-		sq = Vector3(1.0, 1.0 + 0.03 * sin(_gait_t * 3.0), 1.0)   # breathing
-		_gait_t += delta
+		var br := sin(_gait_t * 3.0)   # breathing: the belly goes out as it settles
+		sq = Vector3(1.0 - 0.03 * br, 1.0 + 0.045 * br, 1.0 - 0.03 * br)
+		_gait_t += delta * _own_pace
 	if _flinch_t > 0.0:
 		_flinch_t -= delta
 		sq *= Vector3(1.08, 0.9, 1.08)
@@ -1833,6 +1856,7 @@ func _hop_speed() -> float:
 	return 1.45 if ph < 0.62 else 0.25
 
 ## It feels a hit: squashed for a moment and rocked away from whoever dealt it (2026-12-24)
+const SOFT_KINDS := ["bloater", "mortar"]
 var _react_tw: Tween
 var _react_next := 0
 var _skin_at := Vector3.INF     # where the model stands in us
@@ -1854,7 +1878,10 @@ func _react() -> void:
 		_hero_skin.rock(Vector2(at.x, -at.z) * 0.14)
 		return
 	_react_tw = create_tween().set_parallel(true)
-	_react_tw.tween_property(visual, "scale", base_scale, 0.16).from(base_scale * Vector3(1.13, 0.93, 1.13))
+	if kind in SOFT_KINDS:   # (it wobbles like the bag it is)
+		_react_tw.tween_property(visual, "scale", base_scale, 0.8).from(base_scale * Vector3(1.2, 0.8, 1.2)).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	else:
+		_react_tw.tween_property(visual, "scale", base_scale, 0.16).from(base_scale * Vector3(1.13, 0.93, 1.13))
 	if skin == null:
 		return
 	var away := -_away().rotated(Vector3.UP, -rotation.y)   # towards the hitter, as it stands
@@ -1864,7 +1891,15 @@ func _react() -> void:
 		return
 	if now < _gest_end:
 		return
-	_react_tw.tween_property(skin, "rotation", Vector3.ZERO, 0.3).from(Vector3(-away.z, 0, away.x) * 0.2 * k).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if _was_moving != 1 and _attack_anim_t <= 0.0 and _anim != null and _spit_wind <= 0.0:   # standing, and it has a clip for it
+		var clip := ("Idle_HitReact_Left" if away.x > 0.0 else "Idle_HitReact_Right") if kind == "hound" else ("CharacterArmature|HitReact" if kind == "spitter" else "")
+		if clip != "" and _anim.has_animation(clip):
+			_anim.play(clip, 0.05)
+			_anim.speed_scale = 1.6
+			_attack_anim_t = 0.28
+	# thrown back at once from wherever it is, a little round as well, then it catches itself
+	_react_tw.tween_property(skin, "rotation", Vector3(-away.z, randf_range(-0.5, 0.5), away.x) * 0.27 * k, 0.05).set_ease(Tween.EASE_OUT)
+	_react_tw.tween_property(skin, "rotation", Vector3.ZERO, 0.34).set_delay(0.10).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 ## The way a hit pushes it: from the one who dealt it, or backwards
 func _away() -> Vector3:
@@ -2688,68 +2723,13 @@ func _build_burrower() -> void:
 	for sx: float in [-0.3, 0.3]:
 		visual.add_child(Gfx.actor(Gfx.sphere(0.08), eye, Vector3(sx, 1.5, 0.6), true))
 
-## The floor heaved up into broken clods with the glow showing through the cracks: one mesh for all of them
-static var _mound_me: ArrayMesh
-static func _mound_mesh() -> ArrayMesh:
-	if _mound_me != null:
-		return _mound_me
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 11
-	var soil := DungeonTheme.c("floor_a")
-	var st := SurfaceTool.new()
-	var lit := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)
-	lit.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for ring in 4:   # a crown in the middle, then ever flatter slabs leaning outwards
-		var many: int = [1, 7, 13, 17][ring]
-		var r: float = [0.0, 0.36, 0.72, 1.02][ring]
-		for k in many:
-			var a := TAU * (k + rng.randf_range(-0.18, 0.18)) / many + ring * 0.7
-			var at := Vector3(cos(a) * r, [0.36, 0.27, 0.13, 0.0][ring], sin(a) * r * 1.12)
-			var size: float = rng.randf_range(0.8, 1.25) * [0.33, 0.27, 0.25, 0.17][ring]
-			var tilt := Basis(Vector3(-sin(a), 0, cos(a)), rng.randf_range(-0.75, -0.25) * minf(ring, 1.0)) * Basis(Vector3.UP, rng.randf() * TAU)
-			var col := soil.darkened(rng.randf_range(0.0, 0.45)).lerp(Color(0.34, 0.2, 0.17), 0.6)
-			var top := PackedVector3Array()
-			var foot := PackedVector3Array()
-			for c in 6:
-				var u := TAU * c / 6.0
-				var w := size * rng.randf_range(0.78, 1.2)
-				top.append(at + tilt * Vector3(cos(u) * w, rng.randf_range(0.05, 0.12), sin(u) * w))
-				foot.append(at + tilt * Vector3(cos(u) * w * 1.18, -0.3, sin(u) * w * 1.18))
-			var mid := at + tilt * Vector3(0, 0.15, 0)
-			for c in 6:
-				var d := (c + 1) % 6
-				for v: Array in [[mid, 1.5], [top[c], 1.15], [top[d], 1.15], [top[c], 0.75], [foot[c], 0.35], [top[d], 0.8], [top[d], 0.8], [foot[c], 0.35], [foot[d], 0.35]]:
-					st.set_color(Color(col.r * v[1], col.g * v[1], col.b * v[1]))
-					st.add_vertex(v[0])
-	for k in 20:   # the glow underneath: a low dome, seen between the clods
-		var a0 := TAU * k / 20.0
-		var a1 := TAU * (k + 1) / 20.0
-		for v: Vector3 in [Vector3(0, 0.3, 0), Vector3(cos(a0), 0.02, sin(a0) * 1.12), Vector3(cos(a1), 0.02, sin(a1) * 1.12)]:
-			lit.add_vertex(v)
-	st.generate_normals()
-	lit.generate_normals()
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.vertex_color_is_srgb = true
-	m.roughness = 0.95
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	st.set_material(m)
-	var g := StandardMaterial3D.new()
-	g.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	g.albedo_color = Color(0.42, 0.1, 0.12)
-	g.cull_mode = BaseMaterial3D.CULL_DISABLED
-	lit.set_material(g)
-	_mound_me = lit.commit(st.commit())
-	return _mound_me
-
 ## What you see while it's under the ground
 func _build_mound() -> void:
 	_mound = Node3D.new()
 	add_child(_mound)
 	var mi := MeshInstance3D.new()
-	mi.mesh = _mound_mesh()
+	mi.mesh = ItemKit.mesh("mound")   # earth pushed up, clods and torn roots (tools/blender/foe_gear.py)
+	mi.material_override = ItemKit.gear_mat()
 	mi.scale = Vector3.ONE * maxf(base_scale.x, 1.0)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_mound.add_child(mi)

@@ -2,7 +2,7 @@
 // towards the edges, with bubbles drifting up through it. Corner colours as in item.gdshader.
 shader_type spatial;
 
-uniform vec3 core : source_color = vec3(0.80, 1.0, 0.25);
+uniform vec3 core : source_color = vec3(0.66, 0.84, 0.24);
 uniform vec3 hull : source_color = vec3(0.05, 0.26, 0.10);
 
 varying vec3 op;
@@ -33,8 +33,10 @@ void fragment() {
 	float low = smoothstep(0.05, -0.65, op.y);             // the acid gathers at the bottom
 	vec3 acid = mix(hull, core, ndv * ndv * ndv * (0.2 + 0.65 * low));
 	acid = mix(acid, vec3(1.0, 1.0, 0.55), bubble * ndv * 0.75);
-	ALBEDO = mix(c * (1.0 - 0.75 * g), acid * 0.55, ball);
-	EMISSION = mix(c * g * 0.9 + c * 0.08, acid * (0.5 + 0.12 * sin(TIME * 3.0)) + core * pow(1.0 - ndv, 4.0) * 0.35, ball);
-	ROUGHNESS = mix(0.8, 0.16, ball);
+	float web = abs(sin(op.x * 9.0 + 2.0 * sin(op.y * 7.0)) * sin(op.z * 8.0 + 2.0 * sin(op.y * 6.0 + op.x * 4.0)));
+	acid *= 0.55 + 0.45 * smoothstep(0.0, 0.16, web);       // thin veins in the skin
+	ALBEDO = mix(c * (1.0 - 0.75 * g), acid * 0.6, ball);
+	EMISSION = mix(c * g * 0.9 + c * 0.08, acid * (0.34 + 0.08 * sin(TIME * 3.0)) + core * pow(1.0 - ndv, 4.0) * 0.12, ball);
+	ROUGHNESS = mix(0.8, 0.3, ball);
 	SPECULAR = 0.6;
 }

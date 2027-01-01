@@ -39,7 +39,7 @@ func setup(id: String, height: float) -> bool:
 	if _mat_ == null:
 		_mat_ = ShaderMaterial.new()
 		_mat_.shader = load("res://shaders/mini_boss.gdshader")
-		_mat_.set_shader_parameter("noises", load("res://textures/caverns/noises.png"))
+		_mat_.set_shader_parameter("detail", load("res://textures/boss_detail.png"))
 	for mi: MeshInstance3D in _root.find_children("*", "MeshInstance3D", true, false):
 		mi.material_override = _mat_
 		mi.extra_cull_margin = 2.0
@@ -72,7 +72,7 @@ func pose(_what: String, secs: float) -> void:
 	_pose_len = maxf(secs, 0.1)
 
 func rock(k: Vector2) -> void:
-	_kick_v += k * 5.0
+	_kick_v += k * 8.0
 
 func set_state(st: String) -> void:
 	if st == "dead" and _state != "dead":
@@ -192,9 +192,9 @@ func _bile(ph: float, walk: float, up: float, hit: float, fall: float) -> void:
 	for m: float in [1.0, -1.0]:
 		var c := "_l" if m > 0.0 else "_r"
 		_want["arm" + c] = Vector3(m * s * 0.55 * walk + 0.15 * up, 0, m * 0.35 * fall)
-		_want["fore" + c] = Vector3(-maxf(0.0, m * cos(ph)) * 0.55 * walk - 0.15 * up, 0, 0)
+		_want["fore" + c] = Vector3(-maxf(0.0, -m * cos(ph)) * 0.55 * walk - 0.15 * up, 0, 0)   # (each folds as it comes forward, and is straight under the weight)
 		_want["thigh" + c] = Vector3(-m * s * 0.42 * walk + 0.1 * up, 0, m * 0.25 * fall)
-		_want["shin" + c] = Vector3(maxf(0.0, -m * cos(ph)) * 0.35 * walk, 0, 0)
+		_want["shin" + c] = Vector3(maxf(0.0, m * cos(ph)) * 0.35 * walk, 0, 0)
 
 ## A neck of rings that never holds still; the four jaws breathe, gape and snap shut
 func _maw(ph: float, walk: float, up: float, hit: float, fall: float) -> void:

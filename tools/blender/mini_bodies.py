@@ -83,6 +83,7 @@ def bramble():
     wind(-1, [(0, 0, -0.36), (0, -0.02, -0.14), (0, 0, 0.12), (0, 0.02, 0.32), (0, 0, 0.48)], [0.15, 0.115, 0.2, 0.24, 0.07], 9, 0.7, 0.042, 4, 0.09)
     bone(CHEST); ball(m, (0, -0.21, 0.2), 0.125, lambda i, p: mix(G, (0.95, 1.0, 0.6), sstep(0.03, 0.09, -p.y)), 1.0, 0.08, 2)   # the heart
     for s in (1, -1):
+        bone(CHEST)   # (the second side stuck to the first arm)
         for k in range(4): z = 0.33 - 0.09 * k; rod(m, [(s * 0.23, -0.05, z + 0.03), (s * 0.17, -0.21, z), (s * 0.045, -0.275, z - 0.05)], [0.034, 0.03, 0.004], bark, 0, 7)   # ribs of briar round it
         up, lo, th, sh = (ARM_L, FORE_L, THIGH_L, SHIN_L) if s > 0 else (ARM_R, FORE_R, THIGH_R, SHIN_R)
         core(-1, [(s * 0.24, 0.02, 0.36), (s * 0.42, 0.02, 0.06), (s * 0.5, -0.06, -0.32)], [0.07, 0.05, 0.05])

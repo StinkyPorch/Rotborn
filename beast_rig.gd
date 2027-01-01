@@ -83,7 +83,10 @@ func setup(_id: String, height: float) -> bool:
 static func _mat(hot: bool) -> ShaderMaterial:
 	if not _mats.has(hot):
 		var m := ShaderMaterial.new()
-		m.shader = load("res://shaders/hero_grown.gdshader")
+		m.shader = load("res://shaders/foe_grown.gdshader")
+		m.set_shader_parameter("detail", load("res://textures/boss_detail.png"))
+		m.set_shader_parameter("tile", Vector3(1.9, 1.9, 0.7))
+		m.set_shader_parameter("along", 1.0)
 		m.set_shader_parameter("hero", RAGE * 2.2 if hot else Color(1.0, 0.6, 0.42))
 		_mats[hot] = m
 	return _mats[hot]
