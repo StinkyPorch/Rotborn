@@ -15,6 +15,8 @@ float noise(vec3 x) {
 }
 void vertex() { at = VERTEX; up = NORMAL.y; own = many ? INSTANCE_CUSTOM.rgb : tint; if (many) { at += MODEL_MATRIX[3].xyz; } }
 void fragment() {
+	// right in front of the camera it thins out instead of filling the screen (2027-01-01)
+	if (many && fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715)))) > smoothstep(0.7, 2.0, -VERTEX.z)) { discard; }
 	vec3 tint_ = own;
 	float n = noise(at * 2.3);
 	float edge = smoothstep(0.90, 0.30, up + (n - 0.5) * 0.25);   // 0 on top of the cap, 1 towards its rim
@@ -25,9 +27,9 @@ void fragment() {
 	cap = mix(cap, rim, smoothstep(0.80, 0.90, noise(at * 9.0)) * 0.45);
 	cap *= COLOR.r * 0.72;
 	vec3 gill = mix(tint_, vec3(1.0, 0.92, 0.75), 0.45) * COLOR.g;
-	ALBEDO = cap + gill * 0.35 + vec3(0.58, 0.52, 0.40) * COLOR.b * 0.6;
+	ALBEDO = cap + gill * 0.20 + vec3(0.58, 0.52, 0.40) * COLOR.b * 0.6;
 	float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	EMISSION = gill * (0.14 + 0.75 * smoothstep(0.85, 0.98, COLOR.a)) + tint_ * (0.02 + 0.10 * f + 0.06 * edge) * COLOR.r;
+	EMISSION = gill * (0.07 + 0.30 * smoothstep(0.85, 0.98, COLOR.a)) + tint_ * (0.02 + 0.10 * f + 0.06 * edge) * COLOR.r;
 	ROUGHNESS = 0.68;
 	SPECULAR = 0.3;
 }

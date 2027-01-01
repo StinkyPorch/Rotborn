@@ -9,6 +9,7 @@ extends Control
 
 const LOBBY_UI := preload("res://lobby_ui.gd")
 const CARD := preload("res://hero_card.gd")
+const ROW := preload("res://hero_row.gd")
 const UI := preload("res://mush_ui.gd")
 const GIFTS := [10, 50, -1]   # coins a click gives (-1 = all of them)
 const TEXT := Color(0.9, 0.94, 0.85)
@@ -19,7 +20,7 @@ var _open := false
 var _had_mouse := false       # the camera had the mouse when it opened
 var _pick: Player             # who the keys give to
 var _center: CenterContainer
-var _row: HBoxContainer
+var _row: BoxContainer
 var _hint: Label
 var _grown: Label
 var _boss: Label              # who big comes next, and when
@@ -63,13 +64,14 @@ func _ready() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	margin.add_child(v)
-	_row = HBoxContainer.new()
+	_row = BoxContainer.new()
+	_row.vertical = ROW.style == 1 or ROW.style == 3
 	_row.add_theme_constant_override("separation", 10)
 	_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_child(_row)
 	_boss = _text("", 18, Color(1.0, 0.62, 0.45), true)
 	_boss.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_boss)
+	v.add_child(_row)
 	_grown = _text("", 15, Color(1.0, 0.62, 0.5), true)   # (threat.gd: the cavern's answer to your builds)
 	_grown.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_grown)
@@ -190,7 +192,7 @@ func _refresh() -> void:
 	for part in [["health", more], ["damage to you", harder], ["spawn speed", faster]]:
 		if absi(part[1]) >= 5:
 			said.append("%+d%% %s" % [part[1], part[0]])
-	_grown.visible = not said.is_empty()
+	_grown.visible = false
 	var b: Array = main.next_big()
 	var off: int = b[1] - main.round_num
 	_boss.text = "%s: %s%s" % ["BOSS NOW" if off == 0 else "NEXT BOSS", main.big_name(b[0]), "" if off == 0 else ", round %d (%s)" % [b[1], "next round" if off == 1 else "in %d rounds" % off]]
@@ -210,7 +212,7 @@ func _refresh() -> void:
 func _build(heroes: Array) -> void:
 	var old := {}   # (a hero's card stays: its model is the slow part)
 	for c in _cards:
-		if is_instance_valid(c.p) and c.p in heroes and c.custom_minimum_size.x == _wide(heroes) and c.model == c.p.hero_id:
+		if is_instance_valid(c.p) and c.p in heroes and c.custom_minimum_size == ROW.measure(heroes.size()) and c.model == c.p.hero_id:
 			old[c.p] = c
 		else:
 			c.queue_free()
@@ -219,8 +221,8 @@ func _build(heroes: Array) -> void:
 	for p in heroes:
 		var c = old.get(p)
 		if c == null:
-			c = CARD.new()
-			c.setup(p, _wide(heroes), p == main.player)
+			c = ROW.new()
+			c.setup(p, heroes.size(), p == main.player)
 			c.main = main
 			c.model = p.hero_id
 			if p != main.player:
@@ -241,18 +243,15 @@ static func picks_of(m: Node, p) -> Array:
 static func grade_of(m: float) -> String:
 	return "S" if m >= 1.5 else "A" if m >= 1.1 else "B" if m >= 0.75 else "C" if m >= 0.45 else "D"
 
-func _wide(heroes: Array) -> float:
-	return [440.0, 330.0, 300.0, 284.0][clampi(heroes.size(), 1, 4) - 1]
-
 func _gift_buttons(c) -> void:
 	for g: int in GIFTS:
 		var b := Button.new()
 		b.text = "Give all" if g < 0 else "Give %d" % g
 		b.focus_mode = Control.FOCUS_NONE   # (so Space and A stay with your hero)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.y = 26
+		b.custom_minimum_size.y = 21
 		b.add_theme_font_override("font", UI.font())
-		b.add_theme_font_size_override("font_size", 12)
+		b.add_theme_font_size_override("font_size", 11)
 		b.add_theme_stylebox_override("normal", UI.skin(Color(UI.GOLD, 0.55), 9, 1, 0, 0.95, Color(0.12, 0.09, 0.03)))
 		b.add_theme_stylebox_override("hover", UI.skin(UI.GOLD, 9, 2, 5, 0.98, Color(0.28, 0.2, 0.05)))
 		b.add_theme_stylebox_override("pressed", UI.skin(UI.GOLD.lightened(0.3), 9, 2, 8, 1.0, Color(0.42, 0.3, 0.08)))

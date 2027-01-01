@@ -1,8 +1,7 @@
 class_name Ledge
 extends Node3D
-## (2027-01-01, the user's: nobody gets up on the ring or the dragon any more. The cliffs, ledges, caves and bones up
-## there are scenery; you can still get up to the big cap in each corner, by its steps or its spring. The jobs, bells,
-## vines, flowers and caps that led further up are gone.)
+## (2027-01-01, the user's: along the ledges, through the caves and across the dragon, but not on top of the caves. The
+## jobs, bells, vines and cannon flowers up there are gone.)
 ## What's above the ground floor (2026-12-23): a broken ring. It replaced the raised walkway that ran all
 ## round the map behind a 40 coin lock. Solid cliffs go up to the roof; one ledge is left on each side,
 ## 13 m up, over one of the map's four areas, each with a job and a reward (ledge_jobs.gd). Ways up:
@@ -29,11 +28,13 @@ const LEDGE_HALF := 13.0 * Scenery.WIDER     # half a ledge's length
 const CORNER := 46.5 * Scenery.WIDER         # the big caps: this far out both ways
 const CORNER_TOP := 7.2
 const STEPS := [[15.0, 0.9, 2.4], [11.0, 0.25, 2.3]]   # up to the corner's big cap: how far from it, turned by, radius (2026-12-26: were four, too easy)
+const CHAIN := [[31.5, 9.2, 2.6, -10.4], [21.5, 11.2, 2.6, -11.6]]   # corner to the cave's first opening: along, top, radius, depth (ring_caves.gd)
 const SPRING_R := 1.5
+const LEDGE_RISE := H + 3.2    # the springs under the ledges
 const SPRING_TOUCH := SPRING_R + 0.6   # (its cap is solid: walking up against it counts too)
 const SPRING_RISE := CORNER_TOP + 3.4
 const SPRING_OUT := 7.9       # how far from the middle of the corner's cap it stands
-const LID := 11.5             # no hero gets higher than this: the ring, its caves and the dragon are out of reach
+const LID := 25.0             # no hero gets higher than this
 
 static var current: Ledge
 
@@ -105,6 +106,8 @@ func _build_side(i: int) -> void:
 	_rock(i, -LEDGE_HALF, LEDGE_HALF, H)
 	Looks.ledge_top(self, i, LEDGE_HALF, _top_mat)
 	_build_rim(i)
+	for a in [-8.0, 0.0, 8.0]:
+		safe_spots.append(side_point(i, a, 5.0, H + 0.1))
 
 ## The ragged edge juts out over the drop, and what stands up there is solid (tools/blender/cavern_ledges.py)
 const RIM := 1.5
@@ -172,6 +175,13 @@ func _build_corner(i: int) -> void:
 		prev = p
 	_cap(c, 5.2, i)
 	ways.append([prev, c])
+	prev = c
+	for q in CHAIN:
+		var p := side_point(i, q[0] * Scenery.WIDER, q[3] * Scenery.WIDER, q[1])
+		_cap(p, q[2], i)
+		ways.append([prev, p])
+		prev = p
+	ways.append([prev, side_point(i, 21.0 * Scenery.WIDER, -5.0, H)])   # (into the cave)
 
 ## A walkable cap r wide with its top at `at`, on a stem down to the floor
 func _cap(at: Vector3, r: float, area: int) -> void:
@@ -212,7 +222,13 @@ func _build_ways(i: int) -> void:
 	springs.append([at, sqrt(2.0 * 24.0 * SPRING_RISE), (Vector3(c.x, 0, c.z) - at).normalized()])
 	sc._reserve(at, SPRING_R + 1.2, true)
 	ways.append([at, c])
+	var up := side_point(i, -7.0, -5.4)   # and one under each ledge
+	Looks.spring(self, up, i)
+	springs.append([up, sqrt(2.0 * 24.0 * LEDGE_RISE), normal(i)])
+	sc._reserve(up, SPRING_R + 1.2, true)
+	ways.append([up, side_point(i, -6.0, 2.0, H)])
 
+var _roof := {}           # hero -> how long it has been on top of a cave
 ## Throw a hero up. Runs on the screen that moves it: a joined player's own is told by the host.
 static func throw(p, up: float) -> void:
 	if p.net_puppet:
@@ -241,6 +257,16 @@ func _physics_process(delta: float) -> void:
 			p.velocity.y = 0.0
 			p.moves._up = 0.0
 			p.global_position.y = minf(p.global_position.y, LID + 0.2)
+		if caves != null and caves.over(p.global_position):   # up on the roof of a cave: it lets nobody stand there
+			p.velocity.y = minf(p.velocity.y, 0.0)
+			p.moves._up = 0.0
+			p.move_and_collide((p.global_position * Vector3(-1, 0, -1)).normalized() * 9.0 * delta)
+			_roof[id] = float(_roof.get(id, 0.0)) + delta
+			if _roof[id] > 1.2:   # (wedged between rocks: back into the cave under it)
+				_roof.erase(id)
+				p.place_at(caves.under(p.global_position))
+		elif _roof.has(id):
+			_roof.erase(id)
 		if p.is_dead:
 			continue
 		if _rest[id] > 0.0:
@@ -268,6 +294,10 @@ func over_spring(at: Vector3, rot: float) -> bool:
 # ---------------- Getting up there (test bots; enemies climb) ----------------
 ## The next place to walk (or jump) to from `from` on the way up to `goal`
 func waypoint(from: Vector3, goal: Vector3) -> Vector3:
+	if caves != null and from.y > 11.8:
+		var w: Vector3 = caves.next(from, goal)
+		if w != goal:
+			return w
 	if goal.y < from.y + 1.8:
 		return goal
 	var at := -1

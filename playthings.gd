@@ -31,10 +31,11 @@ const BOOMS := 6
 const BOOM_TOUCH := 1.6
 const BOOM_R := 5.5
 const BOOM_DMG := 0.85
-const BOOM_FUSE := 0.9
+const BOOM_FUSE := 1.1
+const BOOM_HURTS := [0.30, 0.12]   # (2027-01-01, the user's: it gets you too if you stay) share of your health: beside it, at its edge
 const BOOM_REST := 25.0
 const BOOM_COL := Color(1.0, 0.45, 0.15)
-const BOOM_RING := Color(1.0, 0.8, 0.2)   # (gold: Fx.warn is red, for what hurts you)
+const BOOM_RING := Color(1.0, 0.24, 0.10)   # (red, as all that hurts you)
 const SNAPS := 4
 const SNAP_R := 3.2
 const SNAP_REST := 6.0
@@ -389,6 +390,11 @@ func _tick_booms(main, rot: float) -> void:   # (the clock itself runs in _proce
 		_sound(main, at, "boom", -1.0, 0.95)
 		_blast(at, BOOM_R, BOOM_DMG)
 		for p in main.players:
+			var off: Vector3 = p.global_position - at
+			var gap := Vector2(off.x, off.z).length()
+			if not p.is_dead and gap < BOOM_R and absf(off.y) < 3.0:
+				p._struck_hint = at
+				p.hurt(p.max_hp * lerpf(BOOM_HURTS[0], BOOM_HURTS[1], gap / BOOM_R), null, "a boom shroom")
 			if not p.is_dead and p.global_position.distance_to(at) < 2.4:
 				Ledge.throw(p, 15.0)
 		for k in booms.size():   # it sets off the next

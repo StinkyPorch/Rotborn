@@ -365,6 +365,8 @@ func _reach(sk: Skeleton3D, s: String, up: Vector3, fwd: Vector3, out: Vector3, 
 	var high := a.distance_to(e)
 	var length := high + e.distance_to(sk.get_bone_global_pose(_b["hand_" + s]).origin)
 	var go := fwd * to.x + up * to.y + out * to.z
+	if go.length_squared() < 0.0025:   # (between two poses: nowhere to go)
+		return
 	_limb(sk, _b["upperarm_" + s], _b["lowerarm_" + s], _b["hand_" + s], a + go * length, _elbow(sk, s, go, high / length, out - up * 0.5 - fwd * 0.3 if pole == Vector3.ZERO else pole, pole == Vector3.ZERO), w)
 
 ## Which way an elbow points when the hand goes to `go` (in lengths of the arm, of which `la` is the upper arm's). An arm swung there from hanging at the side folds forwards, and

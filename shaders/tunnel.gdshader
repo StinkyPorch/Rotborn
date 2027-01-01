@@ -182,7 +182,7 @@ void fragment() {
 	// dark where the wall meets the floor; hollows a little darker than what stands out
 	float foot_shade = 1.0 - 0.45 * exp(-max(wp.y + 8.5, 0.0) * 3.2);
 	vec3 rg = region_glow(reg);
-	vec3 own = pow(COLOR.rgb, vec3(2.2));
+	vec3 own = pow(clamp(COLOR.rgb, 0.0, 1.0), vec3(2.2))   /* (2027-01-01: at the edge of a face it slips under 0: one broken pixel, and the glow made a white ball of it) */;
 	float bright = max(dot(own, vec3(0.2126, 0.7152, 0.0722)), 0.05);
 	vec3 lit = own * clamp(pow(0.3 / bright, 0.6), 0.5, 1.2);   // (green and yellow look far brighter than violet)
 	vec3 breath = mix(rg, own, 0.6) * 0.6 + 0.4;
@@ -194,6 +194,7 @@ void fragment() {
 	col = mix(col, bark, clamp(core * 0.85 + hair * 0.35, 0.0, 1.0));
 	col = mix(col, mix(vec3(0.42, 0.33, 0.24), own, 0.25) * 0.8, bud * 0.8);
 
-	ALBEDO = col * foot_shade;
+	EMISSION = clamp(EMISSION, 0.0, 4.0);
+	ALBEDO = clamp(col * foot_shade, 0.0, 1.0);
 	ROUGHNESS = mix(mix(0.6, 0.9, smoothstep(0.0, 3.0, wp.y + 8.5)), 1.0, moss);
 }

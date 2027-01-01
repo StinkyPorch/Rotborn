@@ -1,7 +1,8 @@
 extends Node3D
-## The dragon (2026-12-31, picked by the user): its bones lie right across the cavern, from one corner to the one
-## across, over the fight. Scenery since 2027-01-01: nobody walks on it any more. Model: models/caverns/giant.glb
-## (tools/blender/bone_giant.py, which prints PTS, along its back, and LEGS).
+## The dragon (2026-12-31, picked by the user as the second level): its bones lie right across the cavern, from the
+## lookout of one corner to the lookout of the one across. You run along its back, over the fight, and through its
+## skull. Enemies follow from both ends, and climb the legs it stands on (ring_caves.gd asks here for the way).
+## Model: models/caverns/giant.glb (tools/blender/bone_giant.py, which prints PTS, along its back, and LEGS).
 
 const CavernKit := preload("res://cavern_kit.gd")
 const WIDE := Vector3(Scenery.WIDER, 1.0, Scenery.WIDER)
@@ -12,6 +13,11 @@ const LEGS := [[Vector3(26.65, 0.05, -1.61), Vector3(26.04, 1.03, -1.82), Vector
 const FOOT := Vector3(12.6, 0, -9.0)   # the other hind leg (2027-01-01: it used to hang in the air, far too short)
 const EYES := [[Vector3(-18.52, 19.71, 30.64), Vector3(0.03, 0.0, 1.06)], [Vector3(-20.96, 19.71, 24.19), Vector3(-0.68, 0.0, -0.81)]]   # where they sit, and which way the socket faces (bone_giant.py prints them)
 var pts: Array = PTS.map(func(p): return p * WIDE)
+var legs: Array = LEGS.map(func(l): return l.map(func(p): return p * WIDE))
+var _at: Array = []           # per leg: the place along pts it comes up at
+const TAIL := 0               # the corner its tail lies in (ring_caves.gd)...
+const JAW := 2                # ...and the one its jaws hold
+const NEAR := 3.2             # this near the middle of the back counts as on it
 var _balls: Array = []     # [the ball, where it looks when nobody is there, its material]
 
 static func ok() -> bool:
@@ -35,6 +41,7 @@ func build(caves: Node3D) -> void:
 	add_child(body)
 	for w: Array in LEGS:
 		sc._reserve(Vector3(w[0].x, 0, w[0].z) * WIDE, 3.6, true)
+		_at.append(nearest((w[-1] as Vector3) * WIDE)[0])
 	sc._reserve(FOOT * WIDE, 3.4, true)
 
 ## Burning eyes like the altar's (watcher.gd), deep in its sockets. They follow whoever is nearest, slowly, and blink
@@ -83,3 +90,38 @@ func _put(what: String, mat: Material) -> MeshInstance3D:
 	mi.set_meta("fits", true)
 	add_child(mi)
 	return mi
+
+## [the place along its back nearest to p, how far that is], as seen from above
+func nearest(p: Vector3) -> Array:
+	var best := INF
+	var at := 0
+	for k in pts.size():
+		var q: Vector3 = pts[k]
+		var d := (q.x - p.x) * (q.x - p.x) + (q.z - p.z) * (q.z - p.z)
+		if d < best:
+			best = d
+			at = k
+	return [at, sqrt(best)]
+
+## Where p is on its back, -1: not on it
+func spot(p: Vector3) -> int:
+	if p.y < 12.8 or p.y > 22.0:
+		return -1
+	var n := nearest(p)
+	return n[0] if n[1] < NEAR and absf(p.y - pts[n[0]].y - 0.8) < 2.6 else -1
+
+## The next place along its back on the way to place k
+func step(at: int, k: int) -> Vector3:
+	return pts[clampi(at + signi(k - at), 0, pts.size() - 1)]
+
+## Up one of its legs to a hero at place k: [how far that is in all, the points]
+func way_up(from: Vector3, k: int) -> Array:
+	var best := INF
+	var out := PackedVector3Array()
+	for i in LEGS.size():
+		var line: Array = legs[i]
+		var d := Vector2(from.x - line[0].x, from.z - line[0].z).length() + absf(_at[i] - k) * 2.0 + 14.0
+		if d < best:
+			best = d
+			out = PackedVector3Array(line)
+	return [best, out]

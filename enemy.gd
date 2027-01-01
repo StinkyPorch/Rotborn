@@ -620,6 +620,7 @@ func _build_bug() -> void:
 			piv.add_child(w)
 
 # The Lantern Keeper and the Rot King (boss_tricks.gd fights for them)
+const Caves := preload("res://ring_caves.gd")
 const Tricks := preload("res://boss_tricks.gd")
 const SOUL_LANTERN := preload("res://soul_lantern.gd")
 const THIEF := preload("res://thief.gd")
@@ -1030,6 +1031,8 @@ func _think(delta: float) -> void:
 	else:
 		if TunnelNet.current != null and (target.below or not _light and TunnelNet.current.underground(here)):   # either of you in the tunnels: by the holes and corridors
 			goal = TunnelNet.current.waypoint(here, goal)
+		if Caves.current != null and (here.y > 11.8 or hero.y > 11.8):   # the caves up there
+			goal = Caves.current.next(here, goal)
 		if not Climb.is_up(self, goal):
 			_at_foot = false
 		else:

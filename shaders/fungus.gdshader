@@ -37,6 +37,8 @@ void vertex() {
 }
 
 void fragment() {
+	// right in front of the camera it thins out instead of filling the screen (2027-01-01)
+	if (-VERTEX.z < 2.6 && fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715)))) > smoothstep(0.8, 2.6, -VERTEX.z)) { discard; }
 	vec3 own = to_linear(COLOR.rgb);
 	float k = clamp(UV.y, 0.0, 1.0) * v_amt.x;
 	float lum = dot(own, vec3(0.3, 0.55, 0.15));

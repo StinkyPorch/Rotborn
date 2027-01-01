@@ -18,8 +18,11 @@
 - The Cursed Shrine only pays coins: 15, and a little more every time
 - Death blossom explosions are much weaker
 - Relics only come from the Lantern Keeper and the Rot King
-- Point at an upgrade on the Tab board or the pause screen to read what it does
-- The map is a little bigger. The ledges and the dragon's bones are scenery now, without bells, crystals or vines
+- Point at an upgrade on the pause screen or the Tab board to read what it does
+- The map is a little bigger. Springs under the ledges and caps in the corners take you up: along the ledges, through the caves and across the dragon. No more bells, crystals or vines up there, and nobody gets on top of the caves
+- A much smaller Tab board: one line for each hero, every upgrade as a little sign. Point at a sign or a hero for the rest
+- Boom shrooms hurt you too if you stay close. The ring is red now
+- No more white flashes in the tunnels, and mushrooms right in front of the camera thin out
 - New ways down into the tunnels, under arches of root, stone and moss. No more neon threads on the walls
 - Living roots here and there, and the ruins keep their stone
 - The dragon has burning eyes, and its back leg is mended
