@@ -763,7 +763,7 @@ func _start_gifts() -> void:
 	player.revives += int(lv.get("stubborn", 0))
 
 	if int(lv.get("heirloom", 0)) > 0:
-		_offer(player, "relic")
+		_offer(player, "heirloom")   # (2027-01-01: was a relic: far too much in round 1)
 
 ## The Rot King fell (on every screen). There is nothing to win: he pays spores, once a run, and it goes on
 var king_slain := false
@@ -1339,6 +1339,10 @@ func _mod_share() -> float:
 
 ## rank: 0 a normal spawn (may come as an elite late on), 2 a mini boss (_spawn_mini)
 ## at: exactly here (else it finds a place); variant: Enemy.variant
+## A mini boss's health this round (a Rot Heart has a share of it: prototypes.gd)
+func mini_health() -> float:
+	return (MINI_HP_BASE + MINI_HP_PER_ROUND * round_num) * Player.THREAT.hp_scale(players) * _difficulty(false).x * _team(MINI_TEAM_HP)
+
 func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, variant: String = "") -> Enemy:
 	if round_ev != null and variant == "":
 		kind = round_ev.swap_kind(kind, rank)
@@ -1436,7 +1440,7 @@ func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, varian
 		e.hp *= ELITE_HP
 		e.speed *= ELITE_SPEED
 		e.power *= ELITE_DMG
-	elif not big and round_num >= MOD_FROM and randf() < _mod_share():
+	elif not big and kind != "lantern" and round_num >= MOD_FROM and randf() < _mod_share():
 		e.affix = Enemy.AFFIXES.keys().pick_random()
 		e.hp *= MOD_HP
 	add_child(e)
@@ -2282,7 +2286,7 @@ func _show_quick() -> void:
 	var kind: String = pending[0]
 	var col: Color = {"relic": DungeonTheme.c("boss_trim").lerp(DungeonTheme.c("coin"), 0.5), "chest": Color(1.0, 0.6, 0.25),
 		"pouch": SporePouch.RARITY["upgrade"], "milestone": Color(0.75, 0.45, 1.0), "blessing": DungeonTheme.c("accent")}.get(kind, DungeonTheme.c("light"))
-	var title: String = {"relic": "RELIC FOUND", "chest": "TREASURE CHEST", "pouch": "SPORE POUCH",
+	var title: String = {"relic": "RELIC FOUND", "chest": "TREASURE CHEST", "pouch": "SPORE POUCH", "heirloom": "HEIRLOOM",
 		"milestone": "LEVEL %d MILESTONE" % _pick_level(), "blessing": "THE WATCHER'S BLESSING"}.get(kind, "LEVEL %d" % _pick_level())
 	if pending.size() > 1:
 		title += "   (+%d more)" % (pending.size() - 1)
@@ -2386,6 +2390,10 @@ func _rebuild_menu() -> void:
 			sub = "Pick a free upgrade.  " + sub
 			col = Color(1.0, 0.6, 0.25)
 			tag = "treasure"
+		"heirloom":
+			title = "HEIRLOOM"
+			sub = "Pick a free upgrade.  " + sub
+			col = Color(1.0, 0.82, 0.4)
 		"pouch":
 			title = "SPORE POUCH"
 			sub = "A rare find: pick a free upgrade.  " + sub
@@ -2557,7 +2565,7 @@ func _milestone_pool(p: Player) -> Array:
 			"apply": func(): p.ability_cd_mult *= 0.5, "icon": "rate"},
 		{"name": "Gilded touch", "desc": "2x coins" if p.coin_mult == 1 else "+1 per coin",
 			"apply": func(): p.coin_mult += 1, "icon": "coin"},
-		{"name": "Chain spark", "desc": "Chain lightning\n1.5x damage to 4 more enemies, every 3rd attack" if p.chain_every <= 0 else "Faster chain lightning\nEvery 2nd attack",
+		{"name": "Chain spark", "desc": "Chain lightning\nYour damage to 3 more enemies, every 3rd attack" if p.chain_every <= 0 else "Faster chain lightning\nEvery 2nd attack",
 			"apply": func(): p.chain_every = 3 if p.chain_every <= 0 else 2, "icon": "multi"},
 		{"name": "Thornhide", "desc": "Hit back for 3x damage\nWhen an enemy hits you" if p.thorns <= 0.0 else "2x thorn damage",
 			"apply": func(): p.thorns = 3.0 if p.thorns <= 0.0 else p.thorns * 2.0, "icon": "jump"},
@@ -2574,14 +2582,14 @@ func _epic_pool(p: Player) -> Array:
 		skip.append("Berserker's rhythm")
 	var more := mini(2, SHOTS_MAX - p.projectiles)   # (the cards say what is left to get)
 	return _without(skip, [
-		{"name": "Runeforged " + DungeonTheme.s("shots"), "desc": "+60% damage", "apply": _epic_damage.bind(p), "icon": "damage"},
+		{"name": "Runeforged " + DungeonTheme.s("shots"), "desc": "+45% damage", "apply": _epic_damage.bind(p), "icon": "damage"},
 		{"name": DungeonTheme.s("barrage"), "desc": _shots_desc(p, more, "+20% damage") if more > 0 else "+20% damage", "apply": _epic_multi.bind(p), "icon": "multi"},
-		{"name": "Berserker's rhythm", "desc": "+50% attack speed", "apply": _epic_rate.bind(p), "icon": "rate"},
+		{"name": "Berserker's rhythm", "desc": "+35% attack speed", "apply": _epic_rate.bind(p), "icon": "rate"},
 		{"name": "Troll blood", "desc": "+60 max health\nFull heal now", "apply": _epic_health.bind(p), "icon": "health"},
 		{"name": "Boots of the gale", "desc": ("" if _speed_maxed(p) else "+20% move speed\n") + "+1 jump" + ("\n-30% hero move cooldown" if p.slide_cd_mult > Player.MOVE_CD_MIN + 0.001 else ""), "apply": _epic_speed.bind(p), "icon": "speed"},
 		{"name": "Dragon's hoard", "desc": "+60 coins\n2x pickup range\n+20% experience", "apply": _epic_sack.bind(p), "icon": "coin"},
 		{"name": "Assassin's eye", "desc": "+20% crit chance\nCrits deal 2.5x", "apply": _epic_crit.bind(p), "icon": "crit"},
-		{"name": "Hydra fangs", "desc": "Pierce +2 enemies\n+35% damage", "apply": _epic_hydra.bind(p), "icon": "multi"},
+		{"name": "Hydra fangs", "desc": "Pierce +2 enemies\n+25% damage", "apply": _epic_hydra.bind(p), "icon": "multi"},
 		{"name": "Heart of the mountain", "desc": ("-25% damage taken\n" if p.dmg_taken > Player.TAKEN_MIN + 0.001 else "") + "+40 max health", "apply": _epic_mountain.bind(p), "icon": "health"},
 	])
 
@@ -2627,19 +2635,19 @@ func _up_second_wind(p: Player) -> void:
 	p.second_wind = true
 func _epic_hydra(p: Player) -> void:
 	p.pierce_bonus += 2
-	p.add_damage(0.35)
+	p.add_damage(0.25)
 func _epic_mountain(p: Player) -> void:
 	p.dmg_taken *= 0.75
 	p.max_hp += 40.0
 	p.hp += 40.0
 
 func _epic_damage(p: Player) -> void:
-	p.add_damage(0.6)
+	p.add_damage(0.45)
 func _epic_multi(p: Player) -> void:
 	p.projectiles = mini(p.projectiles + 2, SHOTS_MAX)
 	p.add_damage(0.2)
 func _epic_rate(p: Player) -> void:
-	p.add_rate(0.5)
+	p.add_rate(0.35)
 func _epic_health(p: Player) -> void:
 	p.max_hp += 60.0
 	p.hp = p.max_hp

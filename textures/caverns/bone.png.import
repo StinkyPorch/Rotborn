@@ -2,19 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://csdm1w6y181x"
-path="res://.godot/imported/fungal_miner_v2_miner_normal.jpg-a1adaf2b60944d0e539c94105c70868f.ctex"
+uid="uid://diqjhwox1mi4i"
+path="res://.godot/imported/bone.png-47ee0f13e3a68b39ed896bce143f632d.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "545710bc8d992ed6c4b4baba4970b2cd"
 }
 
 [deps]
 
-source_file="res://models/meshy/fungal_miner_v2_miner_normal.jpg"
-dest_files=["res://.godot/imported/fungal_miner_v2_miner_normal.jpg-a1adaf2b60944d0e539c94105c70868f.ctex"]
+source_file="res://textures/caverns/bone.png"
+dest_files=["res://.godot/imported/bone.png-47ee0f13e3a68b39ed896bce143f632d.ctex"]
 
 [params]
 

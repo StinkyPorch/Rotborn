@@ -101,7 +101,6 @@ const LOOKS := {
 	"RotToad": {"RotToad": {"edge": Color("d0e880"), "edge_power": 0.4, "wet": 0.55, "shine": 1.2}, "fungus": GROWTH},
 	"RotMoth": {"RotMoth": {"edge": Color("ffc0a0"), "shine": 1.8, "edge_power": 0.5, "wet": 0.1}, "fungus": GROWTH, "fungus.001": {}},
 }
-const MINER_LOOK := {"edge": Color("d8b0e0"), "shine": 5.0, "edge_power": 0.5, "wet": 0.25}
 
 static var _scenes: Dictionary = {}
 static var _fungus_mats: Dictionary = {}

@@ -113,7 +113,7 @@ static var _bark_mat: ShaderMaterial
 static func _bark() -> ShaderMaterial:
 	if _bark_mat == null:
 		_bark_mat = ShaderMaterial.new()
-		_bark_mat.shader = load("res://shaders/mini_boss.gdshader")
+		_bark_mat.shader = load("res://shaders/cave_bark.gdshader")
 		_bark_mat.set_shader_parameter("noises", load("res://textures/caverns/noises.png"))
 	return _bark_mat
 

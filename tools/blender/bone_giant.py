@@ -140,10 +140,13 @@ def giant(P):
     d=np.where(lat<HWALK(s)+.35,np.maximum(d,dz+crown),d)
     a=(P-C0)@SF; k=(a>-13.5)&(a<18)
     if k.any(): d[k]=smin(d[k],skull(P[k],fl[k]),.3); a_=a[k]; e=d[k]; dzk=dz[k]; j=(a_>-9)&(a_<-2.5); e[j]=np.maximum(e[j],-np.maximum(np.hypot(lat[k][j],np.maximum(dzk[j]-1.45,0))-2.05,-dzk[j])); d[k]=e
-    crack=np.abs(vn(P*np.array([1,1,.6]),.62,3)); d=d+.05*vn(P,1.1,5)+.13*np.clip(1-crack/.055,0,1)*np.where((np.abs(dz)<.5)&(lat<2.8),0,1)
+    crack=np.abs(vn(P*np.array([1,1,.6]),.62,3)); off=np.where((np.abs(dz)<.5)&(lat<2.8),0,1); d=d+.05*vn(P,1.1,5)+.16*np.clip(1-crack/.05,0,1)*off
+    # (2027-01-01: it was smooth as soap. Old bone: long furrows, finer cracks across them, bits broken out)
+    fur=np.abs(vn(P*np.array([1,1,.45]),1.5,11)); cr2=np.abs(vn(P,1.25,13)); chip=np.clip(vn(P,.8,17)-.30,0,1)
+    d=d+off*(.085*np.clip(1-fur/.16,0,1)**2+.10*np.clip(1-cr2/.05,0,1)+.22*chip)
     out[m]=d; return out
 HWALK=lambda s:RS(s)*.80
-VOX=.42 if FAST else .30
+VOX=.42 if FAST else .215
 lo=tuple(W3.min(0)-np.array([15,15,0])); lo=(lo[0],lo[1],-.6); hi=W3.max(0)+15
 bone=surface(lo,(hi[0],hi[1],31.0),VOX,giant,.0 if not FAST else .0); print("surface %.0fs"%(time.time()-T0),len(bone.verts))
 # only the biggest piece
@@ -158,7 +161,7 @@ for v in bone.verts:
             if y not in seen: seen.add(y); st.append(y)
     if len(isl)>len(best): best=isl
 gone=set(bone.verts)-set(best); bmesh.ops.delete(bone,geom=list(gone),context="VERTS"); print("loose bits off:",len(gone))
-bmesh.ops.smooth_vert(bone,verts=bone.verts,factor=.4,use_axis_x=True,use_axis_y=True,use_axis_z=True); bone.normal_update(); T=BVHTree.FromBMesh(bone)
+bmesh.ops.smooth_vert(bone,verts=bone.verts,factor=.18,use_axis_x=True,use_axis_y=True,use_axis_z=True); bone.normal_update(); T=BVHTree.FromBMesh(bone)
 # ---- colour
 co=np.array([tuple(x.co) for x in bone.verts]); no=np.array([tuple(x.normal) for x in bone.verts]); K=lambda x:np.array(h(x))
 DIRS=[V(d).normalized() for d in ((0,0,1),(1,0,.5),(-1,0,.5),(0,1,.5),(0,-1,.5),(.6,.6,-.5),(-.6,-.6,-.5))]

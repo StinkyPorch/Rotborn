@@ -1,7 +1,7 @@
 extends Node3D
 ## The dragon (2026-12-31, picked by the user as the second level): its bones lie right across the cavern, from the
 ## lookout of one corner to the lookout of the one across. You run along its back, over the fight, and through its
-## skull (skull_lair.gd). Enemies follow from both ends, and climb the legs it stands on (ring_caves.gd asks
+## skull. Enemies follow from both ends, and climb the legs it stands on (ring_caves.gd asks
 ## here for the way). Model: models/caverns/giant.glb (tools/blender/bone_giant.py, which prints PTS and LEGS).
 
 const CavernKit := preload("res://cavern_kit.gd")
@@ -16,7 +16,6 @@ const WIDE := 3.0             # this near the middle of the back counts as on it
 var pts: Array = PTS
 var chamber := CHAMBER
 var eyes: MeshInstance3D
-var lair: Node3D
 var _at: Array = []           # per wing: the place along pts it comes up at
 
 static func ok() -> bool:
@@ -25,7 +24,10 @@ static func ok() -> bool:
 func build(caves: Node3D) -> void:
 	var sc: Node3D = caves.sc
 	var bone: Material = caves._bark()   # (the same shader: colours in the corners)
-	var skin := _put("GiantBone", bone)
+	var old := ShaderMaterial.new()
+	old.shader = preload("res://shaders/bone.gdshader")
+	old.set_shader_parameter("skin", preload("res://textures/caverns/bone.png"))
+	var skin := _put("GiantBone", old)
 	_put("GiantGrow", bone).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	eyes = _put("GiantEyes", bone)
 	eyes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -39,10 +41,6 @@ func build(caves: Node3D) -> void:
 	for w: Array in LEGS:
 		sc._reserve(Vector3(w[0].x, 0, w[0].z), 3.6, true)
 		_at.append(nearest(w[-1])[0])
-	if ResourceLoader.exists("res://skull_lair.gd"):
-		lair = load("res://skull_lair.gd").new()
-		add_child(lair)
-		lair.build(self)
 
 func _put(what: String, mat: Material) -> MeshInstance3D:
 	var mi := CavernKit.node(what, mat, Vector3.ZERO)

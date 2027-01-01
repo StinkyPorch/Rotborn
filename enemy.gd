@@ -616,6 +616,7 @@ func _build_bug() -> void:
 const Caves := preload("res://ring_caves.gd")
 const Tricks := preload("res://boss_tricks.gd")
 const SOUL_LANTERN := preload("res://soul_lantern.gd")
+const ROT_HEART := preload("res://rot_heart.gd")
 var tricks = null
 const Arts := preload("res://boss_arts.gd")
 var arts = null                 # the big bosses' heavy attacks
@@ -702,10 +703,10 @@ func _build_lantern() -> void:
 	touch_damage = 0.0
 	attack_range = 0.0
 	speed = 0.0
-	center_y = 1.25
-	hit_r = 1.0
-	_make_shape(0.6, 2.2)
-	var l = SOUL_LANTERN.new()
+	center_y = 1.5 if variant == "heart" else 1.25
+	hit_r = 1.3 if variant == "heart" else 1.0
+	_make_shape(0.9 if variant == "heart" else 0.6, 2.4 if variant == "heart" else 2.2)
+	var l = ROT_HEART.new() if variant == "heart" else SOUL_LANTERN.new()
 	l.foe = self
 	visual.add_child(l)
 
@@ -983,7 +984,7 @@ func _think(delta: float) -> void:
 		attack_cd = maxf(attack_cd, 0.5)
 		_animate(delta, false)
 		return
-	if scared > 0.0:   # off, away from the heroes (skull_lair.gd)
+	if scared > 0.0:   # off, away from the heroes (nothing does this at the moment)
 		scared -= delta
 		if _flies:   # (_fly backs off by itself then)
 			_dive = 0.0
@@ -1555,7 +1556,7 @@ func daze(secs: float) -> void:
 	dazed = maxf(dazed, secs)
 	_wait = 0
 
-# Scared off (skull_lair.gd): runs from its hero and does nothing else
+# Scared off (nothing does this at the moment): runs from its hero and does nothing else
 const SCARED_RUN := 1.2
 var scared := 0.0
 func scare(secs: float) -> void:

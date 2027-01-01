@@ -1977,8 +1977,8 @@ func _count_attack(target) -> void:
 	if chain_every > 0 and _chain_n % chain_every == 0:
 		_chain_spark(target)
 
-const CHAIN_TO := 4      # (2026-12-23: was 3 and 0.7, barely felt)
-const CHAIN_DMG := 1.5   # times your damage
+const CHAIN_TO := 3      # (2026-12-23: was 3 and 0.7, barely felt; 2027-01-01: 4 and 1.5 doubled a hero's damage at level 5)
+const CHAIN_DMG := 1.0   # times your damage
 ## Chain spark (milestone): lightning jumps from the target to more nearby enemies
 func _chain_spark(from_e) -> void:
 	if not is_instance_valid(from_e):

@@ -178,6 +178,9 @@ func _draw() -> void:
 	draw_rect(Rect2(hp - Vector2(1.5, 4.8), Vector2(3.0, 9.6)), hc)
 	for e in bosses:   # on the rim when they're far, so you know where
 		var v := _pin(_to_map(me, e.global_position))
+		if e.variant == "heart":
+			_mark_diamond(c + v, 6.5, Color(1.0, 0.18, 0.32))
+			continue
 		if e.kind == "lantern":
 			UI.spore(self, c + v, 4.5, LANTERN)
 			continue

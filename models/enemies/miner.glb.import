@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ch7bwoi3a4cn4"
-path="res://.godot/imported/fungal_miner_v2.glb-da05d727cfa27687173f1adb344a9d36.scn"
+uid="uid://cprv02u44reuw"
+path="res://.godot/imported/miner.glb-86b44edfa1fdbe19b560b5aa8eed336d.scn"
 
 [deps]
 
-source_file="res://models/meshy/fungal_miner_v2.glb"
-dest_files=["res://.godot/imported/fungal_miner_v2.glb-da05d727cfa27687173f1adb344a9d36.scn"]
+source_file="res://models/enemies/miner.glb"
+dest_files=["res://.godot/imported/miner.glb-86b44edfa1fdbe19b560b5aa8eed336d.scn"]
 
 [params]
 

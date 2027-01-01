@@ -47,7 +47,7 @@ func build(l: Ledge) -> void:
 		n.scale = Vector3.ONE * SIZE
 		add_child(n)
 		var mat := ShaderMaterial.new()
-		mat.shader = load("res://shaders/mini_boss.gdshader")
+		mat.shader = load("res://shaders/cave_bark.gdshader")
 		mat.set_shader_parameter("noises", load("res://textures/caverns/noises.png"))
 		var mi := CavernKit.node(MESH[i], mat, Vector3.ZERO)
 		mi.set_meta("fits", true)

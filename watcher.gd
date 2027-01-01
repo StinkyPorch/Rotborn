@@ -24,15 +24,12 @@ var up_lid: MeshInstance3D
 var low_lid: MeshInstance3D
 var flames: MeshInstance3D
 var lamp: OmniLight3D
-var gaze: SpotLight3D
-var ray: MeshInstance3D
 var can_buy := false         # (coin_marker.gd)
 var _mats: Array = []        # the tower's own
 var _ball: ShaderMaterial
 var _lid: ShaderMaterial
 var _fire: ShaderMaterial
 var _ring: ShaderMaterial
-var _ray: ShaderMaterial
 var _small: Array = []       # [node, material, how far open, seconds to its next blink]
 var _dice := RandomNumberGenerator.new()
 var _t := 0.0
@@ -161,24 +158,7 @@ func _eye() -> void:
 	foot.omni_range = 9.0
 	foot.position = Vector3(0, 2.8, 4.2)
 	add_child(foot)
-	gaze = SpotLight3D.new()   # what it looks at is a little brighter
-	gaze.light_color = FIRE.lerp(Color.WHITE, 0.25)
-	gaze.spot_range = SEES
-	gaze.spot_angle = 6.5
-	gaze.spot_attenuation = 0.4
-	gaze.light_specular = 0.2
-	add_child(gaze)
-	var cone := CylinderMesh.new()
-	cone.top_radius = 1.0
-	cone.bottom_radius = 0.22
-	cone.height = 1.0
-	cone.radial_segments = 20
-	cone.cap_top = false
-	cone.cap_bottom = false
-	_ray = _mat("light_beam")
-	ray = _mesh(cone, _ray, self)
 
-## Half a hollow ball with a thick, rounded edge; the upper one has thorns along it like lashes
 func _dome(r: float, thick: float, lashes: bool) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -242,7 +222,7 @@ func _main() -> Node:
 		main = s if s != null and s.get("players") != null else null
 	return main
 
-## Something it can't miss (skull_lair.gd's roar): it stares there, wide open
+## Something it can't miss: it stares there, wide open
 func startle(at: Vector3, secs := 3.0) -> void:
 	_at = at
 	_next = secs
@@ -448,17 +428,6 @@ func _lights(at_foot: bool, delta: float) -> void:
 	_ring.set_shader_parameter("pulse", -1.0 if p < 0.0 else p * 3.0)   # (the ground is the first third of the way)
 	_ring.set_shader_parameter("mood", _mood)
 	_ring.set_shader_parameter("glow", 1.0 if can_buy else 0.12)
-	# the look itself: a soft patch of light that wanders over the floor
-	var from := _seat() + way * (R + 0.2)
-	var far := minf(SEES, (EYE.y - 0.2) / maxf(0.05, -way.y))
-	gaze.position = from
-	gaze.basis = Basis.looking_at(way, Vector3.UP if absf(way.y) < 0.98 else Vector3.BACK)
-	gaze.light_color = c.lerp(Color.WHITE, 0.25)
-	gaze.light_energy = 2.2 * burn * (0.35 if at_foot else 1.0)
-	ray.visible = burn > 0.05
-	var wide := 0.10 * far
-	ray.transform = Transform3D(Basis(Quaternion(Vector3.DOWN, way)) * Basis.from_scale(Vector3(wide, far, wide)), from + way * far * 0.5)
-	_ray.set_shader_parameter("tint", Color(c, (0.028 if at_foot else 0.05) * burn))
 
 ## The little ones peep when you are near, each in its own time, and look where they like
 func _stalks(close: Node3D, delta: float) -> void:

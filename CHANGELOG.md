@@ -2,7 +2,6 @@
 
 ## Next
 - New second level: the bones of a dragon lie across the whole cavern. Run along its back from one lookout to the other, over the fight and through its skull
-- Stand in the skull for 5 seconds and it roars: ordinary enemies run away for 5 seconds, elites for half that. Bosses don't care. Then it rests for 2 rounds
 - Enemies follow you up there, by its legs and from both ends
 - The dragon shows on the minimap
 - Mini bosses only come every 5th round now, and every 3rd once the Rot King has been (round 35). No more extra ones from cursed rounds, omens or by chance. Cursed rounds bring more enemies instead
@@ -23,6 +22,11 @@
 - Ordinary enemies and mini bosses have real surfaces: fur, wet skin, cracked hide, bark, woven cloth and veined wings
 - Enemies reel back when you hit them. Hounds walk when they have to wait, toads breathe, and heavy ones lean into a start and a stop
 - The vines on the front of the ledges are gone again
+- Far fewer relics. A cursed round pays an upgrade, and every third one a relic (it was a relic and a chest every time). The Heirloom starts you with an upgrade instead of a relic
+- Chain spark, Berserker's rhythm, the Runeforged relic and Hydra fangs are a little weaker, and the merchant sells one Blood relic a run
+- The Rot Heart is something you kill: until you do, every other enemy takes half damage. No more standing in a circle. It starts in round 4 and pays coins and a potion
+- The fungal miner is a new model from head to boots
+- The dragon's bones are finer, with pores, cracks and moss
 
 ## 0.15.1 (December 31, 2026)
 - Delver keeps facing the enemy he is shooting instead of spinning round for every arrow, and holds his bow low when he isn't

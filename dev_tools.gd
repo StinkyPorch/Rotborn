@@ -444,7 +444,7 @@ func _build() -> void:
 	var lk := _opt(r, P.LOOKS)
 	lk.selected = P.look()
 	lk.item_selected.connect(func(i: int): P.set_look(i))
-	for pair in [["heart", "Rot Hearts: hold a circle mid-round"], ["shrine", "Cursed shrine between rounds"], ["evolve", "Upgrade evolutions"], ["intro", "Boss entrance"], ["lastkill", "Slow motion on the last kill"]]:
+	for pair in [["heart", "Rot Hearts: kill them, or enemies take half"], ["shrine", "Cursed shrine between rounds"], ["evolve", "Upgrade evolutions"], ["intro", "Boss entrance"], ["lastkill", "Slow motion on the last kill"]]:
 		var cb := CheckBox.new()
 		cb.text = pair[1]
 		cb.focus_mode = Control.FOCUS_NONE

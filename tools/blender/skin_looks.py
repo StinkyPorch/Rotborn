@@ -60,7 +60,7 @@ def miner():
         s.ao = np.where(strip, 1, s.ao); cl = (1 - skin) * (1 - boot); ok = ~strip
         s.height = lambda q: ok * (cl * .0035 * (strokes(q, down, 130, 16, 11) + strokes(q, ac, 130, 16, 12)) + cl * .012 * fbm(q * 9, 2, 5) + skin * (.005 * fbm(q * 24, 3, 1)) + boot * .004 * ss(.05, .3, (lambda a: a[1] - a[0])(cells(q * 55, 21))))
         return c
-    body("meshy/fungal_miner_v2.glb", "fungal_miner", SC["miner"], fn, soft=.045, keep=.12, smooth=5)
+    return   # (2027-01-01: he is sculpted now, miner_body.py)  body("meshy/fungal_miner_v2.glb", "fungal_miner", SC["miner"], fn, soft=.045, keep=.12, smooth=5)
 
 def calm(c, much=.72, v=1.0): l = lum(c)[:, None]; return np.clip((l + (c - l) * much) * v, 0, 1)   # the game's own picture is rich already
 

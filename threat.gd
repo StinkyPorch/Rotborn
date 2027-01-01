@@ -37,7 +37,7 @@ static func power(p) -> float:
 	var delay: float = p.fire_delay
 	var more := 0.0
 	more += p.aura_dmg * p.aura_share() * delay / 0.6 * 1.4
-	more += 1.5 * 2.0 / p.chain_every if p.chain_every > 0 else 0.0
+	more += p.CHAIN_DMG * 1.7 / p.chain_every if p.chain_every > 0 else 0.0
 	more += 2.0 * 2.5 * delay / p.nova_every if p.nova_every > 0.0 else 0.0
 	more += p.blossom_dmg * 0.6 if p.blossom else 0.0
 	more += p.BLADE_DMG * p.blade_mult * p.blades * 0.35
@@ -217,8 +217,12 @@ const BLOW_MOST := 1.45          # ...and never more than this many times that s
 # it could bite). Small ones only, the sturdier the more; on the move nothing changes.
 const NO_ROOM := 0.38
 const NO_ROOM_TANK := 0.24
+const HEART_TAKES := 0.5         # while a Rot Heart beats (prototypes.gd), everything but the heart takes this much
+static var heart_on := false
 static func blow(p, e, amount: float) -> float:
 	amount *= p.lend
+	if heart_on and e.kind != "lantern":
+		amount *= HEART_TAKES
 	if p.rooted > 0.0 and e.rank == 0 and not e.is_boss():
 		amount *= 1.0 - p.rooted * (NO_ROOM + NO_ROOM_TANK * clampf(sturdy(p) - 1.0, 0.0, 1.5))
 	if round_num < BLOW_FROM or e.rank == 2 or e.is_boss() or e.kind in ["bug", "lantern"] or e.variant == "swarm":
