@@ -8,7 +8,7 @@ sys.argv = [sys.argv[0], "--", "none"]
 exec(compile(open(os.path.join(HERE_, "boss_bodies.py"), encoding="utf-8").read().split("# ---------------- The Rot King")[0], "boss_bodies.py", "exec"))
 from mathutils.bvhtree import BVHTree
 FOOT_L, FOOT_R = 11, 12
-SKIN_D, SKIN, SKIN_L = (0.17, 0.21, 0.17), (0.45, 0.52, 0.38), (0.72, 0.74, 0.55)
+SKIN_D, SKIN, SKIN_L = (0.16, 0.22, 0.17), (0.47, 0.60, 0.41), (0.78, 0.84, 0.60)
 SHIRT_D, SHIRT, SHIRT_L = (0.20, 0.085, 0.060), (0.50, 0.235, 0.135), (0.66, 0.40, 0.25)
 TROU_D, TROU, TROU_L = (0.085, 0.07, 0.13), (0.215, 0.18, 0.30), (0.36, 0.31, 0.44)
 LEATH_D, LEATH = (0.09, 0.055, 0.035), (0.36, 0.22, 0.12)
@@ -71,6 +71,7 @@ rod(m, [(-0.036, y - .014, -0.145), (0.036, y - .014, -0.145), (0.036, y - .014,
 ball(m, (0.155, -0.10, -0.19), 0.058, lambda i, p: mix(LEATH_D, LEATH, clamp(0.55 + n3(p, 16))), 0, 0.05, 2, (1, 0.72, 1.1)); rod(m, [(0.11, -0.125, -0.155), (0.155, -0.148, -0.165), (0.20, -0.115, -0.155)], [0.02] * 3, LEATH_D, 0, 6)
 rod(m, [(-0.17, -0.07, -0.13), (-0.185, -0.085, -0.20), (-0.18, -0.08, -0.27)], [0.011, 0.012, 0.009], (0.55, 0.45, 0.28), 0, 6)   # a coil of fuse
 
+def vein(p): return sstep(0.055, 0.015, abs(n3((p.x, p.y, p.z * 0.6), 7, 9))) * sstep(-0.25, -0.12, p.z)
 # ---- skin: neck, forearms, hands. The left one is half grown over
 bone(-1)
 for s in (1, -1):
@@ -79,8 +80,8 @@ for s in (1, -1):
     ball(t, (s * 0.428, -0.062, -0.245), 0.052 * w, 0, sq=(0.66, 1.0, 1.05))
     def sinew(p, n): return 0.007 * max(0.0, ridge((p.x, p.y, p.z * 0.35), 15, s)) + 0.004 * n3(p, 26)
     vs, fs, ns = melt(t, 0.0225, 2, sinew)
-    def skin(i, p, s=s): c = mix(SKIN_D, SKIN, clamp(0.45 + 0.6 * n3((p.x, p.y, p.z * 0.5), 12, 2))); c = mix(c, SKIN_L, 0.5 * sstep(0.55, 0.95, ridge((p.x, p.y, p.z * 0.35), 15, s))); return mix(c, (0.15, 0.10, 0.10), 0.75 * sstep(-0.20, -0.30, p.z))
-    m.add(vs, fs, skin, 0.0); bone(FORE_L if s > 0 else FORE_R)
+    def skin(i, p, s=s): c = mix(SKIN_D, SKIN, clamp(0.45 + 0.6 * n3((p.x, p.y, p.z * 0.5), 12, 2))); c = mix(c, SKIN_L, 0.5 * sstep(0.55, 0.95, ridge((p.x, p.y, p.z * 0.35), 15, s))); return mix(mix(c, CYAN, 0.9 * vein(p) * (s < 0)), (0.15, 0.10, 0.10), 0.75 * sstep(-0.20, -0.30, p.z))
+    m.add(vs, fs, skin, (lambda i, p: 0.8 * vein(p)) if s < 0 else 0.0); bone(FORE_L if s > 0 else FORE_R)
     for k in range(4):   # fingers, hooked
         y = -0.105 + 0.030 * k; l = (0.9, 1.05, 1.0, 0.8)[k]; q = [(0.432, y, -0.275), (0.442, y - 0.012, -0.275 - 0.055 * l), (0.418, y - 0.030, -0.275 - 0.098 * l), (0.392, y - 0.040, -0.275 - 0.118 * l)]
         rod(m, [side(x, s) for x in q], [0.0175 * w, 0.0160 * w, 0.0125, 0.003], lambda i, p: mix((0.10, 0.07, 0.07), SKIN, sstep(-0.385, -0.30, p.z)), 0, 6)
@@ -106,8 +107,8 @@ for s in (1, -1):
     bone(-1)
 
 # ---- head: long jaw hanging open, sunk eyes that burn, a beard of roots
-t = M(); ball(t, (0, -0.045, 0.655), 0.132, 0, sq=(0.96, 1.05, 1.0)); ball(t, (0, -0.125, 0.585), 0.082, 0, sq=(1.05, 0.8, 0.8)); ball(t, (0, -0.105, 0.495), 0.070, 0, sq=(1.10, 1.0, 0.62))
-rod(t, [(0, 0.045, 0.37), (0, 0.01, 0.47), (0, -0.03, 0.58)], [0.088, 0.074, 0.080], 0, 0, 12); rod(t, [(-0.085, -0.135, 0.672), (0, -0.172, 0.662), (0.085, -0.135, 0.672)], [0.024, 0.030, 0.024], 0, 0, 8)
+t = M(); ball(t, (0, -0.045, 0.655), 0.132, 0, sq=(0.96, 1.05, 1.0)); ball(t, (0, -0.125, 0.585), 0.082, 0, sq=(1.05, 0.8, 0.8)); ball(t, (0, -0.110, 0.490), 0.080, 0, sq=(1.25, 1.0, 0.66))
+rod(t, [(0, 0.045, 0.37), (0, 0.01, 0.47), (0, -0.03, 0.58)], [0.088, 0.074, 0.080], 0, 0, 12); rod(t, [(-0.098, -0.135, 0.684), (0, -0.182, 0.655), (0.098, -0.135, 0.684)], [0.030, 0.038, 0.030], 0, 0, 8)
 ball(t, (0, -0.187, 0.612), 0.030, 0, sq=(0.9, 1.1, 1.2))
 for s in (1, -1): ball(t, (s * 0.072, -0.145, 0.598), 0.034, 0); ball(t, (s * 0.128, -0.03, 0.625), 0.032, 0, sq=(0.5, 0.9, 1.3)); rod(t, [(s * 0.09, -0.04, 0.60), (s * 0.082, -0.09, 0.50)], [0.032, 0.030], 0, 0, 8)
 def socket(p): return max(sstep(0.042, 0.018, near(p, (s * 0.052, -0.172, 0.632))) for s in (1, -1))
@@ -138,12 +139,64 @@ cap(h, (-0.065, 0.03, 0.125), (-0.35, 0.12, 1), 0.135, 0.085, RED, "dome", 3, 5,
 m.join(h, xf) if hasattr(m, "join") else None
 while len(m.b) < len(m.v): m.b.append(HEAD)
 
-# ---- on his back: his pick, and shelves grown over the shoulder
+# ---- the build (2027-01-01, he looked weak): all of the above made broad and heavy, clothes and body alike
+def axis(p, pts):   # the nearest spot on a line of points
+    best = None
+    for a, b in zip(pts, pts[1:]):
+        d = b - a; q = a + d * clamp((p - a).dot(d) / d.length_squared)
+        if best is None or (p - q).length < (p - best).length: best = q
+    return best
+def bulk(p, b):
+    s = 1 if p.x >= 0 else -1; x = abs(p.x); z = p.z
+    if b == HEAD: h = 1.0
+    else: h = sstep(0.42, 0.52, z) * sstep(0.20, 0.16, x)
+    arm = 0.0 if h > 0.5 else (1.0 if b in (ARM_L, ARM_R, FORE_L, FORE_R) else sstep(0.20, 0.29, x) * sstep(-0.50, -0.42, z))
+    leg = sstep(-0.12, -0.26, z) * (1 - arm)
+    chest = sstep(-0.12, 0.16, z) * (1 - sstep(0.43, 0.53, z)) * (1 - h)
+    body = V((p.x * (1 + 0.30 * chest + 0.10 * leg), 0.02 + (p.y - 0.02) * (1 + 0.16 * chest + 0.08 * leg), z))
+    if leg > 0:   # thicker legs, boots like buckets
+        ln = [V(side(q, s)) for q in (HI, KN, AN, (0.168, -0.05, -0.94))]; c = axis(p, ln); k = (0.10 + 0.14 * sstep(-0.64, -0.78, z)) * leg * sstep(-0.24, -0.36, z); body += V(((p.x - c.x) * k, (p.y - c.y) * k, 0))
+    if arm > 0:
+        ln = [V(side(q, s)) for q in (SH, EL, HA, (0.428, -0.08, -0.34))]; c = axis(p, ln); d = sstep(0.1, -0.15, z)
+        q = c + (p - c) * (1.34 + 0.16 * d) + V((s * (0.085 + 0.02 * d), 0, -0.02 * d)); body = body.lerp(q, arm)
+    if h > 0:   # the head sunk between the shoulders and pushed forward
+        q = V((p.x * 1.10, -0.045 + (p.y + 0.045) * 1.10 - 0.075, 0.56 + (z - 0.56) * 1.04 - 0.065)); body = body.lerp(q, h)
+    return body
+m.v = [bulk(V(p), b) for p, b in zip(m.v, m.b)]
+GRIP = V((-0.535, -0.095, -0.325))
+# ---- his pick, in his fist: the shaft stands across the forearm, so it goes up as he lifts it and comes down point first
+bone(FORE_R); wood = lambda i, p: mix((0.15, 0.085, 0.045), (0.50, 0.33, 0.18), clamp(0.5 + n3((p.x, p.y * 0.2, p.z), 34)))
+A = GRIP + V((0.0, 0.20, 0.02)); Z = GRIP + V((-0.02, -0.60, 0.0)); rod(m, [A.lerp(Z, k / 7) for k in range(8)], [0.033, 0.026, 0.025, 0.025, 0.026, 0.027, 0.029, 0.033], wood, 0, 7)
+c = Z + V((0, 0.05, 0)); iron = lambda i, p: mix(mix(STEEL_D, STEEL, clamp(0.45 + 0.8 * n3(p, 14, 3))), (0.44, 0.21, 0.09), 0.6 * sstep(0.2, 0.5, n3(p, 10, 8)))
+rod(m, [c + V((0, 0.95 * z * z, z)) for z in (-0.40, -0.30, -0.19, -0.08, 0.0, 0.08, 0.18, 0.28, 0.345)], [0.004, 0.024, 0.036, 0.046, 0.050, 0.046, 0.036, 0.030, 0.026], iron, 0, 7)
+rod(m, [c + V((0, 0, -0.045)), c + V((0, 0, 0.045))], [0.058, 0.058], iron, 0, 8)
+for k in range(3): y = 0.08 - 0.05 * k; rod(m, [GRIP + V((math.cos(TAU_ * i / 8) * 0.034, y + 0.008 * i / 8, math.sin(TAU_ * i / 8) * 0.034)) for i in range(9)], [0.012] * 9, LEATH, 0, 4)
+# ---- an iron plate over that shoulder, riveted and strapped on
+bone(ARM_R); sc_ = V((-0.345, 0.01, 0.37))
+for k, (a0, a1, r) in enumerate(((-0.15, 0.75, 0.196), (0.62, 1.25, 0.188), (1.12, 1.68, 0.180))):   # three plates, one under the other
+    def plate(u, v, a0=a0, a1=a1, r=r): a = lerp(a0, a1, v); b_ = (u - 0.5) * 2.5; return (sc_.x - math.sin(a) * math.cos(b_) * r * 1.02, sc_.y + math.sin(b_) * r * 1.02 * (0.55 + 0.45 * math.sin(a + 0.25)), sc_.z + math.cos(a) * r - 0.012 * v)
+    sheet(m, plate, 10, 4, lambda i, p: mix(mix(STEEL_D, (0.46, 0.45, 0.45), clamp(0.5 + 0.7 * n3(p, 12, 5))), (0.42, 0.20, 0.08), 0.8 * sstep(0.1, 0.5, n3(p, 9, 2))), 0.0)
+    rod(m, [plate(u / 10, 1.0) for u in range(11)], [0.012] * 11, STEEL_D, 0, 5)
+    for u in (0.12, 0.88): ball(m, plate(u, 0.72), 0.014, BRASS, 0, 0)
+# ---- rot that grew through him: shelves and caps over the other shoulder and the back, and cracks that glow
 bone(CHEST)
-A, Z = V((-0.17, 0.215, -0.16)), V((0.15, 0.255, 0.56)); rod(m, [A.lerp(Z, k / 6) for k in range(7)], [0.019, 0.016, 0.016, 0.016, 0.016, 0.018, 0.021], lambda i, p: mix((0.16, 0.09, 0.05), (0.46, 0.30, 0.17), clamp(0.5 + n3((p.x, p.y, p.z * 0.2), 30))), 0, 7)
-d = (Z - A).normalized(); u = V((1, 0, -d.x / d.z)).normalized(); c = Z - d * 0.05
-rod(m, [c + u * x + d * (0.055 - 2.1 * x * x) for x in (-0.25, -0.18, -0.10, -0.03, 0.03, 0.10, 0.17, 0.23)], [0.003, 0.014, 0.022, 0.030, 0.030, 0.023, 0.018, 0.014], lambda i, p: mix(STEEL_D, STEEL, clamp(0.45 + 0.8 * n3(p, 14, 3))), 0, 6)
-rod(m, [(-0.21, 0.10, -0.03), (-0.13, 0.225, -0.05), (0.0, 0.235, 0.05)], [0.011] * 3, LEATH, 0, 5)
-for i, (x, y, z, a, w) in enumerate(((-0.245, 0.065, 0.42, 0.9, 0.17), (-0.20, 0.135, 0.35, 0.5, 0.15), (-0.27, 0.075, 0.30, 1.1, 0.12))): hang_shelf(m, (x, y, z), -math.pi + a + math.pi, -0.35, w, w * 0.75, 0.034, (0.80, 0.34, 0.10), 30 + i, 0.15)
-for i, (x, y, z, h_, r) in enumerate(((0.235, 0.075, 0.43, 0.085, 0.040), (0.275, 0.045, 0.415, 0.06, 0.028), (0.205, 0.10, 0.415, 0.055, 0.026))): cap(m, (x, y, z), (0.35, 0.3, 1), h_, r, CYAN, "dome", 20 + i, 0, 0.5, 7)
+for i, (x, y, z, a, w) in enumerate(((0.315, 0.055, 0.475, -0.9, 0.27), (0.35, 0.075, 0.40, -1.1, 0.22), (0.21, 0.19, 0.40, -0.4, 0.24), (0.12, 0.235, 0.28, -0.25, 0.19), (-0.07, 0.24, 0.20, 0.2, 0.16))): hang_shelf(m, (x, y, z), a, -0.38, w, w * 0.78, 0.045, ((0.80, 0.34, 0.10), (0.72, 0.24, 0.08))[i % 2], 30 + i, 0.15)
+for i, (x, y, z, d, h_, r) in enumerate(((0.05, 0.20, 0.42, (0.1, 0.75, 1), 0.20, 0.125), (-0.10, 0.215, 0.37, (-0.3, 1, 0.9), 0.14, 0.085), (0.17, 0.15, 0.46, (0.5, 0.5, 1), 0.15, 0.08))): cap(m, (x, y, z), d, h_, r, RED, "dome", 11 + i, 5, 0.0, 11)
+for i, (x, y, z, h_, r) in enumerate(((0.275, -0.02, 0.50, 0.11, 0.055), (0.235, 0.05, 0.50, 0.14, 0.05), (0.33, -0.055, 0.455, 0.07, 0.036))): cap(m, (x, y, z), (0.35, -0.15, 1), h_, r, CYAN, "dome", 20 + i, 0, 0.55, 8)
+# ---- what a miner carries: sticks of dynamite across his chest on a strap, a rope, a knee plate
+body2 = BVHTree.FromPolygons([V(p) for p in m.v], [f for f in m.f if all(m.b[i] == -1 for i in f)])
+def on(x, z, out=0.012, back=False):
+    o = V((x, 0.9 if back else -0.9, z)); h = body2.ray_cast(o, V((0, -1 if back else 1, 0)), 1.6); return (h[0] + V((0, out if back else -out, 0))) if h[0] else V((x, 0, z))
+st = [on(0.235 - 0.44 * k / 8, 0.40 - 0.47 * k / 8) for k in range(9)]
+for o in (-0.02, 0.0, 0.02): rod(m, [p + V((o * 0.73, 0, o * 0.68)) for p in st], [0.015] * 9, lambda i, p: mix(LEATH_D, LEATH, clamp(0.6 + n3(p, 22))), 0, 5)
+for k in range(4):
+    p = on(0.155 - 0.088 * k, 0.315 - 0.094 * k, 0.036); d = V((0.73, 0, 0.68)).cross(V((0, 1, 0))).normalized()
+    rod(m, [p - V((0.045, 0, 0.050)), p + V((0.045, 0, 0.050))], [0.031, 0.031], lambda i, q: mix((0.38, 0.05, 0.04), (0.80, 0.14, 0.09), clamp(0.6 + n3(q, 20))), 0, 8); rod(m, [p + V((0.045, 0, 0.050)), p + V((0.062, -0.012, 0.085)), p + V((0.05, -0.02, 0.11))], [0.007, 0.006, 0.005], (0.72, 0.62, 0.42), 0, 4)
+    rod(m, [p - V((0.006, 0, 0.007)), p + V((0.006, 0, 0.007))], [0.034, 0.034], BRASS, 0, 8)
+bone(HIPS)
+for k in range(4): r = 0.07 - 0.006 * k; rod(m, [(-0.235 - 0.012 * k, -0.03 + math.cos(TAU_ * i / 12) * r, -0.20 + math.sin(TAU_ * i / 12) * r * 1.2) for i in range(13)], [0.015] * 13, lambda i, p: mix((0.30, 0.22, 0.12), (0.66, 0.54, 0.34), clamp(0.5 + n3(p, 50))), 0, 5)
+bone(SHIN_L); kn = V((0.170, -0.155, -0.545))
+def cup(u, v): a = (u - 0.5) * 2.1; b_ = (v - 0.5) * 1.9; return (kn.x + math.sin(a) * 0.105, kn.y + 0.10 - math.cos(a) * math.cos(b_) * 0.125, kn.z + math.sin(b_) * 0.10)
+sheet(m, cup, 8, 6, lambda i, p: mix(mix(STEEL_D, (0.46, 0.45, 0.45), clamp(0.5 + 0.7 * n3(p, 12, 1))), (0.42, 0.20, 0.08), 0.8 * sstep(0.1, 0.5, n3(p, 9, 4))), 0.0)
+rod(m, [cup(u / 8, 1.0) for u in range(9)], [0.011] * 9, STEEL_D, 0, 5); rod(m, [cup(u / 8, 0.0) for u in range(9)], [0.011] * 9, STEEL_D, 0, 5)
 bone(-1); print("tris", sum(len(f) - 2 for f in m.f)); done(m, "miner", 48)

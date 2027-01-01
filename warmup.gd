@@ -171,10 +171,7 @@ static func _fill(main: Node3D, stage: Node3D) -> Array:
 		var ps := load("res://models/merchant/%s.glb" % file) as PackedScene
 		if ps != null:
 			place.call(ps.instantiate())
-	var heart := Node3D.new()   # (the Rot Heart, a cloud of gas and the rising rot: 40 to 100 ms each the first time)
-	place.call(heart)
-	ItemKit.rot_heart(heart, heart)
-	heart.scale = Vector3.ONE * 0.3
+	place.call(EnemySkins.build("thief"))   # (the thief, a cloud of gas and the rising rot: 40 to 100 ms each the first time)
 	var gas := preload("res://ring_looks.gd").gas_cloud()
 	gas.preprocess = 1.0
 	place.call(gas)

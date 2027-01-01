@@ -101,6 +101,8 @@ func _setup():
 			for i in int(OS.get_environment("LEVEL")) - 1: p.add_xp(p.xp_needed - p.xp)
 			for i in int(OS.get_environment("LEVEL")) / 5: _pick("relic", p)
 			p.hp = p.max_hp; lasthp[p] = p.hp
+	if OS.get_environment("HEIR") != "" and (STATE == "" or not FileAccess.file_exists(STATE)):   # the Heirloom of the shop
+		for p in m.players: _pick(OS.get_environment("HEIR"), p)
 	m.intermission = 0.5
 	AudioServer.set_bus_mute(0, true)
 	ready = true
@@ -127,7 +129,7 @@ func _report(end: String):
 	var lv := 0.0; var np := 0; var dm := 0.0; var hpm := 0.0
 	for p in m.players: lv += p.level; np += picks[p.get_instance_id()].size(); hpm += p.max_hp; dm += p.damage / p.fire_delay * p.projectiles / (p.hero["damage"] / p.hero["delay"])
 	var Th = m.player.THREAT
-	print("T|%s|%d|%d|%d|pow %s|tough %s|hpx%.2f|bite %s" % [TAG, SEED, N, m.round_num, m.players.map(func(p): return snappedf(Th.power(p), .1)), m.players.map(func(p): return snappedf(Th.tough(p), .1)), Th.hp_now, m.players.map(func(p): return snappedf(Th.bite(p), .1))])
+	print("T|%s|%d|%d|%d|pow %s|tough %s|hpx%.2f|bite %s|build %s" % [TAG, SEED, N, m.round_num, m.players.map(func(p): return snappedf(Th.power(p), .1)), m.players.map(func(p): return snappedf(Th.tough(p), .1)), Th.hp_now, m.players.map(func(p): return snappedf(Th.bite(p), .1)), m.players.map(func(p): return "%.1f n%d" % [Th.build(p), picks[p.get_instance_id()].size()])])
 	print("R|%s|%d|%d|%d|%s|%s|t%.0f|dmg%.0f|downs%d|alive%.0f/%d|n%d|lv%.1f|pow%.1f|hp%.0f|cur%s" % [TAG, SEED, N, m.round_num, rkind, end, rt, taken / N, downs, alive_sum / maxi(1, alive_n), alive_max, spawned, lv / N, dm / N, hpm / N, hold])
 func _physics_process(delta):
 	if m == null:

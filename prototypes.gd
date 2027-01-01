@@ -5,7 +5,7 @@ extends Node
 ##
 ##   look1..look3  three other ways to light the maps
 ##   heart         Rot Hearts: enemies take half damage until you find it and kill it
-##   shrine        Cursed shrine between rounds: stand in it to make the next round nastier, for an upgrade (every third one: a relic)
+##   shrine        Cursed shrine between rounds: stand in it to make the next round nastier, for coins, and every second time an upgrade (never a relic)
 ##   evolve        Evolutions: two certain upgrades together unlock a new power
 ##   intro         Boss entrance: the game stops, the camera goes to the boss, its name (boss_intro.gd)
 ##   lastkill      The last kill of a round plays in slow motion
@@ -15,7 +15,7 @@ extends Node
 ## Loaded by path from main.gd (no class_name, like dev_tools.gd).
 
 const SIGN := preload("res://world_sign.gd")
-const IDS := ["heart", "shrine", "evolve", "intro", "lastkill"]
+const IDS := ["thief", "shrine", "evolve", "intro", "lastkill"]
 const LOOKS := ["Current look", "1  Deep glow", "2  Storybook", "3  Ink and ember"]
 
 var main: Node
@@ -77,6 +77,8 @@ func on_net(what: String, a: Array) -> void:
 			_shrine_t = a[0]
 		"shrine_end":
 			_drop_shrine()
+		"thief":
+			thief_news[a[0]] = a[1]
 		"evo":   # your upgrades so far, and what they turned into
 			set_state(main.player, a[0])
 		"board":   # a teammate's, for the Tab board
@@ -88,6 +90,8 @@ func on_net(what: String, a: Array) -> void:
 func catch_up(id: int) -> void:
 	if _shrine != null:
 		Net.event_to(id, "extra", ["shrine", [_shrine.global_position, _curses]])
+	for n in thief_news:
+		Net.event_to(id, "extra", ["thief", [n, thief_news[n]]])
 	for p in main.players:
 		if is_instance_valid(p) and p.net_peer == id:
 			tell_board(p)   # (rejoining: the others see their upgrades again too)
@@ -117,8 +121,8 @@ func _process(delta: float) -> void:
 	elif _was_active and not active:
 		_round_cleared()
 	_was_active = active
-	if on("heart"):
-		_tick_heart(delta)
+	if on("thief"):
+		_tick_thief(delta)
 	if on("shrine"):
 		_tick_shrine(delta)
 	if on("evolve"):
@@ -217,29 +221,30 @@ func _round_started() -> void:
 		main.set_omens(all)
 		main.announce_omens()
 		main.warn.coming("cursed", {"name": "Cursed round", "line": "Survive it for " + _prize(), "col": main.warn.CURSE})
-	if on("heart") and main.round_kind in ["normal", "swarm"] and not main.round_ev.special() and main.round_num >= HEART_FROM and main.round_num % 2 == 0:
-		_heart_in = main.warn.SECS
-		main.warn.coming("heart", {"name": "Rot Heart", "line": "Enemies take half damage until you kill it"})
+	if on("thief") and main.round_kind in ["normal", "swarm"] and not main.round_ev.special() and main.round_num >= THIEF_FROM and main.round_num % 2 == 0:
+		_thief_in = main.warn.SECS + THIEF_WAIT
+		main.warn.coming("thief", {"name": "Thief", "line": "It takes your coins and runs. Kill it to get them back"})
 
 func _round_cleared() -> void:
-	_heart_in = 0.0
-	for H in _hearts.duplicate():   # (it was the last one standing: it still pays)
-		_hearts.erase(H)
-		if not is_instance_valid(H["foe"]) or H["foe"].dead:
-			_heart_dies(H["at"])
-	Player.THREAT.heart_on = false
+	_thief_in = 0.0
+	for T in _thieves.duplicate():   # (caught, or the round ended round it: either way you get it back)
+		_thief_caught(T)
 	if _cursed:
 		_cursed = false
 		var prize := _prize()
-		var what := "relic" if prize == "a relic" else "chest"
+		var pay := 0 if prize == "an upgrade" else _curse_coins()
 		_curses += 1
-		if main.players.size() > 1:   # one each
+		if pay > 0:
+			for h in main.players:
+				h.coins += pay
+			main._banner("THE CURSE LIFTS\n%s%s" % [prize, " each" if main.players.size() > 1 else ""], 3.0)
+		elif main.players.size() > 1:   # one each
 			for h in main.players.duplicate():
-				main._offer(h, what)
+				main._offer(h, "chest")
 			main._banner("THE CURSE LIFTS\n%s each" % prize.capitalize(), 3.0)
 		else:
 			var p = main.player
-			main._spawn_pickup(what, p.global_position + Basis(Vector3.UP, p.yaw) * Vector3(0, 1.2, -3.0))
+			main._spawn_pickup("chest", p.global_position + Basis(Vector3.UP, p.yaw) * Vector3(0, 1.2, -3.0))
 			main._banner("THE CURSE LIFTS\n%s is yours" % prize.capitalize(), 3.0)
 	if on("lastkill") and main.round_kind != "boss":
 		_slowmo()
@@ -295,103 +300,137 @@ func _glow(col: Color, energy: float) -> StandardMaterial3D:
 func _tag(parent: Node3D, y: float, col: Color, icon := "") -> Node3D:
 	return SIGN.put(parent, y, col, icon)
 
-# ---------------- Rot Hearts ----------------
-# In even rounds (not boss or hound rounds) a heart of rot pushes up through the floor some way off; later in a run
-# two or three. It is something you shoot (2027-01-01: it was a circle to stand in, which nobody did). While one
-# beats, every other enemy takes half damage (threat.gd HEART_TAKES). An elite guards it and it sends rings along the
-# floor at whoever is close. It bursts when it dies and hurts what stands around it. Look: rot_heart.gd
-const HEART_FROM := 4
-const HEART_HP := 0.21        # of a mini boss's health that round
-const HEART_MORE_AT := [14, 26]   # one more heart from each of these rounds (and one more for 3+ heroes)
-const HEART_MAX := 3
-const HEART_NEAR := 14.0      # it fights whoever is this close
-const HEART_PULSE := [4.4, 4.0, 3.6, 3.2]     # seconds between rings (heroes in the run - 1)
-const HEART_PULSE_TWICE := 10 # from this round they come in pairs
-const HEART_PULSE_DMG := 13.0
-const HEART_COINS := 6        # and one more every other round
-const HEART_COL := Color(1.0, 0.18, 0.32)
-var _hearts: Array = []       # host: {foe, at, pulse}
-var _heart_in := 0.0
+# ---------------- Thieves ----------------
+# In even rounds (not boss or hound rounds) a thief digs itself up some way off (2027-01-01, in place of the Rot Heart).
+# It runs at whoever has the most coins, takes a share of them and makes for its hole. Kill it on the way and you have
+# them back with more on top; let it dig itself in and they are gone. It hurts nobody. Look: thief.gd, the body is
+# tools/blender/thief_body.py. An enemy of kind "grunt", variant "thief"; enemy.gd walks it to `errand`.
+const THIEF_FROM := 4
+const THIEF_WAIT := 9.0       # seconds into the round (by then there is something to take)
+const THIEF_HP := 0.17        # of a mini boss's health that round
+const THIEF_MORE_AT := [14, 26]   # one more from each of these rounds (and one more for 3+ heroes)
+const THIEF_MAX := 3
+const THIEF_RUN := 9.6        # coming for you...
+const THIEF_LADEN := 6.3      # ...and away with a full sack (you walk 8)
+const THIEF_SHARE := 0.4      # of your coins
+const THIEF_DIG := 3.0        # seconds it takes to get the sack down its hole
+const THIEF_COINS := 8        # on top when you kill it, and one more every other round
+const THIEF_COL := Color(1.0, 0.8, 0.3)
+var _thieves: Array = []      # host: {foe, at, hole, prey, loot, dig, age}
+var _thief_in := 0.0
+var thief_news := {}          # every screen: net id -> [loot, hole, name of whom it is after]
 
-func _tick_heart(delta: float) -> void:
-	if _heart_in > 0.0:
-		_heart_in -= delta
-		if _heart_in <= 0.0:
-			_spawn_hearts()
-	for H in _hearts.duplicate():
-		if not is_instance_valid(H["foe"]) or H["foe"].dead:
-			_hearts.erase(H)
-			_heart_dies(H["at"])
+func _tick_thief(delta: float) -> void:
+	if _thief_in > 0.0:
+		_thief_in -= delta
+		if _thief_in <= 0.0:
+			for i in _thief_count():
+				_spawn_thief()
+	for T in _thieves.duplicate():
+		var e = T["foe"]
+		if not is_instance_valid(e) or e.dead:
+			_thief_caught(T)
 			continue
-		H["pulse"] -= delta
-		if H["pulse"] <= 0.0 and not _heroes_by(H["at"], HEART_NEAR).is_empty():
-			H["pulse"] = HEART_PULSE[clampi(main.players.size(), 1, 4) - 1]
-			var dmg: float = main.rounds.hazard(HEART_PULSE_DMG)
-			main.rounds.wave(H["at"], 8.0, 15.0, dmg, 0.9, HEART_COL)
-			if main.round_num >= HEART_PULSE_TWICE:
-				main.rounds.wave(H["at"], 8.0, 15.0, dmg, 1.75, HEART_COL)
-			Sfx.play("rot_pulse", -4.0, 1.0, H["at"])
-	Player.THREAT.heart_on = not _hearts.is_empty()
+		T["at"] = e.global_position
+		T["age"] += delta
+		if T["loot"] < 0:
+			if not is_instance_valid(T["prey"]) or T["prey"].is_dead:
+				T["prey"] = _richest()
+			var prey = T["prey"]
+			if prey == null:
+				continue
+			e.errand = prey.global_position
+			e.speed = THIEF_RUN + T["age"] * 0.12   # (running from it only puts it off)
+			if prey.global_position.distance_to(e.global_position) < 2.0:
+				_thief_grabs(T)
+		elif Vector2(e.global_position.x - T["hole"].x, e.global_position.z - T["hole"].z).length() > 1.5 and T["dig"] <= 0.0:
+			e.errand = T["hole"]
+			e.speed = THIEF_LADEN
+			if T["age"] > 45.0:   # (it lost its way: it digs where it stands)
+				T["hole"] = e.global_position
+		else:
+			e.errand = e.global_position
+			e.speed = 0.0
+			T["dig"] += delta
+			if int(T["dig"] * 4.0) != int((T["dig"] - delta) * 4.0):
+				Fx.burst(main, e.global_position + Vector3(0, 0.3, 0), Color(0.4, 0.28, 0.18), 7, 3.5)
+			if T["dig"] >= THIEF_DIG:
+				_thieves.erase(T)
+				thief_news.erase(e.net_id)
+				e.vanish()
+				if T["loot"] > 0:
+					main._banner("THE THIEF GOT AWAY\n%d coins gone" % T["loot"], 2.4)
 
-func _heroes_by(at: Vector3, r: float) -> Array:
-	return main.players.filter(func(p): return is_instance_valid(p) and not p.is_dead and _by(p, at, r))
-
-func _by(p, at: Vector3, r: float) -> bool:
-	return Vector2(p.global_position.x - at.x, p.global_position.z - at.z).length() < r and absf(p.global_position.y - at.y) < 3.0
-
-func _heart_count() -> int:
+func _thief_count() -> int:
 	var n := 1 + int(main.players.size() >= 3 and main.round_num >= 6)
-	for r in HEART_MORE_AT:
+	for r in THIEF_MORE_AT:
 		n += int(main.round_num >= r)
-	return mini(n, HEART_MAX)
+	return mini(n, THIEF_MAX)
 
-func _spawn_hearts() -> void:
-	var n := 0
-	for i in _heart_count():
-		if i > 0:   # (one a frame: three at once took 7 ms)
-			await get_tree().process_frame
-			if not is_inside_tree() or main.game_over or not main.round_active:
-				return
-		n += int(_spawn_heart())
-	if n > 0:
-		Sfx.play("rot_rise", -5.0)   # (the words are on the warning card)
+## Whoever has the most in their purse; one each, if there are several thieves
+func _richest():
+	var best = null
+	for p in main.players:
+		if not is_instance_valid(p) or p.is_dead:
+			continue
+		var free: bool = not _thieves.any(func(T): return T["prey"] == p and T["loot"] < 0)
+		var is_free: bool = best != null and not _thieves.any(func(T): return T["prey"] == best and T["loot"] < 0)
+		if best == null or (free and not is_free) or (free == is_free and p.coins > best.coins):
+			best = p
+	return best
 
-func _spawn_heart() -> bool:
-	var at := Vector3.INF
-	for i in 6:   # (well apart from each other)
-		at = _spot(14.0, 30.0, 3.0)
-		if at == Vector3.INF or _hearts.all(func(H): return H["at"].distance_to(at) > 18.0):
-			break
+func _spawn_thief() -> void:
+	var prey = _richest()
+	var at := _spot(30.0, 46.0, 2.0)
 	if at == Vector3.INF:
-		return false
-	var h: Enemy = main._spawn_enemy("lantern", 0, at, "heart")
-	if h == null:
-		return false
-	h.pays = false
-	h.hp = main.mini_health() * HEART_HP
-	h.max_hp = h.hp
-	_hearts.append({"foe": h, "at": at, "pulse": 1.5})
-	Fx.shockwave(main, at + Vector3(0, 0.1, 0), 5.0, HEART_COL)
-	for i in 1 + int(main.players.size() >= 3):   # its guards
-		var g: Enemy = main._spawn_enemy("grunt", 1, at + Vector3(2.2 - i * 4.4, 0.3, 1.5))
-		if g != null:
-			g.pays = false
-	return true
+		at = _spot(18.0, 60.0, 1.5)
+	if at == Vector3.INF or prey == null:
+		return
+	var e: Enemy = main._spawn_enemy("grunt", 0, at + Vector3(0, 0.3, 0), "thief")
+	if e == null:
+		return
+	e.pays = false
+	e.hp = main.mini_health() * THIEF_HP
+	e.max_hp = e.hp
+	_thieves.append({"foe": e, "at": at, "hole": at, "prey": prey, "loot": -1, "dig": 0.0, "age": 0.0})
+	_thief_says(_thieves[-1])
 
-func _heart_dies(at: Vector3) -> void:
+func _thief_says(T: Dictionary) -> void:
+	var e = T["foe"]
+	thief_news[e.net_id] = [maxi(T["loot"], 0), T["hole"], T["prey"].display_name() if main.players.size() > 1 else ""]
+	_tell("thief", [e.net_id, thief_news[e.net_id]])
+
+func _thief_grabs(T: Dictionary) -> void:
+	var p = T["prey"]
+	var n := ceili(p.coins * THIEF_SHARE)
+	p.coins -= n
+	T["loot"] = n
+	T["foe"]._play_attack()
+	p.add_trauma(0.35)
+	Fx.burst(main, p.global_position + Vector3(0, 1.1, 0), THIEF_COL, 18, 5.0, 0.12)
+	Sfx.play("coin", -1.0, 0.7, p.global_position)
+	if n > 0:
+		main._banner("THIEF!\n%d coins taken. Kill it before its hole" % n, 2.2)
+	_thief_says(T)
+
+func _thief_caught(T: Dictionary) -> void:
+	_thieves.erase(T)
+	for n in thief_news.keys():
+		if thief_news[n][1] == T["hole"]:
+			thief_news.erase(n)
+	if is_instance_valid(T["foe"]) and not T["foe"].dead:
+		T["foe"].vanish()
 	if main.game_over:
 		return
-	Fx.shockwave(main, at + Vector3(0, 0.1, 0), 9.0, HEART_COL)
-	Fx.burst(main, at + Vector3(0, 1.4, 0), HEART_COL, 26, 7.0, 0.16)
-	Sfx.play("rot_end", -1.0, 1.0, at)
-	_shake_all(0.4)
-	Player.THREAT.heart_on = not _hearts.is_empty()
-	for e in _near(at, 9.0):
-		main.player._hit(e, main.player.damage * 3.0)
-	for i in HEART_COINS + main.round_num / 2:
+	var at: Vector3 = T["at"]
+	var back: int = maxi(T["loot"], 0)
+	if back > 0 and is_instance_valid(T["prey"]):   # (straight back into the purse: what flew about, a friend might get)
+		T["prey"].coins += back
+	Fx.burst(main, at + Vector3(0, 0.9, 0), THIEF_COL, 26, 6.0, 0.14)
+	for i in THIEF_COINS + main.round_num / 2:
 		main._spawn_pickup("coin", at + Vector3(randf_range(-1.2, 1.2), 1.0, randf_range(-1.2, 1.2)))
 	main._spawn_pickup("potion", at + Vector3(0, 1.2, 0))
-	main._banner("HEART DESTROYED\n%s" % ("Enemies take full damage again" if _hearts.is_empty() else "%d still beating" % _hearts.size()), 2.4)
+	main._banner("THIEF CAUGHT\n%s" % ("%d coins back, and its own" % back if back > 0 else "Its sack is yours"), 2.2)
 
 # ---------------- Cursed shrine ----------------
 # Every break between rounds, a shrine stands nearby. Hold its circle for a moment and the next
@@ -400,10 +439,10 @@ func _heart_dies(at: Vector3) -> void:
 # Index of the tables: heroes in the run - 1.
 const SHRINE_R := 2.2
 const SHRINE_SECS := 2.0
-const CURSE_COUNT := [1.6, 1.6, 1.65, 1.7]   # (2026-12-31: was 1.4 and a mini boss: with the shrine there after every round, one came every other round)
-const CURSE_SPEED := 1.15
-const CURSE_POWER := [1.25, 1.3, 1.35, 1.4]
-const CURSE_HP := [1.3, 1.4, 1.5, 1.6]
+const CURSE_COUNT := [1.35, 1.35, 1.4, 1.45]   # (2027-01-01: eased, it pays far less now; was 1.6) (2026-12-31: was 1.4 and a mini boss: with the shrine there after every round, one came every other round)
+const CURSE_SPEED := 1.1
+const CURSE_POWER := [1.15, 1.2, 1.25, 1.3]
+const CURSE_HP := [1.15, 1.2, 1.3, 1.4]
 const CURSE_TWO_FROM := 8       # two curses at once from this round (3+ heroes: always)
 const SHRINE_COL := Color(0.72, 0.3, 1.0)
 var _shrine: Node3D
@@ -411,11 +450,15 @@ var _shrine_disc: MeshInstance3D
 var _shrine_flame: Node3D
 var _shrine_tag: Node3D
 var _shrine_t := 0.0
-# What surviving one pays (2027-01-01: it was a relic and a chest every time, so five relics by round 6)
-const RELIC_EVERY := 3
+# What surviving one pays: an upgrade every second time, coins in between, never a relic (the user, 2027-01-01)
+const CURSE_PAYS_EVERY := 2
+const CURSE_COINS := 8        # (more buys a blessing, and that is an upgrade again: with 15 and up, 3.3 times normal by round 6)
 var _curses := 0              # survived so far
 func _prize() -> String:
-	return "a relic" if (_curses + 1) % RELIC_EVERY == 0 else "an upgrade"
+	return "an upgrade" if (_curses + 1) % CURSE_PAYS_EVERY == 0 else "%d coins" % _curse_coins()
+
+func _curse_coins() -> int:
+	return CURSE_COINS
 
 var _cursed_next := false
 var _cursed := false

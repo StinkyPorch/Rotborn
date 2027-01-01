@@ -1,7 +1,7 @@
 class_name ItemKit
 extends RefCounted
 ## Blender models for the small things in play (2026-12-22): drops, shots, orbiting blades and orbs,
-## the Rot Heart, the cursed shrine and what the ranged enemies carry. Source: tools/blender/c_items.py
+## the cursed shrine and what the ranged enemies carry. Source: tools/blender/c_items.py
 ## -> models/items/Items.glb, a set of named meshes. Looks only: whoever uses one keeps its own size,
 ## place and hit test. Every function gives null when a model is missing and the caller then
 ## builds its old plain shape. Nothing here may call randf()/randi() (co-op shares them).
@@ -200,19 +200,7 @@ static func zone(radius: float, col: Color, goal: bool) -> MeshInstance3D:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
-# ---------------- Rot Heart and cursed shrine (prototypes.gd) ----------------
-static func rot_heart(base: Node3D, core: Node3D) -> bool:
-	if not has("heart") or not has("heart_roots"):
-		return false
-	var both := [add(core, "heart", Vector3.ZERO, Color.WHITE, 1.2, 0.1, true), add(base, "heart_roots", Vector3.ZERO, Color.WHITE, 1.1, 0.06, true)]
-	for i in 2:
-		if both[i] != null:
-			var m := ShaderMaterial.new()
-			m.shader = preload("res://shaders/flesh.gdshader")
-			m.set_shader_parameter("roots", float(i))
-			both[i].material_override = m
-	return true
-
+# ---------------- Cursed shrine (prototypes.gd) ----------------
 static func shrine(base: Node3D, flame: Node3D) -> bool:
 	if not has("shrine") or not has("flame"):
 		return false

@@ -58,6 +58,7 @@ const OPTIONS := {
 	# (2026-12-26) mini bosses with a body of their own (tools/blender/pack_leader.py, mini_bodies.py); the last entry stands in
 	"alpha": [["pack_leader", "Pack Leader", "@beast", 1.56], ["wolf", "Cave wolf", "RotHound", 1.15, "Wolf"]],
 	# (2026-12-30: five of them with bones, tools/blender/mini_bosses.py and mini_rig.gd)
+	"thief": [["thief", "Thief", "@meshy:thief", 1.5], ["mushnub", "Mushnub (cartoon)", "Mushnub", 1.2]],
 	"brute": [["brute", "Rot Brute", "@mini:brute", 1.95], ["mushnub", "Mushnub (cartoon)", "Mushnub", 1.6]],
 	"matron": [["matron", "Spore Matron", "@mini:matron", 2.1], ["frog", "Spore toad (cartoon)", "Frog", 1.5]],
 	"maw": [["maw", "Deep Maw", "@mini:maw", 1.95], ["classic", "Burrower (classic shapes)", "", 0.0]],

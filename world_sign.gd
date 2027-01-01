@@ -1,5 +1,5 @@
 extends Node3D
-## A sign over something in the world (2026-12-28): the cursed shrine, a Rot Heart, the healing pool, the jobs on the
+## A sign over something in the world (2026-12-28): the cursed shrine, a thief, the healing pool, the jobs on the
 ## ledges, the merchant, a friend. Put one where it should hang and fill it in; sign_layer.gd draws them all on the
 ## screen in the game's own style, so the letters are always sharp and never hide behind anything.
 ##   title, line    the name, and under it what to do (short!). `text` sets both, split at the first new line

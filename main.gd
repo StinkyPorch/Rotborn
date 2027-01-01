@@ -1024,7 +1024,7 @@ func _rescue_stuck(delta: float) -> void:
 	_rescue_t = 0.0
 	for e in get_tree().get_nodes_in_group("enemies"):
 		var h := Player.nearest_living(get_tree(), e.global_position)
-		if h == null or e.dead or e.kind == "lantern":
+		if h == null or e.dead or e.kind == "lantern" or e.variant == "thief":
 			continue
 		var at: Vector3 = e.global_position
 		var info: Array = e.get_meta("stuck", [at, 0.0, 0.0])   # where, seconds there, seconds far off
@@ -1339,7 +1339,7 @@ func _mod_share() -> float:
 
 ## rank: 0 a normal spawn (may come as an elite late on), 2 a mini boss (_spawn_mini)
 ## at: exactly here (else it finds a place); variant: Enemy.variant
-## A mini boss's health this round (a Rot Heart has a share of it: prototypes.gd)
+## A mini boss's health this round (a thief has a share of it: prototypes.gd)
 func mini_health() -> float:
 	return (MINI_HP_BASE + MINI_HP_PER_ROUND * round_num) * Player.THREAT.hp_scale(players) * _difficulty(false).x * _team(MINI_TEAM_HP)
 
@@ -1440,7 +1440,7 @@ func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, varian
 		e.hp *= ELITE_HP
 		e.speed *= ELITE_SPEED
 		e.power *= ELITE_DMG
-	elif not big and kind != "lantern" and round_num >= MOD_FROM and randf() < _mod_share():
+	elif not big and kind != "lantern" and variant != "thief" and round_num >= MOD_FROM and randf() < _mod_share():
 		e.affix = Enemy.AFFIXES.keys().pick_random()
 		e.hp *= MOD_HP
 	add_child(e)

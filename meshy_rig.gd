@@ -16,10 +16,16 @@ const FEET := [11, 12]       # bones of a model with "feet": ankles of its own, 
 const SPECS := {
 	# (2026-12-24: a scan; 2027-01-01: sculpted in layers of clothes, tools/blender/miner_body.py)
 	"miner": {"file": "res://models/enemies/miner.glb", "grown": Color(0.95, 0.95, 0.85), "tone": 1.2,
-		"pelvis": Vector3(0, -0.18, 0), "chest": Vector3(0, 0.12, -0.02), "neck": Vector3(0, 0.45, -0.01), "top": Vector3(0, 0.86, 0.05),
-		"shoulder": Vector3(0.235, 0.36, -0.01), "elbow": Vector3(0.375, 0.08, 0.005), "hand": Vector3(0.425, -0.2, 0.05), "tip": Vector3(0.43, -0.36, 0.07),
-		"hip": Vector3(0.11, -0.22, 0.0), "knee": Vector3(0.15, -0.55, 0.025), "ankle": Vector3(0.166, -0.86, -0.01),
-		"r_torso": 0.2, "r_head": 0.13, "r_arm": 0.085, "r_leg": 0.1, "lean": 0.27, "arm_fwd": 0.55, "feet": true},
+		"pelvis": Vector3(0, -0.18, 0), "chest": Vector3(0, 0.12, -0.02), "neck": Vector3(0, 0.42, 0.03), "top": Vector3(0, 0.82, 0.13),
+		"shoulder": Vector3(0.315, 0.36, -0.01), "elbow": Vector3(0.465, 0.07, 0.005), "hand": Vector3(0.53, -0.22, 0.05), "tip": Vector3(0.535, -0.42, 0.08),
+		"hip": Vector3(0.12, -0.22, 0.0), "knee": Vector3(0.165, -0.55, 0.025), "ankle": Vector3(0.183, -0.86, -0.01),
+		"r_torso": 0.24, "r_head": 0.14, "r_arm": 0.105, "r_leg": 0.11, "lean": 0.27, "swings": -1.0, "arm_fwd": 0.55, "feet": true},
+	# (2027-01-01: tools/blender/thief_body.py; its sack: thief.gd)
+	"thief": {"file": "res://models/enemies/thief.glb", "grown": Color(1.0, 0.85, 0.7), "tone": 1.3,
+		"pelvis": Vector3(0, -0.3, 0), "chest": Vector3(0, 0.02, 0.0), "neck": Vector3(0, 0.3, 0.1), "top": Vector3(0, 0.72, 0.2),
+		"shoulder": Vector3(0.27, 0.24, 0.03), "elbow": Vector3(0.44, -0.08, 0.02), "hand": Vector3(0.5, -0.42, 0.1), "tip": Vector3(0.51, -0.66, 0.13),
+		"hip": Vector3(0.15, -0.36, 0.0), "knee": Vector3(0.24, -0.6, 0.06), "ankle": Vector3(0.22, -0.86, -0.02),
+		"r_torso": 0.25, "r_head": 0.19, "r_arm": 0.08, "r_leg": 0.1, "lean": 0.3, "arm_fwd": 0.3, "feet": true},
 	"giant": {"file": "res://models/meshy/fungal_giant_v2.glb",
 		"pelvis": Vector3(0, -0.4, 0), "chest": Vector3(0, 0.15, 0), "neck": Vector3(0, 0.55, 0), "top": Vector3(0, 0.95, 0),
 		"shoulder": Vector3(0.45, 0.3, -0.03), "elbow": Vector3(0.56, -0.05, 0.04), "hand": Vector3(0.55, -0.35, 0.06), "tip": Vector3(0.51, -0.47, 0.07),
@@ -59,6 +65,7 @@ const STYLES := {
 	"loose": {"lean": 0.8, "low": 0.06, "sway": 0.15, "twist": 0.42, "arm": [[0.1, 0.02, 0.1], [0.1, 0.02, 0.1]], "swing": 1.0, "stiff": 0.35, "lift": 1.1, "head": 0.1, "loll": 0.4},
 	"rot_brute": {"lean": 1.4, "low": 0.04, "sway": 0.12, "twist": 0.3, "arm": [[0.15, 0.12, 0.3], [0.15, 0.12, 0.3]], "swing": 0.5, "stiff": 0.0, "lift": 0.9, "head": 0.9, "loll": 0.0},
 	"bramble_king": {"lean": 0.7, "low": 0.02, "sway": 0.04, "twist": 0.13, "arm": [[0.35, 0.15, 0.7], [0.1, 0.1, 0.35]], "swing": 0.3, "stiff": 0.0, "lift": 0.8, "head": 0.9, "loll": 0.0},
+	"thief": {"lean": 1.5, "low": 0.08, "sway": 0.08, "twist": 0.28, "arm": [[0.5, 0.25, 0.9], [0.5, 0.25, 0.9]], "swing": 0.8, "stiff": 0.0, "lift": 1.4, "head": 1.0, "loll": 0.0},
 	"bilemother": {"lean": 0.4, "low": 0.02, "sway": 0.16, "twist": 0.24, "arm": [[0.35, 0.3, 0.6], [0.35, 0.3, 0.6]], "swing": 0.35, "stiff": 0.0, "lift": 1.2, "head": 0.5, "loll": 0.0},
 }
 const CROWD_STYLES := ["shambler", "shambler", "dragger", "prowler", "runner", "clawer", "loose", "digger"]
@@ -449,6 +456,8 @@ func _strike(delta: float) -> void:
 func attack(period: float = 0.6, hit_at: float = 0.22) -> void:
 	_hit_at = hit_at
 	_swipe = [0.0, 1.0, -1.0, 1.0, -1.0, 2.0][randi() % 6] if spec.get("r_torso", 0.0) < 0.3 else [0.0, 1.0, -1.0][randi() % 3]
+	if spec.has("swings") and randf() < 0.75:   # (the arm that holds something)
+		_swipe = spec["swings"]
 	_attack_len = clampf(period, 0.3, 1.2)
 	_attack_t = _attack_len
 

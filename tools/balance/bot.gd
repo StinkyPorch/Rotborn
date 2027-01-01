@@ -1,6 +1,6 @@
 extends RefCounted
 # A decent player for the balance runs: keeps its weapon's distance, sidesteps shots, picks loot
-# up, slides out of a crush, uses Q, revives mates and holds Rot Hearts.
+# up, slides out of a crush, uses Q, revives mates.
 var p
 var main
 var H                 # the run harness (shared enemy list)
@@ -59,7 +59,7 @@ func _think() -> void:
 	var gw := 0.0
 	var big = null      # a boss or mini boss near enough to fight: stay in reach of it
 	for e in H.foes:
-		if is_instance_valid(e) and not e.dead and (e.is_boss() and e.get("veiled") != true or e.rank == 2 or e.kind == "lantern") and e.global_position.distance_to(me) < 45.0:
+		if is_instance_valid(e) and not e.dead and (e.is_boss() and e.get("veiled") != true or e.rank == 2 or e.kind == "lantern" or e.variant == "thief") and e.global_position.distance_to(me) < 45.0:
 			if big == null or e.global_position.distance_to(me) < big.global_position.distance_to(me): big = e
 	for m in main.players:
 		if m != p and m.is_dead and (H.reviver.get(m) == p or H.reviver.get(m) == null or not is_instance_valid(H.reviver.get(m)) or H.reviver[m].is_dead) and frac > 0.3:
@@ -67,12 +67,7 @@ func _think() -> void:
 			goal = m.global_position; gw = 3.5
 			break
 	if goal == null:
-		var hs: Array = main.proto.get("_hearts")
-		var no: int = main.players.find(p)
-		if not hs.is_empty() and frac > 0.4 and (big == null) and (no < hs.size() or main.players.size() > 2 and no < hs.size() * 2):
-			var hp_: Vector3 = hs[no % hs.size()]["node"].global_position
-			gw = 1.6 if hp_.distance_to(me) > 3.0 else 0.4
-			goal = hp_
+		pass
 	for hv in main.rounds._havens:   # the King's decree: into the light
 		var to_ = null
 		for s in hv["spots"]:

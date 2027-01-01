@@ -78,7 +78,7 @@ func event_of(n: int) -> String:
 			r += GAP
 	return _plan.get(n, "")
 
-## This round is one of these: no swarms, stray mini bosses, Rot Hearts or new omens on top
+## This round is one of these: no swarms, stray mini bosses, thieves or new omens on top
 func special() -> bool:
 	return main.round_kind == "normal" and event_of(main.round_num) != ""
 

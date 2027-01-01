@@ -204,7 +204,7 @@ func _ready() -> void:
 	visual = Node3D.new()
 	add_child(visual)
 	# (first: the _build functions make plain shapes only when there's no model)
-	skin = EnemySkins.take(kind) if rank < 2 and not is_boss() else EnemySkins.build(variant if rank == 2 and EnemySkins.OPTIONS.has(variant) else kind)
+	skin = EnemySkins.build("thief") if variant == "thief" else EnemySkins.take(kind) if rank < 2 and not is_boss() else EnemySkins.build(variant if rank == 2 and EnemySkins.OPTIONS.has(variant) else kind)
 	match kind:
 		"hound":
 			_build_hound()
@@ -261,6 +261,12 @@ func _ready() -> void:
 		_apply_affix()
 	if variant == "swarm":
 		_resize(SWARM_SCALE)
+	elif variant == "thief":
+		touch_damage = 0.0
+		attack_range = 0.0
+		var look := THIEF.new()
+		look.foe = self
+		add_child(look)
 	if rank == 2:
 		Moves.dress(self)
 	if AFFIXES.has(affix):
@@ -616,7 +622,8 @@ func _build_bug() -> void:
 const Caves := preload("res://ring_caves.gd")
 const Tricks := preload("res://boss_tricks.gd")
 const SOUL_LANTERN := preload("res://soul_lantern.gd")
-const ROT_HEART := preload("res://rot_heart.gd")
+const THIEF := preload("res://thief.gd")
+var errand := Vector3.INF      # walks here instead of at its hero, and hits nobody on the way (the thief: prototypes.gd)
 var tricks = null
 const Arts := preload("res://boss_arts.gd")
 var arts = null                 # the big bosses' heavy attacks
@@ -703,10 +710,10 @@ func _build_lantern() -> void:
 	touch_damage = 0.0
 	attack_range = 0.0
 	speed = 0.0
-	center_y = 1.5 if variant == "heart" else 1.25
-	hit_r = 1.3 if variant == "heart" else 1.0
-	_make_shape(0.9 if variant == "heart" else 0.6, 2.4 if variant == "heart" else 2.2)
-	var l = ROT_HEART.new() if variant == "heart" else SOUL_LANTERN.new()
+	center_y = 1.25
+	hit_r = 1.0
+	_make_shape(0.6, 2.2)
+	var l = SOUL_LANTERN.new()
 	l.foe = self
 	visual.add_child(l)
 
@@ -1016,6 +1023,8 @@ func _think(delta: float) -> void:
 	if _hunt_t > 0.0:
 		_hunt_t -= delta
 		goal = Vector3(hero.x + _hunt_off.x, hero.y, hero.z + _hunt_off.z)
+	if errand != Vector3.INF:
+		goal = errand
 	if _light and target.on_open:   # both out in the open: no tunnels or climbs to think of
 		_at_foot = false
 	else:
@@ -2623,7 +2632,7 @@ func _leave_corpse() -> void:
 
 ## The model, if another enemy may wear it after this one
 func _spare_body() -> Node3D:
-	return skin if skin != null and rank < 2 and not is_boss() else null
+	return skin if skin != null and rank < 2 and not is_boss() and variant != "thief" else null
 
 ## The corpse has sunk away: its model goes back to the pool (enemy_skins.gd), the rest is freed.
 ## (Static: the enemy itself is long gone by then.)
