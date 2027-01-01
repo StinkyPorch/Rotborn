@@ -232,20 +232,10 @@ func _round_cleared() -> void:
 	if _cursed:
 		_cursed = false
 		var prize := _prize()
-		var pay := 0 if prize == "an upgrade" else _curse_coins()
+		for h in main.players:
+			h.coins += _curse_coins()
 		_curses += 1
-		if pay > 0:
-			for h in main.players:
-				h.coins += pay
-			main._banner("THE CURSE LIFTS\n%s%s" % [prize, " each" if main.players.size() > 1 else ""], 3.0)
-		elif main.players.size() > 1:   # one each
-			for h in main.players.duplicate():
-				main._offer(h, "chest")
-			main._banner("THE CURSE LIFTS\n%s each" % prize.capitalize(), 3.0)
-		else:
-			var p = main.player
-			main._spawn_pickup("chest", p.global_position + Basis(Vector3.UP, p.yaw) * Vector3(0, 1.2, -3.0))
-			main._banner("THE CURSE LIFTS\n%s is yours" % prize.capitalize(), 3.0)
+		main._banner("THE CURSE LIFTS\n%s%s" % [prize, " each" if main.players.size() > 1 else ""], 3.0)
 	if on("lastkill") and main.round_kind != "boss":
 		_slowmo()
 	if on("shrine"):   # (after every round, before a boss too: the user wants it always there)
@@ -450,15 +440,15 @@ var _shrine_disc: MeshInstance3D
 var _shrine_flame: Node3D
 var _shrine_tag: Node3D
 var _shrine_t := 0.0
-# What surviving one pays: an upgrade every second time, coins in between, never a relic (the user, 2027-01-01)
-const CURSE_PAYS_EVERY := 2
-const CURSE_COINS := 8        # (more buys a blessing, and that is an upgrade again: with 15 and up, 3.3 times normal by round 6)
+# What surviving one pays: coins, a few more each time. Never an upgrade or a relic (the user, 2027-01-01)
+const CURSE_COINS := 15
+const CURSE_MORE := 3
 var _curses := 0              # survived so far
-func _prize() -> String:
-	return "an upgrade" if (_curses + 1) % CURSE_PAYS_EVERY == 0 else "%d coins" % _curse_coins()
-
 func _curse_coins() -> int:
-	return CURSE_COINS
+	return CURSE_COINS + CURSE_MORE * _curses
+
+func _prize() -> String:
+	return "%d coins" % _curse_coins()
 
 var _cursed_next := false
 var _cursed := false
@@ -727,7 +717,7 @@ func _tick_hero(p, S: Dictionary, delta: float) -> void:
 				if p.kills - S["kills"] >= 10:
 					S["kills"] = p.kills
 					p.leech(10.0)
-					_blast(p, p.global_position, 6.0, 2.0, c)
+					_blast(p, p.global_position, 5.0, 1.2, c)   # (2027-01-01: was 2x within 6 m)
 			"Comet heels":
 				if sliding and not S["slid"]:
 					_blast(p, p.global_position, 5.0, 3.0, c)   # (2026-12-22: was 4 m, 2x, when moves came back every second)

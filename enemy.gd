@@ -101,7 +101,7 @@ static func boss_name(id: String) -> String:
 
 
 func flyer() -> bool:
-	return kind == "bug" or kind == "spitfly"
+	return kind == "bug" or kind == "spitfly" or kind == "ray"
 
 func is_boss() -> bool:
 	return BOSSES.has(kind)
@@ -115,6 +115,7 @@ var touch_damage: float = 8.0
 var power: float = 1.0          # damage multiplier from round scaling (main.gd _difficulty)
 static var loot := 1.0          # chance each ordinary drop really falls (main.gd _set_loot)
 static var team_dmg := 1.0      # co-op: on top of power, from main.gd TEAM_DMG (heroes in the run now)
+var haste := 1.0                 # after someone in the tunnels (deep.gd)
 static var omen_speed := 1.0     # omens (main.gd OMENS): this round's enemy speed and damage
 static var omen_dmg := 1.0
 var rank := 0                   # 0 normal, 1 elite, 2 mini boss (main.gd; set before it's added)
@@ -226,7 +227,7 @@ func _ready() -> void:
 			_build_burrower()
 		"shaman":
 			_build_shaman()
-		"sniper", "mortar", "spinner", "spitfly":
+		"sniper", "mortar", "spinner", "spitfly", "ray":
 			Ranged.body(self)
 		_:
 			_build_grunt(false)
@@ -619,7 +620,6 @@ func _build_bug() -> void:
 			piv.add_child(w)
 
 # The Lantern Keeper and the Rot King (boss_tricks.gd fights for them)
-const Caves := preload("res://ring_caves.gd")
 const Tricks := preload("res://boss_tricks.gd")
 const SOUL_LANTERN := preload("res://soul_lantern.gd")
 const THIEF := preload("res://thief.gd")
@@ -1030,8 +1030,6 @@ func _think(delta: float) -> void:
 	else:
 		if TunnelNet.current != null and (target.below or not _light and TunnelNet.current.underground(here)):   # either of you in the tunnels: by the holes and corridors
 			goal = TunnelNet.current.waypoint(here, goal)
-		if Caves.current != null and (here.y > 11.8 or hero.y > 11.8):   # the caves up there
-			goal = Caves.current.next(here, goal)
 		if not Climb.is_up(self, goal):
 			_at_foot = false
 		else:
@@ -1609,12 +1607,13 @@ func _run_off(delta: float) -> void:
 
 func chill(seconds: float) -> void:
 	_chill_t = maxf(_chill_t, seconds)
+const RELIC_FROM := ["boss3", "king"]
 func _chill_mult() -> float:
 	var rage := RAGE_SPEED if rage_t > 0.0 else 1.0
 	if _chill_t <= 0.0:
-		return rage
+		return rage * haste
 	_chill_t -= _dt
-	return CHILL_SPEED * rage
+	return CHILL_SPEED * rage * haste
 
 # Spitters only stop to shoot when nothing solid is in the way (checked twice a second)
 var _sees := true
@@ -1708,7 +1707,7 @@ func _animate(delta: float, moving: bool) -> void:
 			visual.position.y = step * 0.25
 			visual.rotation.z = sin(t * 3.0) * 0.06
 			visual.rotation.x = 0.05
-		"bug", "spitfly":   # wings flap fast, body bobs
+		"bug", "spitfly", "ray":   # wings flap fast, body bobs
 			if _wings.is_empty():
 				_wings = visual.find_children("wing_*", "", true, false)
 			for w in _wings:
@@ -1996,9 +1995,10 @@ func _fly(delta: float) -> void:
 	_weave += delta * 2.3
 	var goal: Vector3
 	var spd := speed * _chill_mult() * omen_speed
-	if kind == "spitfly" and scared <= 0.0:
+	var hangs := kind == "spitfly" or kind == "ray"   # (stay off and shoot: enemy_ranged.gd)
+	if hangs and scared <= 0.0:
 		goal = Ranged.fly_goal(self, dist)
-		if _wind_t > 0.0:   # hangs still while its sac swells
+		if _wind_t > 0.0 or _spin_t > 0.0:   # hangs still while its sac swells
 			spd *= 0.15
 		Ranged.tick(self, delta, dist)
 	elif _retreat > 0.0:
@@ -2030,7 +2030,8 @@ func _fly(delta: float) -> void:
 	if _dive <= 0.0:
 		goal = _out_of_view(goal)
 	var tn = TunnelNet.current
-	if tn != null and (tn.underground(me) or tn.underground(target.global_position)):
+	# (over a ramp's hole but up in the open is not in the tunnels: they hung there over its top, 2027-01-01)
+	if tn != null and (me.y < 0.8 and tn.underground(me) or tn.underground(target.global_position)):
 		var twp: Vector3 = tn.waypoint(me, target.global_position)   # through the holes, not the rock
 		if twp != target.global_position:
 			goal = twp + Vector3(0, 1.4, 0)
@@ -2042,8 +2043,16 @@ func _fly(delta: float) -> void:
 		velocity = (velocity + _air_room() * 22.0 * delta).limit_length(maxf(spd, 1.0) * 1.25)
 	var next := me + velocity * TICK   # (the ticks it skipped it moved along already: _coast)
 	if tn != null and me.y < 0.3 and tn.underground(me) and not tn.cells.has(tn.cell_of(next)):
-		next = Vector3(me.x, next.y, me.z)   # in the tunnels it stays in them (no flying through the rock)
-		velocity = Vector3(0, velocity.y, 0)
+		# in the tunnels it stays in them (no flying through the rock): along the wall, whichever way is free
+		if tn.cells.has(tn.cell_of(Vector3(next.x, me.y, me.z))):
+			next.z = me.z
+			velocity.z = 0.0
+		elif tn.cells.has(tn.cell_of(Vector3(me.x, me.y, next.z))):
+			next.x = me.x
+			velocity.x = 0.0
+		else:
+			next = Vector3(me.x, next.y, me.z)
+			velocity = Vector3(0, velocity.y, 0)
 	global_position = next
 	global_position.x = clampf(global_position.x, -Scenery.ARENA + 1.0, Scenery.ARENA - 1.0)
 	global_position.z = clampf(global_position.z, -Scenery.ARENA + 1.0, Scenery.ARENA - 1.0)
@@ -2057,9 +2066,13 @@ func _fly(delta: float) -> void:
 			high = TunnelNet.CEIL - 0.5   # under the corridor's ceiling
 	global_position.y = clampf(global_position.y, low, high)
 	var face := Vector3(velocity.x, 0, velocity.z)
-	if kind == "spitfly":   # always looks at you
+	if kind == "spitfly" or kind == "ray" and (_wind_t > 0.0 or _spin_t > 0.0):   # looks at you
 		face = Vector3(target.global_position.x - me.x, 0, target.global_position.z - me.z)
-	if face.length() > 0.2:
+	if kind == "ray":   # a big glider: it comes round slowly and leans into it
+		var by := angle_difference(rotation.y, atan2(face.x, face.z)) if face.length() > 0.2 else 0.0
+		rotation.y += clampf(by, -2.6 * delta, 2.6 * delta) if _wind_t <= 0.0 else by * minf(1.0, 9.0 * delta)
+		visual.rotation.z = lerpf(visual.rotation.z, clampf(-by * 0.9, -0.6, 0.6) if _wind_t <= 0.0 and _spin_t <= 0.0 else 0.0, minf(1.0, 4.0 * delta))
+	elif face.length() > 0.2:
 		rotation.y = atan2(face.x, face.z)
 	visual.rotation.x = clampf(-velocity.y * 0.08, -0.6, 0.6)
 
@@ -2445,7 +2458,7 @@ func _process(delta: float) -> void:
 const HIT_SOUND := {"bow": "hit_arrow", "knives": "hit_blade", "cleave": "hit_cleave", "slam": "hit_hammer", "spin": "hit_scythe",
 	"orbs": "hit_magic", "stars": "hit_magic"}
 const DIE_SOUND := {"grunt": "die_grunt", "hound": "die_hound", "spitter": "die_toad", "bloater": "die_puff", "mortar": "die_puff", "bug": "die_bug",
-	"spitfly": "die_bug", "burrower": "die_grub", "shaman": "die_man", "sniper": "die_man", "spinner": "die_man"}
+	"spitfly": "die_bug", "ray": "die_bug", "burrower": "die_grub", "shaman": "die_man", "sniper": "die_man", "spinner": "die_man"}
 static var _elite_ms := -9999
 
 ## A blow is loudest for whoever struck it; the others hear it from over there
@@ -2505,7 +2518,7 @@ func die() -> void:
 			_drop("coin")
 		for i in 8:
 			_drop("xp")
-		_drop("relic")
+		_drop("relic" if kind in RELIC_FROM else "chest")   # (they come every 3 rounds now: a relic from each was far too much)
 		_drop_pouch()   # bosses always drop a spore pouch
 	elif rank == 2:   # mini boss: a rich drop
 		if pays:

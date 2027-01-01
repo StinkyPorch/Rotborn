@@ -108,6 +108,18 @@ static func hp_scale(heroes: Array) -> float:
 		a[0].lend = clampf(pow(hp_now / answer(a[1]), LEND), 1.0, LEND_MOST)
 	return hp_now
 
+## Bosses and mini bosses (2027-01-01): each hero's own build counts, all of it, so a fight lasts about as long
+## whatever you built; and someone who is behind meets a little less of one
+const BOSS_LEAST := 0.72
+static func boss_scale(heroes: Array) -> float:
+	var sum := 0.0
+	var n := 0
+	for p in heroes:
+		if is_instance_valid(p):
+			sum += clampf(power(p) / normal_power(round_num), lerpf(1.0, BOSS_LEAST, clampf((round_num - 4) / 6.0, 0.0, 1.0)), HP_MOST * 1.5)
+			n += 1
+	return sum / n if n > 0 else 1.0
+
 ## How strong a whole build is next to a normal one: what it deals, and more for one that can take a lot. (Someone
 ## thin loses nothing by it.)
 static func build(p) -> float:
@@ -120,7 +132,7 @@ static func build(p) -> float:
 const BROKEN := 3.0
 const EACH_BROKEN := 0.3         # on top for every broken hero after the first
 const HEAT_MOST := 2.6
-const HIT_MORE := 0.45           # harder hits for each step of heat (a hero who is just BROKEN is at 1)...
+const HIT_MORE := 0.36           # harder hits for each step of heat (a hero who is just BROKEN is at 1)...
 const HIT_LESS := 0.3            # ...softer ones for whoever is behind
 const HIT_OWN := 0.55            # how much of it is your own build; the rest is the team's
 const HIT_ROOM := 0.45           # what is added never takes a blow past this share of full health
@@ -193,10 +205,30 @@ static func mob_bite(p) -> float:
 		return 0.0
 	var near := 0
 	for e in p.get_tree().get_nodes_in_group("enemies"):
-		if not e.dead and e.global_position.distance_squared_to(p.global_position) < (MOB_R_AIR * MOB_R_AIR if e.kind == "bug" else MOB_R * MOB_R):
+		if not e.dead and e.global_position.distance_squared_to(p.global_position) < (MOB_R_AIR * MOB_R_AIR if e.flyer() else MOB_R * MOB_R):
 			near += 1
 	return p.max_hp * p.rooted * lerpf(MOB_BITE, MOB_FULL, clampf((near - 1) / (MOB_MANY - 1.0), 0.0, 1.0)) \
 		* (clampf(0.3 + 0.15 * round_num, 0.45, 1.0) + 0.012 * maxi(0, round_num - 5)) / lasts(sturdy(p))
+
+# No endless rounds (2027-01-01: seven minutes each past round 13, with a build that looked better on paper than it
+# hit). What counts is how long it really takes: past LONG seconds every blow of a hero lands harder and harder, and
+# after a round like that the next ones start out easier to cut through, until they go quickly again.
+const LONG := 75.0               # an ordinary round...
+const LONG_BOSS := 110.0         # ...one with a boss or mini boss
+const RUSH_EVERY := 45.0         # so many seconds more: once more as hard
+const RUSH_MOST := 7.0
+const SLACK_LEAST := 0.25
+static var rush := 1.0
+static var slack := 1.0          # 1 = rounds go as they should
+static func clock(secs: float, big: bool) -> void:   # (main.gd, while a round runs)
+	rush = clampf(1.0 + maxf(0.0, secs - (LONG_BOSS if big else LONG)) / RUSH_EVERY, 1.0, RUSH_MOST)
+static func cleared(secs: float, big: bool) -> void:
+	var want := (LONG_BOSS if big else LONG) * 1.1
+	slack = clampf(slack * pow(want / secs, 0.8) if secs > want else slack * (1.12 if secs < want * 0.7 else 1.0), SLACK_LEAST, 1.0)
+	rush = 1.0
+static func fresh() -> void:   # a new run
+	rush = 1.0
+	slack = 1.0
 
 const HOUND_HANG := 0.6          # a hound's bite, on top, on someone who stays put
 
@@ -218,7 +250,7 @@ const BLOW_MOST := 1.45          # ...and never more than this many times that s
 const NO_ROOM := 0.38
 const NO_ROOM_TANK := 0.24
 static func blow(p, e, amount: float) -> float:
-	amount *= p.lend
+	amount *= p.lend * rush / slack
 	if p.rooted > 0.0 and e.rank == 0 and not e.is_boss():
 		amount *= 1.0 - p.rooted * (NO_ROOM + NO_ROOM_TANK * clampf(sturdy(p) - 1.0, 0.0, 1.5))
 	if round_num < BLOW_FROM or e.rank == 2 or e.is_boss() or e.kind in ["bug", "lantern"] or e.variant == "swarm":

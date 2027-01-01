@@ -165,7 +165,8 @@ var ability_cd_mult: float = 1.0:
 var nova_every: float = 0.0      # Spore nova: seconds between pulses (0 = none)
 var _nova_t: float = 0.0
 var blossom: bool = false        # Death blossom: kills burst
-var blossom_dmg := 0.8           # x your damage, 3.5 m round the body
+var blossom_dmg := 0.35          # x your damage, BLOSSOM_R round the body (2027-01-01: was 0.8 within 3.5 m, far too strong)
+const BLOSSOM_R := 2.8
 var _blossoming := false
 var blades: int = 0              # Orbiting blades (non-witch heroes; the witch gets more orbs)
 var _blades: Node3D
@@ -599,10 +600,6 @@ func _physics_process(delta: float) -> void:
 	elif not moves.vertical(delta):
 		velocity.y -= gravity * delta
 	moves.launch()
-	if vine != null:   # on a vine: ring_caves.gd says where to
-		velocity = vine
-		jumps_left = max_jumps
-		_fall_top = global_position.y
 	if want_jump:
 		_jump_kept = JUMP_EARLY
 	elif _jump_kept > 0.0:   # pressed just before the ground (or a jump) was there
@@ -611,9 +608,6 @@ func _physics_process(delta: float) -> void:
 	if want_jump and jumps_left > 0:
 		_jump_kept = 0.0
 	if want_jump and jumps_left > 0 and _spend_stamina(JUMP_COST if is_on_floor() else AIR_JUMP_COST):
-		if vine != null:
-			vine = null
-			Ledge.current.caves.let_go(self)
 		if not is_on_floor():   # a jump in mid air breaks the fall: the drop counts from here
 			_fall_top = global_position.y
 		velocity.y = jump_speed
@@ -963,7 +957,6 @@ static func living(tree: SceneTree) -> Array:
 # (enemies ask these of every hero, all the time: crowd.gd and enemy.gd _track_kiting keep them)
 var on_open := false     # on open ground (nav_grid.gd)
 var below := false       # in the tunnels
-var vine = null         # how the vine it hangs on moves it (ring_caves.gd)
 var perched := false   # standing on a thing, not on the ground (crowd.gd)
 var circling := false    # running round in circles
 
@@ -2162,9 +2155,9 @@ func on_kill(pos: Vector3 = Vector3.INF, pays: bool = true) -> void:
 	if blossom and pos != Vector3.INF and not _blossoming:
 		_blossoming = true
 		for e in get_tree().get_nodes_in_group("enemies"):
-			if not e.dead and e.global_position.distance_to(pos) < 3.5 + e.hit_r:
+			if not e.dead and e.global_position.distance_to(pos) < BLOSSOM_R + e.hit_r:
 				_hit(e, damage * blossom_dmg)
-		Fx.shockwave(get_parent(), pos + Vector3(0, 0.1, 0), 3.5, Color(0.9, 0.5, 1.0))
+		Fx.shockwave(get_parent(), pos + Vector3(0, 0.1, 0), BLOSSOM_R, Color(0.9, 0.5, 1.0))
 		_blossoming = false
 
 const THREAT := preload("res://threat.gd")

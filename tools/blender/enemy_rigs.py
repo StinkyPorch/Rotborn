@@ -418,5 +418,98 @@ def marksman():
             "cloak": (-.15 * f, 0, 0), "thigh_l": (-.75 * n - .15 * f, .15 * f, 0), "shin_l": (1.25 * n + .1, 0, 0), "thigh_r": (-.35 * n, -.22 * f, 0), "shin_r": (1.05 * n + .3 * f, 0, 0)}
     rig([o], bones, {"idle": (2.0, True, idle), "run": (1.0, True, run), "aim": (2.25, False, aim), "death": (1.0, False, death)}, MON + "RotMarksman.glb")
 
-ALL = {"shaman": shaman, "grub": grub, "moth": moth, "puffball": puffball, "marksman": marksman}
+# ---------------- Spore ray (2027-01-01): a toadstool cap that learned to glide ----------------
+# Made here from nothing. UV = place from above in metres (x / 4 + .5, y / 4 + .5), UV2.x = how far out on the wing (0..1);
+# colour: r 1 on the underside, g how much it glows (the sting), b 1 on the eyes, a soft shadow. Painted by shaders/ray.gdshader.
+RAY_X = 1.30
+def ray():
+    for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+    vs, fs, col, uv2, wt = [], [], [], [], []
+    def add(p, c, s, w): vs.append(Vector(p)); col.append(c); uv2.append(s); wt.append(w); return len(vs) - 1
+    lead = lambda s: -.60 + .92 * s ** 1.75 + .05 * math.exp(-(s / .09) ** 2)
+    trail = lambda s: .56 - .98 * s + .80 * s * s
+    def wing_w(x):   # along the wing: body, inner, middle, tip
+        s = abs(x) / RAY_X; a = ss(.10, .30, s); b = ss(.36, .62, s); c = ss(.68, .90, s); d = "l" if x > 0 else "r"
+        return {"root": 1 - a, "wing_" + d + "1": a * (1 - b), "wing_" + d + "2": a * b * (1 - c), "wing_" + d + "3": a * b * c}
+    NS, NC = 56, 20; grid = {}
+    for side in (1, -1):        # top, bottom
+        for i in range(NS + 1):
+            q = i / NS * 2 - 1; s = abs(q) ** .9; x = math.copysign(s, q) * RAY_X
+            l, t = lead(s), trail(s); thick = .185 * math.exp(-(s / .20) ** 2) + .05 * (1 - s) ** 1.3 + .007; mid = .13 * s * s
+            for j in range(NC + 1):
+                u = .5 - .5 * math.cos(math.pi * j / NC); h = 2.6 * math.sqrt(u) * (1 - u) * .96; y = l + (t - l) * u
+                if (j in (0, NC) or i in (0, NS)) and side < 0: grid[side, i, j] = grid[1, i, j]; continue
+                z = mid + side * thick * h * (1.0 if side > 0 else .55)
+                if side > 0: z += .030 * math.exp(-(x / .05) ** 2) * ss(.1, .3, u) * (1 - ss(.7, 1, u))      # a keel down its back
+                # the rim ripples a little, like a cap's
+                z += .016 * s * math.sin(s * 17 + u * 2) * ss(.55, 1, u)
+                grid[side, i, j] = add((x, y, z), (1.0 if side < 0 else 0.0, 0, 0, 1), s, wing_w(x))
+        for i in range(NS):
+            for j in range(NC):
+                f = [grid[side, i, j], grid[side, i + 1, j], grid[side, i + 1, j + 1], grid[side, i, j + 1]]
+                f = [k for n, k in enumerate(f) if k not in f[:n]]
+                if len(f) > 2: fs.append(f if side > 0 else f[::-1])
+    def tube(path, rad, weight, glow=lambda t: 0.0, flat=1.0, n=10, under=0.0):
+        rows = []; P = [Vector(p) for p in path]
+        for k, p in enumerate(P):
+            d = (P[min(k + 1, len(P) - 1)] - P[max(k - 1, 0)]).normalized(); a = d.cross(Vector((0, 0, 1))).normalized(); b = a.cross(d); tt = k / (len(P) - 1); r = rad(tt)
+            rows.append([add(p + (a * math.cos(TAU * m / n) + b * flat * math.sin(TAU * m / n)) * r, (under, glow(tt), 0, 1), 0.0, weight(p, tt)) for m in range(n)])
+        for A, B in zip(rows, rows[1:]):
+            for m in range(n): fs.append([A[m], A[(m + 1) % n], B[(m + 1) % n], B[m]][::-1])
+        for R, turn in ((rows[0], 1), (rows[-1], -1)): fs.append(R[::turn])
+    # the tail: a whip in five pieces, swelling at every joint, and the sting on the end
+    T0, T1 = .46, 1.86
+    def tail_w(p, t):
+        k = t * 5 - .5; i = int(max(0, min(4, math.floor(k)))); f = ss(.25, .75, k - i) if 0 <= k < 4 else float(k >= 4)
+        return {"tail%d" % (i + 1): 1 - f, "tail%d" % min(5, i + 2): f} if i < 4 and f > 0 else {"tail%d" % (i + 1): 1}
+    tube([(0, T0 + (T1 - T0) * i / 60, .035 - .02 * (i / 60)) for i in range(61)], lambda t: (.050 * (1 - t) ** .8 + .015) * (1 + .22 * max(0, math.cos(t * TAU * 9)) ** 3), tail_w, n=12)
+    tube([(0, T1 - .05 + .34 * i / 18, .015) for i in range(19)], lambda t: .004 + .078 * math.sin(math.pi * min(1, t * 1.15) ** .8) ** .9 * (1 - t) ** .35 if t < .86 else .013 * (1 - t) / .14 + .001, lambda p, t: {"sting": 1}, glow=lambda t: 1.0 - .75 * ss(.6, .95, t), n=14)
+    for k in range(3):          # three hooks round it
+        a = TAU * k / 3 + .5; d = Vector((math.cos(a), 0, math.sin(a)))
+        tube([Vector((0, T1 + .02, .015)) + d * (.045 + .075 * u) + Vector((0, .17 * u * u + .01, 0)) for u in [i / 7 for i in range(8)]], lambda t: .020 * (1 - t) + .002, lambda p, t: {"sting": 1}, glow=lambda t: .12, n=7)
+    for sx in (1, -1):          # the two lobes before its mouth, curled in a little, and its eyes
+        b = "horn_" + ("l" if sx > 0 else "r")
+        tube([(sx * (.235 + .055 * math.sin(u * 2.6)), -.44 - .44 * u, .015 - .05 * u + .05 * u * u) for u in [i / 16 for i in range(17)]], lambda t: .078 * (1 - t ** 2.2) ** .6 * (.75 + .25 * math.sin(math.pi * t)) + .006, lambda p, t: {b: ss(.05, .35, t), "root": 1 - ss(.05, .35, t)}, flat=.42, n=12)
+        c = Vector((sx * .262, -.455, .075)); R = .052; first = len(vs)
+        for i in range(9):
+            th = math.pi * i / 8
+            for m in range(14): add(c + Vector((math.cos(TAU * m / 14) * math.sin(th), math.sin(TAU * m / 14) * math.sin(th), math.cos(th))) * R, (0, 0, 1, 1), 0, {"root": 1})
+        for i in range(8):
+            for m in range(14): fs.append([first + i * 14 + m, first + i * 14 + (m + 1) % 14, first + (i + 1) * 14 + (m + 1) % 14, first + (i + 1) * 14 + m][::-1])
+    me = bpy.data.meshes.new("body"); me.from_pydata(vs, [], fs); me.materials.append(bpy.data.materials.new("RotRay")); o = bpy.data.objects.new("body", me); bpy.context.scene.collection.objects.link(o)
+    u1 = me.uv_layers.new(name="UVMap"); u2 = me.uv_layers.new(name="UV2"); ca = me.color_attributes.new("Color", "FLOAT_COLOR", "CORNER")
+    for l in me.loops:
+        v = vs[l.vertex_index]; u1.data[l.index].uv = (v.x / 4 + .5, .5 - v.y / 4); u2.data[l.index].uv = (uv2[l.vertex_index], 0); ca.data[l.index].color = col[l.vertex_index]
+    for p in me.polygons: p.use_smooth = True
+    me.update()
+    gr = {}
+    for i, w in enumerate(wt):
+        t = sum(w.values())
+        for b, x in w.items():
+            if x / t > .004: gr[b] = gr.get(b) or o.vertex_groups.new(name=b); gr[b].add([i], x / t, "REPLACE")
+    L = (T1 - T0) / 5
+    bones = [("root", None, (0, 0, 0))] + [("wing_%s%d" % (d, k + 1), "wing_%s%d" % (d, k) if k else "root", (sg * x, .05, z)) for d, sg in (("l", 1), ("r", -1)) for k, (x, z) in enumerate(((.20, .0), (.62, .03), (1.0, .08)))] \
+        + [("tail%d" % (i + 1), "tail%d" % i if i else "root", (0, T0 + L * i, .03)) for i in range(5)] + [("sting", "tail5", (0, T1 - .04, .015)), ("horn_l", "root", (.235, -.46, .01)), ("horn_r", "root", (-.235, -.46, .01))]
+    def flap(a, b, c, tw=0.0, sweep=0.0):   # each part up by so much (radians) on both sides
+        return {"wing_l1": (tw, -a, sweep), "wing_r1": (tw, a, -sweep), "wing_l2": (tw, -b, sweep), "wing_r2": (tw, b, -sweep), "wing_l3": (tw, -c, sweep), "wing_r3": (tw, c, -sweep)}
+    def tail(f, side=lambda i: 0.0): return {"tail%d" % (i + 1): (f(i), 0, side(i)) for i in range(5)}
+    def run(t):      # one slow beat: it runs out from the body to the tips, and the tail trails it like a ribbon
+        F = 1 / 1.6; a = S(t, F); d = flap(.10 + .34 * a, .05 + .38 * S(t, F, -.13), .06 + .46 * S(t, F, -.27), .07 * S(t, F, .25))
+        d.update(tail(lambda i: .10 * S(t, F, -.15 - .13 * i) + .03, lambda i: .07 * S(t, F, .1 - .15 * i)))
+        d.update({"root": (.05 * S(t, F, .25), 0, 0, 0, 0, -.06 * a), "horn_l": (.08 * S(t, F, .1), 0, .05 * a), "horn_r": (.08 * S(t, F, .1), 0, -.05 * a), "sting": (0, 0, 0, 0, 0, 0, 1)}); return d
+    SHOTS = (1.05, 1.21, 1.37)
+    def volley(t):   # brakes on spread wings, the tail comes up over its back like a scorpion's and aims; three jabs
+        k = K(t, (0, 0), (.55, 1, "b"), (1.45, 1), (1.95, 0)); j = sum(K(t, (s - .07, 0), (s, 1, "i"), (s + .10, 0, "o")) for s in SHOTS); g = K(t, (.15, 0), (1.0, 1), (1.05, 1), (1.45, .2), (1.8, 0)); q = S(t, 11) * .02 * K(t, (.5, 0), (1.0, 1), (1.1, 0))
+        d = flap(.30 * k + .05 * S(t, 1.2) + .10 * j, .22 * k + .06 * S(t, 1.2, -.12) - .06 * j, -.30 * k + .07 * S(t, 1.2, -.25) - .10 * j, -.14 * k, -.10 * k)
+        arch = (.62, .66, .62, .56, .42)
+        d.update(tail(lambda i: arch[i] * k * (1 - .10 * g * (1 - j)) + (.05 + .03 * i) * j + q * (i + 1) * .5))
+        d.update({"root": (-.16 * k + .13 * j, 0, 0, 0, -.05 * j, .05 * k - .05 * j), "horn_l": (-.25 * k, 0, -.22 * k), "horn_r": (-.25 * k, 0, .22 * k), "sting": (-.10 * k, 0, 0, 0, 0, 0, 1 + .55 * g - .35 * j)}); return d
+    def death(t):    # the wings give up and fold over it, it rolls and comes down flat, one tip twitching
+        k = K(t, (0, 0), (.40, 1, "s")); f = K(t, (.40, 0), (.56, 1, "o")); q = S(t, 9) * K(t, (0, .25), (.5, .12), (.95, 0))
+        d = flap(.75 * k * (1 - f) - .05 * f + q, .55 * k * (1 - f) - .03 * f, .60 * k * (1 - f) - .12 * f - q, .2 * k * (1 - f), .12 * k)
+        d.update(tail(lambda i: -.20 * k * (1 - f) + .02 * f, lambda i: (.16 * k + .14 * f) * (1 if i % 2 else 1.3)))
+        d.update({"root": (.5 * k * (1 - f), K(t, (0, 0), (.38, .75), (.54, .10, "o")), .5 * k, 0, 0, 0), "horn_l": (.3 * k, 0, 0), "horn_r": (.3 * k, 0, 0), "sting": (0, 0, 0, 0, 0, 0, 1 - .45 * k)}); return d
+    rig([o], bones, {"run": (1.6, True, run), "volley": (2.0, False, volley), "death": (1.0, False, death)}, MON + "RotRay.glb")
+
+ALL = {"shaman": shaman, "grub": grub, "moth": moth, "ray": ray, "puffball": puffball, "marksman": marksman}
 for n in (sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ALL): ALL[n]()

@@ -155,32 +155,70 @@ def brute():   # a walking stump: fists like boulders, a furnace in the chest, s
         for k in range(3): b.tube([(x+k*.1*s-.1*s,.05+.1*k,z-.08),(x+s*(.08+.12*k),.08+.12*k,z+.28-.05*k),(x+s*(.24+.14*k),.02+.1*k,z+.5-.09*k)],[.085,.055,.006],h("6d5a45"),0,7)
     b.save("brute")
 
-def matron():   # a queen of toadstools: a gown of gills, a veil, a great frilled hat and long quiet arms
-    b=Body([("pelvis",None,(0,.05,1.1),(0,.05,1.25),.35),("skirt","pelvis",(0,.05,1.0),(0,.05,.05),.75),("chest","pelvis",(0,0,1.6),(0,-.03,2.05),.30),("head","chest",(0,-.1,2.25),(0,-.12,2.5),.24),("hat","head",(0,-.1,2.55),(0,-.1,3),0),("orb","chest",(0,-1,1.72),(0,-1,1.8),0),("arm_l","chest",(0.32,-0.02,2.02),(0.7,-0.02,1.65),0.12),("arm_r","chest",(-0.32,-0.02,2.02),(-0.7,-0.02,1.65),0.12),("fore_l","arm_l",(0.72,-0.02,1.62),(0.72,-0.9,1.62),0.1),("fore_r","arm_r",(-0.72,-0.02,1.62),(-0.72,-0.9,1.62),0.1)]); SK=h("d9cfae"); GN=h("7d1f4d"); PINK=h("e85a9a"); GL=h("d6ff5a")
-    b.limb([(0,.05,1.1),(0,0,1.6),(0,-.05,2.0),(0,-.08,2.25)],[.30,.24,.30,.12],SK); b.ball((0,-.12,2.42),.24,SK,(.95,.95,1.15))
+def matron():   # (2026-12-30 a lady in a pink gown; 2027-01-01) the brood mother: a gaunt thing under a great dripping cap, four long arms, and six roots for legs round the sac she carries
+    LG=[(s,a) for a in (38,92,146) for s in (1,-1)]   # (side, degrees from straight ahead): legs 0..5
+    at=lambda s,a,r,z:(s*math.sin(math.radians(a))*r,.10-math.cos(math.radians(a))*r,z)
+    LB=[]
+    for k,(s,a) in enumerate(LG):
+        f=1.12 if a<60 else 1.0
+        LB+=[("hip%d"%k,"pelvis",at(s,a,.30,1.22),at(s,a,.98*f,1.72),.16),("foot%d"%k,"hip%d"%k,at(s,a,.98*f,1.72),at(s,a,1.62*f,.05),.15)]
+    b=Body([("pelvis",None,(0,.10,1.15),(0,.10,1.35),.42),("sac","pelvis",(0,.16,1.05),(0,.16,.75),0),("chest","pelvis",(0,0,1.75),(0,-.08,2.35),.26),("head","chest",(0,-.16,2.62),(0,-.22,2.9),.2),("hat","head",(0,-.14,2.95),(0,-.1,3.3),0),("orb","chest",(0,-1.05,2.05),(0,-1.05,2.1),0),
+        ("arm_l","chest",(.27,-.06,2.42),(.78,-.02,2.02),.11),("arm_r","chest",(-.27,-.06,2.42),(-.78,-.02,2.02),.11),("fore_l","arm_l",(.80,-.02,2.0),(.66,-.95,1.95),.1),("fore_r","arm_r",(-.80,-.02,2.0),(-.66,-.95,1.95),.1),
+        ("low_l","chest",(.24,-.04,2.12),(.55,-.10,1.72),.09),("low_r","chest",(-.24,-.04,2.12),(-.55,-.10,1.72),.09),("paw_l","low_l",(.56,-.10,1.70),(.34,-.72,1.52),.08),("paw_r","low_r",(-.56,-.10,1.70),(-.34,-.72,1.52),.08)]+LB)
+    BONE=h("cfc0a0"); BARK=h("33241f"); PLUM=h("3a1626"); WINE=h("6b1830"); GL=h("ffb24a"); PALE=h("e9dcbc"); DARK=h("1b1114")
+    FG=[]
+    # her body: a stalk, thin in the middle
+    b.limb([(0,.10,1.22),(0,.04,1.55),(0,-.02,1.95),(0,-.08,2.35),(0,-.15,2.62)],[.36,.20,.17,.25,.085],BONE); b.ball((0,-.21,2.80),.185,BONE,(.88,1.0,1.28))
     for s in (1,-1):
-        b.ball((s*.32,-.02,2.02),.15,SK); b.limb([(s*.32,-.02,2.02),(s*.72,-.02,1.62),(s*.78,-.48,1.5),(s*.72,-.72,1.62)],[.12,.085,.07,.05],SK)
-        for k in range(4): b.limb([(s*(.72+.03*(k-1.5)),-.72,1.62),(s*(.72+.10*(k-1.5)),-.90,1.66),(s*(.72+.13*(k-1.5)),-1.02,1.56)],[.04,.03,.014],SK,4)
+        b.ball((s*.27,-.06,2.42),.125,BONE)
+        b.limb([(s*.27,-.06,2.42),(s*.56,.06,2.22),(s*.82,.0,2.0),(s*.80,-.50,1.90),(s*.66,-.90,1.97)],[.095,.066,.072,.05,.042],BONE)
+        b.limb([(s*.22,-.04,2.12),(s*.42,.02,1.90),(s*.58,-.10,1.70),(s*.48,-.45,1.56),(s*.34,-.68,1.54)],[.075,.052,.056,.040,.034],BONE)
+        for k in range(4):   # long fingers
+            q=k-1.5; FG.append(("fore",s,[(s*(.66+.018*q),-.86,1.97),(s*(.66+.050*q),-.98,2.02),(s*(.66+.078*q),-1.12,2.03+.02*(1.5-abs(q))),(s*(.66+.10*q),-1.34,1.88)],[.030,.026,.021,.004]))
+        for k in range(3): q=k-1; FG.append(("paw",s,[(s*(.34+.016*q),-.65,1.54),(s*(.34+.05*q),-.80,1.58),(s*(.34+.08*q),-1.0,1.46)],[.027,.020,.004]))
+    for k,(s,a) in enumerate(LG):   # the legs: roots as thick as an arm, up, over and down to a point
+        f=1.12 if a<60 else 1.0
+        b.limb([at(s,a,.22,1.20),at(s,a,.60*f,1.58),at(s,a,.98*f,1.72),at(s,a+2,1.30*f,1.05),at(s,a-1,1.50*f,.45),at(s,a,1.64*f,.0)],[.17,.135,.125,.10,.075,.012],BARK,26)
+        b.ball(at(s,a,.98*f,1.74),.150,BARK,(1,1,.9))
     def paint(p,n,c):
-        k=.5+.5*math.sin(math.atan2(p.y,p.x)*22); c=mix(c,h("a07a86"),.35*k*(p.z<2.2)); return mix(c,h("8a2f55"),max(0,min(1,(abs(p.x)-.55)*2.2))),0.0
-    b.melt(.026,4,lambda p,n:.012*n3(p,9),paint)
-    for i,(z,r,f,c) in enumerate(((1.62,.62,6,PINK),(1.3,.86,8,GN),(.86,1.10,10,h("5c1640")))):   # three tiers of a gown, gills under each hem
-        w=lambda v,a,q,f=f,r=r,i=i:V((v.x*(1+.05*math.sin(a*f)*(q/r)**2),v.y*(1+.05*math.sin(a*f)*(q/r)**2),v.z+math.sin(a*f+1)*.055*(q/r)**2))
-        M=Matrix.Translation((0,.05,z)); T=lambda co,no,r=r,c=c,f=f:mix(tuple(x*.7 for x in c),mix(c,h("ffc2d8"),.45),max(0,(V((co.x,co.y-.05)).length/r-.6)*2.2)+.15*math.sin(math.atan2(co.y-.05,co.x)*f*4))
-        b.on=None; b.lathe([(.2,.18),(r*.45,.12),(r*.75,-.12),(r*.95,-.42),(r,-.56),(r*.96,-.57),(r*.7,-.3),(r*.35,-.02),(.2,.05)],M,c,.7,96,T,w); b.how[-1]=None
-    b.lathe([(.86,.42),(.98,.12),(1.08,.02),(.6,.01)],Matrix.Translation((0,.05,0)),h("3d1030"),.7,72,None,lambda v,a,q:V((v.x*(1+.05*math.sin(a*11)),v.y*(1+.05*math.sin(a*11)),v.z))); b.how[-1]=None
-    b.on="hat"
-    b.cap((0,-.04,2.52),(0,-.10,1),.98,.10,h("b3204f"),h("f2c7a0"),None,11,h("ffe9c8"),.62,0,9,0,64)
-    b.cap((.1,.1,3.1),(.25,.2,1),.30,.1,h("d63a6a"),h("f2c7a0"),h("e6d9b8"),4,h("ffe9c8"),.7)
-    for k in range(26):   # a veil of glowing threads from the rim
-        a=k*TAU/26
-        if abs(math.sin(a)+1)<.16: continue
-        x,y=math.cos(a)*.84,math.sin(a)*.84-.13; l=.5+.28*math.sin(k*2.7); b.tube([(x,y,2.58),(x*1.02,y*1.02,2.58-l*.5),(x*.98,y*.98,2.58-l)],[.009,.007,.005],h("ffd9e6"),.7,5); b.blob((x*.98,y*.98,2.56-l),.032,GL,1,sub=2)
-    b.on="head"
-    for s in (1,-1): b.blob((s*.09,-.335,2.44),.042,GL,1,(1.35,.5,.75),2)
-    b.tube([(-.05,-.355,2.29),(0,-.365,2.275),(.05,-.355,2.29)],[.008,.014,.008],h("6a1c38"),.35,6)
-    b.on="orb"; b.blob((0,-1.0,1.72),.17,GL,1); 
-    for k in range(3): a=k*TAU/3; b.tube([(0,-1.0,1.72)]+[V((math.cos(a+t*.8)*.24,-1.0+math.sin(a+t*.8)*.24,1.62+t*.05)) for t in range(5)],[.02,.016,.004],PINK,.35,6)
+        g=.5+.5*math.sin(math.atan2(p.y-.05,p.x)*16+n3(p,3)*2); dark=mix(BARK,DARK,.5+n3(p,6,2))
+        if max(abs(x-y) for x,y in zip(c,BONE))<.12 and p.z>1.3: c=mix(c,h("7d5f58"),.55*g*(p.z<2.55)); return mix(c,h("52303a"),max(0,min(1,(abs(p.x)-.45)*2.4))),0.0
+        e=max(0,min(1,(.55-p.z)*2.2)); c=mix(dark,h("a58d6a"),e*.8 if math.hypot(p.x,p.y)>1.1 else 0); m=max(0,min(1,(n.z-.45)*2.4))*(.5+n3(p,2.3,5)*1.6); return mix(c,h("4a5a22"),max(0,min(.8,m))),0.0
+    b.melt(.031,2,lambda p,n:(.016*ridge((p.x,p.y,p.z*.5),7)-.006 if abs(p.x)+abs(p.y)>.5 and p.z<1.95 else .008*n3(p,10)),paint)
+    for bn,s,pts,rs in FG: b.on=bn+("_l" if s>0 else "_r"); b.tube(pts,rs,BARK,.35,8)
+    # the sac she carries, ribbed by roots, the young ones showing through
+    b.on="sac"; b.blob((0,.20,.92),.44,h("5a2a22"),.35,(1,1.08,1.12),4)
+    for k in range(9): a=k*2.4; z=.66+.055*k; r=.40*math.sqrt(max(.1,1-((z-.92)/.50)**2)); b.blob((math.cos(a)*r,.20+math.sin(a)*r*1.08,z),.085+.02*(k%3),GL,1,sub=2)
+    for k in range(10):
+        a=k*TAU/10; b.tube([(math.cos(a)*(.18+.33*math.sin(math.pi*t)),.20+math.sin(a)*(.18+.35*math.sin(math.pi*t)),1.42-1.02*t) for t in [i/7 for i in range(8)]],[.05,.038,.030,.012],BARK,0.0,7)
+    # a short torn skirt of brackets over her hips, gills beneath
+    b.on="pelvis"
+    for i,(z,r,c) in enumerate(((1.62,.36,WINE),(1.48,.52,PLUM),(1.32,.66,h("2a1020")))):
+        w=lambda v,a,q,r=r,i=i:V((v.x,v.y,v.z+(math.sin(a*7+i*2)*.05+math.sin(a*17+i)*.030)*(q/r)**2)); T=lambda co,no,r=r,c=c:mix(c,PALE,max(0,(V((co.x,co.y-.08)).length/r-.86)*5.0)*.8)
+        b.lathe([(.14,.12),(r*.5,.10),(r*.85,-.02),(r*1.02,-.17),(r*1.0,-.20),(r*.8,-.09),(r*.4,.02),(.14,.05)],Matrix.Translation((0,.08,z)),c,.7,84,T,w)
+    b.on="chest"      # a collar of thorns
+    for k in range(11): a=math.pi*(.02+.96*k/10); x,y=math.cos(a),math.sin(a); b.tube([(x*.22,-.06+y*.14,2.46),(x*.36,.02+y*.30,2.62),(x*.42,.04+y*.40,2.88+.10*(k%2))],[.030,.022,.003],BARK,.35,7)
+    # the cap: wide, heavy, torn at the rim, pulled down over her brow
+    b.on="hat"; M=Matrix.Translation((0,-.10,3.06))@Matrix.Rotation(.10,4,"X"); R=1.06
+    w=lambda v,a,q:V((v.x*(1+.045*math.sin(a*5+.6)*(q/R)**2),v.y*(1+.045*math.sin(a*5+.6)*(q/R)**2),v.z-(.10+.075*math.sin(a*6+1)+.05*math.sin(a*13))*(q/R)**4))
+    G=lambda co,no:(lambda q,a:mix(mix(h("8c5236"),h("2e1216"),.5+.5*math.cos(a*40)),h("d8823c"),max(0,1-q/.55)*.5))((M.inverted()@co).xy.length,math.atan2((M.inverted()@co).y,(M.inverted()@co).x))
+    b.lathe([(.14,-.10),(.45,-.07),(.80,-.14),(R*.98,-.26)],M,h("7a4430"),.7,120,G,w)
+    T=lambda co,no:(lambda q,a:mix(mix(h("2b0c18"),h("7c1a30"),max(0,min(1,q*1.15-.12+.35*n3(co,2.4)))),PALE,max(0,(q/R-.93)*9)*.75))((M.inverted()@co).xy.length,0)
+    b.lathe([(R*.98,-.26),(R*1.02,-.20),(R*.96,-.06),(R*.80,.10),(R*.58,.24),(R*.36,.40),(R*.20,.60),(R*.10,.78),(R*.03,.90),(0,.92)],M,WINE,.35,96,T,w)
+    for k in range(17):
+        a=k*2.4; q=.30+.62*((k*5+2)%11)/11; z=[.44,.34,.20,.06][min(3,int(max(0,(q-.30)/.17)))]; b.blob(M@V((math.cos(a)*R*q,math.sin(a)*R*q,z-.01)),.055+.035*((k*3)%4)/3,PALE,.35,(1,1,.45),2)
+    for k in range(20):   # what hangs from the rim: threads like wet roots, a few with a seed at the end
+        a=k*TAU/20+.1
+        if math.sin(a)<-.80: continue
+        x,y=math.cos(a)*.96,math.sin(a)*.96-.12; l=.32+.34*((k*7)%5)/4; z0=2.80; b.tube([(x,y,z0),(x*1.02,y*1.01,z0-l*.5),(x*.97,y*.98,z0-l)],[.018,.012,.005],PLUM,.35,6)
+        if k%4==1: b.blob((x*.97,y*.98,z0-l),.032,GL,1,sub=2)
+    b.on="head"       # no face but a slit of a mouth, and three eyes in a row each side
+    for s in (1,-1):
+        for k in range(3): b.blob((s*(.052+.043*k),-.385+.022*k*k,2.84+.045*k),.026-.004*k,GL,1,(1.25,.6,.8),2)
+    b.tube([(-.085,-.365,2.665),(-.03,-.392,2.645),(.03,-.392,2.645),(.085,-.365,2.665)],[.006,.017,.017,.006],DARK,.35,6)
+    teeth(b,[((x,-.392,2.652),(0,-.1,-1)) for x in (-.05,-.025,0,.025,.05)],.035,.007,PALE)
+    b.on="orb"; b.blob((0,-1.05,2.05),.13,GL,1)
+    for k in range(5): a=k*TAU/5; b.tube([V((math.cos(a+t*.5)*.17*math.sin(math.pi*(t+.4)/5),-1.05+math.sin(a+t*.5)*.17*math.sin(math.pi*(t+.4)/5),1.90+t*.075)) for t in range(5)],[.014,.016,.012,.005],BARK,.35,6)
     b.save("matron")
 
 def bile():   # a toad as wide as a cart, her young ones glowing in sacs on her back

@@ -55,12 +55,14 @@ const OPTIONS := {
 		["classic", "Dervish (classic shapes)", "", 0.0]],
 	"spitfly": [["spitfly", "Spit moth", "@rig:RotMoth", 0.0],
 		["classic", "Spit moth (classic shapes)", "", 0.0]],
+	"ray": [["ray", "Spore ray", "@rig:RotRay", 1.9],
+		["classic", "Spore ray (classic shapes)", "", 0.0]],
 	# (2026-12-26) mini bosses with a body of their own (tools/blender/pack_leader.py, mini_bodies.py); the last entry stands in
 	"alpha": [["pack_leader", "Pack Leader", "@beast", 1.56], ["wolf", "Cave wolf", "RotHound", 1.15, "Wolf"]],
 	# (2026-12-30: five of them with bones, tools/blender/mini_bosses.py and mini_rig.gd)
 	"thief": [["thief", "Thief", "@meshy:thief", 1.5], ["mushnub", "Mushnub (cartoon)", "Mushnub", 1.2]],
 	"brute": [["brute", "Rot Brute", "@mini:brute", 1.95], ["mushnub", "Mushnub (cartoon)", "Mushnub", 1.6]],
-	"matron": [["matron", "Spore Matron", "@mini:matron", 2.1], ["frog", "Spore toad (cartoon)", "Frog", 1.5]],
+	"matron": [["matron", "Spore Matron", "@mini:matron", 2.55], ["frog", "Spore toad (cartoon)", "Frog", 1.5]],
 	"maw": [["maw", "Deep Maw", "@mini:maw", 1.95], ["classic", "Burrower (classic shapes)", "", 0.0]],
 	"prophet": [["prophet", "Pale Prophet", "@mini:prophet", 2.5], ["classic", "Shaman (classic shapes)", "", 0.0]],
 	"thorn": [["bramble", "Bramble King", "@meshy:bramble_king", 2.15], ["mushnub", "Mushnub (cartoon)", "Mushnub", 1.6]],
@@ -81,8 +83,8 @@ const OPTIONS := {
 ## holds it before it may walk again (shorter than the clip: the rest blends into the walk)
 const RIG_OFF := {"bug": "sac", "bloater": "pot"}
 const RIG_PAINT := {"RotMarksman": "body", "RotPuffball": "pot", "RotMoth": "sac"}
-const RIG_PACE := {"bug": 5.5, "spitfly": 5.0, "burrower": 2.6, "bloater": 1.7, "mortar": 1.7, "sniper": 2.2, "shaman": 2.2}
-const HOLD := {"aim": 1.8, "lob": 0.95, "heal": 1.05, "curse": 0.95, "rot": 1.0, "emerge": 0.66, "spit": 0.8}
+const RIG_PACE := {"bug": 5.5, "spitfly": 5.0, "ray": 6.5, "burrower": 2.6, "bloater": 1.7, "mortar": 1.7, "sniper": 2.2, "shaman": 2.2}
+const HOLD := {"aim": 1.8, "lob": 0.95, "heal": 1.05, "curse": 0.95, "rot": 1.0, "emerge": 0.66, "spit": 0.8, "volley": 1.75}
 
 ## Animation names to look for, in order (the files name them differently)
 const RUN := ["Run", "Gallop", "Fast_Flying", "Walk"]
@@ -101,6 +103,7 @@ const LOOKS := {
 	"RotShaman": {"RotShaman": {"edge": Color("a8e0b0"), "edge_power": 0.5, "wet": 0.15, "shine": 2.4}, "fungus": GROWTH},
 	"RotToad": {"RotToad": {"edge": Color("d0e880"), "edge_power": 0.4, "wet": 0.55, "shine": 1.2}, "fungus": GROWTH},
 	"RotMoth": {"RotMoth": {"edge": Color("ffc0a0"), "shine": 1.8, "edge_power": 0.5, "wet": 0.1}, "fungus": GROWTH, "fungus.001": {}},
+	"RotRay": {"RotRay": {"shader": "ray"}},
 }
 
 static var _scenes: Dictionary = {}
@@ -145,6 +148,10 @@ static func _dress(ps: PackedScene, looks: Dictionary) -> void:
 ## The painting of `src` in the kind's own colours. No settings: moth wings.
 static func critter(src: BaseMaterial3D, look: Dictionary) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
+	if look.has("shader"):   # (painted by its shader, no pictures)
+		m.shader = load("res://shaders/%s.gdshader" % look["shader"])
+		m.set_shader_parameter("tex", load("res://textures/boss_detail.png"))
+		return m
 	m.shader = load("res://shaders/critter_wing.gdshader" if look.is_empty() else "res://shaders/critter.gdshader")
 	m.set_shader_parameter("tex", src.albedo_texture if not look.is_empty() else load("res://textures/boss_detail.png"))
 	if not look.is_empty():

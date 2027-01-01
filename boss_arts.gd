@@ -6,6 +6,7 @@ extends RefCounted
 ##              stampede  charges again and again; into a rock and she is dizzy
 ##              thrash    slams round her that grow or shrink
 ##              bloom     bursts close by or far out, in any order: watch the floor
+##              web       throws five seeds round you; light runs from seed to seed in a star: its heart is safe
 ##   Warden     lances    quick beams at you, or to both sides of you (then stand still)
 ##              prisms    crystals round you, each fires across: one by one or all at once
 ##              cage      rows of beams with gaps, then rows through the gaps or across
@@ -26,13 +27,13 @@ extends RefCounted
 ## Hurting it enough breaks its stance: it goes down on a knee and takes everything you have.
 
 const KITS := {
-	"boss": ["bound", "stampede", "thrash", "bloom"],
+	"boss": ["bound", "stampede", "thrash", "bloom", "web"],
 	"boss2": ["lances", "prisms", "cage", "cross", "rift"],
 	"boss3": ["reap", "haunt", "grave", "wraiths", "whirl"],
 	"king": ["blade", "throne", "pincer", "split"],
 }
 const LIKES := {   # metres from its hero where it would rather do this one: [from, to]
-	"bound": [6.0, 30.0], "stampede": [8.0, 30.0], "thrash": [0.0, 8.0], "bloom": [0.0, 14.0],
+	"bound": [6.0, 30.0], "stampede": [8.0, 30.0], "thrash": [0.0, 8.0], "bloom": [0.0, 14.0], "web": [7.0, 30.0],
 	"lances": [7.0, 30.0], "prisms": [0.0, 30.0], "cage": [0.0, 30.0], "cross": [0.0, 16.0], "rift": [7.0, 26.0],
 	"reap": [0.0, 20.0], "haunt": [8.0, 30.0], "grave": [0.0, 30.0], "wraiths": [6.0, 30.0], "whirl": [0.0, 13.0],
 	"blade": [0.0, 13.0], "throne": [0.0, 18.0], "pincer": [5.0, 24.0], "split": [5.0, 24.0],
@@ -41,7 +42,7 @@ const NOT_PAST := {"thrash": 10.0, "blade": 17.0, "whirl": 16.0}   # never from 
 const EVERY := [6.5, 5.0]         # seconds between two of them: fresh, badly hurt
 const LINK := [0.2, 0.55]         # how often it goes straight on into another: fresh, badly hurt
 const TEAM_QUICK := [1.0, 0.92, 0.85, 0.78]
-const SPENT := {"bound": 1.1, "stampede": 1.4, "thrash": 1.2, "bloom": 1.3, "lances": 0.9, "prisms": 1.0, "cage": 1.1, "cross": 1.8, "rift": 1.1, "surge": 1.4,
+const SPENT := {"bound": 1.1, "stampede": 1.4, "thrash": 1.2, "bloom": 1.3, "web": 1.1, "lances": 0.9, "prisms": 1.0, "cage": 1.1, "cross": 1.8, "rift": 1.1, "surge": 1.4,
 	"reap": 1.3, "haunt": 1.4, "grave": 1.1, "wraiths": 1.1, "whirl": 1.4, "blade": 1.4, "throne": 1.2, "pincer": 1.3, "split": 1.1, "decree": 3.2, "stagger": 3.0}
 const BREAK_AT := {"boss": 0.2, "boss2": 0.2, "boss3": 0.27, "king": 0.27}   # share of its health to break its stance
 const LEAP_R := 4.4
@@ -369,6 +370,38 @@ func _bloom() -> void:
 				_blow(6.0, PI, 24.0))
 		at += 1.3
 	_end = at
+
+## Five seeds fly from her hands and root in a ring round you. Threads show between them, then light runs along them: a
+## star. Its middle is safe, and so is outside. Half dead she throws a second one, turned
+const WEB_R := 7.0
+var _seeds: Array = []
+func _web() -> void:
+	var at := 0.0
+	_roar(1.1)
+	for i in 1 + _more():
+		_at(at, func():
+			_look()
+			e.art_pose("m_rain" if e._hero_skin != null and e._hero_skin.has_method("has_pose") and e._hero_skin.has_pose("m_rain") else "cast", 0.7))
+		_at(at + 0.45, func():
+			for p in e.moves.targets():
+				var c: Vector3 = _ground(_main().rounds.ahead(p, 0.25))
+				var turn := randf() * TAU
+				var at_: Array = []
+				for k in 5:
+					var a := turn + k * TAU / 5.0
+					at_.append(_ground(c + Vector3(cos(a), 0, sin(a)) * WEB_R))
+					Fx.lob(_main(), e.global_position + Vector3(0, _mouth(), 0), at_[k], _col(), 0.6)
+				_seeds.append(at_))
+		_at(at + 1.05, func():
+			var all := _seeds
+			_seeds = []
+			for at_: Array in all:
+				for k in 5:
+					var a_: Vector3 = at_[k]
+					var b_: Vector3 = at_[(k + 2) % 5]
+					_main().rounds.beam({"at": a_, "y": 0.9, "yaw": atan2(b_.x - a_.x, b_.z - a_.z), "sweep": 0.0, "n": 1, "delay": 0.9, "secs": 0.55, "len": a_.distance_to(b_), "w": 0.26, "from": 0.2, "col": _col().darkened(0.45)}, 17.0 * _power(), e))
+		at += 1.9
+	_end = at + 0.5
 
 # ---------------- The Crystal Warden ----------------
 func _lances() -> void:

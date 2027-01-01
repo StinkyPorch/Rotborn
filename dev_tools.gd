@@ -25,7 +25,7 @@ extends CanvasLayer
 var main: Node   # main.gd
 
 const KINDS := ["normal", "hounds", "swarm", "boss", "boss2", "boss3", "king"]
-const SPAWNS := ["grunt", "spitter", "bloater", "bug", "hound", "burrower", "shaman", "sniper", "mortar", "spinner", "spitfly", "boss", "boss2", "boss3", "king"]
+const SPAWNS := ["grunt", "spitter", "bloater", "bug", "hound", "burrower", "shaman", "sniper", "mortar", "spinner", "spitfly", "ray", "boss", "boss2", "boss3", "king"]
 
 var god := false
 var _open := false

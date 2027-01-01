@@ -57,6 +57,7 @@ func _process(delta: float) -> void:
 	if Net.is_client() or main.game_over:
 		return
 	_tick_zones(delta)
+	_tick_rips(delta)
 	_tick_havens(delta)
 	_tick_waves(delta)
 	_tick_rage(delta)
@@ -210,6 +211,48 @@ func zone(at: Vector3, r: float, delay: float, dmg: float, o: Dictionary = {}) -
 	if o.get("bit", "") != "":
 		_tell("bit", [o["bit"], spot, r, delay])
 		_show_bit(o["bit"], spot, r, delay)
+
+## The ground tears open from `from` along `way` (Fx.rip): after `secs` it breaks up, nearest first, and whoever stands on
+## the line then is hurt and thrown up. o as for zone(); o.spread: glowing rot wells up along it and stays this long
+var _rips: Array = []
+func rip(from: Vector3, way: Vector3, far: float, wide: float, secs: float, dmg: float, o: Dictionary = {}) -> void:
+	way = (way * Vector3(1, 0, 1)).normalized()
+	if way == Vector3.ZERO or _rips.size() > 24:
+		return
+	var at := floor_at(from, from.y)
+	Fx.rip(main, at, way, far, wide, o.get("col", Color(1.0, 0.5, 0.2)), secs, float(o.get("spread", 0.0)))
+	_rips.append({"at": at, "way": way, "far": far, "wide": wide, "t": -secs, "dmg": dmg, "o": o, "hit": {}, "tick": 0.5})
+
+func _tick_rips(delta: float) -> void:
+	for i in range(_rips.size() - 1, -1, -1):
+		var z: Dictionary = _rips[i]
+		var was: float = z["t"]
+		z["t"] += delta
+		if z["t"] < 0.0:
+			continue
+		if was < 0.0:
+			Sfx.play("quake", -6.0, 1.15, z["at"])
+		var o: Dictionary = z["o"]
+		var by = o.get("by")
+		if by != null and not is_instance_valid(by):
+			by = null
+		var run: float = clampf(z["t"] / Fx.RIP_BREAK, 0.0, 1.0) * z["far"]
+		for p in Player.living(get_tree()):
+			var off: Vector3 = p.global_position - z["at"]
+			var along := Vector2(off.x, off.z).dot(Vector2(z["way"].x, z["way"].z))
+			var side := absf(off.x * z["way"].z - off.z * z["way"].x)
+			if along > run and along - run < 3.0 and side < 4.0:
+				p.add_trauma(0.06)
+			if o.has("spread") and z["tick"] <= 0.0 and z["t"] > Fx.RIP_BREAK * 1.6 and along > 0.5 and along < z["far"] * 0.97 and side < z["wide"] * 0.85 and absf(off.y) < 1.0:
+				p.hurt(o.get("dps", 6.0) * POOL_TICK, null)
+			if z["hit"].has(p) or z["t"] > Fx.RIP_BREAK + 0.15 or along < -0.3 or along > run or run - along > z["far"] * 0.45 or side > z["wide"] * 0.94 or absf(off.y) > 1.5:
+				continue
+			z["hit"][p] = true
+			p.add_trauma(0.35)
+			p.hurt(z["dmg"], by)
+		z["tick"] = POOL_TICK if z["tick"] <= 0.0 else z["tick"] - delta
+		if z["t"] > Fx.RIP_BREAK + 0.15 + float(o.get("spread", 0.0)):
+			_rips.remove_at(i)
 
 ## What comes up out of a circle when it goes off (crystal_fx.gd): a hand of bone, a row of crystals
 func _show_bit(id: String, at: Vector3, r: float, delay: float) -> void:

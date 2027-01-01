@@ -44,7 +44,7 @@ var _round := -1
 func build(l: Ledge) -> void:
 	ledge = l
 	for i in [EMBER, MARSH]:
-		var c := Ledge.normal(i) * 37.0
+		var c := Ledge.normal(i) * 41.0
 		var list: Array = vents if i == EMBER else pools
 		var room := 2.2 if i == EMBER else POOL_R * 0.8
 		for tries in 200:

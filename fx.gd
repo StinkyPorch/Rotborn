@@ -255,11 +255,141 @@ static func warn(parent: Node, pos: Vector3, radius: float, color: Color, secs: 
 	var tw := root.create_tween()
 	if secs <= 2.5:
 		tw.tween_method(func(k: float): m.set_shader_parameter("grow", k), 0.05, 0.99, secs)
+		tw.tween_callback(_thorns.bind(parent, pos, radius, color))
+		tw.tween_method(func(k: float): m.set_shader_parameter("scar", k), 0.01, 1.0, 0.8)
+		tw.tween_callback(root.queue_free)
+		return
 	else:
-		tw.tween_method(func(k: float): m.set_shader_parameter("grow", k), 0.6, 1.0, 0.2)
+		tw.tween_method(func(k: float): m.set_shader_parameter("fade", k), 0.0, 1.0, 0.2)
 		tw.tween_interval(secs - 0.2)
 	tw.tween_method(func(k: float): m.set_shader_parameter("fade", k), 1.0, 0.0, 0.15)
 	tw.tween_callback(root.queue_free)
+
+## It lands: thorns of root and stone burst up in a ring, leaning out, and sink away again (every screen does this by itself,
+## at the end of its own warning)
+static var _crown: Array = []   # a few shapes, shared
+static var _up := 0
+static func _thorns(parent: Node, pos: Vector3, radius: float, color: Color) -> void:
+	if not is_instance_valid(parent) or _up >= 28:   # (a whole field of them going off: enough to see)
+		return
+	while _crown.size() < 3:
+		_crown.append(_crown_mesh(_crown.size()))
+	var mi := MeshInstance3D.new()
+	mi.mesh = _crown[randi() % 3]
+	mi.material_override = _burst_mat()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-1.3, -0.2, -1.3), Vector3(2.6, 1.6, 2.6))
+	parent.add_child(mi)
+	mi.global_position = pos
+	mi.rotation.y = randf() * TAU
+	mi.scale = Vector3(radius, clampf(radius * 0.55, 0.7, 2.1), radius)
+	mi.set_instance_shader_parameter("tone", color)
+	_up += 1
+	mi.tree_exited.connect(func(): _up -= 1)
+	var tw := mi.create_tween()
+	tw.tween_method(func(k: float): mi.set_instance_shader_parameter("age", k), 0.0, 1.0, 0.75)
+	tw.tween_callback(mi.queue_free)
+	var q: bool = Net.quiet   # (joined screens do this themselves)
+	Net.quiet = true
+	burst(parent, pos + Vector3(0, 0.3, 0), Color(0.34, 0.28, 0.22), 10, 4.0 + radius, 0.2)
+	Net.quiet = q
+
+static var _bmat: ShaderMaterial
+static func _burst_mat() -> ShaderMaterial:
+	if _bmat == null:
+		_bmat = ShaderMaterial.new()
+		_bmat.shader = load("res://shaders/ground_burst.gdshader")
+	return _bmat
+
+## One thorn into st: from `at`, `high` tall, `thick` at its foot, bending towards `out`. late 0..1: when it comes up
+static func _thorn(st: SurfaceTool, at: Vector3, out: Vector3, high: float, thick: float, bend: float, late: float, thin: float = 1.0) -> void:   # thin: squeezed along z (the mesh is stretched that way)
+	var rows := []
+	for i in 5:
+		var k := i / 4.0
+		rows.append([at + Vector3(0, high * (k - 0.12 * bend * k * k), 0) + out * bend * k * k, thick * (1.0 - k) * (1.0 + 0.25 * sin(k * 9.0 + at.x * 20.0)), k])
+	for i in 4:
+		for s in 5:
+			for c: Array in [[i, s], [i + 1, s], [i + 1, s + 1], [i, s], [i + 1, s + 1], [i, s + 1]]:
+				var a: float = (int(c[1]) % 5) * TAU / 5.0
+				var row: Array = rows[c[0]]
+				var d := Vector3(cos(a), 0, sin(a))
+				st.set_normal((d + Vector3(0, 0.25, 0)).normalized())
+				st.set_uv(Vector2(late, row[2]))
+				st.set_uv2(Vector2(high, 0))
+				st.add_vertex(row[0] + d * Vector3(1, 1, thin) * row[1])
+
+static func _crown_mesh(n: int) -> ArrayMesh:
+	var r := RandomNumberGenerator.new()
+	r.seed = 40 + n
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 13:   # the wreath
+		var a := (i + r.randf_range(-0.3, 0.3)) * TAU / 13.0
+		var d := Vector3(cos(a), 0, sin(a))
+		_thorn(st, d * r.randf_range(0.66, 0.84), d, r.randf_range(0.55, 1.0), r.randf_range(0.045, 0.085), r.randf_range(0.10, 0.28), r.randf_range(0.3, 0.55))
+	for i in 7:    # ...and the first ones, in the middle
+		var a := (i + r.randf_range(-0.4, 0.4)) * TAU / 7.0
+		var d := Vector3(cos(a), 0, sin(a))
+		_thorn(st, d * r.randf_range(0.18, 0.46), d, r.randf_range(0.4, 0.8), r.randf_range(0.04, 0.07), r.randf_range(0.05, 0.2), r.randf_range(0.0, 0.2))
+	return st.commit()
+
+## The ground torn open from `from` along `way`: a crack runs out for `secs`, then slabs and thorns break up along it,
+## nearest first. Looks only (boss_arts.gd rip hurts). Shown on joined screens too.
+static var _ridge: Array = []
+const RIP_BREAK := 0.45   # how long the breaking takes to run from one end to the other
+static func rip(parent: Node, from: Vector3, way: Vector3, far: float, wide: float, color: Color, secs: float, stay: float = 0.0) -> void:   # stay: it stands open and seeps this long
+	if Net.is_host():
+		Net.fx_all("rip", [from, way, far, wide, color, secs, stay])
+	while _ridge.size() < 3:
+		_ridge.append(_ridge_mesh(_ridge.size()))
+	var root := Node3D.new()
+	parent.add_child(root)
+	root.global_position = from + Vector3(0, 0.05, 0)
+	root.rotation.y = atan2(way.x, way.z)
+	var flat := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(1, 1)
+	pm.center_offset = Vector3(0, 0, 0.5)
+	flat.mesh = pm
+	flat.scale = Vector3(wide * 2.0, 1, far)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/rip.gdshader")
+	m.set_shader_parameter("color", color)
+	m.set_shader_parameter("size", Vector2(wide * 2.0, far))
+	m.set_shader_parameter("seed", randf() * 40.0)
+	flat.material_override = m
+	flat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(flat)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _ridge[randi() % 3]
+	mi.material_override = _burst_mat()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.scale = Vector3(wide, clampf(wide * 1.1, 0.8, 1.9), far)
+	mi.visible = false
+	root.add_child(mi)
+	mi.set_instance_shader_parameter("tone", color)
+	mi.set_instance_shader_parameter("run", 1.0)
+	var tw := root.create_tween()
+	tw.tween_method(func(k: float): m.set_shader_parameter("grow", k), 0.0, 1.0, secs)
+	tw.tween_callback(func(): mi.visible = true)
+	tw.tween_method(func(k: float): mi.set_instance_shader_parameter("age", k); m.set_shader_parameter("open", minf(1.0, k * 2.6)); m.set_shader_parameter("fade", 1.0 - smoothstep(0.7, 1.0, k) if stay <= 0.0 else 1.0), 0.0, 1.0, RIP_BREAK * 2.6)
+	if stay > 0.0:
+		tw.parallel().tween_method(func(k: float): m.set_shader_parameter("seep", k), 0.0, 1.0, RIP_BREAK * 1.6)
+		tw.tween_interval(maxf(0.05, stay - RIP_BREAK * 1.6))
+		tw.tween_method(func(k: float): m.set_shader_parameter("fade", k), 1.0, 0.0, 0.35)
+	tw.tween_callback(root.queue_free)
+
+static func _ridge_mesh(n: int) -> ArrayMesh:
+	var r := RandomNumberGenerator.new()
+	r.seed = 90 + n
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 26:
+		var k := (i + r.randf()) / 26.0
+		var side := 1.0 if i % 2 == 0 else -1.0
+		var d := Vector3(side, 0, 0)
+		_thorn(st, Vector3(side * r.randf_range(0.25, 0.62), 0, k), d, r.randf_range(0.45, 1.0) * (1.0 - 0.35 * k), r.randf_range(0.09, 0.17), r.randf_range(0.15, 0.45), k, 0.1)
+	return st.commit()
 
 ## A thin straight line that stays `secs` seconds: where a sniper aims
 static func aim(parent: Node, a: Vector3, b: Vector3, color: Color, secs: float, width: float) -> void:

@@ -10,7 +10,7 @@ const SAFE_CFG := preload("res://safe_cfg.gd")
 ## id: [name, description per level, max level, base cost, cost added per level]
 ## (the first six, 2026-12-24, change how a run starts; they are handed out by main.gd _start_gifts)
 const UPGRADES := {
-	"heirloom": ["Heirloom", "Start with an upgrade. You pick which", 1, 150, 0],
+	"heirloom": ["Heirloom", "Your first level comes much sooner", 1, 150, 0],
 	"stubborn": ["Stubborn heart", "Cheat death once a run", 1, 120, 0],
 	"dice": ["Loaded dice", "+1 free reroll each run", 3, 25, 20],
 	"customer": ["Old customer", "-10% merchant prices", 3, 25, 20],

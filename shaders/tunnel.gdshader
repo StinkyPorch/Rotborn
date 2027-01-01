@@ -186,8 +186,13 @@ void fragment() {
 	float bright = max(dot(own, vec3(0.2126, 0.7152, 0.0722)), 0.05);
 	vec3 lit = own * clamp(pow(0.3 / bright, 0.6), 0.5, 1.2);   // (green and yellow look far brighter than violet)
 	vec3 breath = mix(rg, own, 0.6) * 0.6 + 0.4;
+	float alive = smoothstep(0.62, 0.78, vnoise(vec2(u * 0.11 + 31.0, id * 5.0)));
 	EMISSION = breath * col * foot_shade * (0.17 + 0.10 * smoothstep(0.1, 0.9, -wn.y))   // (undersides a little more, or they turn black)
-		+ (mix(lit, vec3(1.0), 0.04) * core * 0.85 + mix(lit, vec3(1.0), 0.18) * bud * 1.0 + lit * hair * 0.35 + lit * halo * (0.4 + 0.9 * lum)) * beat;
+		+ (lit * core * 0.10 + lit * bud * 0.30 + lit * halo * 0.10) * beat * alive;
+	// (2027-01-01) the threads are roots now, dull bark with a little of the tunnel's colour in it; only here and there one is alive
+	vec3 bark = mix(vec3(0.10, 0.065, 0.045), own, 0.10) * (0.7 + 0.6 * lum);
+	col = mix(col, bark, clamp(core * 0.85 + hair * 0.35, 0.0, 1.0));
+	col = mix(col, mix(vec3(0.42, 0.33, 0.24), own, 0.25) * 0.8, bud * 0.8);
 
 	ALBEDO = col * foot_shade;
 	ROUGHNESS = mix(mix(0.6, 0.9, smoothstep(0.0, 3.0, wp.y + 8.5)), 1.0, moss);

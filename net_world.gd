@@ -85,9 +85,6 @@ func _catch_up(id: int) -> void:
 	Net.event_to(id, "mood", [Sfx.mood])
 	main.proto.catch_up(id)
 	main.round_ev.catch_up(id)
-	main.scenery.ledge.jobs.catch_up(id)
-	if main.scenery.ledge.marks != null:
-		main.scenery.ledge.marks.catch_up(id)
 	main.scenery.finds.catch_up(id)
 	main.scenery.toys.catch_up(id)
 	if main.merchant != null and is_instance_valid(main.merchant):
@@ -591,6 +588,8 @@ func on_event(kind: String, a: Array) -> void:
 					Fx.shockwave(m, f[0], f[1], f[2])
 				"warn":
 					Fx.warn(m, f[0], f[1], f[2], f[3])
+				"rip":
+					Fx.rip(m, f[0], f[1], f[2], f[3], f[4], f[5], f[6])
 				"aim":
 					Fx.aim(m, f[0], f[1], f[2], f[3], f[4])
 				"charge":
@@ -683,11 +682,6 @@ func on_event(kind: String, a: Array) -> void:
 			m.scenery.weather.set_current(a[0])
 		"event":   # rising rot, rockfall (round_events.gd)
 			m.round_ev.on_net(a[0], a[1])
-		"job":   # a ledge's job (ledge_jobs.gd)
-			m.scenery.ledge.jobs.on_net(a[0], a[1])
-		"mark":   # what helps up there (ledge_marks.gd)
-			if m.scenery.ledge.marks != null:
-				m.scenery.ledge.marks.on_net(a[0], a[1])
 		"finds":   # ore and blooms (map_finds.gd)
 			m.scenery.finds.on_net(a[0])
 		"toy":   # playthings.gd

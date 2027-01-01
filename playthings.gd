@@ -70,9 +70,7 @@ func build(scenery: Node3D) -> void:
 		_boom(p)
 	for p in _spots(PADS, 1.7, 14.0, 47.0, 8.0):
 		_pad(p)
-	for z in sc.ledge.launches:
-		_cannon(z[0], z[1])
-	for p in _spots(CANNONS, 2.0, 22.0, 46.0, 30.0):
+	for p in _spots(CANNONS, 2.0, 22.0, 51.0, 30.0):
 		var best := Vector3.INF
 		for q in _spots(6, 1.8, 12.0, 44.0, 4.0, false):   # somewhere open, well away
 			if q.distance_to(p) > 34.0 and (best == Vector3.INF or q.distance_to(p) < best.distance_to(p)):
@@ -82,7 +80,7 @@ func build(scenery: Node3D) -> void:
 			_cannon(p, best)
 	for p in _spots(SNAPS, 1.3, 15.0, 47.0, 16.0):
 		_snap(p)
-	for p in _spots(SHIES, 0.9, 10.0, 49.0, 5.0):
+	for p in _spots(SHIES, 0.9, 10.0, 54.0, 5.0):
 		_shy(p)
 	for i in LINGS:
 		_ling()

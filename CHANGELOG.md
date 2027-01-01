@@ -1,10 +1,30 @@
 # Patch notes
 
 ## Next
-- New second level: the bones of a dragon lie across the whole cavern. Run along its back from one lookout to the other, over the fight and through its skull
-- Enemies follow you up there, by its legs and from both ends
-- The dragon shows on the minimap
-- Mini bosses only come every 5th round now, and every 3rd once the Rot King has been (round 35). No more extra ones from cursed rounds, omens or by chance. Cursed rounds bring more enemies instead
+- New arcade soundtrack, made for the game: nine tunes for the title, runs, late rounds, bosses, the Rot King and the end
+- A boss or mini boss in round 5, in round 8, and every 3 rounds after that. Tab and the pause screen show who comes next
+- The Spore Matron is a new creature on six root legs. She rears up and tears the ground open, and rot wells up in the cracks
+- New attacks: the Spore Matriarch's star of light, the Pale Prophet's turning beams, the Rot Brute's forked crack, and cracks that run at you from the Deep Maw and the Rot King
+- Danger circles are cracks with thorns that burst out, instead of a plain red ring
+- Rising rot rounds are in the air: only flying enemies, and from round 13 the Dusk Moth joins them
+- New enemy, the Spore Ray: it circles high up, shoots three quills at where you are going, and sweeps down low
+- Bosses get their health from every hero's own build
+- Rounds no longer drag on. When one takes too long your hits get stronger and stronger, and the next round starts out easier
+- Enemies hit a little softer late in a run
+- Snipers come more often, two to four together, more as the run goes on
+- In the tunnels enemies swarm you and run faster
+- Nothing before round 1. The first upgrade comes at level 2
+- Fewer chests. The altar costs more, and opens when you stand on it
+- The Cursed Shrine only pays coins: 15, and a little more every time
+- Death blossom explosions are much weaker
+- Relics only come from the Lantern Keeper and the Rot King
+- Point at an upgrade on the Tab board or the pause screen to read what it does
+- The map is a little bigger. The ledges and the dragon's bones are scenery now, without bells, crystals or vines
+- New ways down into the tunnels, under arches of root, stone and moss. No more neon threads on the walls
+- Living roots here and there, and the ruins keep their stone
+- The dragon has burning eyes, and its back leg is mended
+- No more falling rocks, mother vein or crystals to pick up
+- Moths no longer get stuck at the ramps, and every enemy finds you in the tunnels, hollows and lookouts
 - First person is gone. The mouse wheel still brings the camera nearer, and now really goes all the way out
 - Outlines are off by default. Turn them on in Settings with Outline strength
 - Delver has a crossbow now instead of his bow. Same damage, range and speed
@@ -21,8 +41,6 @@
 - Miners stoop, set their feet down flat and step into their blows
 - Ordinary enemies and mini bosses have real surfaces: fur, wet skin, cracked hide, bark, woven cloth and veined wings
 - Enemies reel back when you hit them. Hounds walk when they have to wait, toads breathe, and heavy ones lean into a start and a stop
-- The vines on the front of the ledges are gone again
-- Far fewer relics. Cursed rounds never pay one: every second one pays an upgrade, the others coins. The Heirloom starts you with an upgrade instead of a relic
 - Chain spark, Berserker's rhythm, the Runeforged relic and Hydra fangs are a little weaker, and the merchant sells one Blood relic a run
 - The Rot Heart is gone. Instead a thief digs itself up every other round from round 4, grabs 40% of your coins and runs for its hole. Kill it to get them back, with extra coins and a potion
 - The fungal miner is a new model: big arms, an iron shoulder plate, dynamite across his chest, and a pick he swings at you

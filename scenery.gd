@@ -5,9 +5,11 @@ extends Node3D
 ## arena, so the game plays the same.
 
 # 2026-12-18: map grown from 62/48 to 72/58 (the ground floor is about 45% bigger) and the
+# (2027-01-01: 78/64, a fifth more floor. What was modelled for 58 is stretched by WIDER)
 # ring raised from 6.5 m to 13 m so it reads as a level of its own
-const ARENA := 72.0       # half-size of the whole map, out to the outer walls
-const FLOOR := 58.0       # half-size of the ground level; the upper ring runs from here to ARENA
+const ARENA := 78.0       # half-size of the whole map, out to the outer walls
+const FLOOR := 64.0       # half-size of the ground level; the upper ring runs from here to ARENA
+const WIDER := FLOOR / 58.0
 const RING_H := 13.0      # height of the upper ring (ledge.gd)
 const PILLAR_RADIUS := 1.3  # pillar collision radius
 const PILLAR_COUNT := 48    # "trees" on the ground floor
@@ -112,11 +114,16 @@ func build() -> void:
 			Ledge.Looks.Models.place_rock(self, _rock_mat, face)
 			if ledge.caves != null:
 				ledge.caves.dress(_rock_mat)
+	if tunnels != null and _rock_mat != null:
+		tunnels.dress(_rock_mat)
 	Loading.step(0.78, true)
 	Regions.landmarks(self, ARENA)
 	_haze_high()
 	watcher = load("res://watcher.gd").new()
 	watcher.build(self, Vector3(0, 0, -20))
+	roots = Mycelium.new()
+	add_child(roots)
+	roots.build(self)
 	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
 		print("map: undergrowth parts ", under.get_child_count(), ", built before merge in ", Time.get_ticks_msec() - t_build, " ms")
 	# small stuff: its own merged chunks that fade out with distance
@@ -356,9 +363,14 @@ func _skin() -> RockSkin:
 	if ledge.get("fixed") != null:
 		list += ledge.fixed.get_children()
 	for n in list:
-		if n is MeshInstance3D and n.material_override is StandardMaterial3D and (n.material_override.albedo_color as Color).is_equal_approx(T["wall"]):
+		if n is MeshInstance3D and n.material_override is StandardMaterial3D and _same(n.material_override.albedo_color, T["wall"]):
 			s.take(n)
 	return s
+
+## Gfx.material shares one material per rounded colour, so a paving stone of nearly the same shade that came
+## first lent the ruins its own; compared exactly they all stayed plain grey for that run (2027-01-01)
+static func _same(a: Color, b: Color) -> bool:
+	return a.to_html() == b.to_html()
 
 func _texture_rock(root: Node) -> void:
 	var path := "res://models/nature/Rocks_Diffuse.png"
@@ -389,11 +401,11 @@ func _texture_rock(root: Node) -> void:
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		var m = mi.material_override
 		if m is StandardMaterial3D and not m.emission_enabled and m.albedo_texture == null:
-			if (m.albedo_color as Color).is_equal_approx(wall):
+			if _same(m.albedo_color, wall):
 				mi.material_override = _rock_mat
-			elif (m.albedo_color as Color).is_equal_approx(RUIN_STONE):
+			elif _same(m.albedo_color, RUIN_STONE):
 				mi.material_override = _whole_mat if whole.has(mi.mesh) else _ruin_mat
-			elif (m.albedo_color as Color).is_equal_approx(RUIN_MOSS):
+			elif _same(m.albedo_color, RUIN_MOSS):
 				mi.material_override = _moss_mat
 		elif m == null and mi.mesh != null:   # boulder models: swap their rock surfaces
 			for si in mi.mesh.get_surface_count():
@@ -1271,6 +1283,7 @@ func _build_terraces() -> void:
 # These fill the ground floor: a few of each, wherever there's room, each one solid where it should be.
 const POI_KINDS := ["fallen", "arch", "garden", "ring", "arch", "colonnade", "rotunda", "ruinwall", "obelisk",
 	"colonnade", "ruinwall", "obelisk"]   # (2026-12-21: more ruins)
+var roots: Mycelium          # mycelium.gd
 var poi_spots: Array = []   # [kind, position] of each one built
 func _build_points_of_interest() -> void:
 	var kinds := POI_KINDS.duplicate()
@@ -1448,6 +1461,7 @@ func _poi_obelisk(pos: Vector3) -> void:
 		rune.rotation.z = PI * 0.25
 		body.add_child(rune)
 	_omni(body, Vector3(0, 2.0, 1.4), col, 1.0, 6.0).shadow_enabled = false
+	_omni(body, Vector3(0, h + 1.4, 0), Regions.recolor(col, pos, T.get("palette", [])), 1.6, 7.0).shadow_enabled = false
 	_reserve(pos, 2.6, true)
 
 ## Sign k of the obelisks (shaders/rune.gdshader), leaning back with the face of a stone h tall

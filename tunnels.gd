@@ -583,74 +583,53 @@ func _build_ramp(body: StaticBody3D, r: Dictionary, wall: Color, floor_mat: Mate
 	sm.material_override = floor_mat
 	sm.transform = xf
 	body.add_child(sm)
-	# side walls, from below the corridor floor up to a rail above the ground
+	# side walls, from below the corridor floor up to a rail above the ground (plain boxes: the rock over them is what you see)
 	for s: float in [-1.0, 1.0]:
 		var wc := mid + side * s * (C * 0.5 + 0.3) + Vector3(0, (-DEPTH + RAIL_H) * 0.5, 0)
-		var size := Vector3(length + 0.6, DEPTH + RAIL_H + 0.4, 0.6) if n.x != 0 else Vector3(0.6, DEPTH + RAIL_H + 0.4, length + 0.6)
-		_solid(body, wc, size)
-		body.add_child(Gfx.part(CavernKit.block(size), STONE, wc))   # (2026-12-21: dressed masonry, not rough rock)
-		var capsz := Vector3(length + 0.8, 0.25, 0.9) if n.x != 0 else Vector3(0.9, 0.25, length + 0.8)
-		body.add_child(Gfx.part(CavernKit.block(capsz), STONE, mid + side * s * (C * 0.5 + 0.3) + Vector3(0, RAIL_H + 0.12, 0)))   # capstones
+		_solid(body, wc, Vector3(length + 0.6, DEPTH + RAIL_H + 0.4, 0.6) if n.x != 0 else Vector3(0.6, DEPTH + RAIL_H + 0.4, length + 0.6))
 	# rail across the back of the hole (the corridor runs on underneath it)
 	var back := mid - dn * (length * 0.5 + 0.3) + Vector3(0, RAIL_H * 0.5, 0)
-	var bsize := Vector3(0.6, RAIL_H, C + 1.8) if n.x != 0 else Vector3(C + 1.8, RAIL_H, 0.6)
-	_solid(body, back, bsize)
-	var deep := bsize + Vector3(0, -CEIL, 0)   # (its stone goes on down to the corridor's ceiling)
-	body.add_child(Gfx.part(CavernKit.block(deep), STONE, back + Vector3(0, CEIL * 0.5, 0)))
-	# the way in (2026-12-21, was two big glowing mushrooms): an arched stone gateway over the
-	# top of the ramp, a lantern hanging in it, a glowing rune on the keystone, sconces down the walls
-	var col: Color = tint[r["cells"][0]]
-	var top_edge := mid + dn * (length * 0.5)
-	_gateway(body, top_edge, dn, side, col)
-	for k in 2:
-		var f := 0.3 + k * 0.4
-		var sp := mid + dn * (length * (f - 0.5)) + side * (C * 0.5 - 0.05) * (1.0 if k == 0 else -1.0)
-		sp.y = -DEPTH * (1.0 - f) + 2.0
-		var inward := side * (-1.0 if k == 0 else 1.0)
-		var lamp := CavernKit.node("WallLamp", CavernKit.fungus(Color(1.0, 0.62, 0.28), true), sp, Vector3.ONE * 1.3, atan2(inward.x, inward.z))
-		if lamp != null:
-			body.add_child(lamp)
-			continue
-		body.add_child(Gfx.part(Gfx.box(Vector3(0.25, 0.35, 0.25)), Color(0.2, 0.17, 0.14), sp))
-		body.add_child(Gfx.part(Gfx.sphere(0.13), Color(1.0, 0.7, 0.35), sp + Vector3(0, 0.28, 0), true))
+	_solid(body, back, Vector3(0.6, RAIL_H, C + 1.8) if n.x != 0 else Vector3(C + 1.8, RAIL_H, 0.6))
+	_gateway(body, mid, dn, side, tint[r["cells"][0]])
 
-const STONE := Color(0.5, 0.47, 0.42)   # Scenery.RUIN_STONE: worked stone (scenery.gd _texture_rock)
-const GATE_H := 3.6                     # where the arch springs from its pillars
+const GATE_H := 3.6                     # how high the feet of the arch are solid
+var _gates: Array = []                  # [middle, turn, colour] of every way down
 
-## The arched gateway over the top of a ramp: square pillars either side of the hole, a round
-## arch of wedge stones with a keystone, a lantern on a chain in the middle
-func _gateway(body: StaticBody3D, edge: Vector3, dn: Vector3, side: Vector3, col: Color) -> void:
-	var half := C * 0.5 + 0.6
+## What a way down looks like (2027-01-01, was a masonry arch and straight walls): boulders and raw rock round the hole,
+## roots that grow out of them and meet over the way in, a great glowing cap on top, shelves of fungus down the walls.
+## Models: models/caverns/gate.glb (tools/blender/tunnel_gate.py)
+func _gateway(body: StaticBody3D, mid: Vector3, dn: Vector3, side: Vector3, col: Color) -> void:
+	var edge := mid + dn * C * RAMP_CELLS * 0.5
 	for s: float in [-1.0, 1.0]:
-		var pc := edge + side * s * half + Vector3(0, GATE_H * 0.5, 0) - dn * 0.3
-		var psz := Vector3(1.0, GATE_H, 1.0)
-		_solid(body, pc, psz)
-		body.add_child(Gfx.part(CavernKit.block(psz), STONE, pc))
-		body.add_child(Gfx.part(CavernKit.block(Vector3(1.3, 0.3, 1.3)), STONE, pc + Vector3(0, GATE_H * 0.5 + 0.1, 0)))
-		body.add_child(Gfx.part(CavernKit.block(Vector3(1.3, 0.4, 1.3)), STONE, edge + side * s * half + Vector3(0, 0.2, 0) - dn * 0.3))
-	var n := 13
-	var yaw := atan2(side.x, side.z)
-	for i in n:
-		var a := PI * (i + 0.5) / n
-		var p := edge - dn * 0.3 + side * cos(a) * half + Vector3(0, GATE_H + 0.15 + sin(a) * half * 0.8, 0)
-		var w := Gfx.part(CavernKit.block(Vector3(0.75 if i != n / 2 else 1.0, 0.55, 1.0)), STONE, p)
-		w.rotation = Vector3(0, yaw - PI * 0.5, 0)
-		w.rotate_object_local(Vector3(0, 0, 1), a - PI * 0.5)
-		body.add_child(w)
-	var key := edge - dn * 0.3 + Vector3(0, GATE_H + 0.15 + half * 0.8, 0)
-	var rune := Gfx.part(Gfx.box(Vector3(0.3, 0.3, 0.06)), col, key + dn * 0.53, true)
-	rune.rotation.y = yaw - PI * 0.5
-	body.add_child(rune)
-	var hang := key - Vector3(0, 0.6, 0) - dn * 0.3
-	var lantern := CavernKit.node("Lantern", CavernKit.fungus(Color(1.0, 0.62, 0.28), true), hang + Vector3(0, 0.2, 0))
-	if lantern != null:
-		body.add_child(lantern)
-	else:
-		body.add_child(Gfx.part(Gfx.cyl(0.02, 0.9), Color(0.2, 0.18, 0.16), hang + Vector3(0, 0.1, 0)))
-		body.add_child(Gfx.part(Gfx.box(Vector3(0.35, 0.45, 0.35)), Color(0.22, 0.18, 0.12), hang - Vector3(0, 0.5, 0)))
-		body.add_child(Gfx.part(Gfx.sphere(0.15), Color(1.0, 0.72, 0.35), hang - Vector3(0, 0.5, 0), true))
-	var l: OmniLight3D = sc._omni(body, hang - Vector3(0, 0.7, 0), Color(1.0, 0.72, 0.4), 1.6, 8.0)
-	l.shadow_enabled = false
+		_solid(body, edge + side * s * (C * 0.5 + 1.3) + Vector3(0, GATE_H * 0.5, 0) + dn * 0.3, Vector3(1.4, GATE_H, 1.4))
+	_gates.append([mid, atan2(dn.x, dn.z), col])
+	for q: Array in [[edge + Vector3(0, 5.2, 0) + dn * 0.6, 2.2, 10.0], [mid - Vector3(0, 2.6, 0), 1.6, 8.0]]:
+		var l: OmniLight3D = sc._omni(body, q[0], col.lerp(Color(1.0, 0.85, 0.6), 0.3), q[1], q[2])
+		l.shadow_enabled = false
+
+## The cliffs' rock is made (scenery.gd): the boulders wear it too, and heroes meet the shapes they see
+func dress(rock: Material) -> void:
+	if not CavernKit.has("GateRock"):
+		return
+	rock = rock.duplicate()
+	rock.set_shader_parameter("moss_color", Color(0.13, 0.20, 0.07))
+	var body: StaticBody3D = sc.hero_body(self)
+	for q: Array in _gates:   # (here, not when the tunnels are built: the map's pieces are merged in between)
+		var g := Node3D.new()
+		g.position = q[0]
+		g.rotation.y = q[1]
+		add_child(g)
+		var growth := ShaderMaterial.new()
+		growth.shader = load("res://shaders/cave_growth.gdshader")
+		growth.set_shader_parameter("tint", q[2])
+		var mats := {"GateRock": rock, "GateRoot": preload("res://ring_caves.gd")._bark(), "GateGrow": growth}
+		for what: String in mats:
+			var mi := CavernKit.node(what, mats[what], Vector3.ZERO)
+			g.add_child(mi)
+			if what == "GateGrow":
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			else:
+				sc.fit(mi, body)
 
 # ---------------- Things down here ----------------
 # (2026-12-29: no more rails, mine cart, pit props, spikes and vines. The camera rides just under the

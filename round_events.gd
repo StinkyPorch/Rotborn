@@ -4,10 +4,10 @@ extends Node
 ##
 ##   flood  "Rising rot": molten rot fills the tunnels, then climbs over the ground floor, holds, and drains.
 ##          Touching it burns and throws you back up, so you can always hop to safety. The puff caps
-##          (map_finds.gd) float on it with treasure. Shooters and bloaters melt; the rest wade under it
-##          and climb out at you.
-##   storm  "Rockfall": stalactites on whoever is on the surface. The tunnels are shelter, but pockets of
-##          gas push you along down there.
+##          (map_finds.gd) float on it with coins. Only what flies comes in these rounds (2027-01-01), and when
+##          it has risen the Dusk Moth comes down as well.
+##
+## (The rockfall rounds are gone since 2027-01-01: the tunnels have their own danger now, deep.gd.)
 ##
 ## Each starts with a warning: what comes, where to go, a countdown (no signs or lights over the ways out, 2026-12-26), and no
 ## enemies until it's nearly over. The card and its countdown are round_warn.gd's. No new omens in these rounds, so the two never talk at once.
@@ -18,14 +18,13 @@ extends Node
 const Looks := preload("res://ring_looks.gd")
 const NavGrid := preload("res://nav_grid.gd")
 const TunnelNet := preload("res://tunnels.gd")
-const IDS := ["flood", "storm"]
+const IDS := ["flood"]
 const FIRST := 7
-const GAP := 3                # rounds from one to the next, or the first ordinary round after that
+const GAP := 6                # rounds from one to the next, or the first ordinary round after that
 const DRY := -20.0
-const COL := {"flood": Color(1.0, 0.5, 0.1), "storm": Color(0.4, 1.0, 0.6)}
+const COL := {"flood": Color(1.0, 0.5, 0.1)}
 # What the warning card says (round_warn.gd): in the round itself, and in the break before it
-const CARD := {"flood": ["Rising rot", "The floor floods. Get up high", "The floor floods. Find a way up"],
-	"storm": ["Rockfall", "The roof falls. Get into the tunnels", "The roof falls. Find a tunnel"]}
+const CARD := {"flood": ["Rising rot", "The floor floods. Get up high", "The floor floods. Find a way up"]}
 
 var main
 var cur := ""                 # event running now
@@ -95,8 +94,6 @@ func _announce(id: String, secs: float) -> void:
 func _begin() -> void:
 	if cur == "flood" and phase == 0:
 		_flood_phase(1)
-	elif cur == "storm" and phase == 0:
-		_storm_fall()
 
 ## Can this omen run on top of these? (no quakes, no darkness)
 func goes_with(omen: String) -> bool:
@@ -105,11 +102,11 @@ func goes_with(omen: String) -> bool:
 
 ## No new enemies yet: time to get away first
 func grace() -> bool:
-	return (cur == "flood" and phase < 2) or (cur == "storm" and phase == 0 and t < STORM[0][1] - 2.0)
+	return cur == "flood" and phase < 2
 
 ## The round isn't over until the event is: a strong team would clear it before anything happened
 func busy() -> bool:
-	return cur == "storm" or (cur == "flood" and phase < FLOOD.size() - 1)
+	return cur == "flood" and phase < FLOOD.size() - 1
 
 func _process(delta: float) -> void:
 	if main == null or main.player == null or main.scenery == null:
@@ -123,8 +120,6 @@ func _process(delta: float) -> void:
 	elif cur != "" and not active and _was_active:
 		if cur == "flood" and phase < FLOOD.size() - 1 and not main.game_over:
 			_flood_phase(FLOOD.size() - 1)   # it drains
-		elif cur == "storm":
-			stop()
 	_was_active = active
 	if active and busy() and not grace():
 		_feed(delta)
@@ -144,8 +139,6 @@ func _feed(delta: float) -> void:
 
 func start(id: String) -> void:
 	stop()
-	if id == "storm" and (TunnelNet.current == null or TunnelNet.current.ramps.is_empty()):
-		id = "flood"   # (a rare map without tunnels)
 	var calm: Dictionary = main.omens.duplicate()   # no quakes or fog on top of these
 	for n in main.omens:
 		if not goes_with(n):
@@ -156,12 +149,9 @@ func start(id: String) -> void:
 	_cool.clear()
 	_wet.clear()
 	_caught.clear()
-	if id == "flood":
-		_from = -9.1
-		level = -9.1
-		_flood_phase(0)
-	else:
-		_storm_begin()
+	_from = -9.1
+	level = -9.1
+	_flood_phase(0)
 	for p in main.players:
 		p.add_trauma(0.5)
 
@@ -203,10 +193,7 @@ func _physics_process(delta: float) -> void:
 	if cur == "" or main == null or main.player == null or main.game_over:
 		return
 	t += delta
-	if cur == "flood":
-		_flood(delta)
-	else:
-		_storm(delta)
+	_flood(delta)
 	if Net.is_host():
 		_tell_t -= delta
 		if _tell_t <= 0.0:
@@ -247,11 +234,6 @@ func on_net(what: String, a: Array) -> void:
 			main.scenery.finds.pads_up(a[0])
 		"sinks":
 			main.scenery.finds.set_sinks(a[0])
-		"rock":
-			for at in a:
-				_show_rock(at)
-		"cloud":
-			_show_cloud(a[0], a[1])
 		"throw":
 			Ledge.throw(main.player, a[0])
 		"breath":
@@ -273,11 +255,11 @@ const FLOOD := [
 	["tunnels", 2.0, -0.7, "", "Rot rising  %d"],
 	["edge", 2.0, 0.22, "", "Climb!  %d"],
 	["low", 4.0, 1.7, "", "Get high  %d"],
-	["high", 5.0, 4.2, "Caps sink under you. Gold ones carry treasure", "Get high  %d"],
+	["high", 5.0, 4.2, "Caps sink under you", "Get high  %d"],
 	["hold", 28.0, 4.2, "", "Drains in  %d"],
 	["drain", 8.0, -9.1, "The rot drains away", ""],
 ]
-const HOLD_LEAST := 8.0       # it stays up this long at least (time for the treasure)...
+const HOLD_LEAST := 8.0       # it stays up this long at least (time for the coins)...
 ## ...and then drains as soon as nothing is left but what the event itself keeps sending
 func _all_paid() -> bool:
 	return main.to_spawn <= 0 and main._mini_due == 0 and not main.rounds.busy() \
@@ -291,7 +273,7 @@ const HOP_BELOW := 7.0        # (low roof down there)
 const TOUCH_EVERY := 0.55
 const SOAK := 1.2             # what climbs out of it hits this much harder
 const MELTS := ["spitter", "sniper", "mortar", "spinner", "shaman", "bloater", "burrower"]
-const TREASURE_COINS := 1     # on each puff cap (each hero), and a chest on the furthest
+const TREASURE_COINS := 1     # on each puff cap (each hero)
 var _caught := {}             # hero -> seconds in it down in the tunnels
 
 func altar_drowned() -> bool:
@@ -317,24 +299,19 @@ func _flood_phase(i: int) -> void:
 			Net.event_all("event", ["pads", [at]])
 	if FLOOD[i][0] == "high":
 		_treasure()
+		if not Net.is_client() and main.round_num >= GUEST_FROM:   # she bombs the caps you stand on
+			main.guest = "moth"
+			main._spawn_mini(1)
+			main.guest = ""
 
 ## Something to dare the rot for
 func _treasure() -> void:
 	var tops: Array = main.scenery.finds.puff_tops()
 	if tops.is_empty():
 		return
-	var far: Vector3 = tops[0]
-	var fd := 0.0
 	for at: Vector3 in tops:
 		for k in TREASURE_COINS * main.players.size():
 			main._spawn_pickup("coin", at + Vector3(randf_range(-1, 1), 0.8, randf_range(-1, 1)))
-		var d := INF
-		for p in Player.living(get_tree()):
-			d = minf(d, p.global_position.distance_to(at))
-		if d > fd:
-			fd = d
-			far = at
-	main._spawn_pickup("chest", far + Vector3(0, 1.2, 0))
 
 func _flood(delta: float) -> void:
 	if phase == FLOOD.size() - 1 and level < 0.9:
@@ -432,7 +409,7 @@ func _scald(p) -> void:
 
 func _hurt(p, amount: float) -> void:
 	var before: float = p.hp
-	p.hurt(amount, null, "the rising rot" if cur == "flood" else "the rockfall")
+	p.hurt(amount, null, "the rising rot")
 	stat["hero_dmg"] += before - p.hp
 	if p.is_dead:
 		stat["downs"] += 1
@@ -464,11 +441,22 @@ func _soak(e) -> void:
 			e.power *= SOAK
 		Fx.burst(main, e.global_position + Vector3(0, 1, 0), Color(1.0, 0.5, 0.1), 16, 5.0, 0.14)
 
-## What comes in while it's up: nothing that would only melt
+## Only what flies comes in these rounds: moths mostly, and some of those that shoot from up there
+const AIR_POWER := 0.72
+const GUEST_FROM := 13          # (the first flood is enough by itself)
+const AIR := {"bug": 0.58, "spitfly": 0.22, "ray": 0.2}
+const AIR_MOST := {"spitfly": 6, "ray": 4}   # (at once, and one more for each friend)
 func swap_kind(kind: String, rank: int) -> String:
-	if cur == "flood" and phase > 0 and rank == 0 and kind in MELTS:
-		return ["grunt", "hound", "spitfly"].pick_random()
-	return kind
+	if rank > 0 or cur != "flood" and not special():
+		return kind
+	var r := randf()
+	for k: String in AIR:
+		r -= AIR[k]
+		if r < 0.0:
+			if AIR_MOST.has(k) and get_tree().get_nodes_in_group("enemies").filter(func(e): return e.kind == k).size() >= AIR_MOST[k] + main.players.size() - 1:
+				break
+			return k
+	return "bug"
 
 func _nearest_ramp(at: Vector3) -> Dictionary:
 	var best: Dictionary = TunnelNet.current.ramps[0]
@@ -490,170 +478,6 @@ func nearest_dry(at: Vector3) -> Vector3:
 		if Vector2(by.x - s.x, by.z - s.z).length() < Vector2(by.x - best.x, by.z - best.z).length():
 			best = s
 	return best
-
-# ================================ Rockfall ================================
-const STORM := [["warn", 9.0], ["fall", 36.0]]
-const DROP_EVERY := [0.55, 0.3]   # seconds between volleys on a hero in the open: at first, at the end...
-const DROP_TEAM := 0.35       # ...this much longer for each other hero who is out there too (they share the rocks)
-const ROCK_AGAIN := 0.7       # a hero who was hit can't be hit by the next one for this long
-const ROCK_ENEMY := 0.25      # share of an ordinary enemy's health
-const ROCK_R := 2.5
-const ROCK_DMG := 0.16        # of full health
-const ROCK_WARN := 1.25       # from its circle on the ground to its landing
-const GAS_R := 3.0
-const GAS_DMG := 0.05         # every half second
-var _drop_t := {}
-var _rock_safe := {}          # hero -> t until when no rock hits them
-var _falls: Array = []        # this volley, for joined screens
-var _gas_t := 6.0
-var _gas: Array = []          # [where, seconds until it bites, seconds left, shown]
-
-func _storm_begin() -> void:
-	phase = 0
-	t = 0.0
-	_drop_t.clear()
-	_rock_safe.clear()
-	_gas.clear()
-	_gas_t = 6.0
-	_announce("storm", STORM[0][1])
-	main.scenery.finds.ripen(true)   # the ore is out, for those who go
-	_tell_state()
-
-func sheltered(p) -> bool:
-	return TunnelNet.current != null and TunnelNet.current.underground(p.global_position)
-
-func _storm_fall() -> void:
-	phase = 1
-	t = 0.0
-	_tell_state()
-	Sfx.play("storm", -3.0)
-
-func _storm(delta: float) -> void:
-	var left: float = STORM[phase][1] - t
-	if phase == 0:
-		_line.text = ""   # (the card counts)
-	else:
-		_line.text = ("Sheltered  %d" if sheltered(main.player) else "Get underground  %d") % ceili(maxf(0.0, left))
-	if Net.is_client():
-		return
-	if phase == 0:
-		if left < -1.0:
-			_storm_fall()
-		if randf() < delta * 1.5:
-			main.player.add_trauma(0.12)
-		return
-	if left <= 0.0:
-		main._banner("The rockfall is over", 2.5)
-		stop()
-		return
-	var worse: float = t / STORM[1][1]
-	var out: Array = Player.living(get_tree()).filter(func(p): return not sheltered(p))
-	var every: float = lerpf(DROP_EVERY[0], DROP_EVERY[1], worse) * (1.0 + DROP_TEAM * maxi(0, out.size() - 1))
-	_falls.clear()
-	for p in out:
-		var id: int = p.get_instance_id()
-		_drop_t[id] = float(_drop_t.get(id, 0.5)) - delta
-		if _drop_t[id] > 0.0:
-			continue
-		_drop_t[id] = every * (0.75 if p.global_position.y > 5.0 else 1.0)   # (up high you're nearer the roof)
-		var v := Vector3(p.velocity.x, 0, p.velocity.z).limit_length(11.0)
-		_rock(p.global_position + v * ROCK_WARN * randf_range(0.8, 1.15))   # where you'll be when it lands (running on doesn't help), ...
-		var a := randf() * TAU   # ...where you'd step aside to, ...
-		for k in [1.0, -1.0]:   # (either side)
-			_rock(p.global_position + v * ROCK_WARN * randf_range(0.3, 1.1) + Vector3(cos(a), 0, sin(a)) * k * randf_range(1.5, 5.5))
-		_rock(p.global_position + Vector3(randf_range(-12, 12), 0, randf_range(-12, 12)))   # ...and all about
-	if Net.is_host() and not _falls.is_empty():
-		Net.event_all("event", ["rock", _falls.duplicate()])
-	_gas_tick(delta)
-
-func _rock(at: Vector3) -> void:
-	at.x = clampf(at.x, -70, 70)
-	at.z = clampf(at.z, -70, 70)
-	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
-	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(at.x, 34, at.z), Vector3(at.x, -0.5, at.z), 1))
-	if hit.is_empty():
-		return   # (over a hole)
-	var low := Player.living(get_tree()).any(func(p): return p.global_position.y < 11.0 and Vector2(p.global_position.x - at.x, p.global_position.z - at.z).length() < ROCK_R * 2.0)
-	if low and hit["position"].y > 9.0 and hit["position"].y < 24.0 and preload("res://ring_caves.gd").current != null and preload("res://ring_caves.gd").current.giant != null and preload("res://ring_caves.gd").current.giant.nearest(hit["position"])[1] < 9.0:   # (the dragon is no roof for who stands under it)
-		var under := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(at.x, 7.0, at.z), Vector3(at.x, -0.5, at.z), 1))
-		if not under.is_empty():
-			hit = under
-	at = hit["position"]
-	Fx.warn(main, at, ROCK_R, Color(1.0, 0.5, 0.2), ROCK_WARN)
-	_show_rock(at)
-	_falls.append(at)
-	get_tree().create_timer(ROCK_WARN, false).timeout.connect(_land.bind(at))
-
-func _show_rock(at: Vector3) -> void:
-	var rock := Looks.stalactite()
-	main.add_child(rock)
-	rock.global_position = at + Vector3(0, 32, 0)
-	rock.rotation = Vector3(sin(at.x * 7.3), 0, sin(at.z * 5.9)) * 0.10   # (none hangs quite straight; not randf: that decides where they fall)
-	var tw := rock.create_tween()
-	tw.tween_interval(ROCK_WARN - 0.5)
-	tw.tween_property(rock, "position:y", at.y - 0.4, 0.5).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-	tw.tween_callback(Looks.crumble.bind(at))
-	tw.tween_interval(1.2)
-	tw.tween_property(rock, "position:y", at.y - 5.0, 0.8)
-	tw.tween_callback(rock.queue_free)
-
-func _land(at: Vector3) -> void:
-	if main.game_over:
-		return
-	Sfx.play("rockfall", -3.0, 1.0, at)
-	for p in Player.living(get_tree()):
-		if p.global_position.distance_to(at) < ROCK_R and float(_rock_safe.get(p.get_instance_id(), -1.0)) <= t:
-			_rock_safe[p.get_instance_id()] = t + ROCK_AGAIN
-			_hurt(p, p.max_hp * ROCK_DMG)
-	for e in get_tree().get_nodes_in_group("enemies"):   # it falls on them too
-		if not e.dead and e.global_position.distance_to(at) < ROCK_R + e.hit_r:
-			e.take_damage(e.max_hp * (ROCK_ENEMY if e.rank < 2 and not e.is_boss() else 0.05))
-
-func _gas_tick(delta: float) -> void:
-	_gas_t -= delta
-	var tn = TunnelNet.current
-	var down: Array = Player.living(get_tree()).filter(func(p): return sheltered(p))
-	if _gas_t <= 0.0 and not down.is_empty():
-		_gas_t = 5.0
-		var hid: Vector3 = down.pick_random().global_position
-		var c: Vector2i = tn.cell_of(hid)
-		for cell in [c] + tn._links(c):
-			if tn.cells[cell]["ramp"] < 0:
-				var at: Vector3 = tn.gas_at(hid) if cell == c else tn._center(cell, -tn.DEPTH)
-				Fx.warn(main, at, GAS_R, Color(0.7, 1.0, 0.2), 2.4)
-				_gas.append([at, 2.4, 5.0, false])
-	_tick -= delta
-	var bite := _tick <= 0.0
-	if bite:
-		_tick = 0.5
-	for g in _gas.duplicate():
-		if g[1] > 0.0:
-			g[1] -= delta
-			continue
-		if not g[3]:
-			g[3] = true
-			Fx.warn(main, g[0], GAS_R, Color(0.6, 1.0, 0.2), g[2])
-			_show_cloud(g[0], g[2])
-			if Net.is_host():
-				Net.event_all("event", ["cloud", [g[0], g[2]]])
-		g[2] -= delta
-		if g[2] <= 0.0:
-			_gas.erase(g)
-			continue
-		if bite:
-			for p in down:
-				if Vector2(p.global_position.x - g[0].x, p.global_position.z - g[0].z).length() < GAS_R:
-					_hurt(p, p.max_hp * GAS_DMG)
-
-func _show_cloud(at: Vector3, secs: float) -> void:
-	var c := Looks.gas_cloud()
-	main.add_child(c)
-	c.global_position = at + Vector3(0, 1.2, 0)
-	var tw := c.create_tween()
-	tw.tween_interval(secs)
-	tw.tween_callback(func(): c.emitting = false)
-	tw.tween_interval(2.0)
-	tw.tween_callback(c.queue_free)
 
 # ================================ What it looks like ================================
 var _plane: MeshInstance3D
@@ -687,8 +511,6 @@ func bot_goal(p) -> Vector3:
 		if p.global_position.y > 4.6 and p.is_on_floor():
 			return Vector3.INF
 		return way_up(p.global_position)
-	if cur == "storm" and not sheltered(p):
-		return _nearest_ramp(p.global_position)["bottom"]
 	return Vector3.INF
 
 ## Where the nearest spring or corner stairs lead
@@ -703,9 +525,9 @@ func way_up(at: Vector3) -> Vector3:
 			return best
 	var side := 0
 	for i in 4:
-		if main.scenery.ledge.springs[i][0].distance_to(at) < main.scenery.ledge.springs[side][0].distance_to(at):
+		if Ledge.corner_at(i).distance_to(at) < Ledge.corner_at(side).distance_to(at):
 			side = i
-	return Ledge.side_point(side, -6.0, 5.0, Ledge.H)
+	return Ledge.corner_at(side)
 
 ## The next step for a bot on its way to `goal`: holes, springs, caps, and round what stands on the floor
 func steer(me: Vector3, goal: Vector3) -> Vector3:

@@ -130,7 +130,7 @@ Ultimate Monsters, Animated Animals and Stylized Nature MegaKit. License notes a
 - Enemy pathing: when blocked they slide along the obstacle, and if they barely moved for 0.6 s they switch sides and detour, backing off first when really wedged (enemy._check_stuck).
 - Mushroom fountain: fountain.gd, shaders/fountain.gdshader; `tools/blender/cavern_fountain.py` makes `fountain.glb`. Its caps are solid, its pool is normal ground.
 - Title screen: your hero up close with the cavern out of focus behind, menu on the left over a dark gradient (mush_button.gd). The logo is drawn live by rot_logo.gd (also the loading screen and the intro; `intro` picks one of three).
-- Music: 9 CC0 tracks from OpenGameArt in music/ (credits in music/CREDITS.txt): title, a playlist for runs (another from round 9 on), boss, Rot King, end screen. Crossfades between them (sfx.gd set_mood).
+- Music: nine arcade tunes written for the game and played by small synths (tools/blender/make_tunes.py): title, a playlist for runs (another from round 9 on), boss, Rot King, end screen. Crossfades between them (sfx.gd set_mood).
 
 ## Roadmap batch (2026-12-17)
 - Bigger crowds (merged from prototypes/crowd): enemies no longer collide with each other in the physics engine; a shared grid pushes them apart instead (enemy._separation). Alive cap 30 -> 80 (main.CROWD_CAP), growing 2 per round. 300 enemies went from about 46 ms to 13 ms a frame in the prototype test.

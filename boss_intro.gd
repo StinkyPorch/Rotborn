@@ -22,7 +22,7 @@ const LINES := {
 	"king": "No two of his blows are the same. End this",
 	"alpha": "Dash as it bites. When it howls, run for the open side",
 	"brute": "Slow and heavy. Stay out of its slam",
-	"matron": "She spits in fans. Get close",
+	"matron": "When she rears up, get off the line",
 	"thorn": "Rings of thorns. Jump, or stay clear",
 	"bile": "Its bile stays on the ground. Keep moving",
 	"maw": "The ground cracks towards you. Step aside",

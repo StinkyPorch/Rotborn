@@ -182,5 +182,6 @@ def minis():
 
 exec(open(os.path.join(HERE, "skin_looks.py")).read())
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+SKINS["matron"] = lambda: spots("enemies/mini_matron.glb")
 SKINS["minis"] = minis   # (once after mini_bosses.py, mini_bodies.py or pack_leader.py made them anew)
 for k in args or SKINS: SKINS[k]()

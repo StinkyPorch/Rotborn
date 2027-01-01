@@ -3,6 +3,7 @@ extends RefCounted
 ## 2026-12-23. Every function returns false when the models are missing: then ring_looks.gd builds its plain
 ## shapes. Looks only: no collision, and none of the map's dice (turns come from where a thing stands).
 
+const WIDE := Vector3(Scenery.WIDER, 1.0, 1.0)   # (along the cliff: they were modelled for a smaller map)
 const CavernKit := preload("res://cavern_kit.gd")
 const TINT := [Color(0.50, 0.80, 0.25), Color(1.0, 0.46, 0.16), Color(0.66, 0.36, 1.0), Color(0.20, 0.68, 0.92)]
 
@@ -41,16 +42,16 @@ static func has_places() -> bool:
 ## The ground up there and what stands on it
 static func place(into: Ledge, side: int, floor_mat: Material) -> void:
 	var at := Ledge.side_point(side, 0.0, 0.0, Ledge.H)
-	var ground := _put(into, "PlaceFloor_%d" % side, floor_mat, at, Vector3.ONE, _facing(side))
+	var ground := _put(into, "PlaceFloor_%d" % side, floor_mat, at, WIDE, _facing(side))
 	ground.layers = 1 | Scenery.FLOOR_DECAL_LAYER
-	_put(into.fixed, "Place_%d" % side, CavernKit.fungus(TINT[side]), at, Vector3.ONE, _facing(side))
+	_put(into.fixed, "Place_%d" % side, CavernKit.fungus(TINT[side]), at, WIDE, _facing(side))
 	if side == 3:
 		_brook(into, at)
 
 ## The cliff they are cut out of. Added when the rest of the rock is up: heroes and the camera meet its real shape
 static func place_rock(sc: Node3D, mat: Material, face: StaticBody3D) -> void:
 	for side in 4:
-		var mi := _put(sc, "PlaceRock_%d" % side, mat, Ledge.side_point(side, 0.0, 0.0, Ledge.H), Vector3.ONE, _facing(side))
+		var mi := _put(sc, "PlaceRock_%d" % side, mat, Ledge.side_point(side, 0.0, 0.0, Ledge.H), WIDE, _facing(side))
 		if mi != null:
 			sc.fit(mi, face)
 

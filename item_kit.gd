@@ -153,7 +153,7 @@ static func spark_mat(col: Color, bright: float = 1.25) -> StandardMaterial3D:
 # ---------------- Shots (projectile.gd) ----------------
 ## look -> [model, points the way it flies, trail pieces, trail life, trail fall, trail colour]
 const HOSTILE := {"": ["glob", false, 10, 0.3, -1.0], "spore": ["spit", false, 12, 0.45, -3.0], "thorn": ["thorn", true, 10, 0.25, 0.0],
-	"mote": ["mote", false, 0, 0.0, 0.0], "curse": ["curse", false, 16, 0.6, 0.5]}
+	"mote": ["mote", false, 0, 0.0, 0.0], "curse": ["curse", false, 16, 0.6, 0.5], "quill": ["thorn", true, 8, 0.22, 0.0]}
 const HOT := Color(1.0, 0.3, 0.12)
 
 static func aimed(dir: Vector3) -> Basis:
@@ -168,8 +168,8 @@ static func shot(p: Node3D, look: String, hostile: bool, dir: Vector3) -> MeshIn
 			return null
 		if h[1]:
 			m.basis = aimed(dir)
-		if h[2] > 0 and (Settings.get_value("fancy_fx") or look == "thorn"):   # (heavy effects off: no drips)
-			p.add_child(Projectile._trail({"thorn": HOT, "curse": Color(0.72, 0.3, 1.0)}.get(look, DungeonTheme.c("enemy_shot")), h[2], h[3], h[4]))
+		if h[2] > 0 and (Settings.get_value("fancy_fx") or look == "thorn" or look == "quill"):   # (heavy effects off: no drips)
+			p.add_child(Projectile._trail({"thorn": HOT, "quill": Color(1.0, 0.62, 0.22), "curse": Color(0.72, 0.3, 1.0)}.get(look, DungeonTheme.c("enemy_shot")), h[2], h[3], h[4]))
 		return m
 	var name: String = {"bolt": "arrow", "knife": "knife", "star": "star"}.get(look, "shard")
 	var col := DungeonTheme.c("shot")

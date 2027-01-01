@@ -73,13 +73,14 @@ for k in (1,-1):
     LIMBS.append(([tuple(on(S_SH+2.5,k,1.6,-1.6)),tuple(sh),tuple(on(S_SH-3.6,k,3.4,-.9))],[.7,1.25,.45]))   # shoulder blade
     LIMBS.append(([tuple(sh),tuple((sh*.55+el*.45)+(0,0,.5)),tuple(el)],[1.05,.62,.88])); LIMBS.append(([tuple(el),tuple((el+wr)/2+(0,0,.35)),tuple(wr)],[.82,.50,.74]))
 # legs: the hind one on the outside and the front one on the inside stand on the floor (clear in seeds 5, 11, 23), the others hang
-FEET={"hind":np.array(G((25.0,0.0,-2.0))),"fore":np.array(G((-6.0,0.0,14.0)))}
+FEET={"hind":np.array(G((25.0,0.0,-2.0))),"fore":np.array(G((-6.0,0.0,14.0))),"hind2":np.array(G((12.6,0.0,-9.0)))}   # (2027-01-01: the other hind leg hung in the air, far too short)
 up3=lambda x,z:np.array([x[0],x[1],z])
-for nm,s0,k,stand in (("hind",S_PEL,-INNER,1),("fore",S_SH+.6,INNER,1),("hind",S_PEL,INNER,0),("fore",S_SH+.6,-INNER,0)):
+for nm,s0,k,stand in (("hind",S_PEL,-INNER,1),("fore",S_SH+.6,INNER,1),("hind2",S_PEL,INNER,1),("fore",S_SH+.6,-INNER,0)):
     f,o=dirs(s0)
     if stand:
-        ft=FEET[nm]; hp=on(s0,k,2.9 if nm=="hind" else 1.9,-1.6)
+        ft=FEET[nm]; hp=on(s0,k,1.9 if nm=="fore" else 2.9,-1.6)
         if nm=="hind": kn=on(s0+6.6,k,6.9,-5.6); an=up3(ft-f*2.3+o*k*.2,5.0)
+        elif nm=="hind2": kn=on(s0+4.2,k,6.2,-5.9); an=up3(ft-f*2.1-o*k*.2,4.8)
         else: kn=up3((hp*.55+ft*.45)-f*1.6+o*k*1.0,hp[2]-5.4); an=up3(ft-f*1.2,3.7)
         bs_=up3(ft,.55); LIMBS.append(([tuple(hp),tuple((hp+kn)/2+(0,0,.4)),tuple(kn)],[1.2,.74,.98])); LIMBS.append(([tuple(kn),tuple((kn+an)/2),tuple(an)],[.86,.52,.68])); LIMBS.append(([tuple(an),tuple((an*.45+bs_*.55)),tuple(bs_)],[.66,.42,.62]))
         LEG[nm,1]=([hp,kn,an,bs_],s0,k)
@@ -211,10 +212,11 @@ for (nm,stand),(pp,s0,k) in LEG.items():
         else: m1=an+u*l_*.6+(0,0,-.30); e1=an+u*l_+(0,0,-.9); bone_rod([an,m1,e1],[.46,.26,.36,.24]); claw(e1,e1+u*.7+(0,0,-.30),e1+u*.95+(0,0,-1.15),.30)
     h_=up3(an-f*1.3,.35) if stand else an-f*1.2+(0,0,-.3); bone_rod([an,h_],[.42,.25]); claw(h_,h_-f*.5+(0,0,.1 if stand else -.4),up3(h_-f*.9,-.1) if stand else h_-f*.5+(0,0,-1.1),.25)
 put("GiantBone",b)
-# ---- eyes
+# ---- eyes (the burning ones are put in by bone_giant.gd)
+G_=lambda p:tuple(round(float(x),2) for x in (p[0],p[2],-p[1]))
 b=Body([])
 for k in (1,-1):
-    b.blob(L3(3.85,k*3.35,3.7),.62,h("3fdc8a"),1,(1,1,1),3)
+    b.blob(L3(3.85,k*3.2,3.7),.30,h("ffb050"),1,(1,1,1),2); print("EYE",G_(L3(3.95,k*3.45,3.72)),G_(SO*k+SF*.35))
     for j in range(0): a=j*TAU/5; p=V(L3(4.0+math.cos(a)*.95,k*3.75,3.7+math.sin(a)*.72)); b.blob(p,.10,h("8dffc0"),1,sub=2)
 put("GiantEyes",b)
 # ---- caps and moss at the sides, never on the way

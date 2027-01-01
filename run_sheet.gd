@@ -59,6 +59,7 @@ func fill() -> void:
 		_card = CARD.new()
 		_card.setup(p, 372, true)
 		_card.buttons.visible = false
+		_card.main = main
 		inner.add_child(_card)
 		_card.position = Vector2(336, 1)
 	_card.picks = BOARD.picks_of(main, p)
@@ -118,7 +119,5 @@ func _combo(evo: String, e: Dictionary, s: Dictionary, r: Rect2) -> void:
 
 ## [name, round] of the boss that is here or comes next
 func next_boss() -> Array:
-	var n: int = maxi(1, main.round_num + (0 if main.round_active else 1))
-	while main.big_of(n) == "":
-		n += 1
-	return [main.big_name(main.big_of(n)), n]
+	var b: Array = main.next_big()
+	return [main.big_name(b[0]), b[1]]

@@ -1,13 +1,3 @@
-Music in this folder. All tracks are CC0 (public domain dedication) on OpenGameArt.org.
-Credit is not required, but here it is. Files were trimmed, levelled and re-encoded to OGG (tools/blender/make_music.py).
-
-title_cathedral_in_the_forest.ogg   "Cathedral in the Forest"
-run_dark_forest.ogg                 "Dark Forest Theme" by cynicmusic
-run_evil_approach.ogg               "Evil Approach"
-run_determined_pursuit.ogg          "Determined Pursuit" by Emma_MA
-run_battlegrounds.ogg               "Fantasy Battlegrounds" by Doge
-run_choir.ogg, king_choir.ogg       from "Fantasy Choir" (3 orchestral pieces)
-boss_battle.ogg                     "Boss Battle Music" by Juhani Junkala (SubspaceAudio)
-over_sinister.ogg                   "Sinister Boss Appears"
-
-To swap a track, replace the file with another of the same name, or edit MUSIC in sfx.gd.
+The music in this folder was written for Rotborn and is played by its own small synths:
+tools/blender/make_tunes.py holds every tune and instrument. Change a tune there and run it again,
+or edit MUSIC in sfx.gd to use another file.

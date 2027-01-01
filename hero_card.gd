@@ -4,6 +4,7 @@ extends Control
 ## upgrades. Everything but the model and the coin buttons is drawn here. Numbers: player.gd "How they're doing".
 
 const UI := preload("res://mush_ui.gd")
+const INFO := preload("res://upgrade_info.gd")
 const TOP := 160.0       # the picture
 const TALL := 622.0
 const RED := Color(1.0, 0.42, 0.38)
@@ -26,6 +27,10 @@ var picks: Array = []    # [[name, times, colour], ...], the rare ones first
 var buttons := HBoxContainer.new()
 var _view: ModelPreview
 var _shown := {}         # numbers run up to what they are
+var _spots: Array = []   # [where on the card, name, colour, times] of every upgrade listed
+var _tip: Control        # what the one under the mouse does (upgrade_info.gd), over everything
+var _tip_of: Array = []
+var main: Node
 var model := ""
 
 func setup(hero: Player, wide: float, you: bool) -> void:
@@ -51,6 +56,11 @@ func setup(hero: Player, wide: float, you: bool) -> void:
 	front.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	front.draw.connect(func(): _draw_front(front))
 	draw.connect(front.queue_redraw)
+	_tip = Control.new()
+	_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tip.z_index = 60
+	add_child(_tip)
+	_tip.draw.connect(_draw_tip)
 	add_child(buttons)
 	buttons.position = Vector2(12, TOP + 308.0)
 	buttons.size = Vector2(wide - 24, 28)
@@ -76,6 +86,7 @@ static func short(v: float) -> String:
 
 func refresh() -> void:
 	if is_instance_valid(p):
+		_point()
 		_view.modulate = Color(0.42, 0.36, 0.42) if p.is_dead else Color.WHITE
 		queue_redraw()
 
@@ -163,6 +174,7 @@ func _draw() -> void:
 			UI.text(self, "%+d%%" % roundi(up * 100.0), r.position + Vector2(sw - 6, 23), 11, UI.SPORE if up > 0.0 else RED, 1, 3)
 
 	# what they took
+	_spots.clear()
 	y = buttons.position.y + (16.0 if not buttons.visible else 44.0)
 	draw_line(Vector2(14, y - 11), Vector2(w - 14, y - 11), Color(col, 0.3), 1.0)
 	var cols := 2 if w < 400.0 else 3
@@ -177,6 +189,9 @@ func _draw() -> void:
 		if i == room - 1 and picks.size() > room:
 			UI.text(self, "+%d more" % (picks.size() - room + 1), at, 11, UI.SOFT, -1, 3)
 			break
+		_spots.append([Rect2(at + Vector2(-5, -8), Vector2(each - 6.0, 16)), picks[i][0], picks[i][2], int(picks[i][1])])
+		if not _tip_of.is_empty() and _tip_of[1] == picks[i][0]:
+			UI.box(self, _spots[-1][0], Color(picks[i][2], 0.8), 5, 1, 0, 0.5, (picks[i][2] as Color).darkened(0.7))
 		var many := " x%d" % picks[i][1] if int(picks[i][1]) > 1 else ""
 		var mw := UI.wide(many, 11) if many != "" else 0.0
 		draw_circle(at + Vector2(3, 0), 2.5, picks[i][2])
@@ -188,6 +203,39 @@ func _draw() -> void:
 		line.draw(get_canvas_item(), at + Vector2(10, -line.get_size().y * 0.5), (picks[i][2] as Color).lerp(UI.CREAM, 0.55))
 		if many != "":
 			UI.text(self, many, at + Vector2(10 + nw, 0), 11, UI.GOLD, -1, 3)
+
+## The upgrade under the mouse
+func _point() -> void:
+	var at := get_local_mouse_position()
+	var now: Array = []
+	if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
+		for s in _spots:
+			if (s[0] as Rect2).has_point(at):
+				now = s
+				break
+	if now != _tip_of:
+		_tip_of = now
+		_tip.queue_redraw()
+
+func _draw_tip() -> void:
+	if _tip_of.is_empty() or not is_instance_valid(p):
+		return
+	var said: String = INFO.of(main, p, _tip_of[1])
+	if said == "":
+		return
+	var lines := said.split("\n")
+	var c: Color = _tip_of[2]
+	var head: String = _tip_of[1] + ("  x%d" % _tip_of[3] if _tip_of[3] > 1 else "")
+	var w := UI.wide(head, 16)
+	for l in lines:
+		w = maxf(w, UI.wide(l, 14))
+	var box := Vector2(w + 28.0, 38.0 + 19.0 * lines.size())
+	var r: Rect2 = _tip_of[0]
+	var at := Vector2(clampf(r.position.x, 6.0, maxf(6.0, size.x - box.x - 6.0)), r.position.y - box.y - 6.0)
+	UI.box(_tip, Rect2(at, box), c, 10, 2, 8, 1.0, Color(0.035, 0.03, 0.05))
+	UI.text(_tip, head, at + Vector2(14, 18), 16, c.lightened(0.25), -1, 4)
+	for i in lines.size():
+		UI.text(_tip, lines[i], at + Vector2(14, 40 + 19 * i), 14, UI.CREAM, -1, 3)
 
 func _draw_front(on: Control) -> void:
 	if not is_instance_valid(p):

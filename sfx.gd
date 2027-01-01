@@ -286,20 +286,20 @@ func _voice(from: Array, sound: String, weight: int, crowd: bool) -> Node:
 	return free if free != null else least
 
 # ---------------- Music ----------------
-# Real tracks (CC0, OpenGameArt; credits in music/CREDITS.txt) picked by mood:
+# Arcade tunes written for the game (tools/blender/make_tunes.py), picked by mood:
 # "title" on the title screen, "run" during a run (a playlist, next track when one
 # ends; from round HARD on it's "late"), "boss" during boss rounds, "king" for the Rot King, "over" on the
 # end screen. Tracks crossfade.
 const MUSIC := {
-	"title": ["res://music/title_cathedral_in_the_forest.ogg"],
-	"run": ["res://music/run_dark_forest.ogg", "res://music/run_evil_approach.ogg", "res://music/run_determined_pursuit.ogg"],
-	"late": ["res://music/run_battlegrounds.ogg", "res://music/run_choir.ogg", "res://music/run_determined_pursuit.ogg"],
-	"boss": ["res://music/boss_battle.ogg"],
-	"king": ["res://music/king_choir.ogg"],
-	"over": ["res://music/over_sinister.ogg"],
+	"title": ["res://music/title_glowcap_lullaby.ogg"],
+	"run": ["res://music/run_spore_hop.ogg", "res://music/run_glowcap_groove.ogg", "res://music/run_root_runner.ogg"],
+	"late": ["res://music/late_deep_rush.ogg", "res://music/late_rot_racer.ogg", "res://music/run_root_runner.ogg"],
+	"boss": ["res://music/boss_big_cap.ogg"],
+	"king": ["res://music/king_rot_crown.ogg"],
+	"over": ["res://music/over_last_lantern.ogg"],
 }
-## So that every track is as loud as the next (measured, dB; the boss ones drowned the warnings)
-const TRIM := {"run_battlegrounds": -1.0, "run_choir": -2.0, "run_determined_pursuit": -1.0, "run_evil_approach": -1.0, "boss_battle": -3.0, "king_choir": -2.5}
+## So that every track is as loud as the next (they are levelled as they are made; the boss ones a little under the warnings)
+const TRIM := {"boss_big_cap": -1.5, "king_rot_crown": -1.5}
 func _level() -> float:
 	return music_db + (float(TRIM.get(music.stream.resource_path.get_file().get_basename(), 0.0)) if music.stream != null else 0.0)
 const HARD := 9

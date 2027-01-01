@@ -6,13 +6,15 @@ extends RefCounted
 ##  mortar  - lobs spore shells over walls onto where you're heading; circles show where.
 ##  spinner - plants itself and turns, throwing two slow arms of spores. Walk between them.
 ##  spitfly - a bloated moth that keeps its height and distance and spits globs down at you.
+##  ray     - a gliding toadstool cap, far off and high up: it brakes, its tail comes up over its back and
+##            three quills follow one another, at you, ahead of you and further ahead. Turn back or roll.
 ##  shaman  - besides healing: a slow homing curse you can outrun or put a wall in front of, and
 ##            a rot circle under you that lingers.
 ## Every wind-up is an Fx (aim, charge, lob, warn), so joined screens see the same.
 ## When each kind starts, its share and how many at once: main.gd RANGED.
 
-const KINDS := {"sniper": true, "mortar": true, "spinner": true, "spitfly": true}
-const STAND := {"sniper": [24.0, 9.0], "mortar": [20.0, 8.0], "spinner": [12.0, 0.0], "shaman": [11.0, 6.0], "spitfly": [10.0, 5.0]}
+const KINDS := {"sniper": true, "mortar": true, "spinner": true, "spitfly": true, "ray": true}
+const STAND := {"sniper": [24.0, 9.0], "mortar": [20.0, 8.0], "spinner": [12.0, 0.0], "shaman": [11.0, 6.0], "spitfly": [10.0, 5.0], "ray": [17.0, 8.0]}
 
 const SNIPE_EVERY := 4.2
 const SNIPE_RANGE := 30.0
@@ -41,6 +43,18 @@ const FLY_DAMAGE := 9.0
 const FLY_ALT := 4.8
 const FLY_LAP := 28.0      # of _weave (2.3 a second): every 12 s it swoops down beside you for 3.5 s,
 const FLY_LOW := 8.0       # so the short-range heroes can hit it too
+const RAY_EVERY := 5.0
+const RAY_RANGE := 32.0
+const RAY_WIND := 1.05        # (the clip "volley" shoots at these times: tools/blender/enemy_rigs.py)
+const RAY_LOCK := 0.32        # the lines stay put this long before the first
+const RAY_GAP := 0.16
+const RAY_SHOTS := 3
+const RAY_LEAD := [0.0, 0.55, 1.05]   # where each goes: at you, ahead, further ahead
+const RAY_SPEED := 30.0
+const RAY_DAMAGE := 9.0
+const RAY_ALT := 6.0
+const RAY_LAP := 34.0         # of _weave: every 15 s a low pass right by you for 4.5 s
+const RAY_LOW := 10.5
 const CURSE_EVERY := 4.5
 const CURSE_RANGE := 18.0
 const CURSE_WIND := 0.65
@@ -55,8 +69,8 @@ const ROT_DAMAGE := 12.0       # when it opens...
 const ROT_TIME := 4.0          # ...and it stays this long...
 const ROT_DPS := 7.0           # ...hurting this much a second
 const CURSE_COL := Color(0.72, 0.3, 1.0)
-const TINTS := {"sniper": Color(1.0, 0.55, 0.5), "mortar": Color(0.75, 0.55, 0.42), "spinner": Color(0.25, 0.95, 1.4), "spitfly": Color(0.7, 1.05, 0.45)}
-const GLOWS := {"sniper": Color(1.0, 0.25, 0.2), "mortar": Color(1.0, 0.6, 0.2), "spinner": Color(0.35, 0.75, 1.0), "spitfly": Color(0.65, 1.0, 0.3)}
+const TINTS := {"sniper": Color(1.0, 0.55, 0.5), "mortar": Color(0.75, 0.55, 0.42), "spinner": Color(0.25, 0.95, 1.4), "spitfly": Color(0.7, 1.05, 0.45), "ray": Color.WHITE}
+const GLOWS := {"sniper": Color(1.0, 0.25, 0.2), "mortar": Color(1.0, 0.6, 0.2), "spinner": Color(0.35, 0.75, 1.0), "spitfly": Color(0.65, 1.0, 0.3), "ray": Color(1.0, 0.62, 0.22)}
 
 ## [holds from this far, backs off closer than this]. The last few of a round come to you instead
 ## of making you hunt them across the map.
@@ -87,7 +101,7 @@ static func body(e) -> void:
 			e._make_shape(0.5, 1.9)
 			e.center_y = 1.1
 			e.hit_r = 1.05
-		"spitfly":
+		"spitfly", "ray":
 			var cs := CollisionShape3D.new()
 			var sph := SphereShape3D.new()
 			sph.radius = 0.6
@@ -95,10 +109,10 @@ static func body(e) -> void:
 			e.add_child(cs)
 			e.collision_mask = 0
 			e.center_y = 0.0
-			e.hit_r = 1.05
+			e.hit_r = 1.05 if e.kind == "spitfly" else 1.35
 	if e.skin != null:
 		return
-	var mid: float = 0.0 if e.kind == "spitfly" else 0.8
+	var mid: float = 0.0 if e.flyer() else 0.8
 	var b := Gfx.actor(Gfx.sphere(0.5), dark, Vector3(0, mid, 0))
 	b.scale.y = 1.5 if mid > 0.0 else 0.8
 	e.visual.add_child(b)
@@ -108,7 +122,7 @@ static func body(e) -> void:
 static func dress(e) -> void:
 	var root: Node3D = e.skin if e.skin != null else e.visual
 	var glow: Color = GLOWS[e.kind]
-	if e.skin != null:
+	if e.skin != null and e.kind != "ray":
 		_tint(root, e.kind)
 	var bark := Color(0.24, 0.16, 0.12)
 	match e.kind:
@@ -200,6 +214,7 @@ static func _muzzle(e) -> Vector3:
 		"mortar": return e.global_position + Vector3(0, 2.0 * e.base_scale.x, 0)
 		"shaman": return e.global_position + Vector3(0, 2.1 * e.base_scale.x, 0)
 		"spitfly": return e.global_position + Vector3(0, -0.3, 0)
+		"ray": return e.global_position + Basis(Vector3.UP, e.rotation.y) * (Vector3(0, 0.95, 0.55) * e.base_scale.x)   # (the sting, up over its back)
 	return e.global_position + Vector3(0, 1.2 * e.base_scale.x, 0)
 
 static func _wind(e, act: String, secs: float) -> void:
@@ -217,12 +232,17 @@ static func tick(e, delta: float, d: float) -> void:
 	var col: Color = GLOWS[e.kind]
 	var par: Node = e.get_parent()
 	if e._spin_t > 0.0:
-		_spin(e, delta)
+		if e.kind == "ray":
+			_quills(e, delta)
+		else:
+			_spin(e, delta)
 		return
 	var fire := _winding(e, delta)
 	if e._wind_t > 0.0:
 		if e.kind == "sniper":
 			_aim_tick(e, delta)
+		elif e.kind == "ray":
+			_sting_tick(e, delta)
 		return
 	if fire:
 		match e.kind:
@@ -235,6 +255,10 @@ static func tick(e, delta: float, d: float) -> void:
 				e._spin_t = SPIN_TIME
 				e._spin_a = randf() * TAU
 				e._spin_gap = 0.0
+			"ray":
+				e._spin_t = RAY_GAP * RAY_SHOTS
+				e._spin_gap = 0.0
+				e._spin_a = 0.0
 			"spitfly":
 				Sfx.play("spit_small", -9.0, 1.1, e.global_position)
 				var o := _muzzle(e)
@@ -268,6 +292,13 @@ static func tick(e, delta: float, d: float) -> void:
 				e._play_attack()   # (dervish_moves.gd; joined screens see it too)
 				Fx.charge(par, _muzzle(e) + Vector3(0, 1.35 * e.base_scale.x, 0), 0.38, col, SPIN_WIND)   # (over its hat: it hid the whole dervish)
 				Sfx.play("spin", -7.0, 0.8, e.global_position)
+		"ray":
+			if d < RAY_RANGE and e._sees_player(delta):
+				e.shoot_cd = RAY_EVERY * randf_range(0.9, 1.2)
+				e._wind_gap = 0.0
+				_wind(e, "volley", RAY_WIND)
+				e.act("volley")
+				Sfx.play("aim", -9.0, 0.8, e.global_position)
 		"spitfly":
 			if d < STAND["spitfly"][0] + 6.0 and e._sees_player(delta):
 				e.shoot_cd = FLY_EVERY
@@ -290,6 +321,38 @@ static func _aim_tick(e, delta: float) -> void:
 		e._wind_aim = e._aim_at(from, SNIPE_SPEED, 0.0)
 		Fx.aim(e.get_parent(), from, _line_end(e, from), Color(1.0, 0.9, 0.85), SNIPE_LOCK, 0.07)
 		Sfx.play("lock", -5.0, 1.0, e.global_position)
+
+## The ray's sting: one thin line that follows you, then a faint one along each quill's way
+static func _sting_tick(e, delta: float) -> void:
+	var from := _muzzle(e)
+	e._wind_gap -= delta
+	if e._wind_t > RAY_LOCK:
+		if e._wind_gap <= 0.0 and e._wind_t < RAY_WIND - 0.35:   # (once the tail is up)
+			e._wind_gap = 0.1
+			e._wind_aim = e._aim_at(from, RAY_SPEED, 0.0)
+			Fx.aim(e.get_parent(), from, _line_end(e, from), GLOWS["ray"], 0.12, 0.018)
+	elif e._wind_gap < 10.0:
+		e._wind_gap = 99.0
+		var ways: Array = []
+		for k: float in RAY_LEAD:
+			e._wind_aim = e._aim_at(from, RAY_SPEED, k)
+			ways.append(e._wind_aim)
+			Fx.aim(e.get_parent(), from, _line_end(e, from), Color(1.0, 0.8, 0.5), RAY_LOCK + 0.1, 0.03)
+		e.set_meta("ways", ways)
+
+static func _quills(e, delta: float) -> void:
+	e._spin_t -= delta
+	e._spin_gap -= delta
+	var n := int(e._spin_a)
+	if e._spin_gap > 0.0 or n >= RAY_SHOTS:
+		return
+	e._spin_gap = RAY_GAP
+	e._spin_a = n + 1.0
+	e._spin_t = maxf(e._spin_t, RAY_GAP if n + 1 < RAY_SHOTS else 0.05)
+	var ways: Array = e.get_meta("ways", [])
+	if n < ways.size():
+		Sfx.play("snipe", -11.0, 1.35 + 0.08 * n, e.global_position)
+		e._hostile_shot(_muzzle(e), ways[n], RAY_DAMAGE, RAY_SPEED, 1.5, "quill")
 
 static func _line_end(e, from: Vector3) -> Vector3:
 	var to: Vector3 = from + e._wind_aim * SNIPE_RANGE
@@ -367,6 +430,11 @@ static func fly_goal(e, dist: float) -> Vector3:
 	var t: Vector3 = e.target.global_position
 	var away: Vector3 = Vector3(e.global_position.x - t.x, 0, e.global_position.z - t.z)
 	away = away.normalized() if away.length() > 0.1 else Vector3.RIGHT
+	if e.kind == "ray":   # wide rounds high up, and now and then a pass right by you: then everyone reaches it
+		if fmod(e._weave, RAY_LAP) > RAY_LAP - RAY_LOW:
+			return t + away.rotated(Vector3.UP, 0.9 * e.side) * 2.4 + Vector3(0, 1.5, 0)
+		var wide: float = STAND["ray"][0] - 3.0
+		return t + away.rotated(Vector3.UP, 0.6 * e.side if dist < wide + 5.0 else 0.0) * wide + Vector3(0, RAY_ALT + sin(e._weave * 0.6) * 0.8, 0)
 	if fmod(e._weave, FLY_LAP) > FLY_LAP - FLY_LOW:
 		return t + away * 1.8 + Vector3(0, 1.2, 0)
 	var keep: float = STAND["spitfly"][0] - 2.0

@@ -10,12 +10,12 @@ const LOOT_BASE := 4.0
 const LATE_XP := 0.05            # experience: this much more every round from 10 on...
 const LATE_XP_MOST := 2.0        # ...up to twice as much
 const LOOT_GROWTH := 2.0
-# Every 5th round somebody big comes, in this order (the user's, 2026-12-27), and then all over again: mini bosses
-# (with a hound pack) first, then the bosses. The other mini bosses come in between, in any order.
-const BIG_EVERY := 5
-const BIG_LATE_FROM := 35      # once all of them have been: every 3rd round (the user's, 2026-12-31)
-const BIG_LATE := 3
-const BIG_ORDER := ["alpha", "matron", "maw", "boss3", "boss", "boss2", "king"]   # rounds 5, 10, 15, 20, 25, 30, 35
+# Somebody big comes in round 5, in round 8 and then every 3rd round (the user's, 2027-01-01; it was every 5th), in
+# this order (the user's, 2026-12-27), and then all over again: mini bosses (with a pack) first, then the bosses.
+const BIG_FIRST := 5
+const BIG_FROM := 8
+const BIG_EVERY := 3
+const BIG_ORDER := ["alpha", "matron", "maw", "boss3", "boss", "boss2", "king"]   # rounds 5, 8, 11, 14, 17, 20, 23
 const BOSS_HP_BASE := 50.0      # (2026-12-22: was 80 + 12 a round: bosses died in 3-10 seconds)
 const BOSS_HP_PER_ROUND := 10.0
 const BOSS_POWER := 0.56         # bosses hit this much softer now that they last ten times longer (2026-12-22)
@@ -50,7 +50,7 @@ var _mini_pending := false
 
 # Ranged enemies (2026-12-22; how they fight: enemy_ranged.gd): [first round, share of spawns,
 # most alive at once with one hero; each hero more allows one more]
-const RANGED := {"mortar": [5, 0.06, 2], "spitfly": [6, 0.07, 3], "sniper": [8, 0.05, 2], "spinner": [10, 0.05, 1]}
+const RANGED := {"mortar": [5, 0.06, 2], "spitfly": [6, 0.07, 3], "ray": [9, 0.05, 2], "sniper": [7, 0.085, 2], "spinner": [10, 0.05, 1]}
 
 # Modifiers (2026-12-22; enemy.gd AFFIXES): ordinary enemies can carry one too
 const MOD_FROM := 4
@@ -83,7 +83,7 @@ var day_num := 1
 # First guesses, meant to roughly keep pace with level-ups.
 const HP_PER_ROUND := 0.046        # health per round, on top of each type's own growth
 const DMG_START := 0.62             # there are more of them now, so the first rounds hit softer (2026-12-22)
-const DMG_PER_ROUND := 0.04        # damage per round (2026-12-24: was 0.032: it should be hard)
+const DMG_PER_ROUND := 0.036        # damage per round (2027-01-01: was 0.04)
 const SPEED_PER_ROUND := 0.015     # +1.5% speed per round...
 const SPEED_ROUND_CAP := 1.35      # ...up to +35%
 const MAP_EVERY := 20              # only for tests that start late (dev_tools.gd): another layout of the map. The map never changes during a run
@@ -93,7 +93,7 @@ var map_tier := 0                  # set before the map is built, never after
 # and wait. Now it keeps climbing. Rounds up to LATE_FROM play as before. First guesses.
 const LATE_FROM := 13
 const LATE_HP := 0.14              # health per round past LATE_FROM (on top of HP_PER_ROUND)
-const LATE_DMG := 0.06             # damage per round past LATE_FROM
+const LATE_DMG := 0.032             # damage per round past LATE_FROM (2027-01-01: was 0.06)
 const LATE_BOSS_HP := 0.12         # bosses and mini bosses: +12% health per round past LATE_FROM
 const LATE_SPEED := 0.005          # the SPEED_ROUND_CAP rises 0.5% a round past LATE_FROM...
 const LATE_SPEED_MAX := 1.5        # ...up to +50%
@@ -131,8 +131,8 @@ const ALTAR_POS := Vector3(0, 0, -20)   # same spot as the centerpiece in scener
 const ALTAR_RANGE := 7.0
 # What a draught or a vial costs: the first of a run is nearly free, then it climbs with how many of that one you
 # have bought (2026-12-26), and SHOP_MORE more for each after the list. Counted per hero (Player.draughts, vials)
-const SHOP_PRICES := [3, 10, 15, 20]
-const SHOP_MORE := 5
+const SHOP_PRICES := [10, 18, 26, 34]   # (2027-01-01: was 3, 10, 15, 20: the user found the altar cheap)
+const SHOP_MORE := 10
 static func shop_price(bought: int) -> int:
 	return SHOP_PRICES[bought] if bought < SHOP_PRICES.size() else SHOP_PRICES[-1] + SHOP_MORE * (bought - SHOP_PRICES.size() + 1)
 func heal_cost(p: Player = null) -> int:
@@ -144,9 +144,9 @@ const SHOP_HEAL_AMOUNT := 40.0
 # heal = SHOP_HEAL_AMOUNT + SHOP_HEAL_MAX_HP_FRAC x max health + SHOP_HEAL_PER_ROUND x round
 const SHOP_HEAL_MAX_HP_FRAC := 0.25
 const SHOP_HEAL_PER_ROUND := 3.0
-const SHOP_BLESS_FIRST := 10     # pick 1 of 3 upgrades: the first of a run is within reach of round 1's coins (2026-12-30),
-const SHOP_BLESS_COST := 25      # the second costs this...
-const SHOP_BLESS_STEP := 15      # ...and each one after that this much more than the last
+const SHOP_BLESS_FIRST := 25     # pick 1 of 3 upgrades: the first of a run (2027-01-01: was 10),
+const SHOP_BLESS_COST := 45      # the second costs this... (was 25)
+const SHOP_BLESS_STEP := 20      # ...and each one after that this much more than the last
 
 var player: Player
 var elapsed: float = 0.0
@@ -165,6 +165,7 @@ var boss_title: String = ""
 var banner_t: float = 0.0
 
 # Menus
+var deep: Node              # deep.gd: the swarm in the tunnels
 var pending: Array = []   # queued menus: "level", "milestone", "chest", "relic", "shop", "merchant", "blessing"
 var choices: Array = []
 var blessings_bought: int = 0
@@ -250,6 +251,9 @@ func _ready() -> void:
 	round_ev = load("res://round_events.gd").new()
 	round_ev.main = self
 	add_child(round_ev)
+	deep = load("res://deep.gd").new()
+	deep.main = self
+	add_child(deep)
 	rounds = ROUNDS.new()
 	rounds.main = self
 	add_child(rounds)
@@ -637,6 +641,8 @@ func _process(delta: float) -> void:
 			_banner_on = false
 			hud.show_banner("")
 		if round_active:
+			_round_secs += delta
+			Player.THREAT.clock(_round_secs, round_kind == "boss" or big_no(round_num) > 0)
 			_update_round(delta)
 		else:
 			intermission -= delta
@@ -763,7 +769,7 @@ func _start_gifts() -> void:
 	player.revives += int(lv.get("stubborn", 0))
 
 	if int(lv.get("heirloom", 0)) > 0:
-		_offer(player, "heirloom")   # (2027-01-01: was a relic: far too much in round 1)
+		player.xp_needed = 3.0   # (2027-01-01: nothing is handed out before round 1 any more, the user's: level 2 comes sooner instead)
 
 ## The Rot King fell (on every screen). There is nothing to win: he pays spores, once a run, and it goes on
 var king_slain := false
@@ -800,6 +806,9 @@ func _start_round() -> void:
 	_round_team = _team(TEAM_COUNT)
 	spawn_cd = 1.0
 	round_active = true
+	_round_secs = 0.0
+	if round_num <= 1:
+		Player.THREAT.fresh()
 	_mini_pending = big_no(round_num) > 0
 	_mini_due = 0
 	if round_kind != "boss":
@@ -937,9 +946,16 @@ func big_of(n: int) -> String:
 
 ## The how manieth of the big rounds n is, 0: none of them
 static func big_no(n: int) -> int:
-	if n <= BIG_LATE_FROM:
-		return n / BIG_EVERY if n > 0 and n % BIG_EVERY == 0 else 0
-	return BIG_LATE_FROM / BIG_EVERY + (n - BIG_LATE_FROM) / BIG_LATE if (n - BIG_LATE_FROM) % BIG_LATE == 0 else 0
+	if n < BIG_FROM:
+		return int(n == BIG_FIRST)
+	return 2 + (n - BIG_FROM) / BIG_EVERY if (n - BIG_FROM) % BIG_EVERY == 0 else 0
+
+## [id, round] of whoever big comes next, or is here now
+func next_big() -> Array:
+	var n: int = maxi(1, round_num + (0 if round_active else 1))
+	while big_of(n) == "":
+		n += 1
+	return [big_of(n), n]
 
 ## Its name
 func big_name(id: String) -> String:
@@ -1031,7 +1047,7 @@ func _rescue_stuck(delta: float) -> void:
 		var far := at.distance_to(h.global_position)
 		var still: float = info[1] + 1.0 if far > 10.0 and at.distance_to(info[0]) < 2.0 else 0.0
 		var away: float = info[2] + 1.0 if far > 14.0 and to_spawn <= 0 else 0.0
-		if still >= 12.0 and e.kind in ["spitter", "shaman", "sniper", "mortar", "spinner", "spitfly"] and h._can_see(e):
+		if still >= 12.0 and e.kind in ["spitter", "shaman", "sniper", "mortar", "spinner", "spitfly", "ray"] and h._can_see(e):
 			still = 0.0   # (they stand off and shoot)
 		if still >= 12.0 or away >= 40.0 or at.y < -11.0:   # (fell through the world: the tunnels' floor is at -8.5)
 			var big: bool = e.is_boss() or e.rank == 2
@@ -1090,7 +1106,10 @@ func _peek_mini(n: int) -> String:   # who comes next
 		_mini_bag.shuffle()
 	return _mini_bag.back()
 
+var guest := ""          # a mini boss that comes as well, off its own round (round_events.gd)
 func _next_mini() -> String:
+	if guest != "":
+		return guest
 	var id := _peek_mini(round_num)
 	if id == big_of(round_num):
 		_led = round_num
@@ -1147,9 +1166,9 @@ func _spawn_mini(count: int = 0) -> void:
 ## Who comes with the round's own mini boss (round_kind "hounds"). They all brought nothing but crawlers
 ## (2026-12-30): rounds 5, 10 and 15 were the same round with another leader
 const CREW := {
-	"alpha": {"name": "CAVE CRAWLERS", "line": "Fast but weak. Clear them for a chest", "next": "Fast, and a mini boss leads them", "count": 1.0, "mix": [["hound", 1.0]]},
-	"matron": {"name": "THE BROOD", "line": "They fly, spit and burst. Clear them for a chest", "next": "They fly, spit and burst for their mother", "count": 0.65, "mix": [["bug", 0.65], ["bloater", 0.25], ["spitter", 0.1]]},
-	"maw": {"name": "THE DIGGERS", "line": "Watch the ground. Clear them for a chest", "next": "They come up under your feet", "count": 0.8, "mix": [["burrower", 0.4], ["grunt", 0.6]]},
+	"alpha": {"name": "CAVE CRAWLERS", "line": "Fast but weak. Kill their leader for a chest", "next": "Fast, and a mini boss leads them", "count": 1.0, "mix": [["hound", 1.0]]},
+	"matron": {"name": "THE BROOD", "line": "They fly, spit and burst. Kill their leader for a chest", "next": "They fly, spit and burst for their mother", "count": 0.65, "mix": [["bug", 0.65], ["bloater", 0.25], ["spitter", 0.1]]},
+	"maw": {"name": "THE DIGGERS", "line": "Watch the ground. Kill their leader for a chest", "next": "They come up under your feet", "count": 0.8, "mix": [["burrower", 0.4], ["grunt", 0.6]]},
 }
 func crew(n: int) -> Dictionary:
 	return CREW.get(big_of(n), CREW["alpha"])
@@ -1176,9 +1195,16 @@ func _pick_normal_kind() -> String:
 		return "shaman"
 	for k: String in RANGED:
 		var rg: Array = RANGED[k]
-		if round_num >= rg[0] and randf() < rg[1] \
-				and get_tree().get_nodes_in_group("enemies").filter(func(e): return e.kind == k).size() < rg[2] + players.size() - 1:
+		if k == "sniper" and _sniper_pack > 0:
+			_sniper_pack -= 1
 			return k
+		if round_num >= rg[0] and randf() < rg[1] * (1.0 + (SNIPER_MORE * (round_num - rg[0]) if k == "sniper" else 0.0)):
+			var most: int = rg[2] + players.size() - 1 + ((round_num - int(rg[0])) / SNIPER_STEP if k == "sniper" else 0)
+			var here := get_tree().get_nodes_in_group("enemies").filter(func(e): return e.kind == k).size()
+			if here < most:
+				if k == "sniper":   # (they come two to four together, the user's, 2027-01-01)
+					_sniper_pack = mini(most - here, randi_range(2, clampi(2 + (round_num - int(rg[0])) / 5, 2, 4))) - 1
+				return k
 	if round_num >= BURROWER_FROM and randf() < BURROWER_CHANCE:
 		return "burrower"
 	var late_mix := minf(LATE_MIX * _late_rounds(), LATE_MIX_MAX)
@@ -1188,8 +1214,12 @@ func _pick_normal_kind() -> String:
 		return "spitter"
 	return "grunt"
 
+const SNIPER_MORE := 0.05      # likelier by this share each round...
+const SNIPER_STEP := 4         # ...and one more at once every so many rounds
+var _sniper_pack := 0          # still to come right after the first one
+
 func _alive_cap() -> int:
-	var t: float = _team(TEAM_COUNT) * Player.THREAT.crowd_scale()
+	var t: float = _team(TEAM_COUNT) * Player.THREAT.crowd_scale() * deep.crowd()
 	if has_rule("rush"):
 		return CROWD_CAP
 	if round_kind == "swarm":
@@ -1201,7 +1231,7 @@ func _alive_cap() -> int:
 	return mini(int((8 + round_num * 2.0) * minf(t, 2.2 * Player.THREAT.crowd_scale())), CROWD_CAP)   # (2026-12-20: was 6 + 2 a round; first: 6 + round_num, up to 30)
 
 func _spawn_interval() -> float:
-	var g: float = _team(TEAM_GAP) * Player.THREAT.pace_scale()
+	var g: float = _team(TEAM_GAP) * Player.THREAT.pace_scale() * deep.pace()
 	if has_rule("rush"):
 		g *= 0.35
 	if round_kind == "swarm":
@@ -1216,8 +1246,11 @@ func _spawn_interval() -> float:
 	return maxf(gap_floor, 1.5 - round_num * 0.06) * (NIGHT_SPAWN_MULT if is_night else 1.0) * g
 
 const REST_HEAL := 0.28   # share of full health back when a round is cleared
+var _round_secs := 0.0
 func _round_clear() -> void:
 	round_active = false
+	if not Net.is_client():
+		Player.THREAT.cleared(_round_secs, round_kind == "boss" or big_no(round_num) > 0)
 	Sfx.set_mood("run")
 	intermission = _break_secs()
 	if _merchant_due() and not Net.is_client():
@@ -1341,7 +1374,7 @@ func _mod_share() -> float:
 ## at: exactly here (else it finds a place); variant: Enemy.variant
 ## A mini boss's health this round (a thief has a share of it: prototypes.gd)
 func mini_health() -> float:
-	return (MINI_HP_BASE + MINI_HP_PER_ROUND * round_num) * Player.THREAT.hp_scale(players) * _difficulty(false).x * _team(MINI_TEAM_HP)
+	return (MINI_HP_BASE + MINI_HP_PER_ROUND * round_num) * Player.THREAT.boss_scale(players) * _difficulty(false).x * _team(MINI_TEAM_HP)
 
 func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, variant: String = "") -> Enemy:
 	if round_ev != null and variant == "":
@@ -1357,6 +1390,9 @@ func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, varian
 	# a hero on the run meets most of them head-on: wide laps used to leave every spawn behind
 	var run: Vector3 = Enemy.run_ahead(who)
 	var ahead: bool = not big and run != Vector3.ZERO and randf() < SPAWN_AHEAD
+	if not ok and not big and deep.takes(who, kind):   # (down in the tunnels they come at you through the tunnels)
+		pos = deep.spot(anchor)
+		ok = pos != Vector3.INF
 	for attempt in (0 if ok else 20):   # keep trying until the spot isn't inside a pillar
 		var ang := randf() * TAU
 		if ahead and attempt < 12:
@@ -1411,6 +1447,9 @@ func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, varian
 		"spitfly":
 			e.hp = 2.2 + round_num * 0.3
 			e.speed = minf(4.2 + round_num * 0.06, _speed_cap(6.0))
+		"ray":
+			e.hp = 3.0 + round_num * 0.38
+			e.speed = minf(6.2 + round_num * 0.06, _speed_cap(7.8))
 		"bloater":
 			e.hp = 5.0 + round_num * 0.6
 			e.speed = minf(2.4 + round_num * 0.05, _speed_cap(3.5))
@@ -1422,9 +1461,13 @@ func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, varian
 			e.speed = minf(3.0 + round_num * 0.12, _speed_cap(6.0))
 	var dif := _difficulty(big)
 	var answer: float = Player.THREAT.hp_scale(players)   # (threat.gd: they grow with a build that runs away)
+	if big or rank == 2:
+		answer = Player.THREAT.boss_scale(players)
 	e.hp *= answer * dif.x * (1.0 if rank == 2 else _team(BOSS_TEAM_HP if big else TEAM_HP))
 	e.speed *= dif.y
 	e.power = dif.z * (BOSS_POWER if big and rank != 2 else 1.0)
+	if round_ev != null and round_ev.special() and rank == 0 and variant == "":
+		e.power *= round_ev.AIR_POWER   # (they come from everywhere at once, and the floor is gone)
 	if rank == 2:   # mini boss: its own health, a little faster or slower, harder hits
 		e.rank = 2
 		e.hp = (MINI_HP_BASE + MINI_HP_PER_ROUND * round_num) * answer * dif.x * _team(MINI_TEAM_HP) * float(Enemy.Moves.MINIS.get(variant, {}).get("hp", 1.0))
@@ -1674,8 +1717,6 @@ func _current_prompt() -> String:
 		var need := down.revive_need()
 		return "Reviving %s  %.1f / %d s\n{key} Revive now for %d coins" % [
 			down.display_name(), minf(down.revive_progress, need), roundi(need), revive_cost()]
-	if _near_altar() and _altar_dismissed:
-		return "{key} Open the altar"
 	return ""
 
 func _interact() -> void:
@@ -1688,10 +1729,7 @@ func _interact() -> void:
 			_queue_menu("merchant")
 		return
 	if Net.is_client():
-		if _downed_near(player) == null and _near_altar():
-			_queue_menu("shop")   # the shop opens here; what you buy is sent to the host
-		else:
-			Net.request("interact")
+		Net.request("interact")
 		return
 	interact_for(player)
 
@@ -1705,9 +1743,7 @@ func interact_for(p: Player) -> void:
 			_revive_hero(down, p)
 		else:
 			_sound_for(p, "ui_no")
-		return
-	if _near_altar(p) and p.is_local:
-		_queue_menu("shop")
+
 
 ## A sound only hero p's player hears (yours here, or on a joined player's screen)
 func _sound_for(p: Player, sound: String, db: float = 0.0, pitch: float = 1.0) -> void:
@@ -1829,7 +1865,10 @@ func _update_shop_strip() -> void:
 		hud.set_quick_hint(_shop_hint())
 
 ## The altar opens when you walk into its ring and closes when you walk out (2026-12-21).
-## Put away by hand while still inside, it stays shut until you've left (E opens it again).
+## Put away by hand while still inside, it stays shut until you've left. In a fight you have to stand there for a
+## moment: running past the tower doesn't open it.
+const ALTAR_STAND := 0.45
+var _altar_still := 0.0
 var _altar_dismissed := false
 func _update_altar_walk_in() -> void:
 	var at_merchant := _near_merchant()
@@ -1839,8 +1878,9 @@ func _update_altar_walk_in() -> void:
 		return
 	if _altar_dismissed or _shop_strip_open() or menu.visible or menus.is_open() or quick_pick or not pending.is_empty():
 		return
-	if round_active and not at_merchant:   # (fighting past the tower it kept popping up over the fight: there {key} opens it, _current_prompt)
-		_altar_dismissed = true
+	var calm: bool = Vector2(player.velocity.x, player.velocity.z).length() < 1.5
+	_altar_still = _altar_still + get_process_delta_time() if calm else 0.0
+	if round_active and not at_merchant and _altar_still < ALTAR_STAND:
 		return
 	_queue_menu("merchant" if at_merchant else "shop")
 
@@ -2553,7 +2593,7 @@ func _milestone_pool(p: Player) -> Array:
 	return _without((["Chain spark"] if p.chain_every == 2 else []) + (["Overcharge"] if p.ability_cd_mult <= Player.ABILITY_CD_MIN + 0.001 else []) + (["Spore nova"] if p.nova_every > 0.0 and p.nova_every <= 2.0 else []), [   # (every 2nd attack is as far as it goes)
 		{"name": "Spore nova", "desc": "2x damage pulse\nAll within 6 m, every 5 s" if p.nova_every <= 0.0 else "Pulse 30% sooner",
 			"apply": func(): p.nova_every = 5.0 if p.nova_every <= 0.0 else p.nova_every * 0.7, "icon": "area"},
-		{"name": "Death blossom", "desc": "Kills explode\n0.8x damage all around" if not p.blossom else "Bigger kill explosions\n+0.4x damage",
+		{"name": "Death blossom", "desc": "Kills explode\n0.35x damage close by" if not p.blossom else "Bigger kill explosions\n+0.15x damage",
 			"apply": _ms_blossom.bind(p), "icon": "multi"},
 		{"name": "Orbiting " + orb_word, "desc": ("+2 circling orbs" if p.weapon == "orbs" else ("2 blades circle you\n0.45x damage per cut" if p.blades == 0 else "+2 blades\nAll of them cut harder")),
 			"apply": _ms_blades.bind(p), "icon": "crit"},
@@ -2599,7 +2639,7 @@ func _ms_blades(p: Player) -> void:
 	p.blades += 2
 func _ms_blossom(p: Player) -> void:
 	if p.blossom:
-		p.blossom_dmg += 0.4
+		p.blossom_dmg += 0.15
 	p.blossom = true
 func _ms_glass(p: Player) -> void:
 	p.add_damage(0.5)

@@ -1,6 +1,5 @@
 extends Node3D
 ## A small lasting reason to be on each level (2026-12-23):
-##   down    ore veins in the tunnels: a few hold coins each round, all of them during a rockfall
 ##   ground  blooms: walk through one for a little health and all your stamina; back every round
 ##   up      clear air (HIGH_Y and higher): your Shift, Ctrl and ability come back half as fast again
 ## And the puff caps: flat caps lying about the floor that float up on the rising rot (round_events.gd).
@@ -16,16 +15,9 @@ const SINK_BACK := 0.2        # ...and up again
 const PADS := 64
 const PAD_R := [1.7, 2.0, 2.3]    # one size after another
 const PAD_APART := 8.4            # middle to middle, at least
-const PAD_OUT := 49.0
+const PAD_OUT := 54.0
 const PAD_SINK := 0.24
 const PAD_GROW := 0.7
-const ORE := 7
-const ORE_RIPE := 3           # veins with coins in a round
-const ORE_COINS := 2          # each, and one more every 10 rounds
-const MOTHER_FROM := 6        # the mother vein, furthest from the ways out: full this round...
-const MOTHER_EVERY := 3       # ...and every third, until the round ends. Coins, and an upgrade for every hero
-const MOTHER_COINS := 6
-const MOTHER_COL := Color(0.8, 0.55, 1.0)
 const BLOOMS := 6
 const BLOOM_HEAL := 0.1       # of full health
 const HIGH_Y := 5.5
@@ -34,17 +26,15 @@ var sc: Node3D
 var puffs: Array = []         # {body, rest, sink}
 var pads: Array = []          # {body, shape, look, r, rest, sink, on, grow}
 var _pads_up := false
-var things: Array = []        # [node, position, ripe, is ore]
+var things: Array = []        # [node, position, ripe]
 var _round := -1
 var _high := {}
 var _t := 0.0
 var _told := -1
-var _mother := -1             # which of the things it is
-var _say := 0.0
 
 func build(scenery: Node3D) -> void:
 	sc = scenery
-	for ring in [[4, 24.0, 33.0], [PUFFS - 4, 36.0, 48.0]]:   # spread round the map, near and far
+	for ring in [[4, 25.0, 37.0], [PUFFS - 4, 40.0, 53.0]]:   # spread round the map, near and far
 		var off := randf() * TAU
 		for k in ring[0]:
 			for tries in 24:
@@ -62,34 +52,8 @@ func build(scenery: Node3D) -> void:
 		var p := Vector3(randf_range(-46, 46), 0, randf_range(-46, 46))
 		if sc._is_free(p, 1.4) and not things.any(func(b): return b[1].distance_to(p) < 22.0):
 			p.y = sc.ground_y(p.x, p.z)
-			_thing(p, false)
+			_thing(p)
 			sc._reserve(p, 1.4, false)
-	var tn = sc.tunnels
-	if tn != null and not tn.cells.is_empty():
-		var spots: Array = tn.find_spots()   # (in the nooks first: something to look in for; then along the walls)
-		var cells: Array = tn.cells.keys().filter(func(c): return tn.cells[c]["ramp"] < 0)
-		var step := maxf(cells.size() / float(ORE), 1.0)
-		for k in mini(ORE, cells.size()):
-			if spots.size() >= ORE:
-				break
-			var c: Vector2i = cells[int(k * step)]
-			for dv: Vector2i in tn.DIRS:
-				if not tn.cells.has(c + dv) and not tn.alcoves.has(c + dv):   # against a wall
-					spots.append(tn._center(c, -tn.DEPTH) + Vector3(dv.x, 0, dv.y) * (tn.C * 0.5 - 0.65))
-					break
-		var deep := -1
-		var far := 0.0
-		for i in mini(spots.size(), ORE):
-			var near := INF
-			for r in tn.ramps:
-				near = minf(near, (r["bottom"] as Vector3).distance_to(spots[i]))
-			if near > far:
-				far = near
-				deep = i
-		for i in mini(spots.size(), ORE):
-			if i == deep and spots.size() > 3:
-				_mother = things.size()
-			_thing(spots[i], true, i == deep and spots.size() > 3)
 
 func _puff(p: Vector3) -> void:
 	var b := AnimatableBody3D.new()
@@ -223,19 +187,12 @@ func _pads_tick(level: float, delta: float, heroes: Array) -> void:
 			f["look"].scale = Vector3.ONE * (1.0 if k >= 1.0 else maxf(0.02, ease(k, 0.4) * (1.0 + 0.25 * sin(k * PI))))
 		_ride(f, f["r"], PAD_SINK, level, delta, heroes)
 
-func _thing(p: Vector3, is_ore: bool, mother := false) -> void:
+func _thing(p: Vector3) -> void:
 	var n := Node3D.new()
 	add_child(n)
 	n.position = p
-	if mother:
-		Looks.mother_vein(n, MOTHER_COL)
-		n.set_meta("map_mark", MOTHER_COL)
-	elif is_ore:
-		Looks.ore(n)
-	else:
-		Looks.bloom(n)
-	n.visible = not is_ore
-	things.append([n, p, not is_ore, is_ore])
+	Looks.bloom(n)
+	things.append([n, p, true])
 
 # ---------------- Puff caps ----------------
 ## The rot is at `level` now: float the caps on it. The host lets the loaded ones settle.
@@ -265,18 +222,11 @@ func set_sinks(a: PackedFloat32Array) -> void:
 func puff_tops() -> Array:
 	return puffs.filter(func(f): return f["sink"] < 0.5).map(func(f): return f["body"].global_position + Vector3(0, 0.45, 0))
 
-# ---------------- Ore and blooms ----------------
-## Host: a new round's blooms and ore (every vein, when the roof comes down)
-func ripen(all_ore: bool) -> void:
-	var ore: Array = range(things.size()).filter(func(i): return things[i][3] and i != _mother)
-	ore.shuffle()
-	var some: Array = ore if all_ore else ore.slice(0, ORE_RIPE)
-	for i in things.size():
-		things[i][2] = not things[i][3] or i in some
-	if _mother >= 0:
-		var r: int = sc.get_parent().round_num
-		things[_mother][2] = r >= MOTHER_FROM and r % MOTHER_EVERY == 0
-		_say = 9.0 if things[_mother][2] else 0.0
+# ---------------- Blooms ----------------
+## Host: a new round's blooms
+func ripen() -> void:
+	for o in things:
+		o[2] = true
 	_show()
 
 func _mask() -> int:
@@ -288,12 +238,6 @@ func _mask() -> int:
 func _show() -> void:
 	for o in things:
 		o[0].visible = o[2]
-	if _mother >= 0:   # (on the minimap while it is full)
-		var n: Node3D = things[_mother][0]
-		if n.visible and not n.is_in_group("proto_marks"):
-			n.add_to_group("proto_marks")
-		elif not n.visible and n.is_in_group("proto_marks"):
-			n.remove_from_group("proto_marks")
 	if Net.is_host() and _mask() != _told:
 		_told = _mask()
 		Net.event_all("finds", [_told])
@@ -328,30 +272,17 @@ func _physics_process(delta: float) -> void:
 		return
 	if main.round_num != _round:
 		_round = main.round_num
-		ripen(false)
+		ripen()
 	_t -= delta
 	if _t > 0.0:
 		return
 	_t = 0.1
-	if _mother >= 0 and things[_mother][2]:
-		if not main.round_active and _say <= 0.0:
-			things[_mother][2] = false
-			_show()
-		elif _say > 0.0 and main.round_active:
-			_say -= 0.1
-			if _say <= 0.0:
-				main._banner("The mother vein is full\nDeep in the tunnels. An upgrade each", 3.0)
 	for p in Player.living(get_tree()):
 		for o in things:
 			if o[2] and o[1].distance_to(p.global_position) < 1.8:
 				o[2] = false
 				_show()
-				if _mother >= 0 and o == things[_mother]:
-					_take_mother(main, o[1])
-				elif o[3]:
-					_take_ore(main, o[1])
-				else:
-					_take_bloom(main, p, o[1])
+				_take_bloom(main, p, o[1])
 
 ## Only on this screen
 func _popup_here(main, at: Vector3, text: String) -> void:
@@ -359,27 +290,6 @@ func _popup_here(main, at: Vector3, text: String) -> void:
 	Net.quiet = true
 	Fx.popup(main, at, text, Color(0.7, 1.0, 0.95), 30, 0.6)
 	Net.quiet = q
-
-func _take_ore(main, at: Vector3) -> void:
-	for k in ORE_COINS + int(main.round_num / 10.0):
-		main._spawn_pickup("coin", at + Vector3(randf_range(-0.6, 0.6), 1.0, randf_range(-0.6, 0.6)))
-	Fx.burst(main, at + Vector3(0, 0.8, 0), Color(1.0, 0.8, 0.3), 16, 5.0, 0.1)
-	Sfx.play("ore", -3.0, 1.0, at)
-
-## Three strong ones wake where you came from
-func _take_mother(main, at: Vector3) -> void:
-	for k in MOTHER_COINS + int(main.round_num / 2.0):
-		main._spawn_pickup("coin", at + Vector3(randf_range(-1.0, 1.0), 1.0, randf_range(-1.0, 1.0)))
-	Fx.burst(main, at + Vector3(0, 1.0, 0), MOTHER_COL, 40, 7.0, 0.14)
-	Fx.shockwave(main, at + Vector3(0, 0.1, 0), 6.0, MOTHER_COL)
-	Sfx.play("ore", 0.0, 0.7, at)
-	Sfx.play("gift")
-	for p in Player.living(get_tree()):
-		main._offer(p, "pouch")
-	var tn = sc.tunnels
-	var c: Vector2i = tn.cell_of(at)
-	for k in 3:
-		main._spawn_enemy("grunt", 1, tn._center(c, -tn.DEPTH) + Vector3((k - 1) * 1.3, 0.1, (k % 2) * 1.2))
 
 func _take_bloom(main, p, at: Vector3) -> void:
 	p.hp = minf(p.max_hp, p.hp + p.max_hp * BLOOM_HEAL)

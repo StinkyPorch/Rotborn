@@ -22,6 +22,7 @@ var _center: CenterContainer
 var _row: HBoxContainer
 var _hint: Label
 var _grown: Label
+var _boss: Label              # who big comes next, and when
 var _cards: Array = []        # hero_card.gd, one per hero
 var _pinned := false          # up until a key is pressed (from the end screen)
 var _sig := ""
@@ -66,6 +67,9 @@ func _ready() -> void:
 	_row.add_theme_constant_override("separation", 10)
 	_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(_row)
+	_boss = _text("", 18, Color(1.0, 0.62, 0.45), true)
+	_boss.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_boss)
 	_grown = _text("", 15, Color(1.0, 0.62, 0.5), true)   # (threat.gd: the cavern's answer to your builds)
 	_grown.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_grown)
@@ -187,6 +191,9 @@ func _refresh() -> void:
 		if absi(part[1]) >= 5:
 			said.append("%+d%% %s" % [part[1], part[0]])
 	_grown.visible = not said.is_empty()
+	var b: Array = main.next_big()
+	var off: int = b[1] - main.round_num
+	_boss.text = "%s: %s%s" % ["BOSS NOW" if off == 0 else "NEXT BOSS", main.big_name(b[0]), "" if off == 0 else ", round %d (%s)" % [b[1], "next round" if off == 1 else "in %d rounds" % off]]
 	_grown.text = "%s:  enemies have %s" % ["The cavern goes easy on you" if more < 5 and harder <= 0 and faster <= 0 else "The cavern grows with you", ",  ".join(said)]
 	_hint.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45) if main._banner_on else DIM)
 	if main._banner_on:   # (news, like "You gave Ana 50 coins": the banner itself is behind the board)
@@ -214,6 +221,7 @@ func _build(heroes: Array) -> void:
 		if c == null:
 			c = CARD.new()
 			c.setup(p, _wide(heroes), p == main.player)
+			c.main = main
 			c.model = p.hero_id
 			if p != main.player:
 				_gift_buttons(c)

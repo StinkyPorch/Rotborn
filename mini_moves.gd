@@ -10,7 +10,7 @@ extends RefCounted
 const MINIS := {
 	"alpha": {"kind": "hound", "name": "The Pack Leader", "color": Color(1.0, 0.45, 0.3)},
 	"brute": {"kind": "grunt", "name": "The Rot Brute", "color": Color(1.0, 0.35, 0.25)},
-	"matron": {"kind": "spitter", "hp": 0.8, "name": "The Spore Matron", "color": Color(0.8, 1.0, 0.35)},
+	"matron": {"kind": "spitter", "hp": 0.8, "name": "The Spore Matron", "color": Color(1.0, 0.66, 0.28)},
 	"thorn": {"kind": "grunt", "name": "The Bramble King", "color": Color(0.35, 0.95, 0.35)},     # rings of thorns: stay close or far
 	"bile": {"kind": "bloater", "name": "The Bilemother", "color": Color(0.75, 0.9, 0.15)},       # lobs bile at everyone, pools stay
 	"maw": {"kind": "burrower", "hp": 0.8, "name": "The Deep Maw", "color": Color(1.0, 0.6, 0.2)},           # cracks race over the floor at you
@@ -172,8 +172,7 @@ func _root_out(R, p, dmg: float) -> void:
 		_:   # the King: the floor breaks open, and the crack runs on
 			var d: Vector3 = (at - e.global_position) * Vector3(1, 0, 1)
 			d = d.normalized() if d.length() > 0.5 else Vector3.BACK
-			for i in 5:
-				R.zone(at + d * (i - 1) * 2.3, 1.9, ROOT_WARN + 0.1 * i, dmg, o)
+			R.rip(at - d * 3.5, d, 13.0, 1.9, ROOT_WARN, dmg, o)
 
 func tick(delta: float) -> void:
 	var R = _main().get("rounds")
@@ -214,18 +213,41 @@ func tick(delta: float) -> void:
 			if _beat % 2 == 0:
 				_wind(0.7)
 				R.wave(e.global_position, 9.0, 17.0, _hurt(DMG[id]), 0.8, _col(), e)
+			elif _beat % 4 == 3:   # both fists: a tear runs at you and forks where you stood
+				_wind(0.9)
+				for p in targets():
+					var to: Vector3 = (R.ahead(p, 0.3) - e.global_position) * Vector3(1, 0, 1)
+					var run := clampf(to.length(), 5.0, 16.0)
+					var way: Vector3 = to.normalized() if to.length() > 0.5 else Vector3.BACK
+					R.rip(e.global_position + way, way, run, 1.5, 0.9, _hurt(DMG[id]), {"col": _col(), "by": e})
+					for s: float in [-1.0, 1.0]:
+						R.rip(e.global_position + way * (run + 0.5), way.rotated(Vector3.UP, s * 0.95), 8.0, 1.2, 1.25, _hurt(DMG[id] * 0.8), {"col": _col(), "by": e})
 			else:
 				_wind(0.5)
 				for p in targets():
 					for k in 3:
 						R.zone(R.ahead(p, 0.35 * k), 2.3, 1.0 + k * 0.4, _hurt(DMG[id]), {"col": _col(), "by": e})
-		"matron":   # a ring of spores closes round you, with one gap
+		"matron" when _beat % 2 == 1:   # rears up and stamps: the ground tears open towards you and to both sides, and rot wells up in it
+			e._tell("moves", 0.95)
+			e.art_pose("stomp", 0.95)
+			for p in targets():
+				var to: Vector3 = R.ahead(p, 0.35) - e.global_position
+				to.y = 0.0
+				if to.length() < 0.5:
+					to = Vector3.BACK
+				var arms := 1 if n > 2 else (2 + mini(anger, 1))
+				for k in arms * 2 - 1 if n <= 2 else 1:
+					R.rip(e.global_position + to.normalized() * 1.2, to.normalized().rotated(Vector3.UP, (k - (arms - 1)) * 0.42), 17.0, 1.35, 0.95, _hurt(DMG[id] * 1.15),
+						{"col": _col(), "by": e, "spread": 2.6, "dps": _hurt(6.0)})
+		"matron":   # a ring of spores closes round you, with one gap: she throws them from her hands
 			_wind(0.5)
 			for p in targets():
 				var gap := randi() % 8
 				for i in 8:
 					if i != gap:
-						R.zone(R.ahead(p, 0.3) + Vector3(cos(i * TAU / 8.0), 0, sin(i * TAU / 8.0)) * 4.4, 1.7, 0.95, _hurt(DMG[id]), {"col": _col(), "by": e, "pool": 2.6, "dps": _hurt(6.0)})
+						var at: Vector3 = R.ahead(p, 0.3) + Vector3(cos(i * TAU / 8.0), 0, sin(i * TAU / 8.0)) * 4.4
+						Fx.lob(_main(), e.global_position + Vector3(0, e.center_y * 2.0, 0), at, _col(), 0.95)
+						R.zone(at, 1.7, 0.95, _hurt(DMG[id]), {"col": _col(), "by": e, "pool": 2.6, "dps": _hurt(6.0)})
 				R.zone(p.global_position, 2.2, 1.9, _hurt(DMG[id]), {"col": _col(), "by": e})
 		"thorn":
 			_wind(0.5)
@@ -249,8 +271,11 @@ func tick(delta: float) -> void:
 				var to: Vector3 = R.ahead(p, 0.5) - e.global_position
 				to.y = 0.0
 				var dir := to.normalized()
-				for i in 8:
-					R.zone(e.global_position + dir * (2.4 + i * 2.5), 1.7, 0.75 + i * 0.13, _hurt(DMG[id]), {"col": _col(), "by": e})
+				for k in (3 if _beat % 2 == 0 else 1):   # (something digs straight for you; every other time three of them)
+					R.rip(e.global_position + dir * 1.6, dir.rotated(Vector3.UP, (k - (1 if _beat % 2 == 0 else 0)) * 0.5), 20.0, 1.4, 0.85, _hurt(DMG[id]), {"col": _col(), "by": e})
+		"prophet" when _beat % 3 == 2:   # the ring of bone stands still, and pale light turns out of it
+			_wind(3.3)   # (he stands still under it)
+			R.beam({"at": R.floor_at(e.global_position, e.global_position.y), "y": e.center_y * 1.5, "yaw": randf() * TAU, "sweep": 1.3 * (1.0 if randf() < 0.5 else -1.0), "n": 3 if n < 3 else 4, "delay": 1.1, "secs": 2.3, "len": 20.0, "w": 0.45, "col": _col()}, _hurt(DMG[id]), e)
 		"prophet":
 			_wind(0.7)
 			var arms := 4 if n < 3 else 6
@@ -303,8 +328,7 @@ func _boss_extra(R, n: int) -> void:
 			_:
 				var to: Vector3 = R.ahead(p, 0.5) - e.global_position
 				to.y = 0.0
-				for i in 10:
-					R.zone(e.global_position + to.normalized() * (4.0 + i * 2.6), 1.9, 0.9 + i * 0.1, _hurt(14.0), {"col": _col(), "by": e})
+				R.rip(e.global_position + to.normalized() * 2.5, to, 26.0, 1.8, 1.0, _hurt(14.0), {"col": _col(), "by": e})
 
 func _wind(secs: float) -> void:
 	e._tell("moves", secs)

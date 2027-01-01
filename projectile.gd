@@ -39,7 +39,7 @@ func _ready() -> void:
 	reset_physics_interpolation.call_deferred()   # (once it's been put in place: no streak from the origin)
 	var m := ItemKit.shot(self, look, hostile, dir)   # the Blender models (item_kit.gd), else plain shapes
 	if m != null:
-		_wobble = m if hostile and look != "thorn" else null
+		_wobble = m if hostile and look != "thorn" and look != "quill" else null
 	elif hostile and look == "spore":   # spitter's glob: glowing core in a wobbling membrane
 		var col := DungeonTheme.c("enemy_shot")
 		m = Gfx.part(Gfx.shared_sphere(0.17), col.lightened(0.45), Vector3.ZERO, true)
@@ -53,7 +53,7 @@ func _ready() -> void:
 			mote.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_membrane.add_child(mote)
 		add_child(_trail(col, 18, 0.5, -3.0))
-	elif hostile and look == "thorn":   # sniper: a long thin thorn
+	elif hostile and (look == "thorn" or look == "quill"):   # sniper: a long thin thorn
 		var col := Color(1.0, 0.35, 0.25)
 		m = Gfx.part(Gfx.shared_box(Vector3(0.1, 0.1, 1.5)), col.lightened(0.4), Vector3.ZERO, true)
 		m.basis = Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT)

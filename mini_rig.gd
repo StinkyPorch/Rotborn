@@ -3,7 +3,7 @@ extends MeshyRig
 ## the Rot Brute, the Spore Matron, the Bilemother, the Deep Maw and the Pale Prophet. Every one has its own way
 ## of walking, drawing back, letting go and falling. The same calls as MeshyRig, so enemy.gd treats them alike.
 
-const TALL := {"brute": 2.77, "matron": 3.42, "bile": 2.21, "maw": 3.06, "prophet": 4.18}
+const TALL := {"brute": 2.77, "matron": 3.98, "bile": 2.21, "maw": 3.06, "prophet": 4.18}
 const AFTER := 0.45          # a blow swings on this long after it lands
 const DIVE := 0.42
 
@@ -20,6 +20,7 @@ var _moved := {}
 var _size := {}              # name -> size
 var _step := randf()
 var _age := randf() * 9.0
+var _what := ""              # which cast
 var _swing := 0              # 0: the pose is a cast, 1 and -1: a blow with that hand
 var _come := 9.0             # seconds since it came up out of the ground
 var _go := -1.0              # ...since it began to go down
@@ -61,11 +62,13 @@ func reuse() -> void:
 
 func attack(period: float = 0.6, hit_at: float = 0.22) -> void:
 	_swing = 1 if randf() < 0.5 else -1
+	_what = ""
 	_pose = "blow"
 	_pose_t = 0.0
 	_pose_len = hit_at if hit_at > 0.0 else period * 0.5
 
-func pose(_what: String, secs: float) -> void:
+func pose(what: String, secs: float) -> void:
+	_what = what
 	_swing = 0
 	_pose = "cast"
 	_pose_t = 0.0
@@ -109,7 +112,7 @@ func _process(delta: float) -> void:
 		_go += delta
 	var sp := _speed / maxf(_k * global_basis.get_scale().x, 0.01)   # in its own metres
 	var walk := smoothstep(0.2, 1.2, sp)
-	_step = fposmod(_step + delta * sp / {"brute": 2.3, "bile": 2.1, "maw": 3.0}.get(_id, 2.6), 1.0)
+	_step = fposmod(_step + delta * sp / {"brute": 2.3, "bile": 2.1, "maw": 3.0, "matron": 1.9}.get(_id, 2.6), 1.0)
 	for n: String in _want:
 		_want[n] = Vector3.ZERO
 		_move[n] = Vector3.ZERO
@@ -140,7 +143,7 @@ func _process(delta: float) -> void:
 		var b: int = _bone[n]
 		skeleton.set_bone_pose_rotation(b, Quaternion.from_euler(_have[n]))
 		skeleton.set_bone_pose_position(b, _rest[b] + _moved[n])
-		if n == "sacs" or n == "orb":
+		if n == "sacs" or n == "orb" or n == "sac":
 			skeleton.set_bone_pose_scale(b, Vector3.ONE * float(_size[n]))
 
 # x tips forward, y turns to its left, z leans to its right. An arm goes forward and up with x below 0.
@@ -161,23 +164,42 @@ func _brute(ph: float, walk: float, up: float, hit: float, fall: float) -> void:
 		_want["thigh" + c] = Vector3(m * s * 0.55 * walk - 0.25 * hit - 0.9 * fall, 0, 0)
 		_want["shin" + c] = Vector3(maxf(0.0, -m * cos(ph)) * 0.75 * walk + 0.35 * hit + 0.6 * fall, 0, 0)
 
-## She glides: the gown sways behind her, the great hat nods after her
+## Six roots carry her, three at a time; above them she hangs in the air and hardly moves. To tear the ground open she
+## rears up on the hind four and brings the front two down
+const LEGS := [[1.0, 0.663], [-1.0, 0.663], [1.0, 1.606], [-1.0, 1.606], [1.0, 2.548], [-1.0, 2.548]]   # side, radians from straight ahead
 func _matron(ph: float, walk: float, up: float, hit: float, fall: float) -> void:
 	var a := sin(_age * 1.3)
-	_move["pelvis"] = Vector3(0, 0.05 * a + 0.14 * up - 1.0 * fall, 0)
-	_want["pelvis"] = Vector3(0.10 * walk - 0.10 * up + 0.16 * hit + 0.35 * fall, 0.05 * sin(ph), 0.04 * a + 0.5 * fall)
-	_want["skirt"] = Vector3(0.20 * walk + 0.05 * sin(_age * 2.1) - 0.12 * hit, 0.12 * sin(_age * 0.9), 0.07 * sin(ph) * walk + 0.04 * a)
-	_want["chest"] = Vector3(-0.22 * up + 0.30 * hit, 0.08 * a, 0.03 * a)
-	_want["head"] = Vector3(0.05 * a - 0.15 * up + 0.10 * hit + 0.5 * fall, 0.10 * sin(_age * 0.7), 0.0)
-	_want["hat"] = Vector3(0.05 * sin(_age * 1.3 - 0.8) - 0.10 * up + 0.16 * hit, 0, 0.05 * sin(_age * 1.1 - 0.6))
-	_move["orb"] = Vector3(0, 0.05 * sin(_age * 2.3) + 0.55 * up, 0.10 * up + 0.55 * hit)
+	var stomp := 1.0 if _what == "stomp" else 0.0
+	var cast := 1.0 - stomp
+	_move["pelvis"] = Vector3(0, 0.05 * a + 0.05 * absf(sin(ph * 2.0)) * walk + (0.30 * stomp + 0.10) * up - 0.42 * hit * stomp - 0.75 * fall, -0.25 * up * stomp + 0.30 * hit * stomp)
+	_want["pelvis"] = Vector3(0.05 * walk - 0.42 * up * stomp + 0.26 * hit * stomp + 0.10 * fall, 0.07 * sin(ph) * walk, 0.03 * a + 0.05 * sin(ph) * walk + 0.25 * fall)
+	_want["sac"] = Vector3(0.10 * sin(_age * 1.9) - 0.10 * walk, 0, 0.05 * sin(_age * 1.4) + 0.06 * sin(ph) * walk)
+	_size["sac"] = lerpf(_size["sac"], 1.0 + 0.035 * sin(_age * 2.6) + 0.14 * up * cast - 0.16 * hit * cast, 0.3)
+	_want["chest"] = Vector3(0.05 - 0.20 * up + 0.38 * hit, 0.10 * a - 0.10 * sin(ph) * walk, 0.04 * a)
+	_want["head"] = Vector3(0.12 + 0.05 * a - 0.30 * up + 0.16 * hit + 0.5 * fall, 0.22 * sin(_age * 0.7), 0.10 * sin(_age * 0.53))
+	_want["hat"] = Vector3(0.04 * sin(_age * 1.3 - 0.8) - 0.08 * up + 0.14 * hit, 0, 0.04 * sin(_age * 1.1 - 0.6))
+	_move["orb"] = Vector3(0, 0.05 * sin(_age * 2.3) + 0.75 * up * cast, 0.10 * up + 0.65 * hit * cast)
 	_want["orb"] = Vector3(0, fmod(_age * 1.6, TAU), 0)
 	_have["orb"] = _want["orb"]
-	_size["orb"] = lerpf(_size["orb"], (1.0 + 1.1 * up - 0.7 * hit) * (1.0 - fall), 0.25)
+	_size["orb"] = lerpf(_size["orb"], (1.0 + 1.5 * up * cast - 0.75 * hit - 0.8 * up * stomp) * (1.0 - fall), 0.25)
 	for m: float in [1.0, -1.0]:
 		var c := "_l" if m > 0.0 else "_r"
-		_want["arm" + c] = Vector3(-0.85 * up - 0.45 * hit + 0.07 * a + 0.3 * fall, 0, m * (0.55 * up - 0.10 * hit))
-		_want["fore" + c] = Vector3(-0.35 * up + 0.30 * hit + 0.05 * sin(_age * 1.9 + m), m * 0.25 * up, 0)
+		# the long pair reaches, the short pair never stops kneading
+		_want["arm" + c] = Vector3(-0.95 * up * cast - 0.45 * hit + 0.07 * a + 0.3 * fall + 0.25 * up * stomp, 0, m * (0.45 * up * cast + 1.15 * up * stomp - 0.10 * hit))
+		_want["fore" + c] = Vector3(-0.35 * up + 0.30 * hit + 0.06 * sin(_age * 1.9 + m), m * (0.25 * up * cast - 0.45 * up * stomp), 0)
+		_want["low" + c] = Vector3(0.10 * sin(_age * 2.3 + m * 1.2) - 0.30 * up, 0, m * (0.08 * sin(_age * 1.7) + 0.35 * up))
+		_want["paw" + c] = Vector3(0.16 * sin(_age * 3.1 + m * 1.6) - 0.25 * up + 0.2 * hit, 0, 0)
+	for i in 6:
+		var way := Vector3(sin(LEGS[i][1]) * LEGS[i][0], 0, cos(LEGS[i][1]))
+		var hinge := Vector3(-way.z, 0, way.x)          # turning about this lifts the far end
+		var p := ph + (PI if (i % 2 == 0) != (i / 2 == 1) else 0.0)
+		var lift := maxf(0.0, cos(p)) * walk
+		var front := float(i < 2) * stomp
+		var tap := 0.05 * maxf(0.0, sin(_age * 0.9 + i * 1.9) - 0.8) * 5.0 * (1.0 - walk)    # (standing, one of them feels about now and then)
+		var h := 0.34 * lift + 0.30 * tap + front * (1.05 * up - 0.34 * hit) - (1.0 - front) * stomp * 0.16 * up + 0.10 * hit * (1.0 - front) * stomp - 0.35 * fall
+		var k := -0.16 * lift - 0.25 * tap + front * (0.35 * up + 0.30 * hit) + 0.55 * fall
+		_want["hip%d" % i] = hinge * h + Vector3(0, -LEGS[i][0] * 0.30 * sin(p) * walk * (1.0 if i < 4 else 0.8), 0)
+		_want["foot%d" % i] = hinge * k
 
 ## On all fours, heavy; what she carries swells before she lets it fly
 func _bile(ph: float, walk: float, up: float, hit: float, fall: float) -> void:

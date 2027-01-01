@@ -5,7 +5,7 @@ extends RefCounted
 
 ## Bodies ready to wear per kind (enemy_skins.gd); more are made when a crowd needs them
 const BODIES := {"grunt": 60, "hound": 60, "bug": 50, "spitter": 14, "bloater": 10, "burrower": 6,
-	"shaman": 4, "sniper": 6, "mortar": 5, "spinner": 5, "spitfly": 5}
+	"shaman": 4, "sniper": 6, "mortar": 5, "spinner": 5, "spitfly": 6, "ray": 6}
 
 static var _asked: Array = []
 static var _kept: Array = []     # (loaded files stay loaded while something holds them)

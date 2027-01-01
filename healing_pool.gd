@@ -22,7 +22,7 @@ var _puff := 0.0
 func build(sc: Node3D) -> void:
 	var at := Ledge.normal(SIDE) * 34.0
 	for tries in 400:
-		var p := Ledge.normal(SIDE) * randf_range(26.0, 48.0) + Ledge.tangent(SIDE) * randf_range(-26.0, 26.0)
+		var p := Ledge.normal(SIDE) * randf_range(26.0, 53.0) + Ledge.tangent(SIDE) * randf_range(-29.0, 29.0)
 		if Regions.at(p) == SIDE and sc.ground_y(p.x, p.z) < 0.05 and sc._is_free(p, R + (1.5 if tries < 200 else 0.3)):
 			at = p
 			break
