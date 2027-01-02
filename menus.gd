@@ -97,6 +97,7 @@ func show_title() -> void:
 	stack = [title_panel]
 	_show(title_panel)
 	_start_title_scene()
+	Heroes.title_shown()
 	Sfx.set_mood("title")
 	if Engine.has_meta("open_heroes"):   # from its Change hero button
 		Engine.remove_meta("open_heroes")
@@ -303,6 +304,8 @@ func _process(_delta: float) -> void:
 
 # ---------------- Actions ----------------
 func _on_play() -> void:
+	if on_title and main.player.hero_id != Heroes.current():   # (whoever stood on the title screen: the run is yours)
+		main.swap_local_hero(Heroes.current())
 	on_title = false
 	_end_title_scene()
 	Sfx.set_mood("run")
@@ -504,7 +507,7 @@ func _draw_title() -> void:
 	var run := Heroes.best_run(p.hero_id)
 	var k: Color = p.hero.get("color", UI.MOSS)
 	UI.text(title_panel, p.hero_name.to_upper(), Vector2(v.x - 40, v.y - 84), 30, k.lightened(0.3), 1, 7)
-	UI.text(title_panel, "Your hero. Best: round %d" % int(run["round"]) if not run.is_empty() else "Your hero", Vector2(v.x - 40, v.y - 54), 14, UI.SOFT, 1, 4)
+	UI.text(title_panel, "%s. Best: round %d" % [p.hero["role"], int(run["round"])] if not run.is_empty() else str(p.hero["role"]), Vector2(v.x - 40, v.y - 54), 14, UI.SOFT, 1, 4)
 
 var _trouble: Label
 const SAVE_NAMES := {"settings.cfg": "settings", "highscores.cfg": "high scores", "heroes.cfg": "heroes", "meta.cfg": "spores and upgrades", "player.cfg": "player name"}

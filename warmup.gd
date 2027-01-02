@@ -20,9 +20,10 @@ static func begin() -> void:
 		return
 	_begun = true
 	_soon.append_array(EARLY.asked.keys())   # (what the map is made of, and the shaders)
-	var hero := "res://models/heroes/forged/%s.glb" % Heroes.current()
-	if ResourceLoader.exists(hero) and ResourceLoader.load_threaded_request(hero) == OK:
-		_soon.append(hero)
+	for who in [Heroes.title_hero(), Heroes.current()]:   # the one on the title screen, and yours
+		var hero := "res://models/heroes/forged/%s.glb" % who
+		if not hero in _soon and ResourceLoader.exists(hero) and ResourceLoader.load_threaded_request(hero) == OK:
+			_soon.append(hero)
 	for kind in EnemySkins.OPTIONS:
 		var o: Array = EnemySkins.OPTIONS[kind][0]
 		for file: String in [o[2]] + ([o[4]] if o.size() > 4 else []):

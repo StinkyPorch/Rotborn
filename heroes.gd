@@ -123,6 +123,21 @@ static func current() -> String:
 	var id: String = _c().get_value("pick", "hero", "delver")
 	return id if ROSTER.has(id) and is_unlocked(id) else "delver"
 
+## Who stands on the title screen: another hero every time (the one picked for the run stays picked)
+static var _title := ""
+static func title_hero() -> String:
+	if _title == "":
+		var forced := OS.get_environment("ROTBORN_TITLE_HERO")   # (to look at one: tools only)
+		var last: String = _c().get_value("pick", "title", "")
+		var them := ids().filter(func(id): return is_unlocked(id) and id != last)
+		_title = forced if ROSTER.has(forced) else (str(them.pick_random()) if not them.is_empty() else current())
+	return _title
+
+static func title_shown() -> void:   # the next title gets somebody else
+	_c().set_value("pick", "title", title_hero())
+	_save()
+	_title = ""
+
 static func set_current(id: String) -> void:
 	_c().set_value("pick", "hero", id)
 	_save()
