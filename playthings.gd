@@ -3,7 +3,7 @@ extends Node3D
 ##   bounce caps      throw you up; land on another one without touching the floor and you go higher still
 ##   cannon flowers   stand in one, the petals close and it fires you across the map (from a ledge: to the middle)
 ##                    Coming down from either lands with a slam that hurts what's near
-##   boom shrooms     touch one: it swells, then blows. Hurts enemies only; right beside it you're thrown up
+##   boom shrooms     touch one: it swells, then blows. Hurts enemies, and you if you stay; right beside it you're thrown up
 ##   snapjaws         turn after what comes near and swallow an enemy now and then
 ##   shroomlings      little ones that run from you; catch one for coins. They're back next round
 ##   shy shrooms      duck when you come close (looks only)

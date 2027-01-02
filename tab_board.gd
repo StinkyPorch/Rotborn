@@ -65,7 +65,7 @@ func _ready() -> void:
 	v.add_theme_constant_override("separation", 8)
 	margin.add_child(v)
 	_row = BoxContainer.new()
-	_row.vertical = ROW.style == 1 or ROW.style == 3
+	_row.vertical = true
 	_row.add_theme_constant_override("separation", 10)
 	_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_boss = _text("", 18, Color(1.0, 0.62, 0.45), true)
@@ -212,7 +212,7 @@ func _refresh() -> void:
 func _build(heroes: Array) -> void:
 	var old := {}   # (a hero's card stays: its model is the slow part)
 	for c in _cards:
-		if is_instance_valid(c.p) and c.p in heroes and c.custom_minimum_size == ROW.measure(heroes.size()) and c.model == c.p.hero_id:
+		if is_instance_valid(c.p) and c.p in heroes and c.custom_minimum_size == ROW.SIZE and c.model == c.p.hero_id:
 			old[c.p] = c
 		else:
 			c.queue_free()
@@ -222,7 +222,7 @@ func _build(heroes: Array) -> void:
 		var c = old.get(p)
 		if c == null:
 			c = ROW.new()
-			c.setup(p, heroes.size(), p == main.player)
+			c.setup(p, p == main.player)
 			c.main = main
 			c.model = p.hero_id
 			if p != main.player:
@@ -298,33 +298,10 @@ func _judge() -> void:
 		c.picked = p == _pick and n > 2
 		var m: float = marks[p] if n > 1 else p.rating * 0.75
 		c.grade = "B" if n > 1 and total["dealt"] < 1.0 else grade_of(m)
-		c.titles = _titles(p, ps) if n > 1 else []
 		c.buttons.visible = p != main.player and not main.game_over
 		for b in c.buttons.get_children():
 			b.disabled = main.player.coins < maxi(int(b.get_meta("gives")), 1)
 		c.refresh()
-
-## At most two each; every title goes to one hero only
-func _titles(p: Player, ps: Array) -> Array:
-	var out: Array = []
-	var only := func(what: Callable, least: float) -> bool:
-		var v: float = what.call(p)
-		return v >= least and ps.all(func(o): return o == p or what.call(o) < v)
-	if only.call(func(o): return o.dealt, 50.0):
-		out.append(["HEAVY HITTER", Color(1.0, 0.62, 0.3)])
-	if only.call(func(o): return float(o.kills), 10.0):
-		out.append(["EXTERMINATOR", Color(0.66, 0.95, 0.45)])
-	if only.call(func(o): return float(o.saves), 1.0):
-		out.append(["GUARDIAN", UI.SPORE])
-	if only.call(func(o): return float(o.downs), 2.0):
-		out.append(["FLOOR INSPECTOR", Color(1.0, 0.5, 0.45)])
-	if only.call(func(o): return o.hurt_sum, 100.0):
-		out.append(["MEAT SHIELD", Color(1.0, 0.55, 0.7)])
-	if only.call(func(o): return -o.hurt_sum, -INF) and p.downs == 0 and main.round_num >= 3:
-		out.append(["SLIPPERY", UI.CYAN])
-	if only.call(func(o): return float(o.coins), 80.0):
-		out.append(["COIN GOBLIN", UI.GOLD])
-	return out.slice(0, 2)
 
 ## Over the end screen: stays until something is pressed
 func pin() -> void:

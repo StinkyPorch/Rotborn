@@ -15,7 +15,7 @@ const ICONS := {"Whetstone": "damage", "Quick hands": "rate", "Swift boots": "sp
 	"Chain spark": "bolt", "Thornhide": "jump", "Berserker's rhythm": "rate", "Troll blood": "health", "Boots of the gale": "speed", "Dragon's hoard": "coin",
 	"Assassin's eye": "crit", "Hydra fangs": "multi", "Heart of the mountain": "health", "Blood relic": "crit", "Pact of rage": "damage", "Pact of stone": "jump",
 	"Pact of the mind": "rate", "Echo spore": "multi", "Black page": "area", "Rot dice": "star", "War drum": "area", "Cursed purse": "coin"}
-static var style := 1
+const SIZE := Vector2(880, 92)
 
 var p: Player
 var col := UI.MOSS
@@ -24,7 +24,6 @@ var alone := true
 var picked := false      # the keys give coins to this one
 var place := 0
 var grade := "B"
-var titles: Array = []
 var most := {}
 var total := {}
 var tops: Array = []
@@ -39,31 +38,22 @@ var _face := Rect2()     # the picture
 var _tip: Control
 var _tip_of: Array = []
 
-static func measure(n: int) -> Vector2:
-	match style:
-		1: return Vector2(880, 92)
-		2: return Vector2(252, 346) if n > 1 else Vector2(300, 318)
-		3: return Vector2(330, 128 if n < 2 else 152)
-		_: return Vector2(250, 428) if n > 1 else Vector2(340, 400)
-
-func setup(hero: Player, n: int, you: bool) -> void:
+func setup(hero: Player, you: bool) -> void:
 	p = hero
 	mine = you
 	col = p.hero.get("color", UI.MOSS)
-	custom_minimum_size = measure(n)
-	var w := custom_minimum_size.x
+	custom_minimum_size = SIZE
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_face = [Rect2(), Rect2(4, 4, 96, 84), Rect2(3, 3, w - 6, 142), Rect2(4, 4, 78, 76), Rect2(0, 0, w, 236)][style]
+	_face = Rect2(4, 4, 96, 84)
 	_view = ModelPreview.new()
 	_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_view)
 	_view.position = _face.position
 	_view.size = _face.size
 	_view.on_toadstool(Color(0.42, 0.05, 0.07).lerp(col.darkened(0.6), 0.45))
-	var near: bool = style == 1 or style == 3   # head and shoulders
-	var eye := Vector3(0, 1.72, 3.4) if near else Vector3(0, 1.5, 5.4)
-	_view.cam.transform = Transform3D(Basis.looking_at(Vector3(0, 1.48 if near else 1.05, 0) - eye, Vector3.UP), eye)
-	_view.cam.fov = 19.0 if near else 24.0
+	var eye := Vector3(0, 1.72, 3.4)   # head and shoulders
+	_view.cam.transform = Transform3D(Basis.looking_at(Vector3(0, 1.48, 0) - eye, Vector3.UP), eye)
+	_view.cam.fov = 19.0
 	_view.show_hero(Heroes.look(p.hero_id), p.hero["weapon"], p.hero.get("hat", Color(0, 0, 0, 0)), p.hero.get("gear", {}), false)
 	_view.turntable.rotation.y = 0.25
 	var front := Control.new()
@@ -79,8 +69,8 @@ func setup(hero: Player, n: int, you: bool) -> void:
 	_tip.draw.connect(_draw_tip)
 	add_child(buttons)
 	buttons.add_theme_constant_override("separation", 4)
-	buttons.position = [Vector2.ZERO, Vector2(282, 63), Vector2(12, 314), Vector2(6, 125), Vector2(20, 400)][style]
-	buttons.size = Vector2([0.0, 222.0, w - 24, w - 12, w - 40][style], 21)
+	buttons.position = Vector2(282, 63)
+	buttons.size = Vector2(222, 21)
 
 func cheer() -> void:
 	_view.cheer()
@@ -114,70 +104,30 @@ func _draw() -> void:
 	var nm: String = p.display_name()
 	var edge := UI.GOLD if picked else col
 	var small := "LV %d" % p.level
-	match style:
-		1:   # one line each
-			UI.box(self, Rect2(0, 0, w, 90), Color(edge, 0.85 if mine or picked else 0.4), 14, 2, 4, 0.94, UI.PANEL.lerp(col.darkened(0.7), 0.35))
-			UI.box(self, _face.grow(-1), Color(col, 0.0), 12, 0, 0, 0.95, col.darkened(0.6))
-			UI.text(self, nm, Vector2(112, 23), UI.fit(nm, 21, 158), UI.CREAM)
-			UI.text(self, small + "   " + CARD.build_word(p.rating)[0], Vector2(112, 46), 12, CARD.build_word(p.rating)[1], -1, 3)
-			_health(Rect2(112, 60, 158, 12))
-			var i := 0
-			var low := 0.0 if buttons.visible else 9.0
-			for f: Array in _facts():
-				UI.text(self, f[1], Vector2(318 + i * 74, 26 + low), 22, f[2], 0, 4)
-				UI.text(self, f[0], Vector2(318 + i * 74, 48 + low * 1.3), 10, UI.DIM, 0, 0)
-				i += 1
-			_chips(Rect2(516, 9, w - 524, 74), true)
-		2:   # a small card
-			UI.box(self, Rect2(0, 0, w, size.y), Color(edge, 0.85 if mine or picked else 0.45), 16, 2, 5, 0.94, UI.PANEL.lerp(col.darkened(0.7), 0.35))
-			var c0 := Color(col.darkened(0.82), 0.95)
-			var c1 := Color(col.darkened(0.45), 0.95)
-			draw_polygon(PackedVector2Array([Vector2(4, 14), Vector2(14, 4), Vector2(w - 14, 4), Vector2(w - 4, 14), Vector2(w - 4, 145), Vector2(4, 145)]), PackedColorArray([c0, c0, c0, c0, c1, c1]))
-			UI.text(self, nm, Vector2(12, 162), UI.fit(nm, 19, w - 74), UI.CREAM)
-			UI.text(self, small, Vector2(w - 12, 162), 13, UI.SOFT, 1, 3)
-			_health(Rect2(10, 176, w - 20, 10))
-			var i := 0
-			for f: Array in _facts():
-				var x := w * (1 + 2 * i) / 6.0
-				UI.text(self, f[1], Vector2(x, 204), 20, f[2], 0, 4)
-				UI.text(self, f[0], Vector2(x, 221), 9, UI.DIM, 0, 0)
-				i += 1
-			_chips(Rect2(8, 236, w - 16, 74), true)
-		3:   # the side strip
-			UI.box(self, Rect2(0, 0, w, size.y), Color(edge, 0.7 if mine or picked else 0.3), 14, 2, 3, 0.86, UI.PANEL.lerp(col.darkened(0.7), 0.3))
-			UI.box(self, _face.grow(-1), Color(col, 0.0), 11, 0, 0, 0.95, col.darkened(0.6))
-			UI.text(self, nm, Vector2(90, 17), UI.fit(nm, 17, 158), UI.CREAM)
-			UI.text(self, small, Vector2(w - 10, 17), 12, UI.SOFT, 1, 3)
-			_health(Rect2(90, 29, w - 100, 9))
-			var i := 0
-			for f: Array in _facts():
-				UI.text(self, f[1], Vector2(126 + i * 78, 54), 17, f[2], 0, 4)
-				UI.text(self, f[0], Vector2(126 + i * 78, 70), 9, UI.DIM, 0, 0)
-				i += 1
-			_chips(Rect2(6, 86, w - 12, 38), false)
-		4:   # the line-up: no boxes, they stand there
-			UI.text(self, nm, Vector2(w * 0.5, 250), UI.fit(nm, 24, w - 20), col.lightened(0.45), 0, 6)
-			_health(Rect2(w * 0.5 - 75, 268, 150, 10))
-			var i := 0
-			for f: Array in _facts():
-				var x := w * 0.5 + (i - 1) * 76.0
-				UI.text(self, f[1], Vector2(x, 298), 20, f[2], 0, 5)
-				UI.text(self, f[0], Vector2(x, 315), 9, UI.SOFT, 0, 3)
-				i += 1
-			_chips(Rect2(4, 328, w - 8, 70), true)
+	UI.box(self, Rect2(0, 0, w, 90), Color(edge, 0.85 if mine or picked else 0.4), 14, 2, 4, 0.94, UI.PANEL.lerp(col.darkened(0.7), 0.35))
+	UI.box(self, _face.grow(-1), Color(col, 0.0), 12, 0, 0, 0.95, col.darkened(0.6))
+	UI.text(self, nm, Vector2(112, 23), UI.fit(nm, 21, 158), UI.CREAM)
+	UI.text(self, small + "   " + CARD.build_word(p.rating)[0], Vector2(112, 46), 12, CARD.build_word(p.rating)[1], -1, 3)
+	_health(Rect2(112, 60, 158, 12))
+	var i := 0
+	var low := 0.0 if buttons.visible else 9.0
+	for f: Array in _facts():
+		UI.text(self, f[1], Vector2(318 + i * 74, 26 + low), 22, f[2], 0, 4)
+		UI.text(self, f[0], Vector2(318 + i * 74, 48 + low * 1.3), 10, UI.DIM, 0, 0)
+		i += 1
+	_chips(Rect2(516, 9, w - 524, 74))
 
 ## Every upgrade a round sign in the colour of what it's for; rare ones have a gold or purple edge
-func _chips(r: Rect2, two: bool) -> void:
+func _chips(r: Rect2) -> void:
 	var step := CHIP + 5.0
 	var cols := int((r.size.x + 5.0) / step)
-	var room := cols * (2 if two else 1)
+	var room := cols * 2
 	var n := mini(picks.size(), room)
 	if n == 0:
 		UI.text(self, "No upgrades yet", r.get_center(), 13, Color(UI.DIM, 0.8), 0, 3)
 		return
 	var rows := ceili(float(n) / cols)
-	var wide_ := minf(n, cols) * step - 5.0
-	var x0 := r.position.x + (0.0 if style == 1 or style == 3 else (r.size.x - wide_) * 0.5)
+	var x0 := r.position.x
 	var y0 := r.position.y + (r.size.y - rows * step + 5.0) * 0.5
 	for i in n:
 		var c := Vector2(x0 + (i % cols) * step + CHIP * 0.5, y0 + (i / cols) * step + CHIP * 0.5)
@@ -253,5 +203,3 @@ func _draw_front(on: Control) -> void:
 		return
 	if p.is_dead:
 		UI.skull(on, _face.get_center(), 20)
-	if not titles.is_empty() and (style == 2 or style == 4):
-		UI.pill(on, Vector2(_face.get_center().x, _face.end.y - 12.0), titles[0][0], 11, titles[0][1])
