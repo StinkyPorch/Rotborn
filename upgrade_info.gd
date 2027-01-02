@@ -13,11 +13,17 @@ const TEXT := {
 	"Static field": "Zaps enemies near you\nevery 0.6 s", "Hired sporeling": "A friend for life\nFights with 60% of your damage",
 	"Spore nova": "A pulse of 2x damage\nwithin 6 m, every 5 s", "Death blossom": "Kills explode for 0.35x damage\non whatever stands close by",
 	"Orbiting orbs": "+2 circling orbs", "Orbiting blades": "2 blades circle you\n0.45x damage per cut", "Glass cannon": "+50% damage\n-30% max health",
-	"Second heart": "Cheats death once\nBack up with 40% health", "Overcharge": "-50% ability cooldown", "Gilded touch": "2x coins",
+	"Second heart": "Cheats death once\nBack up with 40% health", "Overcharge": "+25% damage for 5 s after your ability\n-25% ability cooldown", "Gilded touch": "2x coins",
 	"Chain spark": "Lightning jumps to 3 more enemies\nevery 3rd attack", "Thornhide": "Hits back for 3x damage\nwhen an enemy hits you",
-	"Berserker's rhythm": "+35% attack speed", "Troll blood": "+60 max health", "Boots of the gale": "+20% move speed, +1 jump\n-30% hero move cooldown",
+	"Berserker's rhythm": "+15% attack speed, and up to\n+50% more the lower your health", "Troll blood": "+60 max health", "Boots of the gale": "+20% move speed, +1 jump\n-30% hero move cooldown",
 	"Dragon's hoard": "2x pickup range\n+20% experience", "Assassin's eye": "+20% crit chance\nCrits deal 2.5x", "Hydra fangs": "Shots pierce 2 more enemies\n+25% damage",
 	"Heart of the mountain": "-25% damage taken\n+40 max health",
+	# cavern upgrades (cavern_cards.gd)
+	"Blast cap": "Boom shrooms never hurt you\nYours blast 40% wider", "Boom garden": "A boom shroom sprouts behind you\nevery few seconds",
+	"Hungry ground": "A snapjaw bursts up under an enemy\nevery few seconds, and heals you", "Spring heels": "Jumping blasts all around you\nMuch harder off a bounce cap",
+	"Meteor cap": "Coming down from a double jump slams\nToy landings hit twice as hard", "Bloom heart": "Every 30 kills a bloom grows by you\nBlooms heal 50% more, +25% damage for 8 s",
+	"Shroom piper": "Shroomlings run to you\n+2% damage for each, up to 24%", "Puffball": "Hold jump to float down\nSpores rain on enemies under you",
+	"Pocket cap": "Your hero moves leave a bounce cap", "Shy cap": "Shrugs off one hit\nnow and then", "Updraft": "Your ability also blows\nenemies away and slows them",
 }
 
 static func of(main: Node, p, name: String) -> String:
@@ -34,7 +40,7 @@ static func of(main: Node, p, name: String) -> String:
 	elif name == "Runeforged " + DungeonTheme.s("shots"):
 		said = "+45% damage"
 	else:
-		said = TEXT.get(name, "")
+		said = TEXT.get(name, main.spare.text_of(name))
 	for id in main.WARES.WARES:
 		if main.WARES.WARES[id]["name"] == name and (said == "" or (p.trades.has(id) and not main.proto.board_state(p)["picked"].has(name))):
 			return main.WARES.WARES[id]["desc"]

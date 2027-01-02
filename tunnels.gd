@@ -538,6 +538,7 @@ func _build_geometry() -> void:
 	for arr in rock.skin():
 		var am := ArrayMesh.new()
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		Gfx.STORE.know(am, arr)
 		var mi := MeshInstance3D.new()
 		mi.mesh = am
 		mi.material_override = mat

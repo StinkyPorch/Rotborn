@@ -20,6 +20,7 @@ var _open := false
 var _had_mouse := false       # the camera had the mouse when it opened
 var _pick: Player             # who the keys give to
 var _center: CenterContainer
+var _panel: PanelContainer
 var _row: BoxContainer
 var _hint: Label
 var _grown: Label
@@ -47,6 +48,7 @@ func _ready() -> void:
 		pad.add_theme_constant_override("margin_" + side, 8)
 	_center.add_child(pad)
 	var panel := PanelContainer.new()
+	_panel = panel
 	pad.add_child(panel)
 	var skin := _flat(Color(0.03, 0.05, 0.028, 0.95), Color(0.3, 0.46, 0.2), 2, 18)
 	skin.shadow_color = Color(0, 0, 0, 0.6)
@@ -197,8 +199,9 @@ func _refresh() -> void:
 	var off: int = b[1] - main.round_num
 	_boss.text = "%s: %s%s" % ["BOSS NOW" if off == 0 else "NEXT BOSS", main.big_name(b[0]), "" if off == 0 else ", round %d (%s)" % [b[1], "next round" if off == 1 else "in %d rounds" % off]]
 	_grown.text = "%s:  enemies have %s" % ["The cavern goes easy on you" if more < 5 and harder <= 0 and faster <= 0 else "The cavern grows with you", ",  ".join(said)]
-	_hint.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45) if main._banner_on else DIM)
-	if main._banner_on:   # (news, like "You gave Ana 50 coins": the banner itself is behind the board)
+	var news: bool = main._banner_on and main.hud.center_label.get_global_rect().end.y > _panel.get_global_rect().position.y   # (like "You gave Ana 50 coins": the banner itself is behind the board)
+	_hint.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45) if news else DIM)
+	if news:
 		_hint.text = main.hud.center_label.text
 	elif _pinned:
 		_hint.text = "Press anything to go back"

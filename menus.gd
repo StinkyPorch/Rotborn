@@ -66,6 +66,7 @@ func setup(m: Node) -> void:
 	_build_credits()
 	_build_osk()
 	_build_upgrades()
+	_build_feats()
 	_build_heroes()
 	_build_coop()
 	_build_lobby()
@@ -449,7 +450,7 @@ func _build_title() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	col.add_child(row)
-	var small := [["Settings", func(): _push(settings_panel)], ["Controls", _open_controls], ["Credits", _open_credits], ["Quit", get_tree().quit]]
+	var small := [["Feats", _open_feats], ["Settings", func(): _push(settings_panel)], ["Controls", _open_controls], ["Credits", _open_credits], ["Quit", get_tree().quit]]
 	if main.DEV_TOOLS.enabled():   # (not in release exports)
 		small.append(["Tools", func(): main.dev.open(true)])   # dev_tools.gd (F1 or ` in a run)
 	for it: Array in small:
@@ -837,7 +838,7 @@ func _refresh_upgrades() -> void:
 	var owned: Array = Meta.UPGRADES.keys().filter(func(id): return Meta.level(id) > 0).map(func(id): return Meta.UPGRADES[id][0] + (" %d" % Meta.level(id) if int(Meta.UPGRADES[id][2]) > 1 else ""))
 	var mine := Label.new()
 	mine.text = ("You have them all." if cards.get_child_count() == 0 else "") if owned.is_empty() or cards.get_child_count() == 0 else "Yours:  " + ",  ".join(owned)
-	mine.text += "\nThey count in solo runs only: in co-op every hero starts equal."
+	mine.text += "\nThese count in solo runs: in co-op every hero starts equal. The cards you open with feats count everywhere."
 	mine.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	mine.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	mine.custom_minimum_size.x = 860
@@ -847,6 +848,42 @@ func _refresh_upgrades() -> void:
 	if upgrades_title_btn != null:
 		upgrades_title_btn.tell(_spores_text())
 	first_focus[upgrades_panel] = cards.get_child(0) if cards.get_child_count() > 0 else upgrades_back
+
+# ---------------- Feats (feats.gd) ----------------
+const FEATS := preload("res://feats.gd")
+const DEPTH := preload("res://depth.gd")
+var feats_panel: Control
+var _feats_page: Control
+func _build_feats() -> void:
+	var s := _screen("Feats", true, 16)
+	feats_panel = s[0]
+	_feats_page = load("res://feats_page.gd").new()
+	s[1].add_child(_feats_page)
+	var b := _button(s[1], "Back", _back, feats_panel)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	first_focus[feats_panel] = b
+
+func _open_feats() -> void:
+	_feats_page.queue_redraw()
+	_push(feats_panel)
+
+## Harder runs, once the Rot King has fallen: a press takes the next one. Not there before that
+func _depth_button(to: Container) -> Button:
+	var b := MUSH_BUTTON.make("", 300, 52, 19, UI.PURPLE)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(func():
+		FEATS.pick_depth((FEATS.depth_pick() + 1) % (FEATS.depth_open() + 1))
+		_tell_depth(b))
+	to.add_child(b)
+	_one_pick.call_deferred(b)
+	_tell_depth(b)
+	return b
+
+func _tell_depth(b: Button) -> void:
+	var n := FEATS.depth_pick()
+	b.visible = FEATS.depth_open() > 0
+	b.say = "Depth %d of %d" % [n, FEATS.depth_open()]
+	b.tell(DEPTH.says(n) + (".  +%d%% spores" % roundi(DEPTH.PAY * 100 * n) if n > 0 else ""))
 
 # ---------------- Credits ----------------
 var credits_text: RichTextLabel
@@ -1197,6 +1234,7 @@ func _quality_row(grid: GridContainer) -> void:
 	_quality.set_item_disabled(4, true)   # "Custom" is shown, not picked
 	_quality.item_selected.connect(func(i):
 		Settings.apply_quality(i)
+		Settings.set_value("quality_tuned", true)
 		main.scenery.fx_on = Settings.get_value("fancy_fx")
 		main.scenery._apply_fx()
 		main.scenery.apply_shadows(Settings.get_value("shadows"))
@@ -1357,6 +1395,7 @@ func _build_heroes() -> void:
 	hero_preview = ModelPreview.new()
 	hero_preview.custom_minimum_size = Vector2(300, 380)
 	mid.add_child(hero_preview)
+	hero_depth = _depth_button(mid)
 	var look_row := HBoxContainer.new()
 	look_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	mid.add_child(look_row)
@@ -1401,11 +1440,15 @@ func _build_heroes() -> void:
 	_one_pick.call_deferred(hero_action)
 	_button(right, "Back", _back)
 
+var hero_depth: Button
+var lobby_depth: Button
 func _open_heroes() -> void:
 	for l in heroes_panel.find_children("*", "Label", true, false):   # (the co-op lobby opens it too)
 		if l.text.ends_with("choose your hero"):
 			l.text = "Co-op: choose your hero" if Net.in_lobby else "Play solo: choose your hero"
 	hero_sel = Heroes.current()
+	_tell_depth(hero_depth)
+	hero_depth.visible = hero_depth.visible and not Net.in_lobby   # (there the host picks it, in the lobby)
 	_refresh_heroes()
 	_push(heroes_panel)
 	first_focus[heroes_panel] = hero_action
@@ -1742,6 +1785,7 @@ func _build_lobby() -> void:
 	lobby_ready_btn.custom_minimum_size = Vector2(340, 48)
 	lobby_start_btn.custom_minimum_size = Vector2(340, 48)
 	leave.custom_minimum_size = Vector2(200, 48)
+	lobby_depth = _depth_button(col)
 	lobby_note = Label.new()
 	lobby_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lobby_note.add_theme_font_size_override("font_size", 15)
@@ -1780,6 +1824,8 @@ func _refresh_lobby() -> void:
 		var id: int = ids[i] if i < ids.size() else 0
 		lobby_cards[i].set_player(id, Net.lobby.get(id, {}))
 	lobby_copy_btn.visible = host
+	_tell_depth(lobby_depth)
+	lobby_depth.visible = lobby_depth.visible and host
 	lobby_copy_btn.disabled = Net.finding_address
 	if host:
 		lobby_address.text = "Finding your address..." if Net.finding_address else "Friends join with   " + Net.share_address()

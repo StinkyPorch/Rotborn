@@ -22,7 +22,7 @@ func _draw() -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null or main == null or main.player == null:
 		return
-	var me: Vector3 = main.hud_hero().global_position
+	var me: Vector3 = main.lings.eye_at()
 	var back := get_global_transform().affine_inverse()
 	var list := []
 	for s in get_tree().get_nodes_in_group(SIGN.GROUP):

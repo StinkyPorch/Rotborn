@@ -19,3 +19,6 @@ __pycache__/
 _harness.gd
 _harness.gd.uid
 override.cfg
+
+# made by tools/mesh_store.gd while a release is built
+mesh_store.bin

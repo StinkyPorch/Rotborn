@@ -112,6 +112,7 @@ const DEFAULTS := {
 	"render_scale": 4,       # index into RENDER_SCALES (4 = 100%)
 	"fancy_fx": true,        # glow, ambient occlusion, volumetric fog
 	"shadows": 0,            # index into SHADOW_LEVELS
+	"quality_tuned": false,  # quality_watch.gd is done: you chose one, or it runs well
 	"antialias": 4,          # index into AA_MODES (4 = MSAA 4x without the FXAA blur)
 	"show_fps": false,
 	"draw_thread": false,    # drawing on its own processor core: faster in swarms, but Godot calls it experimental. Takes a restart

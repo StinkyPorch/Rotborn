@@ -5,6 +5,7 @@ extends RefCounted
 ##
 ## Not all of it is taken back (HP_ANSWER, BITE_ANSWER): a good build still feels good, it just can't end the game.
 
+const DEPTH := preload("res://depth.gd")
 const HP_ANSWER := 0.84          # 1 = enemies grow exactly as much as you are ahead, 0 = not at all
 
 const HP_MOST := 40.0
@@ -33,6 +34,8 @@ static func power(p) -> float:
 		crit /= 0.7 + 0.3 / (1.0 + p.execute_bonus)
 	if p.frenzy > 0.0:
 		pace *= 1.2
+	if p.berserk > 0.0:
+		pace *= 1.0 + p.berserk * 0.4
 	# what comes on top of the weapon, in hits of the weapon
 	var delay: float = p.fire_delay
 	var more := 0.0
@@ -43,6 +46,7 @@ static func power(p) -> float:
 	more += p.BLADE_DMG * p.blade_mult * p.blades * 0.35
 	more += 0.25 * (1.0 / p.ability_cd_mult - 1.0)
 	more += 0.35 if p.trades.has("w_hire") else 0.0
+	more += p.wild * delay   # (cavern_cards.gd)
 	more += minf(p.thorns * 0.12, 1.5)   # (hits back at whatever bites: a tank's damage)
 	return maxf(0.2, hit * pace * crit * (shots + more))
 
@@ -172,6 +176,7 @@ static func hit(p) -> float:
 
 ## A blow of this size on hero p, with that in it
 static func struck(p, amount: float) -> float:
+	amount *= DEPTH.hit()
 	var k := hit(p)
 	if k <= 1.0:
 		return amount * k

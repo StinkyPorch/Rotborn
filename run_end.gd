@@ -13,6 +13,7 @@ signal to_board      # co-op: the scoreboard (tab_board.gd)
 var team := false
 
 const UI := preload("res://mush_ui.gd")
+const FEATS := preload("res://feats.gd")
 const W := 1120.0
 const H := 660.0
 const CAP := Vector2(560, 116)    # the big cap: the middle of its underside...
@@ -189,14 +190,20 @@ func _draw_page() -> void:
 	if picks.is_empty():
 		UI.text(p, "None this time", u.get_center(), 16, UI.DIM, 0, 4)
 	var at := Vector2(16, 48)
+	var last := 4   # rows of them
+	var near: Array = _d.get("near", [])   # feats.gd nearest
+	var feats: Array = _d.get("feats", [])
+	if not near.is_empty() or not feats.is_empty():   # along the foot of it: feats you did this run, and the next one in reach
+		last = 2 if not near.is_empty() and not feats.is_empty() else 3
+		_draw_feats(p, u, near, feats)
 	var rows := 0
 	for i in picks.size():
 		var line := str(picks[i][0]) + ("  x%d" % picks[i][1] if picks[i][1] > 1 else "")
 		var w := UI.wide(line, 13) + 20.0
 		var rest := "+%d more" % (picks.size() - i)
-		var room := mw - 16.0 - (UI.wide(rest, 13) + 30.0 if rows == 4 and i < picks.size() - 1 else 0.0)
+		var room := mw - 16.0 - (UI.wide(rest, 13) + 30.0 if rows == last and i < picks.size() - 1 else 0.0)
 		if at.x + w > room:
-			if rows == 4:
+			if rows == last:
 				UI.text(p, rest, u.position + Vector2(at.x + 6, at.y), 13, UI.DIM, -1, 3)
 				break
 			rows += 1
@@ -237,3 +244,20 @@ func _draw_page() -> void:
 		else:
 			p.draw_string(ThemeDB.fallback_font, line.position + Vector2(line.size.x - 132, 20), str(e.get("date", "")), HORIZONTAL_ALIGNMENT_RIGHT, 120, 12, UI.DIM)
 		y += 54.0
+
+## Feats at the foot of the upgrades box: what you did this run, and the one you are closest to
+func _draw_feats(p: Control, u: Rect2, near: Array, feats: Array) -> void:
+	var y := u.end.y - 20.0
+	p.draw_rect(Rect2(u.position.x + 16, y - (46.0 if not near.is_empty() and not feats.is_empty() else 18.0), u.size.x - 32, 1), Color(UI.GOLD, 0.25))
+	if not near.is_empty():
+		UI.text(p, "NEXT FEAT", Vector2(u.position.x + 18, y), 11, UI.DIM, -1, 3)
+		var s := str(near[1]) + ("   (%d / %d)" % [near[2], near[3]] if int(near[3]) > 1 else "")
+		UI.text(p, s, Vector2(u.position.x + 92, y), UI.fit(s, 14, u.size.x - 160.0), UI.CREAM, -1, 4)
+		UI.spore(p, Vector2(u.end.x - 48, y), 6.0)
+		UI.text(p, str(near[4]), Vector2(u.end.x - 18, y), 14, UI.SPORE.lightened(0.3), 1, 4)
+		y -= 28.0
+	if not feats.is_empty():
+		var names := feats.map(func(id): return FEATS.LIST[id][0])
+		var s := ", ".join(names.slice(0, 3)) + ("  +%d more" % (names.size() - 3) if names.size() > 3 else "")
+		UI.text(p, "NEW FEAT" + ("S" if feats.size() > 1 else ""), Vector2(u.position.x + 18, y), 11, UI.GOLD, -1, 3)
+		UI.text(p, s, Vector2(u.position.x + 92, y), UI.fit(s, 14, u.size.x - 110.0), UI.GOLD.lightened(0.3), -1, 4)

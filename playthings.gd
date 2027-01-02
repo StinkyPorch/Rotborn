@@ -9,6 +9,7 @@ extends Node3D
 ##   shy shrooms      duck when you come close (looks only)
 ## Placed with the map's dice. Being thrown happens on the screen that moves the hero; the rest is the
 ## host's, who tells the others ("toy" events). All of it sleeps under the risen rot (round_events.gd).
+## What upgrades do with them, and the ones that go with a hero: cavern_cards.gd.
 ## Models: models/caverns/toys.glb, made by tools/blender/cavern_toys.py.
 
 const CavernKit := preload("res://cavern_kit.gd")
@@ -27,6 +28,7 @@ const CANNON_COL := Color(1.0, 0.45, 0.75)
 const FLY_SPEED := 27.0
 const SLAM_R := 4.5
 const SLAM := 0.45                     # of a common enemy's full health
+const SMALL_SLAM := 0.4                # ...x this off a cap a hero left behind
 const BOOMS := 6
 const BOOM_TOUCH := 1.6
 const BOOM_R := 5.5
@@ -47,7 +49,8 @@ const SHIES := 14
 const FAR := 55.0                      # nothing here is drawn further off than this
 
 var sc: Node3D
-var pads: Array = []       # {pos, node, hit}
+var cards: Node3D          # cavern_cards.gd
+var pads: Array = []       # {pos, node, hit}, and a hero's own (small_pad) with {id, by, life, grow} too
 var cannons: Array = []    # {pos, to, node, petals, shut, apex, inside}
 var booms: Array = []      # {pos, node, fuse (< 0: not lit), rest}
 var snaps: Array = []      # {pos, head, up, low, yaw, rest, bite}
@@ -87,6 +90,10 @@ func build(scenery: Node3D) -> void:
 		_ling()
 	for g in find_children("*", "GeometryInstance3D", true, false):
 		g.visibility_range_end = FAR
+	cards = load("res://cavern_cards.gd").new()
+	cards.toys = self
+	cards.sc = sc
+	add_child(cards)
 
 ## Up to `count` free places on the flat floor between two distances from the middle, `apart` from each other
 func _spots(count: int, room: float, from: float, to: float, apart: float, keep := true) -> Array:
@@ -134,6 +141,13 @@ func _pad(p: Vector3) -> void:
 	var n := _node(p)
 	_part(n, "Bounce", _tinted(PAD_COL.darkened(0.25), 0.6), Vector3.ZERO, Vector3.ONE * (PAD_R / 1.5))
 	pads.append({"pos": p, "node": n, "hit": 9.0})
+
+## One a hero leaves behind (Pocket cap, cavern_cards.gd): on every screen, for a while
+func small_pad(id: int, p: Vector3, by: int, life: float) -> void:
+	var n := _node(p)
+	_part(n, "Bounce", _tinted(PAD_COL.darkened(0.25), 0.6), Vector3.ZERO, Vector3.ONE * (PAD_R / 1.5) * 0.72)
+	n.scale = Vector3.ONE * 0.01
+	pads.append({"pos": p, "node": n, "hit": 9.0, "id": id, "by": by, "life": life, "grow": 0.0})
 
 func _cannon(p: Vector3, to: Vector3) -> void:
 	var n := _node(p)
@@ -210,6 +224,7 @@ func _physics_process(delta: float) -> void:
 	for p in Player.all_heroes(get_tree()):
 		if not p.net_puppet:
 			_move(main, p, rot, delta)
+	cards.tick(main, rot, delta)
 	if Net.is_client():
 		return
 	_slams(main, rot, delta)
@@ -251,7 +266,7 @@ func _move(main, p, rot: float, delta: float) -> void:
 		return
 	for s in pads:
 		var d: Vector3 = at - s["pos"]
-		if d.y < -0.4 or d.y > 0.9 or p.velocity.y > 1.0 or Vector2(d.x, d.z).length() > PAD_TOUCH:
+		if s.get("grow", 1.0) < 1.0 or d.y < -0.4 or d.y > 0.9 or p.velocity.y > 1.0 or Vector2(d.x, d.z).length() > PAD_TOUCH:
 			continue
 		var n: int = 0 if p.is_on_floor() else mini(int(_combo.get(id, 0)), PAD_UP.size() - 1)
 		_combo[id] = n + 1
@@ -329,7 +344,7 @@ func _slams(main, rot: float, delta: float) -> void:
 		for s in pads + cannons + sc.rides.spins:
 			var d: Vector3 = at - s["pos"]
 			if d.y < 1.5 and d.y > -0.5 and Vector2(d.x, d.z).length() < s.get("r", 1.5) and not (_high.has(id) and _high[id][1]):
-				_high[id] = [0.0, false]
+				_high[id] = [0.0, false, SMALL_SLAM if s.has("life") else 1.0]   # (Pocket cap: you have one every few seconds)
 				break
 		if not _high.has(id):
 			continue
@@ -343,16 +358,19 @@ func _slams(main, rot: float, delta: float) -> void:
 			_high.erase(id)
 			if sc.rides.spins.any(func(c): return Vector2(at.x - c["pos"].x, at.z - c["pos"].z).length() < c["r"] + 0.1):
 				continue   # (hopping on a spinning cap is not being thrown by it)
+			var hard: float = h[2] * (2.0 if cards.has(p, "Meteor cap") > 0 else 1.0)
 			Fx.shockwave(main, at + Vector3(0, 0.15, 0), SLAM_R, CANNON_COL)
 			Fx.burst(main, at + Vector3(0, 0.3, 0), Color(0.75, 0.65, 0.5), 18, 7.0, 0.14)
 			_sound(main, at, "land_slam", -3.0, 1.0)
-			_blast(at, SLAM_R, SLAM)
+			_blast(at, SLAM_R, SLAM * hard, p)
 
-func _blast(at: Vector3, r: float, part: float) -> void:
+func _blast(at: Vector3, r: float, part: float, by = null) -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		var d: Vector3 = e.global_position - at
 		if e.dead or absf(d.y) > 4.0 or Vector2(d.x, d.z).length() > r + e.hit_r:
 			continue
+		if by != null and is_instance_valid(by):   # (whose work it was: the kill is theirs)
+			e.last_hit_by = by
 		e.take_damage(e.max_hp * (part if not e.is_boss() and e.rank < 2 else part * 0.08))
 
 func _sound(main, at: Vector3, what: String, db: float, pitch: float) -> void:
@@ -366,40 +384,48 @@ func _touching(main, at: Vector3, r: float):
 			return p
 	return null
 
-func _light(i: int, fuse: float) -> void:
+func _light(i: int, fuse: float, by = null) -> void:
 	booms[i]["fuse"] = fuse
-	Net.event_all("toy", ["boom", i, fuse])
+	booms[i]["by"] = by
+	booms[i]["r"] = BOOM_R * (1.4 if by != null and is_instance_valid(by) and cards.has(by, "Blast cap") > 0 else 1.0)
+	Net.event_all("toy", ["boom", i, fuse, booms[i]["r"]])
 
 func _tick_booms(main, rot: float) -> void:   # (the clock itself runs in _process, on every screen)
 	for i in booms.size():
 		var b: Dictionary = booms[i]
 		if b["fuse"] < 0.0:
-			if b["rest"] <= 0.0 and rot <= 0.0 and not main.game_over and _touching(main, b["pos"], BOOM_TOUCH) != null:
-				_light(i, BOOM_FUSE)
+			if b["rest"] <= 0.0 and rot <= 0.0 and not main.game_over:
+				var who = _touching(main, b["pos"], BOOM_TOUCH)
+				if who == null and not main.lings.near(b["pos"], BOOM_TOUCH):   # (or a rotling: rotling.gd)
+					continue
+				_light(i, BOOM_FUSE, who)
 				_sound(main, b["pos"], "fuse", -3.0, 1.0)
 			continue
 		if b["fuse"] > 0.0:
 			continue
 		var at: Vector3 = b["pos"]
+		var by = b.get("by")
+		var wide: float = b.get("r", BOOM_R)
+		var rest := BOOM_REST * (0.5 if wide > BOOM_R else 1.0)
 		b["fuse"] = -1.0
-		b["rest"] = BOOM_REST
-		Net.event_all("toy", ["gone", i, BOOM_REST])
-		Fx.shockwave(main, at + Vector3(0, 0.2, 0), BOOM_R, BOOM_COL)
+		b["rest"] = rest
+		Net.event_all("toy", ["gone", i, rest])
+		Fx.shockwave(main, at + Vector3(0, 0.2, 0), wide, BOOM_COL)
 		for k in 3:
 			Fx.burst(main, at + Vector3(0, 0.6 + k * 0.9, 0), [BOOM_COL, Color(1.0, 0.85, 0.4), Color(0.5, 0.3, 0.25)][k], 22, 11.0 - k * 2.0, 0.2)
 		_sound(main, at, "boom", -1.0, 0.95)
-		_blast(at, BOOM_R, BOOM_DMG)
+		_blast(at, wide, BOOM_DMG, by)
 		for p in main.players:
 			var off: Vector3 = p.global_position - at
 			var gap := Vector2(off.x, off.z).length()
-			if not p.is_dead and gap < BOOM_R and absf(off.y) < 3.0:
+			if not p.is_dead and gap < wide and absf(off.y) < 3.0 and cards.has(p, "Blast cap") == 0:
 				p._struck_hint = at
-				p.hurt(p.max_hp * lerpf(BOOM_HURTS[0], BOOM_HURTS[1], gap / BOOM_R), null, "a boom shroom")
+				p.hurt(p.max_hp * lerpf(BOOM_HURTS[0], BOOM_HURTS[1], gap / wide), null, "a boom shroom")
 			if not p.is_dead and p.global_position.distance_to(at) < 2.4:
 				Ledge.throw(p, 15.0)
 		for k in booms.size():   # it sets off the next
 			if booms[k]["fuse"] < 0.0 and booms[k]["rest"] <= 0.0 and booms[k]["pos"].distance_to(at) < 13.0 and k != i:
-				_light(k, 0.35)
+				_light(k, 0.35, by)
 
 func _tick_snaps(main, rot: float) -> void:
 	if rot > 0.0 or snaps.is_empty() or Engine.get_physics_frames() % 6 != 0:
@@ -433,13 +459,19 @@ func _tick_lings(main, rot: float, delta: float) -> void:
 		if not l["out"] or rot > 0.0:
 			continue
 		var at: Vector3 = l["pos"]
+		if main.lings.near(at + Vector3(0, sc.ground_y(at.x, at.z), 0), 1.1):   # (they don't run from a rotling: one of them)
+			_catch(main, null, l)
+			continue
 		var near = null
 		var nd := LING_SEES
+		var tame := false   # (Shroom piper: it runs to them)
 		for p in main.players:
 			var d: float = p.global_position.distance_to(at)
-			if not p.is_dead and d < nd:
+			var piper: bool = not p.is_dead and d < LING_SEES * 2.5 and cards.has(p, "Shroom piper") > 0
+			if not p.is_dead and (d < nd or piper) and not (tame and not piper):
 				nd = d
 				near = p
+				tame = piper
 		l["t"] -= delta
 		var pace := 0.0
 		if near != null:
@@ -449,7 +481,9 @@ func _tick_lings(main, rot: float, delta: float) -> void:
 			l["run"] = minf(l["run"] + delta, 5.0)
 			var off: Vector3 = at - near.global_position
 			l["dir"] = lerp_angle(l["dir"], atan2(off.x, off.z) + sin(l["run"] * 5.0) * 0.7, minf(1.0, delta * 8.0))
-			pace = LING_RUN if fmod(l["run"], 5.0) < 2.6 else LING_TIRED   # out of breath after a while
+			pace = LING_RUN if fmod(l["run"], 5.0) < 2.6 or tame else LING_TIRED   # out of breath after a while
+			if tame:
+				l["dir"] = atan2(-off.x, -off.z) + sin(l["run"] * 5.0) * 0.3
 		else:
 			l["run"] = maxf(l["run"] - delta, 0.0)
 			if l["t"] <= 0.0:   # potter about: walk a little, stand a little
@@ -490,12 +524,16 @@ func _catch(main, p, l: Dictionary) -> void:
 	Fx.burst(main, at + Vector3(0, 0.6, 0), Color(1.0, 0.85, 0.4), 20, 5.0, 0.1)
 	Fx.popup(main, at + Vector3(0, 1.8, 0), "Gotcha!", Color(1.0, 0.9, 0.5), 36)
 	Sfx.play("ready", -2.0, 1.0, at)
+	cards.on_ling(main, p, at)
 
 # ---------------- Co-op ----------------
 func on_net(a: Array) -> void:
 	match a[0]:
 		"boom":
 			booms[a[1]]["fuse"] = a[2]
+			booms[a[1]]["r"] = a[3]
+		"c":
+			cards.on_net(a.slice(1))
 		"vent":
 			sc.rides.on_net(a)
 		"gone":
@@ -513,6 +551,7 @@ func on_net(a: Array) -> void:
 
 func catch_up(id: int) -> void:
 	sc.rides.catch_up(id)
+	cards.catch_up(id)
 	for i in booms.size():
 		if booms[i]["rest"] > 0.0:
 			Net.event_to(id, "toy", ["gone", i, booms[i]["rest"]])
@@ -532,8 +571,15 @@ func _process(delta: float) -> void:
 	_t += delta
 	var eye: Vector3 = main.player.global_position
 	var heroes: Array = main.players.filter(func(p): return not p.is_dead)
-	for s in pads:
+	for s in pads.duplicate():
 		s["hit"] += delta
+		if s.has("life"):
+			s["life"] -= delta
+			s["grow"] = move_toward(s["grow"], 1.0 if s["life"] > 0.3 else 0.0, delta * (2.0 if s["life"] > 0.3 else 4.0))
+			if s["life"] <= 0.0:
+				s["node"].queue_free()
+				pads.erase(s)
+				continue
 		if s["hit"] > 0.35:
 			for p in heroes:
 				var d: Vector3 = p.global_position - s["pos"]
@@ -543,7 +589,7 @@ func _process(delta: float) -> void:
 		var y := 1.0 + 0.05 * sin(_t * 3.2 + s["pos"].x)
 		if h < 0.9:
 			y = 1.0 - 0.62 * exp(-h * 5.0) * cos(h * 17.0)
-		s["node"].scale = Vector3(1.0 + (1.0 - y) * 0.28, y, 1.0 + (1.0 - y) * 0.28)
+		s["node"].scale = Vector3(1.0 + (1.0 - y) * 0.28, y, 1.0 + (1.0 - y) * 0.28) * maxf(0.01, s.get("grow", 1.0))
 	for c in cannons:
 		if eye.distance_squared_to(c["pos"]) > FAR * FAR:
 			continue
@@ -570,7 +616,7 @@ func _process(delta: float) -> void:
 		var lit: bool = b["fuse"] >= 0.0 and b["rest"] <= 0.0
 		b["ring"].visible = lit
 		if lit:
-			var w: float = BOOM_R * minf(1.0, 0.3 + 3.0 * (1.0 - b["fuse"] / BOOM_FUSE))
+			var w: float = float(b.get("r", BOOM_R)) * minf(1.0, 0.3 + 3.0 * (1.0 - b["fuse"] / BOOM_FUSE))
 			b["ring"].scale = Vector3(w, 1.0, w)
 		b["solid"].collision_layer = Ledge.RIM_LAYER if b["rest"] <= 1.0 else 0
 		b["node"].visible = size > 0.01

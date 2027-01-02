@@ -35,7 +35,7 @@ func build(caves: Node3D) -> void:
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	var shape := ConcavePolygonShape3D.new()
-	shape.set_faces(Transform3D(Basis.from_scale(WIDE), Vector3.ZERO) * skin.mesh.get_faces())
+	shape.set_faces(Transform3D(Basis.from_scale(WIDE), Vector3.ZERO) * Gfx.STORE.faces(skin.mesh))
 	cs.shape = shape
 	body.add_child(cs)
 	add_child(body)

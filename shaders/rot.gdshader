@@ -7,6 +7,8 @@ uniform vec4 deep : source_color = vec4(0.62, 0.05, 0.1, 1.0);
 uniform vec4 crust : source_color = vec4(0.09, 0.025, 0.05, 1.0);
 uniform sampler2D noise : repeat_enable, filter_linear_mipmap;   // rot_crust.png: soft, soft, distance to a crack, light on the plates
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
+uniform vec3 dry = vec3(0.0);   // a round patch it keeps off: middle x, z and radius
+uniform bool wall = false;      // the edge round that patch, seen from the side
 varying vec3 w;
 
 void vertex() {
@@ -22,6 +24,9 @@ vec2 hash2(vec2 p) {
 void fragment() {
 	vec2 p = w.xz;
 	float t = TIME;
+	vec2 from = w.xz - dry.xy;
+	if (wall) { p = vec2(atan(from.y, from.x) * dry.z, w.y * 1.5 + t * 0.25); }
+	else if (dry.z > 0.0 && dot(from, from) < dry.z * dry.z) { discard; }
 	// how far in front of what lies behind it: the shore
 	float z = textureLod(depth_tex, SCREEN_UV, 0.0).r;
 	vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, z, 1.0);

@@ -7,6 +7,7 @@ const OLD_NAMES := ["Rotlight", "Dungeon Panic 3D"]   # newest first
 const FILES := ["settings.cfg", "highscores.cfg", "heroes.cfg", "meta.cfg"]
 
 func _init() -> void:
+	load("res://early.gd").begin()
 	var new_dir := OS.get_user_data_dir()
 	if new_dir.get_file() in OLD_NAMES:
 		return

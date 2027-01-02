@@ -90,6 +90,8 @@ var coins: int = 0
 var kills: int = 0
 var bosses_killed: int = 0
 var is_dead: bool = false
+var ling_at := Vector3.INF   # down in co-op: where their rotling is (rotling.gd; INF: none)
+var ling_yaw := 0.0
 var hero_name: String = "Delver"   # shown on the HUD hero plate
 var player_name: String = ""       # online co-op: the name its player typed (lobby), shown over the hero
 
@@ -180,6 +182,10 @@ var lifesteal_chance: float = 0.0  # chance per hit to heal 1
 var chill_chance: float = 0.0    # chance per hit to slow the enemy for 1.5 s
 var frenzy: float = 0.0          # seconds of +25% attack speed after each kill
 var _frenzy_t := 0.0
+var berserk := 0.0               # Berserker's rhythm: this much more attack speed at no health, none at full
+var overcharged := false         # Overcharge: Mighty spores for a few seconds after your ability
+const OVERCHARGE := 5.0
+var wild := 0.0                  # host: what the cavern upgrades add, x your damage a second (cavern_cards.gd, for threat.gd)
 var flat_armor: float = 0.0      # taken off every hit (never below half of it)
 var second_wind: bool = false    # regenerate 3 hp/s while under 30% health
 var drop_luck: float = 1.0       # potion / rush vial / spore pouch drop chances multiplied by this
@@ -534,6 +540,8 @@ func _physics_process(delta: float) -> void:
 		trauma = maxf(0.0, trauma - delta * 1.4)
 	muzzle.light_energy = maxf(0.0, muzzle.light_energy - delta * 30.0)
 	if is_dead:
+		if is_local and get_parent().get("lings") != null:   # you run about as a rotling (rotling.gd)
+			get_parent().lings.steer(self, delta)
 		_clear_wants()
 		if net_puppet:   # the body goes where its own player's screen puts it (it drops when they fall mid-air)
 			_net_follow(delta)
@@ -839,6 +847,15 @@ func spectate(target: Player) -> void:
 	else:
 		pivot.top_level = true
 		pivot.global_position = target.global_position + Vector3(0, 1.7, 0)
+	pivot.reset_physics_interpolation()
+
+## The camera goes round this point instead (your rotling, every tick)
+func view_from(at: Vector3) -> void:
+	var far := not pivot.top_level or pivot.global_position.distance_to(at) > 3.0
+	pivot.top_level = true
+	pivot.global_position = at
+	if far:
+		pivot.reset_physics_interpolation()
 
 func _follow_spectate(delta: float) -> void:
 	if _spectate == null:
@@ -855,7 +872,8 @@ func revive(frac: float) -> void:
 		return
 	is_dead = false
 	revive_progress = 0.0
-	if _spectate != null:   # back to your own view
+	ling_at = Vector3.INF
+	if is_local:   # back to your own view
 		spectate(null)
 	hp = maxf(1.0, max_hp * frac)
 	invuln = 3.5   # (was 2: up again in the middle of what took you down)
@@ -1129,7 +1147,7 @@ func _draw_shake(delta: float) -> void:
 func _update_cam() -> void:
 	var origin: Vector3
 	if pivot.top_level:
-		origin = pivot.global_position
+		origin = pivot.get_global_transform_interpolated().origin
 	else:
 		origin = get_global_transform_interpolated() * pivot.position + _cam_off_was.lerp(_cam_off, Engine.get_physics_interpolation_fraction())
 	var look := Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0.0)), origin)
@@ -1511,6 +1529,7 @@ func _hit(e, amount: float) -> void:
 	after_hit(e)
 
 ## Damage multiplier from upgrades that depend on the target (shots ask too, projectile.gd)
+const SPARE := preload("res://spare_cards.gd")
 func hit_scale(e) -> float:
 	var m := 1.0
 	if execute_bonus > 0.0 and e.hp < e.max_hp * 0.3:
@@ -1520,6 +1539,8 @@ func hit_scale(e) -> float:
 	if spore_buffs.has("might"):   # Mighty spores
 		m *= SporePouch.MIGHT
 	m *= omen_dmg   # omens (main.gd OMENS)
+	if not trades.is_empty():
+		m *= SPARE.boost(self, e)
 	if rush_time > 0.0 and rush_dmg > 0.0:   # rush vial (later rounds hit harder)
 		m *= 1.0 + rush_dmg
 	return m
@@ -1569,6 +1590,8 @@ func _period() -> float:
 		p *= 0.7
 	if _frenzy_t > 0.0:
 		p *= 0.8
+	if berserk > 0.0:
+		p /= 1.0 + berserk * clampf(1.0 - hp / max_hp, 0.0, 1.0)
 	p = maxf(p, float(hero["delay"]) * PERIOD_MIN)
 	if hero_id == "emily" and moves.hovering():   # Star float
 		p *= moves.FLOAT_RATE
@@ -2003,6 +2026,8 @@ func _use_ability() -> void:
 	if hero.is_empty() or ability_cd > 0.0 or is_dead:
 		return
 	ability_cd = hero["cooldown"] * ability_cd_mult
+	if overcharged:
+		add_spore_buff("might", maxf(0.0, OVERCHARGE - spore_buff("might")))
 	if model != null:
 		model.ability()
 	Net.event_others(net_peer, "cast", [net_peer], false)

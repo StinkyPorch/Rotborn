@@ -7,6 +7,7 @@ extends RefCounted
 const BODIES := {"grunt": 60, "hound": 60, "bug": 50, "spitter": 14, "bloater": 10, "burrower": 6,
 	"shaman": 4, "sniper": 6, "mortar": 5, "spinner": 5, "spitfly": 6, "ray": 6}
 
+const EARLY := preload("res://early.gd")
 static var _asked: Array = []
 static var _kept: Array = []     # (loaded files stay loaded while something holds them)
 static var _done := false
@@ -18,10 +19,7 @@ static func begin() -> void:
 	if _begun:
 		return
 	_begun = true
-	for dir in ["res://models/caverns/", "res://models/altar/", "res://models/tunnel/"]:   # (what the map is made of)
-		for file in ResourceLoader.list_directory(dir):
-			if file.ends_with(".glb") and ResourceLoader.load_threaded_request(dir + file) == OK:
-				_soon.append(dir + file)
+	_soon.append_array(EARLY.asked.keys())   # (what the map is made of, and the shaders)
 	var hero := "res://models/heroes/forged/%s.glb" % Heroes.current()
 	if ResourceLoader.exists(hero) and ResourceLoader.load_threaded_request(hero) == OK:
 		_soon.append(hero)
@@ -36,9 +34,6 @@ static func begin() -> void:
 	_ask(Enemy.Moves.WEAR)
 	for s in MeshyRig.SPECS:
 		_ask(MeshyRig.SPECS[s]["file"])
-	for file in ResourceLoader.list_directory("res://shaders/"):   # (reading and compiling one: 3-7 ms)
-		if file.ends_with(".gdshader"):
-			_ask("res://shaders/" + file)
 	_ask(ItemKit.FILE)
 	for boss in ["crystal_warden", "lantern_keeper"]:
 		for path in preload("res://boss_motion.gd").ready_files(boss) + [preload("res://crystal_fx.gd").FILE]:

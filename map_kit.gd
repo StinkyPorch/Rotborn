@@ -64,10 +64,11 @@ static func plain(name: String, kind: String) -> Mesh:
 			return null
 		for si in me.get_surface_count():
 			if me.surface_get_material(si) == _material(kind):
-				var arr := me.surface_get_arrays(si)
+				var arr := Gfx.STORE.arrays(me, si).duplicate()
 				arr[Mesh.ARRAY_COLOR] = null
 				var am := ArrayMesh.new()
 				am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+				Gfx.STORE.know(am, arr, true)
 				_plain[key] = am
 	return _plain.get(key)
 

@@ -8,13 +8,16 @@ const CARD := preload("res://hero_card.gd")
 const INFO := preload("res://upgrade_info.gd")
 const LOOK := preload("res://combo_look.gd")
 const CHIP := 30.0
+const SPARE := preload("res://spare_cards.gd")
 const ICONS := {"Whetstone": "damage", "Quick hands": "rate", "Swift boots": "speed", "Stout heart": "health", "Lodestone": "magnet", "Feather cloak": "jump",
 	"Lucky charm": "crit", "Long reach": "area", "Leech moss": "health", "Thick hide": "jump", "Focus": "rate", "Barbed tips": "multi", "Executioner": "damage",
 	"Giant slayer": "damage", "Frost rime": "frost", "Bloodrush": "rate", "Second wind": "potion", "Scavenger": "potion", "Static field": "bolt", "Hired sporeling": "star",
 	"Spore nova": "area", "Death blossom": "multi", "Glass cannon": "damage", "Second heart": "health", "Overcharge": "rate", "Gilded touch": "coin",
 	"Chain spark": "bolt", "Thornhide": "jump", "Berserker's rhythm": "rate", "Troll blood": "health", "Boots of the gale": "speed", "Dragon's hoard": "coin",
 	"Assassin's eye": "crit", "Hydra fangs": "multi", "Heart of the mountain": "health", "Blood relic": "crit", "Pact of rage": "damage", "Pact of stone": "jump",
-	"Pact of the mind": "rate", "Echo spore": "multi", "Black page": "area", "Rot dice": "star", "War drum": "area", "Cursed purse": "coin"}
+	"Pact of the mind": "rate", "Echo spore": "multi", "Black page": "area", "Rot dice": "star", "War drum": "area", "Cursed purse": "coin",
+	"Blast cap": "boom", "Boom garden": "boom", "Hungry ground": "jaw", "Spring heels": "bounce", "Meteor cap": "slam", "Bloom heart": "bloom",
+	"Shroom piper": "ling", "Puffball": "puff", "Pocket cap": "bounce", "Shy cap": "shy", "Updraft": "wind"}
 const SIZE := Vector2(880, 92)
 
 var p: Player
@@ -134,7 +137,7 @@ func _chips(r: Rect2) -> void:
 		if i == room - 1 and picks.size() > room:
 			UI.text(self, "+%d" % (picks.size() - room + 1), c, 14, UI.SOFT, 0, 3)
 			break
-		var ic: String = ICONS.get(picks[i][0], "multi")
+		var ic: String = ICONS.get(picks[i][0], SPARE.icon_of(picks[i][0]))
 		if main != null and main.proto.EVOS.has(picks[i][0]):
 			ic = main.proto.EVOS[picks[i][0]]["icons"][0]
 		var tint: Color = UI.ICON_COLS.get(ic, UI.SPORE)

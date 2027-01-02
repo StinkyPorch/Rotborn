@@ -31,7 +31,8 @@ const BLOATER_FROM := 6
 const BLOATER_CHANCE := 0.12
 const BUG_FROM := 2             # flying bugs join normal rounds from this round...
 const BUG_CHANCE := 0.15        # ...as this share of spawns
-const SWARM_EVERY := 4          # every 4th round (unless it's a hound or boss round) is a swarm round: rounds_extra.gd SWARM_*
+const SWARM_FIRST := 6          # the first swarm round (round 4 is the first rising rot: round_events.gd), after it...
+const SWARM_EVERY := 4          # ...every 4th round (unless it's a hound or boss round) is a swarm round: rounds_extra.gd SWARM_*
 
 # Mini bosses (2026-12-20): only on BIG_ORDER's rounds (2026-12-31: strays, an omen and cursed rounds brought more), a big, named, glowing copy of a normal
 # kind with its own moves (enemy.gd MINI_*) and a rich drop. Those rounds are all hound or
@@ -184,8 +185,11 @@ var proto: Node
 var round_ev: Node        # rising rot and rockfall (round_events.gd)
 const WARN := preload("res://round_warn.gd")   # what makes this round different: the card, the countdowns, the list
 var warn: Node
+var feats: Node          # feats.gd
+var spare: Node          # spare_cards.gd, the cards feats open
 const ENTRANCE := preload("res://boss_intro.gd")   # bosses' entrance, on every screen
 var entrance: Node
+var lings: Node   # downed heroes as rotlings (rotling.gd)
 const UI := preload("res://mush_ui.gd")
 const ROUNDS := preload("res://rounds_extra.gd")   # swarms, omen rules, warning circles, going for a reviver
 var rounds: Node
@@ -254,6 +258,9 @@ func _ready() -> void:
 	deep = load("res://deep.gd").new()
 	deep.main = self
 	add_child(deep)
+	lings = load("res://rotling.gd").new()
+	lings.main = self
+	add_child(lings)
 	rounds = ROUNDS.new()
 	rounds.main = self
 	add_child(rounds)
@@ -261,6 +268,17 @@ func _ready() -> void:
 	warn.main = self
 	add_child(warn)
 	add_child(preload("res://first_tips.gd").new())
+	var watch := preload("res://quality_watch.gd")
+	if watch.wanted():
+		var w := watch.new()
+		w.main = self
+		add_child(w)
+	spare = load("res://spare_cards.gd").new()
+	spare.main = self
+	add_child(spare)
+	feats = load("res://feats.gd").new()
+	feats.main = self
+	add_child(feats)
 	entrance = ENTRANCE.new()
 	entrance.main = self
 	add_child(entrance)
@@ -455,7 +473,7 @@ func _on_hero_down(p: Player) -> void:
 			costs.append("-%d%% XP until a round without falling" % roundi((1.0 - Player.SHAKEN_XP) * 100.0))
 		if lost > 0:
 			theirs += " Grab their %d coins" % lost
-		var mine := "You're down!\n" + ("A friend can pick you up" if costs.is_empty() else ", ".join(costs))
+		var mine := "You're down!\n" + ("Be a rotling until a friend picks you up" if costs.is_empty() else ", ".join(costs))
 		p._sfx("down", -1.0)
 		if p.is_local:
 			_banner_local(mine, 4.0)
@@ -515,7 +533,7 @@ var spectating: Player = null
 
 func _update_spectate() -> void:
 	var want: Player = null
-	if player.is_dead and not game_over:
+	if player.is_dead and not game_over and not lings.holds_view():   # (you run about as a rotling unless you ask to watch: rotling.gd)
 		var team := Player.living(get_tree())
 		if not team.is_empty():
 			want = spectating if spectating != null and is_instance_valid(spectating) and team.has(spectating) else team[0]
@@ -524,7 +542,11 @@ func _update_spectate() -> void:
 		player.spectate(want)
 
 func _spectate_input(event: InputEvent) -> bool:
-	if spectating == null or game_over or menus.is_open():
+	if game_over or menus.is_open() or board.is_open():
+		return false
+	if lings.takes(event):
+		return true
+	if spectating == null:
 		return false
 	var next: bool = event.is_action_pressed("jump") or (event is InputEventMouseButton and event.pressed
 		and event.button_index == MOUSE_BUTTON_LEFT and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED)
@@ -542,9 +564,14 @@ func hud_hero() -> Player:
 
 ## Bottom-of-screen box while you're down and watching (hud.gd show_spectate)
 func _spectate_text() -> String:
-	if spectating == null or game_over:
+	if game_over or not player.is_dead:
 		return ""
-	var line := "%s      %s: next" % [spectating.display_name(), BINDS.label("jump") + ("" if using_pad else " or click")]
+	if spectating == null:
+		return lings.hint()
+	var line := spectating.display_name()
+	if Player.living(get_tree()).size() > 1:
+		line += "      %s: next" % (BINDS.label("jump") + ("" if using_pad else " or click"))
+	line += "      %s: your rotling" % BINDS.label("interact")
 	var need := player.revive_need()
 	if player.revive_progress > 0.01:
 		line = "Reviving you: %.1f / %d s" % [minf(player.revive_progress, need), roundi(need)]
@@ -592,7 +619,7 @@ func _update_revives(delta: float) -> void:
 				rounds.reviving(p, delta)   # (everything near runs them down)
 				break
 		if helped != null:
-			d.revive_progress += delta
+			d.revive_progress += delta * lings.help(d)
 			if d.revive_progress >= d.revive_need():
 				helped.saves += 1
 				_revive_hero(d, null)
@@ -748,7 +775,7 @@ func _round_count() -> int:
 		n = int(n * 0.7)
 	if round_num == 1:
 		n += 3   # (eight of them one by one was a slow start)
-	return int(n * Player.THREAT.count_scale() * (minf(_team(TEAM_COUNT), BOSS_ADDS_TEAM) if round_kind == "boss" else _team(TEAM_COUNT)))
+	return int(n * Player.THREAT.count_scale() * Player.THREAT.DEPTH.count() * (minf(_team(TEAM_COUNT), BOSS_ADDS_TEAM) if round_kind == "boss" else _team(TEAM_COUNT)))
 
 ## How much each enemy of this round pays out (coins, potions, pouches and experience)
 func _set_loot() -> void:
@@ -782,6 +809,7 @@ func king_fell() -> void:
 	if not Net.is_client():   # (a joined screen hears the host's)
 		Sfx.play("evolve")
 	Meta.add_spores(Meta.KING_SPORES)
+	feats.king_fell()
 
 func _start_round() -> void:
 	_merchant_leave()
@@ -791,6 +819,8 @@ func _start_round() -> void:
 	Player.THREAT.round_num = round_num
 	if round_num == 1:
 		_start_gifts()
+		if not Net.is_client():
+			feats.run_starts()
 	warn.round_starts()
 	round_kind = _kind_of(round_num)
 	var forced := dev_force_kind   # testing panel (dev_tools.gd)
@@ -938,7 +968,7 @@ var plan := {}
 func _kind_of(n: int) -> String:
 	if big_no(n) > 0:
 		return "boss" if Enemy.BOSSES.has(big_of(n)) else "hounds"
-	return "swarm" if n % SWARM_EVERY == 0 else "normal"
+	return "swarm" if n == SWARM_FIRST or n > SWARM_FIRST and n % SWARM_EVERY == 0 else "normal"
 
 ## Who round n is about (BIG_ORDER), "" for most rounds
 func big_of(n: int) -> String:
@@ -1166,9 +1196,9 @@ func _spawn_mini(count: int = 0) -> void:
 ## Who comes with the round's own mini boss (round_kind "hounds"). They all brought nothing but crawlers
 ## (2026-12-30): rounds 5, 10 and 15 were the same round with another leader
 const CREW := {
-	"alpha": {"name": "CAVE CRAWLERS", "line": "Fast but weak. Kill their leader for a chest", "next": "Fast, and a mini boss leads them", "count": 1.0, "mix": [["hound", 1.0]]},
-	"matron": {"name": "THE BROOD", "line": "They fly, spit and burst. Kill their leader for a chest", "next": "They fly, spit and burst for their mother", "count": 0.65, "mix": [["bug", 0.65], ["bloater", 0.25], ["spitter", 0.1]]},
-	"maw": {"name": "THE DIGGERS", "line": "Watch the ground. Kill their leader for a chest", "next": "They come up under your feet", "count": 0.8, "mix": [["burrower", 0.4], ["grunt", 0.6]]},
+	"alpha": {"name": "CAVE CRAWLERS", "line": "Kill their leader for a chest", "next": "Fast, and a mini boss leads them", "count": 1.0, "mix": [["hound", 1.0]]},
+	"matron": {"name": "THE BROOD", "line": "Kill their leader for a chest", "next": "They fly, spit and burst for their mother", "count": 0.65, "mix": [["bug", 0.65], ["bloater", 0.25], ["spitter", 0.1]]},
+	"maw": {"name": "THE DIGGERS", "line": "Kill their leader for a chest", "next": "They come up under your feet", "count": 0.8, "mix": [["burrower", 0.4], ["grunt", 0.6]]},
 }
 func crew(n: int) -> Dictionary:
 	return CREW.get(big_of(n), CREW["alpha"])
@@ -1464,9 +1494,10 @@ func _spawn_enemy(kind: String, rank: int = 0, at: Vector3 = Vector3.INF, varian
 	if big or rank == 2:
 		answer = Player.THREAT.boss_scale(players)
 	e.hp *= answer * dif.x * (1.0 if rank == 2 else _team(BOSS_TEAM_HP if big else TEAM_HP))
-	e.speed *= dif.y
+	e.speed *= dif.y * Player.THREAT.DEPTH.speed()
+	e.hp *= Player.THREAT.DEPTH.boss() if big and rank != 2 else 1.0
 	e.power = dif.z * (BOSS_POWER if big and rank != 2 else 1.0)
-	if round_ev != null and round_ev.special() and rank == 0 and variant == "":
+	if round_ev != null and round_ev.airborne() and rank == 0 and variant == "":
 		e.power *= round_ev.AIR_POWER   # (they come from everywhere at once, and the floor is gone)
 	if rank == 2:   # mini boss: its own health, a little faster or slower, harder hits
 		e.rank = 2
@@ -1524,7 +1555,7 @@ func _update_hud() -> void:
 	prompt_label.text = pr
 	prompt_label.visible = pr != ""
 	hud.show_spectate(_spectate_text())
-	var tags := spectating != null and not game_over   # spectating: name and health over the heroes still up
+	var tags: bool = (spectating != null or lings.out()) and not game_over   # spectating: name and health over the heroes still up
 	var coop := players.size() > 1 and not game_over
 	var cost := revive_cost()
 	for p in players:
@@ -1622,9 +1653,10 @@ func _on_died() -> void:
 	var hd := player.hero
 	screen.show_run({"lose": DungeonTheme.s("lose"), "hero": player.hero_name,
 		"col": hd.get("color", hud.MOSS), "slain": player.slain_by, "picks": proto.picks_list(player), "next": Meta.next_goal(),
+		"feats": feats.earned, "near": feats.nearest(), "depth": Player.THREAT.DEPTH.now,
 		"look": {"look": Heroes.look(player.hero_id), "weapon": hd["weapon"], "hat": hd.get("hat", Color(0, 0, 0, 0)), "gear": hd.get("gear", {})} if hd.has("weapon") else {},
 		"round": round_num, "kills": player.kills, "level": player.level, "time": t, "bosses": player.bosses_killed,
-		"place": place, "spores": earned, "spores_total": Meta.spores(), "banked": player.coins,
+		"place": place, "spores": earned + feats.earned_spores, "spores_total": Meta.spores(), "banked": player.coins,
 		"purse": Heroes.coin_purse(), "scores": HighScores.top()})
 
 ## Last input came from a controller? (prompts then name controller buttons; menus.gd watches, also while paused)
@@ -2215,10 +2247,16 @@ func _roll_names(kind: String, p: Player) -> Array:
 ## Three cards from the list. The sporeling (wares.gd) is no ordinary card: he only shows up now and then
 const FRIEND := "Hired sporeling"
 const FRIEND_CHANCE := 0.03
+const WILD_CHANCE := 0.5   # of a cavern upgrade (cavern_cards.gd) among the three
 func _three(kind: String, p: Player) -> Array:
 	var all := _pool(kind, p)
 	var pool := all.filter(func(ch): return ch["name"] != FRIEND)
 	pool.shuffle()
+	if not kind in WARES.PICKS:   # (cavern upgrades: one of the three at most, and not every time)
+		var wild := pool.filter(func(ch): return ch.has("wild"))
+		pool = pool.filter(func(ch): return not ch.has("wild"))
+		if not wild.is_empty() and randf() < WILD_CHANCE:
+			pool.insert(randi() % 3, wild[0])
 	pool = pool.slice(0, 3)
 	var friend := all.filter(func(ch): return ch["name"] == FRIEND)
 	if not friend.is_empty() and not kind in WARES.PICKS and (randf() < FRIEND_CHANCE or has_meta("force_friend")):
@@ -2536,7 +2574,7 @@ func _upgrade_pool(p: Player) -> Array:
 		skip.append("Lucky charm")
 	if p.ability_cd_mult <= Player.ABILITY_CD_MIN + 0.001:
 		skip.append("Focus")
-	return _without(skip, [   # (2026-12-24: 26 cards were 20 in disguise. The small bumps are folded together: every card is worth picking)
+	return spare.pool(p) + _without(skip, [   # (2026-12-24: 26 cards were 20 in disguise. The small bumps are folded together: every card is worth picking)
 		{"name": "Whetstone", "desc": "+20% damage", "apply": _up_damage.bind(p), "icon": "damage"},
 		{"name": "Quick hands", "desc": "+15% attack speed", "apply": _up_rate.bind(p), "icon": "rate"},
 		{"name": "Twin " + shots, "desc": _shots_desc(p, 1), "apply": _up_multi.bind(p), "icon": "multi"},
@@ -2564,7 +2602,7 @@ func _upgrade_pool(p: Player) -> Array:
 			"apply": func(): p.aura_dmg += 0.3 if p.aura_dmg <= 0.0 else 0.12, "icon": "bolt"},
 		{"name": FRIEND, "desc": "A friend for life\nFights with 60% of your damage", "tag": "rare find", "color": Color(0.6, 1.0, 0.5),
 			"apply": func(): p.trades["w_hire"] = 1, "icon": "star"},
-	])
+	] + scenery.toys.cards.cards(p))
 
 func _speed_maxed(p: Player) -> bool:
 	return p.speed >= float(p.hero["speed"]) * Player.SPEED_MAX - 0.001
@@ -2590,7 +2628,7 @@ func _shots_desc(p: Player, n: int, more := "") -> String:   # (more: what else 
 # Milestones (every 5th level): build-changing picks that the normal level-ups never offer
 func _milestone_pool(p: Player) -> Array:
 	var orb_word := "orbs" if p.weapon == "orbs" else "blades"
-	return _without((["Chain spark"] if p.chain_every == 2 else []) + (["Overcharge"] if p.ability_cd_mult <= Player.ABILITY_CD_MIN + 0.001 else []) + (["Spore nova"] if p.nova_every > 0.0 and p.nova_every <= 2.0 else []), [   # (every 2nd attack is as far as it goes)
+	return _without((["Chain spark"] if p.chain_every == 2 else []) + (["Overcharge"] if p.overcharged else []) + (["Spore nova"] if p.nova_every > 0.0 and p.nova_every <= 2.0 else []), [   # (every 2nd attack is as far as it goes)
 		{"name": "Spore nova", "desc": "2x damage pulse\nAll within 6 m, every 5 s" if p.nova_every <= 0.0 else "Pulse 30% sooner",
 			"apply": func(): p.nova_every = 5.0 if p.nova_every <= 0.0 else p.nova_every * 0.7, "icon": "area"},
 		{"name": "Death blossom", "desc": "Kills explode\n0.35x damage close by" if not p.blossom else "Bigger kill explosions\n+0.15x damage",
@@ -2601,8 +2639,8 @@ func _milestone_pool(p: Player) -> Array:
 			"apply": _ms_glass.bind(p), "icon": "damage"},
 		{"name": "Second heart", "desc": "Cheat death once\nBack up with 40% health",
 			"apply": func(): p.revives += 1, "icon": "health"},
-		{"name": "Overcharge", "desc": "-50% ability cooldown",
-			"apply": func(): p.ability_cd_mult *= 0.5, "icon": "rate"},
+		{"name": "Overcharge", "desc": "Your ability: +25%% damage for %d s\n-25%% ability cooldown" % int(Player.OVERCHARGE),
+			"apply": func(): p.ability_cd_mult *= 0.75; p.overcharged = true, "icon": "rate"},
 		{"name": "Gilded touch", "desc": "2x coins" if p.coin_mult == 1 else "+1 per coin",
 			"apply": func(): p.coin_mult += 1, "icon": "coin"},
 		{"name": "Chain spark", "desc": "Chain lightning\nYour damage to 3 more enemies, every 3rd attack" if p.chain_every <= 0 else "Faster chain lightning\nEvery 2nd attack",
@@ -2618,13 +2656,13 @@ func _epic_pool(p: Player) -> Array:
 		skip.append("Hydra fangs")
 	if p.crit_chance > Player.CRIT_MAX - 0.001 and p.crit_mult >= 2.5:
 		skip.append("Assassin's eye")
-	if p.rate_up >= Player.RATE_MAX - 0.001:
+	if p.berserk >= 1.0:
 		skip.append("Berserker's rhythm")
 	var more := mini(2, SHOTS_MAX - p.projectiles)   # (the cards say what is left to get)
 	return _without(skip, [
 		{"name": "Runeforged " + DungeonTheme.s("shots"), "desc": "+45% damage", "apply": _epic_damage.bind(p), "icon": "damage"},
 		{"name": DungeonTheme.s("barrage"), "desc": _shots_desc(p, more, "+20% damage") if more > 0 else "+20% damage", "apply": _epic_multi.bind(p), "icon": "multi"},
-		{"name": "Berserker's rhythm", "desc": "+35% attack speed", "apply": _epic_rate.bind(p), "icon": "rate"},
+		{"name": "Berserker's rhythm", "desc": "The more you are hurt, the faster\nUp to +50% attack speed, +15% always", "apply": _epic_rate.bind(p), "icon": "rate"},
 		{"name": "Troll blood", "desc": "+60 max health\nFull heal now", "apply": _epic_health.bind(p), "icon": "health"},
 		{"name": "Boots of the gale", "desc": ("" if _speed_maxed(p) else "+20% move speed\n") + "+1 jump" + ("\n-30% hero move cooldown" if p.slide_cd_mult > Player.MOVE_CD_MIN + 0.001 else ""), "apply": _epic_speed.bind(p), "icon": "speed"},
 		{"name": "Dragon's hoard", "desc": "+60 coins\n2x pickup range\n+20% experience", "apply": _epic_sack.bind(p), "icon": "coin"},
@@ -2687,7 +2725,8 @@ func _epic_multi(p: Player) -> void:
 	p.projectiles = mini(p.projectiles + 2, SHOTS_MAX)
 	p.add_damage(0.2)
 func _epic_rate(p: Player) -> void:
-	p.add_rate(0.35)
+	p.add_rate(0.15)
+	p.berserk += 0.5
 func _epic_health(p: Player) -> void:
 	p.max_hp += 60.0
 	p.hp = p.max_hp

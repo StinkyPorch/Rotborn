@@ -190,6 +190,7 @@ func _step(delta):
 	if m.game_over or rt > 240.0 and was:
 		for e in bosses: print("B|%s|%d|%d|%d|%s%s|ALIVE %.0f|hp%.0f left%.0f" % [TAG, SEED, N, m.round_num, "mini_" if bosses[e][3] == 2 else "", bosses[e][0], rt - bosses[e][1], bosses[e][2], e.hp if is_instance_valid(e) else 0.0])
 		if not m.game_over: print("S|left ", foes.map(func(e): return "%s@%s" % [e.kind, Vector3i(e.global_position)]).slice(0, 5), " me ", Vector3i(m.player.global_position), " ", m.scenery.name, " spawn ", m.to_spawn)
+		if m.game_over: print("K|%d|%s" % [m.round_num, m.players.map(func(p): return "%s by %s at %s" % [p.hero_id, p.slain_by, Vector3i(p.global_position)])])   # who got them
 		_report("WIPE" if m.game_over else "SLOW")
 		if OS.get_environment("PICKS") != "":
 			for p in m.players: print("P|", p.hero_id, "|", picks[p.get_instance_id()])

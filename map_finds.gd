@@ -26,6 +26,11 @@ var sc: Node3D
 var puffs: Array = []         # {body, rest, sink}
 var pads: Array = []          # {body, shape, look, r, rest, sink, on, grow}
 var _pads_up := false
+var dry: Array = []           # [middle, radius] of the dry ring (round_events.gd "island")
+var bursting := false         # the caps swell under you and burst (round_events.gd "burst")
+const FUSE := 1.9             # seconds on one till it does...
+const GONE := 5.0             # ...and till it has grown back
+const POP := 9.0              # "sink" of one that has burst
 var things: Array = []        # [node, position, ripe]
 var _round := -1
 var _high := {}
@@ -68,8 +73,9 @@ func _puff(p: Vector3) -> void:
 	cs.shape = cy
 	cs.position.y = 0.2
 	for m in b.find_children("*", "MeshInstance3D", true, false):   # the dome you see (2026-12-26: you sank in up to the shins)
-		var hull: ConvexPolygonShape3D = m.mesh.create_convex_shape(true, false)
-		if hull != null and m.mesh is ArrayMesh:
+		if m.mesh is ArrayMesh:
+			var hull := ConvexPolygonShape3D.new()
+			hull.points = Gfx.STORE.hull(m.mesh)
 			cs.shape = hull
 			cs.transform = m.transform
 			break
@@ -98,13 +104,10 @@ static func _pad_shape(r: float, look: Node3D) -> Shape3D:
 		var s: Shape3D = null
 		for m in look.find_children("*", "MeshInstance3D", true, false):
 			if m.mesh is ArrayMesh:
-				var hull: ConvexPolygonShape3D = m.mesh.create_convex_shape(true, false)
-				if hull != null:
-					var pts := hull.points
-					for i in pts.size():
-						pts[i] = m.transform * pts[i]   # (its size is in there)
-					hull.points = pts
-					s = hull
+				var pts: PackedVector3Array = Gfx.STORE.hull(m.mesh)
+				if not pts.is_empty():
+					s = ConvexPolygonShape3D.new()
+					s.points = m.transform * pts   # (its size is in there)
 				break
 		if s == null:
 			s = CylinderShape3D.new()
@@ -174,16 +177,17 @@ func _pads_tick(level: float, delta: float, heroes: Array) -> void:
 		f["grow"] = f["grow"] + delta if _pads_up else minf(f["grow"], PAD_GROW) - delta
 		var k := clampf(f["grow"] / PAD_GROW, 0.0, 1.0)
 		var b: AnimatableBody3D = f["body"]
-		if b.visible != (k > 0.0):
-			b.visible = k > 0.0
-		if f["shape"].disabled != (k < 0.6):
-			f["shape"].disabled = k < 0.6
+		var there: bool = f["sink"] < POP
+		if b.visible != (k > 0.0 and there):
+			b.visible = k > 0.0 and there
+		if f["shape"].disabled != (k < 0.6 or not there):
+			f["shape"].disabled = k < 0.6 or not there
 		if k <= 0.0:
 			if not _pads_up:
 				f["on"] = false
 				b.position.y = -30.0
 			continue
-		if k < 1.0 or f["look"].scale.x != 1.0:
+		if k < 1.0 or f["look"].scale.x != 1.0 and not bursting:
 			f["look"].scale = Vector3.ONE * (1.0 if k >= 1.0 else maxf(0.02, ease(k, 0.4) * (1.0 + 0.25 * sin(k * PI))))
 		_ride(f, f["r"], PAD_SINK, level, delta, heroes)
 
@@ -204,6 +208,15 @@ func float_to(level: float, delta: float) -> void:
 
 func _ride(f: Dictionary, r: float, down: float, level: float, delta: float, heroes: Array) -> void:
 	var b: AnimatableBody3D = f["body"]
+	if not dry.is_empty() and Vector2(b.position.x - dry[0].x, b.position.z - dry[0].z).length() < dry[1] + r * 0.5:   # (it lies on the floor in there)
+		b.position.y = move_toward(b.position.y, f["rest"], delta * 4.0)
+		return
+	if bursting:
+		_swell(f, r, level, delta, heroes)
+		return
+	if f.has("gone"):   # (a flood of bursting caps is over)
+		_dress(f, 0.0)
+		f.erase("gone")
 	if not Net.is_client():
 		var on := false
 		for p in heroes:
@@ -211,6 +224,56 @@ func _ride(f: Dictionary, r: float, down: float, level: float, delta: float, her
 			on = on or (d.y > -0.3 and d.y < 1.6 and d.x * d.x + d.z * d.z < r * r)
 		f["sink"] = clampf(f["sink"] + (down if on else -SINK_BACK) * delta, 0.0, 0.9)
 	b.position.y = maxf(f["rest"], level + 0.12 - f["sink"])
+
+## One that bursts: it floats, swells while someone is on it ("sink" 0 to 1), throws them up as it goes, and grows back
+func _swell(f: Dictionary, r: float, level: float, delta: float, heroes: Array) -> void:
+	var b: AnimatableBody3D = f["body"]
+	b.position.y = maxf(f["rest"], level + 0.12)
+	if not Net.is_client():
+		if f["sink"] >= POP:
+			f["back"] = float(f.get("back", GONE)) - delta
+			if f["back"] <= 0.0 or not bursting:
+				f["sink"] = 0.0
+		elif b.position.y > f["rest"] + 0.3:   # (only once it floats)
+			var on: Array = heroes.filter(func(p):
+				var d: Vector3 = p.global_position - b.global_position
+				return d.y > -0.3 and d.y < 1.6 and d.x * d.x + d.z * d.z < r * r)
+			f["sink"] = maxf(0.0, f["sink"] + (delta / FUSE if not on.is_empty() else -delta * 0.5))
+			if f["sink"] >= 1.0:
+				f["sink"] = POP
+				f["back"] = GONE
+				for p in on:
+					Ledge.throw(p, 14.0)
+	_dress(f, f["sink"])
+
+## How a bursting cap looks: 0 as always, up to 1 swelling, POP gone
+func _dress(f: Dictionary, k: float) -> void:
+	var b: AnimatableBody3D = f["body"]
+	var gone := k >= POP
+	if gone != f.get("gone", false):
+		f["gone"] = gone
+		if not f.has("look"):   # (the big puff caps: the pads' are switched in _pads_tick)
+			b.visible = not gone
+			for c in b.find_children("*", "CollisionShape3D", true, false):
+				c.set_deferred("disabled", gone)
+		if gone:
+			var q: bool = Net.quiet   # (every screen sees to its own)
+			Net.quiet = true
+			Fx.burst(sc.get_parent(), b.global_position + Vector3(0, 0.4, 0), Color(1.0, 0.72, 0.25), 26, 8.0, 0.18)
+			Net.quiet = q
+	if gone or k == f.get("swell", 0.0):
+		return
+	f["swell"] = k
+	var big := Vector3(1.0 + 0.16 * k * k, 1.0 + 0.9 * k * k, 1.0 + 0.16 * k * k) * (1.0 + 0.03 * k * sin(Time.get_ticks_msec() * 0.03))
+	if f.has("look"):
+		if f["grow"] >= PAD_GROW:
+			f["look"].scale = big
+		return
+	for m in b.get_children():
+		if m is Node3D and not m is CollisionShape3D:
+			if not m.has_meta("full"):
+				m.set_meta("full", m.scale)
+			m.scale = m.get_meta("full") * big
 
 func sinks() -> PackedFloat32Array:
 	return PackedFloat32Array((puffs + pads).map(func(f): return f["sink"]))
@@ -292,10 +355,11 @@ func _popup_here(main, at: Vector3, text: String) -> void:
 	Net.quiet = q
 
 func _take_bloom(main, p, at: Vector3) -> void:
-	p.hp = minf(p.max_hp, p.hp + p.max_hp * BLOOM_HEAL)
+	var heal: float = p.max_hp * BLOOM_HEAL * sc.toys.cards.on_bloom(main, p, at)
+	p.hp = minf(p.max_hp, p.hp + heal)
 	p.stamina = p.STAMINA_MAX
 	if main.is_remote(p):   # (their screen keeps their stamina)
 		Net.event_to(p.net_peer, "event", ["breath", []])
 	Fx.burst(main, at + Vector3(0, 0.8, 0), Color(1.0, 0.5, 0.7), 18, 4.0, 0.12)
-	Fx.popup(main, at + Vector3(0, 2.0, 0), "+%d" % roundi(p.max_hp * BLOOM_HEAL), Color(1.0, 0.6, 0.75), 40)
+	Fx.popup(main, at + Vector3(0, 2.0, 0), "+%d" % roundi(heal), Color(1.0, 0.6, 0.75), 40)
 	p._sfx("heal", -4.0)

@@ -1608,6 +1608,13 @@ func _run_off(delta: float) -> void:
 	_face(atan2(dir.x, dir.z))
 	_pace(d)
 
+## Knocked off its feet by a rotling (rotling.gd burst): thrown back a little, whatever blow it was at is off
+func trip(from: Vector3) -> void:
+	var away := Vector3(global_position.x - from.x, 0.0, global_position.z - from.z)
+	_knock = (away.normalized() if away.length() > 0.05 else Vector3.BACK) * 9.0 * (0.7 if rank == 1 else 1.0)
+	_swing_t = 0.0
+	attack_cd = maxf(attack_cd, 0.8)
+
 func chill(seconds: float) -> void:
 	_chill_t = maxf(_chill_t, seconds)
 const RELIC_FROM := ["boss3", "king"]
@@ -2566,7 +2573,7 @@ func die() -> void:
 		var luck: float = (last_hit_by.drop_luck if last_hit_by != null else 1.0) * loot  # the killer's luck
 		if randf() < SporePouch.DROP_CHANCE * luck:
 			_drop_pouch()
-		if randf() < 0.04 * luck:
+		if randf() < 0.04 * luck * Player.THREAT.DEPTH.potions():
 			_drop("potion")
 		elif randf() < 0.02 * luck:
 			_drop("rush")

@@ -115,7 +115,7 @@ func _draw() -> void:
 		return
 	var c := size * 0.5
 	var me_p: Player = main.hud_hero() if main.has_method("hud_hero") else main.player
-	var me: Vector3 = me_p.global_position
+	var me: Vector3 = main.lings.eye_at() if main.get("lings") != null else me_p.global_position
 	var cam := get_viewport().get_camera_3d()
 	if cam != null:
 		var f := -cam.global_basis.z

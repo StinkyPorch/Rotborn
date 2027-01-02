@@ -7,7 +7,7 @@ extends RefCounted
 ## stands (a hash), never from the map's dice: joined players must roll exactly the same dice.
 
 const DIR := "res://models/caverns/"
-const FILES := ["shrooms", "rocks", "ruins", "props", "trees", "ground", "landmarks", "ring", "toys", "fountain", "ledges", "extra", "crystals", "moves", "polish", "finer", "sculpt", "caves", "marks", "giant", "gate", "rim"]   # (extra, crystals, polish, sculpt: newer versions of a few, so last)
+const FILES := ["shrooms", "rocks", "ruins", "props", "trees", "ground", "landmarks", "ring", "toys", "fountain", "ledges", "extra", "crystals", "moves", "polish", "finer", "sculpt", "caves", "marks", "giant", "gate", "rim", "rotling"]   # (extra, crystals, polish, sculpt: newer versions of a few, so last)
 
 static var _meshes: Dictionary = {}     # name -> Mesh
 static var _variants: Dictionary = {}   # base name -> [names]
@@ -92,6 +92,26 @@ static func fungus(tint := Color(0, 0, 0, 0), strong := false) -> ShaderMaterial
 		Gfx.pack_info[m] = [_shared, Gfx.pack(tint, roundf(float(m.get_shader_parameter("glow")) * 100.0) + float(m.get_shader_parameter("tint_amount")) * 0.5)]
 	return _mats[key]
 
+static func tinted(m: ShaderMaterial) -> bool:
+	return float(m.get_shader_parameter("tint_amount")) > 0.0
+
+## The same fungus without its light: earthy, and it hardly glows (scenery.gd _calm)
+static func dull(m: ShaderMaterial) -> ShaderMaterial:
+	if not tinted(m):
+		return m
+	var t: Color = m.get_shader_parameter("tint")
+	var key := "dull|" + t.to_html()
+	if not _mats.has(key):
+		var d: ShaderMaterial = m.duplicate()
+		t = t.lerp(Color(0.24, 0.2, 0.13), 0.5).darkened(0.35)
+		t.a = 1.0
+		d.set_shader_parameter("tint", t)
+		d.set_shader_parameter("tint_amount", 0.98)
+		d.set_shader_parameter("glow", 0.22)
+		_mats[key] = d
+		Gfx.pack_info[d] = [_shared, Gfx.pack(t, 22.0 + 0.49)]
+	return _mats[key]
+
 static func is_fungus(m: Material) -> bool:
 	return m is ShaderMaterial and _mats.values().has(m)
 
@@ -115,8 +135,8 @@ static func block(size: Vector3) -> Mesh:
 	var src := mesh("Block", size)
 	if src == null:
 		return Gfx.box(size)
-	var arr := src.surface_get_arrays(0)
-	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var arr := Gfx.STORE.arrays(src, 0).duplicate()
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX].duplicate()   # (the kept one stays as it is)
 	var u := clampf(minf(size.x, minf(size.y, size.z)) * 1.1, 0.05, 1.3)
 	for i in v.size():
 		var p := v[i]
@@ -127,5 +147,6 @@ static func block(size: Vector3) -> Mesh:
 	arr[Mesh.ARRAY_TANGENT] = null
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	Gfx.STORE.know(am, arr, true)
 	_blocks[key] = am
 	return am

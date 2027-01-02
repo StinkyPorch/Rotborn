@@ -8,7 +8,7 @@ const FADE := 0.45      # how it goes when there is no intro after it
 const TIPS := ["Rot rising? Hop across the teal caps. Each one sinks under you.",
 	"A red circle hits when its bright ring reaches the edge.",
 	"Bosses are worn out after a big blow. Hit them then.",
-	"Falling rocks aim where you're heading. Change direction.",
+	"When the rot rises, get up on a cap. Each flood has its own trick.",
 	"Tougher heroes get hit harder. Armor alone won't save you.",
 	"You can change every key and button in Settings.",
 	"Golden caps on the rising rot carry treasure."]

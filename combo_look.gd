@@ -179,5 +179,50 @@ static func icon(on: CanvasItem, k: String, c: Vector2, r: float, ic: Color, w :
 		"area":   # rings
 			on.draw_arc(c, r * 0.35, 0, TAU, 20, ic, 4.0 * w, true)
 			on.draw_arc(c, r * 0.8, 0, TAU, 28, ic, 3.0 * w, true)
+		"boom":   # a shroom about to go off
+			_cap(on, c + Vector2(0, r * 0.15), r * 0.72, ic)
+			for i in 3:
+				var a := Vector2.from_angle(-PI * 0.5 + (i - 1) * 0.75)
+				on.draw_line(c + Vector2(0, r * 0.1) + a * r * 0.82, c + Vector2(0, r * 0.1) + a * r * 1.12, ic, maxf(1.5, 3.5 * w), true)
+		"jaw":   # teeth, above and below
+			for s in [-1.0, 1.0]:
+				var t := PackedVector2Array([c + Vector2(-r * 0.85, s * r * 0.75), c + Vector2(r * 0.85, s * r * 0.75)])
+				for i in 7:
+					t.append(c + Vector2(r * (0.85 - i * 0.2833), s * r * (0.42 if i % 2 == 0 else 0.0)))
+				on.draw_colored_polygon(t, ic)
+		"bounce":   # a cap, and up
+			_cap(on, c + Vector2(0, r * 0.5), r * 0.6, ic)
+			on.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.45, -r * 0.35), c + Vector2(0, -r * 0.85), c + Vector2(r * 0.45, -r * 0.35)]), ic, maxf(1.5, 5.0 * w), true)
+		"slam":   # down, and a ring
+			on.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.22, -r * 0.95), c + Vector2(r * 0.22, -r * 0.95), c + Vector2(r * 0.22, -r * 0.2), c + Vector2(r * 0.6, -r * 0.2), c + Vector2(0, r * 0.45), c + Vector2(-r * 0.6, -r * 0.2), c + Vector2(-r * 0.22, -r * 0.2)]), ic)
+			on.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.95, r * 0.4), c + Vector2(-r * 0.5, r * 0.8), c + Vector2(r * 0.5, r * 0.8), c + Vector2(r * 0.95, r * 0.4)]), ic, maxf(1.5, 4.0 * w), true)
+		"bloom":   # five petals
+			for i in 5:
+				on.draw_circle(c + Vector2.from_angle(-PI * 0.5 + i * TAU / 5.0) * r * 0.55, r * 0.32, ic, true, -1.0, true)
+			on.draw_circle(c, r * 0.2, ic.darkened(0.55), true, -1.0, true)
+		"ling":   # a little one with eyes and feet
+			_cap(on, c - Vector2(0, r * 0.05), r * 0.8, ic)
+			for s in [-1.0, 1.0]:
+				on.draw_circle(c + Vector2(s * r * 0.2, r * 0.3), r * 0.09, ic.darkened(0.8), true, -1.0, true)
+				on.draw_line(c + Vector2(s * r * 0.2, r * 0.6), c + Vector2(s * r * 0.3, r * 0.95), ic, maxf(1.5, 4.0 * w), true)
+		"puff":   # a seed on its tuft
+			on.draw_arc(c - Vector2(0, r * 0.15), r * 0.75, PI, TAU, 20, ic, maxf(1.5, 4.0 * w), true)
+			for i in 3:
+				on.draw_line(c + Vector2((i - 1) * r * 0.72, -r * 0.15), c + Vector2(0, r * 0.7), ic, maxf(1.2, 3.0 * w), true)
+			on.draw_circle(c + Vector2(0, r * 0.75), r * 0.2, ic, true, -1.0, true)
+		"shy":   # a shield
+			on.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.7, -r * 0.75), c + Vector2(0, -r * 0.95), c + Vector2(r * 0.7, -r * 0.75), c + Vector2(r * 0.6, r * 0.2), c + Vector2(0, r * 0.95), c + Vector2(-r * 0.6, r * 0.2)]), ic)
+		"wind":   # two gusts
+			for s in [-1.0, 1.0]:
+				on.draw_line(c + Vector2(-r * 0.9, s * r * 0.22), c + Vector2(r * 0.35, s * r * 0.22), ic, maxf(1.5, 4.0 * w), true)
+				on.draw_arc(c + Vector2(r * 0.35, s * r * 0.52), r * 0.3, -PI * 0.5, PI * 0.5, 12, ic, maxf(1.5, 4.0 * w), true)
 		_:   # diamond
 			on.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r * 0.7, 0), c + Vector2(0, r), c + Vector2(-r * 0.7, 0)]), ic)
+
+## A mushroom: half a cap on a stem
+static func _cap(on: CanvasItem, c: Vector2, r: float, ic: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 13:
+		pts.append(c + Vector2(-cos(i * PI / 12.0) * r, -sin(i * PI / 12.0) * r * 0.85))
+	on.draw_colored_polygon(pts, ic)
+	on.draw_rect(Rect2(c + Vector2(-r * 0.3, 0), Vector2(r * 0.6, r * 0.75)), ic)

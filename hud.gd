@@ -576,7 +576,7 @@ func refresh(m: Node) -> void:
 	# ability
 	var ab: Dictionary = p.ability_info()
 	for i in 3:
-		_slots[i].visible = not ab.is_empty()
+		_slots[i].visible = not ab.is_empty() and not p.is_dead   # (down: you are a rotling, rotling.gd)
 		if ab.is_empty():
 			continue
 		_slots[i].key = _slot_key(m, i)

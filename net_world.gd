@@ -21,7 +21,7 @@ const FULL := ["speed", "jump_speed", "max_jumps", "damage", "fire_delay", "proj
 	"coin_luck", "slide_cd_mult", "nova_every", "blossom", "pierce_bonus", "execute_bonus", "boss_dmg",
 	"lifesteal_chance", "chill_chance", "frenzy", "flat_armor", "second_wind", "drop_luck", "xp_mult",
 	"aura_dmg", "chain_every", "thorns", "dmg_taken", "regen", "heal_per_kill",
-	"dmg_up", "rate_up", "blossom_dmg", "blade_mult"]
+	"dmg_up", "rate_up", "blossom_dmg", "blade_mult", "berserk", "overcharged", "wild"]
 const REVIVE_STATS := ["revive_tier", "revive_progress", "shaken"]   # sent with FAST: the revive ring over a downed hero
 const FULL_EVERY := 15     # snapshots
 const STATE_EVERY := 1.0 / 20.0   # joined: how often your hero's position goes to the host
@@ -40,7 +40,7 @@ func start() -> void:
 		for id in Net.seated():   # after a restart: everyone still here loads the new run
 			Net.send_welcome(id)
 	elif Net.is_client():
-		Net.client_loaded(main.player.hero_id, Meta.my_levels(), main.player.player_name)
+		Net.client_loaded(main.player.hero_id, Meta.my_levels().merged({"cards": main.spare.mine()}), main.player.player_name)
 
 # ======================= Host =======================
 func add_remote_hero(id: int, hero_id: String, levels: Dictionary, pname: String = "") -> void:
@@ -74,6 +74,7 @@ func add_remote_hero(id: int, hero_id: String, levels: Dictionary, pname: String
 		main._banner("%s joined the run as %s." % [p.display_name(), p.hero_name], 3.0)
 	send_names()
 	_catch_up(id)
+	main.spare.add(levels.get("cards", []))   # (the cards they have opened are in for everyone)
 
 ## Host: things told once, as they happen, that this player missed: before they joined, or
 ## while their game was still building the map.
@@ -84,6 +85,7 @@ func _catch_up(id: int) -> void:
 	main.entrance.catch_up(id)
 	Net.event_to(id, "mood", [Sfx.mood])
 	main.proto.catch_up(id)
+	main.feats.catch_up(id)
 	main.round_ev.catch_up(id)
 	main.scenery.finds.catch_up(id)
 	main.scenery.toys.catch_up(id)
@@ -205,6 +207,10 @@ func remote_hero_state(id: int, data: Array) -> void:
 	if data.size() < 6 or data[5] is int and data[5] == p.net_warps:   # (sent before it heard it was moved: that put it back, and the rot carried a body off three times)
 		p.net_pos = data[0]
 		p.velocity = data[1]
+	p.ling_at = Vector3.INF
+	if p.is_dead and data.size() >= 8 and data[6] is Vector3 and data[7] is float and data[6].is_finite() and is_finite(data[7]) and data[6].length() < 120.0:
+		p.ling_at = data[6]   # (their rotling: rotling.gd)
+		p.ling_yaw = data[7]
 	p.net_body_yaw = data[2]
 	p.net_anim = data[3]
 	p.yaw = data[4]
@@ -237,6 +243,8 @@ func on_request(id: int, kind: String, args: Array) -> void:
 						return
 		"move":   # Shift or Ctrl: their screen moves the hero, the damage and safety are ours (hero_moves.gd)
 			p.moves.from_peer(args)
+		"ling":   # their rotling's burst
+			main.lings.burst(p)
 		"rot":   # the rising rot got them
 			main.round_ev.from_peer(p)
 		"fall":
@@ -309,7 +317,7 @@ func build_snapshot() -> Array:
 		if not is_instance_valid(p):
 			continue
 		heroes.append([p.net_peer, p.hero_id, p.global_position, p.body.rotation.y,
-			p.net_anim if p.net_puppet else p.anim_now(), p.net_attacks, _stats(p, FAST + REVIVE_STATS), _stats(p, FULL) if full else null])
+			p.net_anim if p.net_puppet else p.anim_now(), p.net_attacks, _stats(p, FAST + REVIVE_STATS), _stats(p, FULL) if full else null] + ([p.ling_at, p.ling_yaw] if p.is_dead and p.ling_at.is_finite() else []))
 	_pack_enemies()
 	var d_ids := PackedInt32Array()
 	var d_kinds := PackedStringArray()
@@ -348,7 +356,7 @@ func _process(delta: float) -> void:
 	_state_t = STATE_EVERY
 	var p: Player = main.player
 	if is_instance_valid(p):
-		Net.send_hero_state([p.global_position, p.velocity, p.body.rotation.y, p.anim_now(), p.yaw, p.net_warps])
+		Net.send_hero_state([p.global_position, p.velocity, p.body.rotation.y, p.anim_now(), p.yaw, p.net_warps, p.ling_at, p.ling_yaw])
 
 func apply_snapshot(data: Array) -> void:
 	if data.size() == 5 and data[0] is int:   # more enemies (a part of its own)
@@ -408,6 +416,8 @@ func _apply_heroes(list: Array) -> void:
 			p.net_pos = h[2]
 			p.net_body_yaw = h[3]
 			p.net_anim = h[4]
+			p.ling_at = h[8] if h.size() > 9 else Vector3.INF
+			p.ling_yaw = h[9] if h.size() > 9 else 0.0
 		if int(h[5]) != p.net_attacks:   # it attacked: play the swing or shot pose
 			p.net_attacks = int(h[5])
 			if p.model != null and p.model.arm == null:   # (Emily's wand follows her bolts)
@@ -566,6 +576,8 @@ func on_event(kind: String, a: Array) -> void:
 	match kind:
 		"extra":
 			m.proto.on_net(a[0], a[1])
+		"feat":   # feats.gd, and the cards and depth of this run
+			m.feats.on_net(a)
 		"names":
 			_names = a[0]
 		"omens":   # main.gd OMENS (hero speed, stamina and the dark apply here)
@@ -686,6 +698,10 @@ func on_event(kind: String, a: Array) -> void:
 			m.scenery.finds.on_net(a[0])
 		"toy":   # playthings.gd
 			m.scenery.toys.on_net(a)
+		"ling":   # a friend's rotling burst
+			var whose = m.player if a[0] == Net.my_id() else _heroes.get(a[0])
+			if whose != null and is_instance_valid(whose):
+				m.lings.pop(whose)
 		"won":
 			m.king_fell()
 		"over":

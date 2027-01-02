@@ -24,7 +24,7 @@ const UPGRADES := {
 
 ## Spores paid out when a run ends
 static func reward(round_num: int, kills: int) -> int:
-	return round_num * 3 + kills / 10
+	return roundi((round_num * 3 + kills / 10) * Player.THREAT.DEPTH.pay())
 
 ## The Rot King is dead: spores on the spot, once a run, for everyone in it
 const KING_SPORES := 100

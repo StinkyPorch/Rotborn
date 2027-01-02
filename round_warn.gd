@@ -51,6 +51,7 @@ var items := {}       # id -> {name, line, secs, left, col, good, state: "next" 
 var _starts := {}     # id -> Callable (host)
 var _changed := false
 var _fresh := false   # something new was announced: sound and card
+var _told := {}       # what the break said about this round already (id -> true)
 var _news := {"bad": false, "good": false, "curse": false}
 
 func coming(id: String, o: Dictionary) -> void:
@@ -64,6 +65,13 @@ func next(id: String, o: Dictionary) -> void:
 	if not Net.is_client():
 		_put(id, o, "next")
 
+## Only in the list under the minimap: said elsewhere, or nothing to get ready for
+func status(id: String, o: Dictionary, state := "live") -> void:
+	if not Net.is_client():
+		var fresh := _fresh
+		_put(id, o, state)
+		_fresh = fresh
+
 func _put(id: String, o: Dictionary, state: String) -> void:
 	var secs := maxf(0.1, float(o.get("secs", SECS)))
 	var good: bool = o.get("good", false)
@@ -73,7 +81,9 @@ func _put(id: String, o: Dictionary, state: String) -> void:
 		"col": o.get("col", GOOD if good else BAD), "good": good, "state": state}
 	_changed = true
 	_fresh = true
-	if state == "coming":
+	if state == "next":
+		_told[id] = true
+	elif state == "coming":
 		_news["good" if good else ("curse" if items[id]["col"] == CURSE else "bad")] = true
 
 func is_coming(id: String) -> bool:
@@ -99,6 +109,7 @@ func round_over() -> void:
 	if Net.is_client():
 		return
 	_drop_all()
+	_told.clear()
 	var n: int = main.round_num + 1
 	var kind: String = main._kind_of(n)
 	if kind == "boss":
@@ -118,7 +129,7 @@ func _drop_all() -> void:
 
 func omen_item(n: String) -> Dictionary:
 	var o: Dictionary = main.OMENS[n]
-	return {"name": n, "line": TIPS.get(n, o["desc"]), "good": not o.get("bad", false),
+	return {"name": n, "line": "" if main.round_active and _told.has("omen:" + n) else TIPS.get(n, o["desc"]), "good": not o.get("bad", false),
 		"col": CURSE if o.has("curse") else (BAD if o.get("bad", false) else GOOD)}
 
 # ---------------- Every frame ----------------

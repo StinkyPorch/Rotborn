@@ -3,6 +3,7 @@ extends RefCounted
 ## Helpers for building shapes in code. Materials are shared (cached) so lots of
 ## objects stay cheap. Swap these for real models later.
 
+const STORE := preload("res://mesh_store.gd")
 static var _mats: Dictionary = {}
 static var _mat_info: Dictionary = {}   # material -> [color, glow, rim, rough, metal] (for bake)
 ## Tinted materials that can share one when merged: material -> [the shared one, its own numbers for UV2] (2026-12-22)
@@ -249,19 +250,14 @@ static var _lock := Mutex.new()   # for the lists below that fill up meanwhile
 const LOD_TOL := 0.05   # (models that must stay round up close have their own, below)
 static var fine: Dictionary = {}   # mesh -> its own LOD_TOL: round models that must stay smooth up close (plants.gd)
 static var lod_bias := 1.0   # >1 picks coarser LODs (the ankle-high undergrowth uses 3)
-static var _lod_cache: Dictionary = {}   # "mesh rid|surface|lod" -> PackedInt32Array
 
 ## Index list of the simplest LOD that is close enough at this scale, or empty for full detail
-static var _lod_info: Dictionary = {}   # "mesh rid|surface" -> [edge lengths, surface data]
+static var _lod_info: Dictionary = {}   # "mesh rid|surface" -> [edge lengths, mesh_store.gd lods()]
 static func _lod_edges(mesh: Mesh, si: int) -> Array:
-	# mesh_get_surface copies the whole surface off the GPU side, so ask once per mesh
 	var ikey := "%d|%d" % [mesh.get_rid().get_id(), si]
 	if not _lod_info.has(ikey):
-		var sd0: Dictionary = RenderingServer.mesh_get_surface(mesh.get_rid(), si)
-		var edges: Array = []
-		for l in sd0.get("lods", []):
-			edges.append(float(l["edge_length"]))
-		_lod_info[ikey] = [edges, sd0 if not edges.is_empty() else {}]
+		var lods: Array = STORE.lods(mesh, si)
+		_lod_info[ikey] = [lods.map(func(l): return l[0]), lods]
 	return _lod_info[ikey][0]
 
 static func _lod_indices(mesh: Mesh, si: int, scale: float, tol := LOD_TOL * lod_bias) -> PackedInt32Array:
@@ -276,29 +272,7 @@ static func _lod_indices(mesh: Mesh, si: int, scale: float, tol := LOD_TOL * lod
 	return _lod_list(ikey, pick)
 
 static func _lod_list(ikey: String, pick: int) -> PackedInt32Array:
-	if pick < 0:
-		return PackedInt32Array()
-	var key := "%s|%d" % [ikey, pick]
-	_lock.lock()
-	var had = _lod_cache.get(key)
-	_lock.unlock()
-	if had != null:
-		return had
-	var sd: Dictionary = _lod_info[ikey][1]
-	var bytes: PackedByteArray = sd["lods"][pick]["index_data"]
-	var out := PackedInt32Array()
-	var count: int = sd.get("index_count", 0)
-	var full: PackedByteArray = sd.get("index_data", PackedByteArray())
-	if count > 0 and full.size() == count * 4:   # 32-bit indices
-		out = bytes.to_int32_array()
-	else:   # 16-bit indices (meshes under 65,536 vertices)
-		out.resize(bytes.size() / 2)
-		for i in out.size():
-			out[i] = bytes.decode_u16(i * 2)
-	_lock.lock()
-	_lod_cache[key] = out
-	_lock.unlock()
-	return out
+	return PackedInt32Array() if pick < 0 else _lod_info[ikey][1][pick][1]
 
 # ---- LODs of the merged chunks (2026-12-23, 240 fps) ----
 # The merged pieces keep their models' simpler versions as LODs of the whole chunk, so far-away
@@ -446,6 +420,7 @@ static func _shadow_meshes(lists: Array) -> Array:
 			return null
 		var am := ArrayMesh.new()
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a[0], [], a[1])
+		fresh[am] = [a[0]]
 		return am)
 
 static func _shadow_arrays(parts: Array) -> Array:
@@ -483,14 +458,13 @@ static var _arrays: Dictionary = {}
 static func _mesh_arrays(mesh: Mesh, si: int) -> Array:
 	var key := "%d|%d" % [mesh.get_instance_id(), si]
 	if not _arrays.has(key):
-		_arrays[key] = (mesh as PrimitiveMesh).get_mesh_arrays() if mesh is PrimitiveMesh else mesh.surface_get_arrays(si)
+		_arrays[key] = STORE.arrays(mesh, si)
 	return _arrays[key]
 
 ## Forget cached arrays (the map is rebuilt from scratch on each new map)
 static func clear_cache() -> void:
 	_arrays.clear()
 	_lod_info.clear()   # keyed by mesh RIDs, which can be reused once a mesh is freed
-	_lod_cache.clear()
 	_shadow_parts.clear()
 	fresh.clear()
 

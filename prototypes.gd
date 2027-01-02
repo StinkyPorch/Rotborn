@@ -220,10 +220,9 @@ func _round_started() -> void:
 			all[n] = 1
 		main.set_omens(all)
 		main.announce_omens()
-		main.warn.coming("cursed", {"name": "Cursed round", "line": "Survive it for " + _prize(), "col": main.warn.CURSE})
+		main.warn.status("cursed", {"name": "Cursed round", "col": main.warn.CURSE})
 	if on("thief") and main.round_kind in ["normal", "swarm"] and not main.round_ev.special() and main.round_num >= THIEF_FROM and main.round_num % 2 == 0:
-		_thief_in = main.warn.SECS + THIEF_WAIT
-		main.warn.coming("thief", {"name": "Thief", "line": "It takes your coins and runs. Kill it to get them back"})
+		_thief_in = main.warn.SECS + THIEF_WAIT   # (its sign comes up with it)
 
 func _round_cleared() -> void:
 	_thief_in = 0.0
@@ -235,6 +234,7 @@ func _round_cleared() -> void:
 		for h in main.players:
 			h.coins += _curse_coins()
 		_curses += 1
+		main.feats.tell_all("curse")
 		main._banner("THE CURSE LIFTS\n%s%s" % [prize, " each" if main.players.size() > 1 else ""], 3.0)
 	if on("lastkill") and main.round_kind != "boss":
 		_slowmo()
@@ -316,6 +316,8 @@ func _tick_thief(delta: float) -> void:
 		if _thief_in <= 0.0:
 			for i in _thief_count():
 				_spawn_thief()
+			if not _thieves.is_empty():
+				main.warn.coming("thief", {"name": "Thief", "line": "Kill it before it takes your coins", "secs": 3.0})
 	for T in _thieves.duplicate():
 		var e = T["foe"]
 		if not is_instance_valid(e) or e.dead:
@@ -347,6 +349,8 @@ func _tick_thief(delta: float) -> void:
 			if T["dig"] >= THIEF_DIG:
 				_thieves.erase(T)
 				thief_news.erase(e.net_id)
+				if _thieves.is_empty():
+					main.warn.done("thief")
 				e.vanish()
 				if T["loot"] > 0:
 					main._banner("THE THIEF GOT AWAY\n%d coins gone" % T["loot"], 2.4)
@@ -408,10 +412,14 @@ func _thief_caught(T: Dictionary) -> void:
 	for n in thief_news.keys():
 		if thief_news[n][1] == T["hole"]:
 			thief_news.erase(n)
+	if _thieves.is_empty():
+		main.warn.done("thief")
 	if is_instance_valid(T["foe"]) and not T["foe"].dead:
 		T["foe"].vanish()
 	if main.game_over:
 		return
+	if not is_instance_valid(T["foe"]) or T["foe"].hp <= 0.0:
+		main.feats.tell_all("thief")
 	var at: Vector3 = T["at"]
 	var back: int = maxi(T["loot"], 0)
 	if back > 0 and is_instance_valid(T["prey"]):   # (straight back into the purse: what flew about, a friend might get)
@@ -472,7 +480,7 @@ func _tick_shrine(delta: float) -> void:
 	_show_shrine()
 	if _shrine_t >= SHRINE_SECS:
 		_cursed_next = true
-		main.warn.next("cursed", {"name": "Cursed round", "line": "Survive it for " + _prize(), "col": main.warn.CURSE})
+		main.warn.status("cursed", {"name": "Cursed round", "col": main.warn.CURSE}, "next")
 		Fx.shockwave(main, _shrine.global_position + Vector3(0, 0.1, 0), 7.0, SHRINE_COL)
 		Sfx.play("curse", -3.0)
 		_shake_all(0.35)
@@ -561,6 +569,16 @@ const EVOS := {
 	"Red harvest": {"needs": ["Leech moss", "Bloodrush"], "icons": ["health", "rate"], "desc": "Every 10 kills: heal 10 and explode", "color": Color(1.0, 0.3, 0.35)},
 	"Comet heels": {"needs": ["Swift boots", "Feather cloak"], "icons": ["speed", "jump"], "desc": "Your two hero moves explode", "color": Color(1.0, 0.6, 0.25)},
 	"Golden rain": {"needs": ["Scavenger", "Lodestone"], "icons": ["potion", "magnet"], "desc": "Every 15 coins: a golden blast", "color": Color(1.0, 0.82, 0.25)},
+	# (2027-01-01: with the cavern upgrades; what they do is in cavern_cards.gd. No card is in two of them)
+	"Cluster shrooms": {"needs": ["Boom garden", "Blast cap"], "icons": ["boom", "boom"], "desc": "Your boom shrooms split into three more", "color": Color(1.0, 0.66, 0.25)},
+	"Moon stomp": {"needs": ["Meteor cap", "Spring heels"], "icons": ["slam", "bounce"], "desc": "Your slams send out two more rings", "color": Color(1.0, 0.55, 0.8)},
+	"Maw of the deep": {"needs": ["Hungry ground", "Thick hide"], "icons": ["jaw", "jump"], "desc": "Three jaws. What hurts you is bitten too", "color": Color(0.75, 0.95, 0.3)},
+	"Tiny army": {"needs": ["Shroom piper", "Giant slayer"], "icons": ["ling", "damage"], "desc": "Every 5 s, 3 shroomlings charge and burst", "color": Color(1.0, 0.75, 0.3)},
+	"Spore storm": {"needs": ["Puffball", "Whetstone"], "icons": ["puff", "damage"], "desc": "Floating: lightning strikes under you", "color": Color(0.7, 0.85, 1.0)},
+	"Evergreen": {"needs": ["Bloom heart", "Stout heart"], "icons": ["bloom", "health"], "desc": "Blooms heal friends and slow enemies near", "color": Color(1.0, 0.5, 0.68)},
+	"Pinball": {"needs": ["Pocket cap", "Quick hands"], "icons": ["bounce", "rate"], "desc": "Your bounce caps hit and fling enemies", "color": Color(0.4, 0.95, 0.85)},
+	"Startle": {"needs": ["Shy cap", "Second wind"], "icons": ["shy", "potion"], "desc": "Shrugging off a hit blasts all within 6 m", "color": Color(0.65, 0.72, 1.0)},
+	"Eye of the storm": {"needs": ["Updraft", "Focus"], "icons": ["wind", "rate"], "desc": "Your ability leaves a pulling whirlwind", "color": Color(0.5, 0.9, 1.0)},
 }
 var _states := {}   # hero instance id -> state (the host has everyone's, a joined player their own)
 
@@ -671,8 +689,12 @@ func halves() -> Array:
 		var E: Dictionary = EVOS[evo]
 		for i in 2:
 			if S["picked"].has(E["needs"][i]) and not S["picked"].has(E["needs"][1 - i]) and not E["needs"][1 - i] in S.get("banished", []):
-				out.append({"evo": evo, "icon": E["icons"][i], "need": E["needs"][1 - i], "need_icon": E["icons"][1 - i], "color": E["color"]})
-	return out
+				out.append({"evo": evo, "half": E["needs"][i], "icon": E["icons"][i], "need": E["needs"][1 - i], "need_icon": E["icons"][1 - i], "color": E["color"]})
+	# (only the newest few: with this many combos the row ran off the screen)
+	var took: Array = S["picked"].keys()
+	out.sort_custom(func(a, b): return took.find(a["half"]) > took.find(b["half"]))
+	return out.slice(0, HALVES_SHOWN)
+const HALVES_SHOWN := 3
 
 func _near(at: Vector3, r: float) -> Array:
 	return get_tree().get_nodes_in_group("enemies").filter(

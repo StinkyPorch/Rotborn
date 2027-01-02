@@ -224,7 +224,7 @@ func _sign(m: Dictionary, i: int, y: float, u: float, o: float) -> void:
 			draw_polyline(loop, Color(col, z[1] * a * puls), z[0] * u, true)
 		_spark(loop, i, u, a)
 	var tx := x0 + 56.0 * u
-	_txt(nm, Vector2(tx, y - 15.0 * u), npx, L["ink"], word, -1, 3)
+	_txt(nm, Vector2(tx, y - (15.0 if m["line"] != "" else 2.0) * u), npx, L["ink"], word, -1, 3)   # (no line: the break has said what it does)
 	_txt(m["line"], Vector2(tx, y + 16.0 * u), lpx, SOFT, word, -1, 3)
 	if timed:   # its countdown, and a line running out along the foot
 		var left: float = m["left"]

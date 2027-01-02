@@ -62,6 +62,13 @@ jobs:
       - name: Import assets
         run: ~/godot/godot --headless --path . --import || true
 
+      - name: Model shapes for a quick first start (mesh_store.gd; the game works without them)
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          ~/godot/godot --headless --path . -s tools/mesh_store.gd || rm -f mesh_store.bin
+          ls -la mesh_store.bin
+
       - name: Export Windows and Linux
         run: |
           mkdir -p build/windows build/linux

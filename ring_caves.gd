@@ -43,7 +43,7 @@ static func turned(i: int) -> Basis:
 func build(l: Ledge) -> void:
 	ledge = l
 	sc = l.sc
-	var solid: Array = ["CaveRock", "CaveRoot"].map(func(n): return CavernKit.mesh(n).get_faces())   # (what you see is what stops a shot or the camera)
+	var solid: Array = ["CaveRock", "CaveRoot"].map(func(n): return Gfx.STORE.faces(CavernKit.mesh(n)))   # (what you see is what stops a shot or the camera)
 	for i in 4:
 		var b := turned(i).scaled(Vector3.ONE) * Basis.from_scale(WIDE)
 		pts.append(PATH.map(func(p): return b * p))

@@ -57,6 +57,7 @@ const CHUNK := 36.0   # size of the merged pieces (m)
 const Loading := preload("res://loading.gd")
 func build() -> void:
 	var t_build := Time.get_ticks_msec()
+	Gfx.STORE.begin()
 	T = DungeonTheme.get_data()
 	_build_environment()
 	weather = Weather.new()
@@ -88,7 +89,7 @@ func build() -> void:
 		skin.start()
 	_texture_rock(self)
 	Regions.paint(self, T.get("palette", []), [ground_body, ledge, weather, tunnels, healing, finds, toys, rides, fountain])
-	_calm()
+	_calm([ground_body, ledge, weather, tunnels, healing, finds, toys, rides, fountain])
 	weather.build_vents(_spore_spots())   # (before the merge below: it looks for the mushrooms)
 	_fit_heroes([ground_body, weather, under, rides])
 	CavernKit.finer(self)
@@ -134,6 +135,7 @@ func build() -> void:
 		mi.visibility_range_end = 48.0   # (from a chunk's centre; chunks are 30 m)
 		mi.visibility_range_end_margin = 6.0
 		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED   # (fading pushed them into the slower transparent pass)
+	Gfx.STORE.keep()
 	Gfx.clear_cache()   # mesh data read for merging isn't needed again
 	if OS.is_debug_build() and OS.has_environment("ROTBORN_DEBUG_MAP"):
 		print("map: built in ", Time.get_ticks_msec() - t_build, " ms")
@@ -158,7 +160,7 @@ func _haze_high() -> void:
 			continue
 		var arrs: Array = Gfx.fresh.get(mi.mesh, [])
 		if arrs.is_empty():
-			todo.append([mi.global_transform, mi.mesh.get_faces(), null])
+			todo.append([mi.global_transform, Gfx.STORE.faces(mi.mesh), null])
 		for arr: Array in arrs:
 			todo.append([mi.global_transform, arr[Mesh.ARRAY_VERTEX], arr[Mesh.ARRAY_INDEX]])
 	var got: Array = []
@@ -197,7 +199,11 @@ func _haze_high() -> void:
 ## placed first and thinned here, so the map's dice fall as they always did.
 const SHELVES_KEPT := 4
 const HALO_SOFT := 0.45
-func _calm() -> void:
+## And what grows on the floor and does nothing is dull and fewer (2027-01-02), so what you can use stands out
+const LOW := 2.4              # up to this high it counts as growing on the floor
+const LOW_KEPT := 3           # two of every three small ones stay
+const LOW_LIGHT := 0.45       # its halos and lamps
+func _calm(useful: Array) -> void:
 	var k := 0
 	for n in find_children("*", "Node3D", true, false):
 		if is_instance_valid(n) and str(n.get_meta("model_name", "")) == "Mushroom_Laetiporus":
@@ -206,7 +212,30 @@ func _calm() -> void:
 				n.free()
 	for n in find_children("*", "Sprite3D", true, false):
 		if n.has_meta("halo"):
-			(n.material_override as StandardMaterial3D).albedo_color.a *= HALO_SOFT
+			(n.material_override as StandardMaterial3D).albedo_color.a *= HALO_SOFT * (LOW_LIGHT if n.global_position.y < LOW else 1.0)
+	for l in get_children():   # (_build_glow_floor's)
+		if l is OmniLight3D and l.omni_range <= 6.0 and l.position.y < LOW:
+			l.light_energy *= LOW_LIGHT
+	k = 0
+	for mi in find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null or useful.any(func(u): return u != null and u.is_ancestor_of(mi)):
+			continue
+		var box: AABB = mi.global_transform * mi.mesh.get_aabb()
+		if box.end.y > LOW or box.position.y < -1.0:
+			continue
+		var hit := false
+		if CavernKit.is_fungus(mi.material_override):
+			hit = CavernKit.tinted(mi.material_override)
+			mi.material_override = CavernKit.dull(mi.material_override)
+		for i in mi.mesh.get_surface_count():
+			var m: Material = mi.get_surface_override_material(i)
+			if CavernKit.is_fungus(m) and CavernKit.tinted(m):
+				mi.set_surface_override_material(i, CavernKit.dull(m))
+				hit = true
+		if hit:
+			k += 1
+			if k % LOW_KEPT == 0 and box.size.y < 0.9:
+				mi.free()
 
 ## The soft glows round the fungi were about 150 sprites with a draw call each: one MultiMesh now
 func _merge_halos() -> void:
@@ -680,14 +709,11 @@ func _solidify(root: Node3D, skip: Array = []) -> void:
 			# caps hang out over their stems: an exact copy of the surface, so you can stand
 			# on the cap and still walk under it
 			if not _faces_cache.has(mi.mesh):
-				_faces_cache[mi.mesh] = mi.mesh.get_faces()
+				_faces_cache[mi.mesh] = Gfx.STORE.faces(mi.mesh)
 			var faces: PackedVector3Array = _faces_cache[mi.mesh]
 			if faces.is_empty():
 				continue
-			var moved := PackedVector3Array()
-			moved.resize(faces.size())
-			for i in faces.size():
-				moved[i] = xf * faces[i]
+			var moved: PackedVector3Array = xf * faces
 			var shape := ConcavePolygonShape3D.new()
 			shape.backface_collision = true   # solid from both sides: no slipping in through a gap
 			shape.set_faces(moved)
@@ -703,8 +729,7 @@ func _solidify(root: Node3D, skip: Array = []) -> void:
 			# rocks, crystals, boxes: a simplified wrap round the model (much cheaper than its
 			# every triangle, and these shapes have no overhangs to walk under)
 			if not _hull_cache.has(mi.mesh):
-				var cvx: ConvexPolygonShape3D = mi.mesh.create_convex_shape(true, true)
-				_hull_cache[mi.mesh] = cvx.points if cvx != null else PackedVector3Array()
+				_hull_cache[mi.mesh] = Gfx.STORE.hull(mi.mesh, true)
 			var pts: PackedVector3Array = _hull_cache[mi.mesh]
 			if pts.size() < 4:
 				continue
@@ -730,7 +755,7 @@ static var _surface := {}   # mesh -> its shape
 func fit(mi: MeshInstance3D, onto: StaticBody3D) -> void:
 	var sh: ConcavePolygonShape3D = _surface.get(mi.mesh)
 	if sh == null:
-		var f := mi.mesh.get_faces()
+		var f: PackedVector3Array = Gfx.STORE.faces(mi.mesh)
 		if f.is_empty():
 			return
 		sh = ConcavePolygonShape3D.new()
@@ -1104,7 +1129,7 @@ func _tuft_mesh() -> ArrayMesh:
 		st.set_color(Color(1.25, 1.3, 1.1))
 		st.add_vertex(tip)
 	st.generate_normals()
-	return st.commit()
+	return Gfx.STORE.made(st)
 
 ## One MultiMesh for each GRASS_CHUNK square: only those in view are drawn, the far ones simpler (240 fps)
 const GRASS_CHUNK := 29.0
@@ -1481,6 +1506,7 @@ func _rune(k: int, col: Color, at: Vector3, h: float) -> MeshInstance3D:
 	arr[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
 	var me := ArrayMesh.new()
 	me.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	Gfx.STORE.know(me, arr)
 	var mi := MeshInstance3D.new()
 	mi.mesh = me
 	mi.material_override = _rune_mats[col]
@@ -1999,7 +2025,7 @@ func _hill(pos: Vector3, radius: float, height: float, flat: bool) -> void:
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(faces)
 	shape.backface_collision = true
-	_hill_rest(pos, radius, height, flat, st.commit(), shape)
+	_hill_rest(pos, radius, height, flat, Gfx.STORE.made(st), shape)
 
 func _hill_rest(pos: Vector3, radius: float, height: float, flat: bool, mesh: ArrayMesh, shape: Shape3D) -> void:
 	var body := StaticBody3D.new()

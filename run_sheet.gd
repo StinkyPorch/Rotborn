@@ -80,9 +80,12 @@ func _draw_it() -> void:
 		UI.text(on, "COMBOS", Vector2(x, y), 20, UI.GOLD, -1, 5)
 		y += 22.0
 		var s: Dictionary = main.proto.state(main.player)
-		for evo in main.proto.EVOS:
+		var evos: Array = _combos(s)   # (there are more than fit: the ones you are on to come first)
+		for evo in evos.slice(0, COMBOS_SHOWN):
 			_combo(evo, main.proto.EVOS[evo], s, Rect2(x - 4, y, SIDE.size.x - 28, 72))
 			y += 78.0
+		if evos.size() > COMBOS_SHOWN:
+			UI.text(on, "%d more to find on the cards" % (evos.size() - COMBOS_SHOWN), Vector2(x, y + 10), 13, UI.DIM.lightened(0.2), -1, 3)
 	y = SIDE.end.y - 140.0
 	var k: Array = next_boss()
 	UI.text(on, "BOSS NOW" if k[1] == main.round_num and main.round_active else "NEXT BOSS", Vector2(x, y + 22), 12, UI.DIM.lightened(0.2), -1, 3)
@@ -92,6 +95,16 @@ func _draw_it() -> void:
 	var left: int = main.to_spawn + main.rounds.coming() + get_tree().get_nodes_in_group("enemies").size()
 	line = "%d %s left" % [left, "enemy" if left == 1 else "enemies"] if main.round_active else "in %d s" % ceili(maxf(0.0, main.intermission))
 	UI.text(on, line, Vector2(x, y + 104), 18, UI.CREAM, -1, 4)
+
+const COMBOS_SHOWN := 5
+## The combos in the order that matters to you: made, half made, the rest
+func _combos(s: Dictionary) -> Array:
+	var rank := func(evo) -> int:
+		return 0 if s["evolved"].has(evo) else 1 if main.proto.EVOS[evo]["needs"].any(func(n): return s["picked"].has(n)) else 2
+	var out: Array = []
+	for r in 3:
+		out.append_array(main.proto.EVOS.keys().filter(func(evo): return rank.call(evo) == r))
+	return out
 
 ## One combo: its two upgrades (lit: you have it) and what they do together
 func _combo(evo: String, e: Dictionary, s: Dictionary, r: Rect2) -> void:

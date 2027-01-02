@@ -321,6 +321,9 @@ Update 2026-12-20 (later):
 - binds.gd owns every input action; write prompts with `BINDS.label("action")`. osk.gd is the keyboard on screen, first_tips.gd the first-run tips, credits.gd the credits: anything new from someone else needs a line there.
 - New warning shaders take their colour from the global `warn_hot` (Settings > Comfort).
 - `player.hurt(amount, from, who)`: give `who` when no enemy is passed, for the end screen's "what got you".
+- mesh_store.gd keeps the model shapes the map building needs in a file (`user://mesh_store.bin`, and `mesh_store.bin` that the release build makes with tools/mesh_store.gd): asking the graphics card for them was a third of the loading time. New meshes made in code: `Gfx.STORE.made(surface_tool)` or `know(mesh, arrays)`. Arrays it hands out are shared: duplicate them before changing one.
+- early.gd starts reading files before the game's code is loaded (save_migrate.gd calls it). quality_watch.gd lowers the quality in the first rounds when the graphics card can't keep up.
+- cavern_cards.gd: the cavern upgrades and their combos. rotling.gd: what a downed hero plays in co-op. feats.gd, feats_page.gd: feats; spare_cards.gd: the cards they open; depth.gd: harder runs after the Rot King.
 - loading.gd draws the loading screen (the logo's mushroom filling up) while main.gd `_ready` builds the cave, straight to the screen without nodes. scenery.gd `build` tells it how far it is.
 - crowd.gd BUDGET limits how much enemy animation runs in one frame; the rest go first in the next. minimap.gd: draw dots with `_dot()`, not `draw_circle`. Keep see-through materials in a static variable, or their shader is compiled again.
 - tools/balance/run.gd: `LEVEL=36 FROM=30 TO=30` starts the bots ahead.

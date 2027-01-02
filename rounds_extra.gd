@@ -207,7 +207,7 @@ func zone(at: Vector3, r: float, delay: float, dmg: float, o: Dictionary = {}) -
 		return
 	var spot := perch_at(at, at.y)
 	Fx.warn(main, spot, r, o.get("col", Color(1.0, 0.4, 0.2)), delay)
-	_zones.append({"at": spot, "r": r, "t": delay, "dmg": dmg, "o": o, "pool": false, "tick": 0.0})
+	_zones.append({"at": spot, "r": r, "t": delay, "dmg": dmg, "o": o, "pool": false, "tick": 0.0, "who": _whose(o.get("by"))})
 	if o.get("bit", "") != "":
 		_tell("bit", [o["bit"], spot, r, delay])
 		_show_bit(o["bit"], spot, r, delay)
@@ -221,7 +221,7 @@ func rip(from: Vector3, way: Vector3, far: float, wide: float, secs: float, dmg:
 		return
 	var at := floor_at(from, from.y)
 	Fx.rip(main, at, way, far, wide, o.get("col", Color(1.0, 0.5, 0.2)), secs, float(o.get("spread", 0.0)))
-	_rips.append({"at": at, "way": way, "far": far, "wide": wide, "t": -secs, "dmg": dmg, "o": o, "hit": {}, "tick": 0.5})
+	_rips.append({"at": at, "way": way, "far": far, "wide": wide, "t": -secs, "dmg": dmg, "o": o, "hit": {}, "tick": 0.5, "who": _whose(o.get("by"))})
 
 func _tick_rips(delta: float) -> void:
 	for i in range(_rips.size() - 1, -1, -1):
@@ -244,12 +244,12 @@ func _tick_rips(delta: float) -> void:
 			if along > run and along - run < 3.0 and side < 4.0:
 				p.add_trauma(0.06)
 			if o.has("spread") and z["tick"] <= 0.0 and z["t"] > Fx.RIP_BREAK * 1.6 and along > 0.5 and along < z["far"] * 0.97 and side < z["wide"] * 0.85 and absf(off.y) < 1.0:
-				p.hurt(o.get("dps", 6.0) * POOL_TICK, null)
+				p.hurt(o.get("dps", 6.0) * POOL_TICK, null, z["who"])
 			if z["hit"].has(p) or z["t"] > Fx.RIP_BREAK + 0.15 or along < -0.3 or along > run or run - along > z["far"] * 0.45 or side > z["wide"] * 0.94 or absf(off.y) > 1.5:
 				continue
 			z["hit"][p] = true
 			p.add_trauma(0.35)
-			p.hurt(z["dmg"], by)
+			p.hurt(z["dmg"], by, z["who"])
 		z["tick"] = POOL_TICK if z["tick"] <= 0.0 else z["tick"] - delta
 		if z["t"] > Fx.RIP_BREAK + 0.15 + float(o.get("spread", 0.0)):
 			_rips.remove_at(i)
@@ -290,19 +290,23 @@ func _tick_zones(delta: float) -> void:
 		else:
 			_zones.remove_at(i)
 
+## Whose blow it was, for the end screen: whoever made it may be dead by the time it lands
+func _whose(by) -> String:
+	return by.called() if is_instance_valid(by) and by is Enemy else ""
+
 func _hurt_in(z: Dictionary, dmg: float, by) -> void:
 	for p in Player.living(get_tree()):
 		var off: Vector3 = p.global_position - z["at"]
 		if Vector2(off.x, off.z).length() < z["r"] and absf(off.y) < 2.4:
 			p.add_trauma(0.25)
-			p.hurt(dmg, by)
+			p.hurt(dmg, by, z["who"])
 
 ## A ring that runs out along the floor from `at` after `delay` s: jump over it
 const WAVE_JUMP := 0.55   # feet higher than this over the floor and it passes under you
 var _waves: Array = []
 func wave(at: Vector3, speed: float, reach: float, dmg: float, delay: float, col: Color, by = null) -> void:
 	var spot := floor_at(at, at.y)
-	_waves.append({"at": spot, "r": -speed * delay, "speed": speed, "reach": reach, "dmg": dmg, "by": by, "hit": []})
+	_waves.append({"at": spot, "r": -speed * delay, "speed": speed, "reach": reach, "dmg": dmg, "by": by, "hit": [], "who": _whose(by)})
 	_show_wave(spot, speed, reach, delay, col)
 	_tell("wave", [spot, speed, reach, delay, col])
 
@@ -325,7 +329,7 @@ func _tick_waves(delta: float) -> void:
 			if up > -1.0 and up < WAVE_JUMP:
 				w["hit"].append(p)
 				p.add_trauma(0.3)
-				p.hurt(w["dmg"], w["by"] if w["by"] != null and is_instance_valid(w["by"]) else null)
+				p.hurt(w["dmg"], w["by"] if w["by"] != null and is_instance_valid(w["by"]) else null, w["who"])
 
 static var _wave_mesh: TorusMesh
 func _show_wave(at: Vector3, speed: float, reach: float, delay: float, col: Color) -> void:
@@ -400,14 +404,13 @@ func round_started() -> void:
 			_plan.append(main.warn.SECS + 1.0 + i * 10.0)
 	elif main.round_kind == "normal" and not quiet and r >= SWARM_FROM and randf() < minf(SWARM_CHANCE + SWARM_PER_ROUND * r, SWARM_CHANCE_MAX):
 		_plan.append(randf_range(8.0, 15.0))
-		main.warn.coming("swarm", {"name": "Swarm", "line": "A big pack is on its way", "col": SWARM_COL, "secs": _plan[0]})
 		if r >= SWARM_TWICE_FROM and randf() < 0.45:
 			_plan.append(_plan[0] + randf_range(14.0, 22.0))
 
 ## main._start_round: a swarm round begins
 func swarm_round() -> void:
 	swarm_kind = _pick_kind()
-	main.warn.coming("swarm", {"name": "Swarm: " + SWARM_NAMES[swarm_kind], "line": "Fast and from all sides", "col": SWARM_COL})
+	main.warn.coming("swarm", {"name": "Swarm: " + SWARM_NAMES[swarm_kind], "line": "", "col": SWARM_COL})
 
 ## Small ones announced but not here yet (for the "left" count; joined screens get it with to_spawn)
 func coming() -> int:
@@ -429,8 +432,6 @@ func _tick_swarms(delta: float) -> void:
 			_plan.pop_front()
 			start_swarm()
 	if _packs.is_empty():
-		if _plan.is_empty() and main.round_kind == "normal" and main.warn.is_live("swarm"):   # it's been
-			main.warn.done("swarm")
 		return
 	var cap: int = SWARM_ALIVE[clampi(main.players.size(), 1, 4) - 1]
 	_pour = minf(_pour + SWARM_RATE * delta, 3.0)
@@ -480,13 +481,15 @@ func start_swarm(size: int = 0, kind: String = "") -> void:
 		Fx.warn(main, p, 4.0, SWARM_COL, SWARM_WARN + 0.6)
 	_swarm_marks(points)
 	_tell("marks", [points])
-	var said: String = "EVERY SIDE" if names.size() > 3 else "THE " + (names[0] if names.size() == 1 else ", ".join(names.slice(0, -1)) + " AND " + names[-1])
-	main._banner("SWARM FROM " + said if names.size() == 3 else "SWARM! %s FROM %s" % [SWARM_NAMES[kind], said], 2.8)   # (three names and the kind ran into the warnings)
+	if main.round_kind != "normal" or main.has_rule("swarms"):   # (its sign has said so: the minimap shows from where)
+		return
+	var said: String = "every side" if names.size() > 3 else "the " + (names[0] if names.size() == 1 else ", ".join(names.slice(0, -1)) + " and " + names[-1])
+	main._banner("SWARM\nFrom " + said, 2.8)
 
 func _side_name(d: Vector3) -> String:   # (north is -z, as on the minimap)
 	if absf(d.x) > absf(d.z):
-		return "EAST" if d.x > 0.0 else "WEST"
-	return "SOUTH" if d.z > 0.0 else "NORTH"
+		return "east" if d.x > 0.0 else "west"
+	return "south" if d.z > 0.0 else "north"
 
 func _swarm_point(c: Vector3, a: float) -> Vector3:
 	for i in 40:
