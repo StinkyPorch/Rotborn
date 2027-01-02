@@ -39,7 +39,7 @@ const KINDS := {
 		["hold", 22.0, 1.3, "Stay in the ring  %d"], ["drain", 5.0, -9.1, ""]]},
 	"deep": {"card": ["Rising rot", "Get up high", "The floor floods deep. Find a way up"], "guest": true, "phases": [
 		["warn", 3.5, -8.9, ""], ["tunnels", 2.0, -0.7, "Climb!  %d"], ["edge", 2.0, 0.22, "Climb!  %d"], ["low", 4.0, 1.7, "Get high  %d"], ["high", 5.0, 4.2, "Get high  %d"],
-		["hold", 28.0, 4.2, "Drains in  %d"], ["drain", 8.0, -9.1, ""]]},
+		["hold", 20.0, 4.2, "Drains in  %d"], ["drain", 8.0, -9.1, ""]]},
 	"burst": {"card": ["Bursting caps", "Don't stay on a cap", "The floor floods, and the caps burst under you"], "phases": [
 		["warn", 3.5, -8.9, ""], ["tunnels", 2.0, -0.7, "Climb!  %d"], ["edge", 2.0, 0.22, "Climb!  %d"], ["low", 3.0, 1.7, "Get high  %d"], ["high", 3.0, 3.0, "Get high  %d"],
 		["hold", 18.0, 3.0, "Caps burst. Drains in  %d"], ["drain", 6.0, -9.1, ""]]},
@@ -345,10 +345,10 @@ func _flood_phase(i: int) -> void:
 		_treasure()
 		if kind == "moths":
 			_flock()
-		if KINDS[kind].has("guest") and main.round_num >= GUEST_FROM:   # she bombs the caps you stand on
-			main.guest = "moth"
-			main._spawn_mini(1)
-			main.guest = ""
+	if part() == ("high" if main.players.size() > 1 else "hold") and not Net.is_client() and KINDS[kind].has("guest") and main.round_num >= GUEST_FROM:   # she bombs the caps you stand on
+		main.guest = "moth"
+		main._spawn_mini(1)
+		main.guest = ""
 
 ## Something to dare the rot for
 func _treasure() -> void:
@@ -550,6 +550,8 @@ func _find_way() -> PackedVector3Array:
 			var p := at + Vector3(cos(a), 0, sin(a)) * r
 			if absf(p.x) > 42.0 or absf(p.z) > 42.0 or Vector2(p.x, p.z + 20.0).length() < 12.0 or main.scenery.ground_y(p.x, p.z) > 0.3 \
 					or not main._room_to_stand(p + Vector3(0, 0.3, 0), true):
+				continue
+			if tries < 50 and not main.scenery._is_free(p, 4.0):   # (not in a pool or the fountain)
 				continue
 			if i > 0 and NavGrid.current != null and not NavGrid.current.clear_line(at, p) and tries < 60:   # (nothing in between to run round)
 				continue

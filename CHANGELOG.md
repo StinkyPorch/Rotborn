@@ -1,6 +1,6 @@
 # Patch notes
 
-## Next
+## 0.16.0 (January 1, 2027)
 - 11 cavern upgrades: the cave fights for you. Grow boom shrooms, call up jaws from the ground, leave bounce caps behind, float down on spores
 - 9 new combos, 14 in all, most of them made with the cavern upgrades
 - Down in co-op? You run about as a little rotling until a friend gets you up: trip enemies, set off boom shrooms, catch shroomlings. Stand by your own body to get up a bit faster, or press E to watch a friend
@@ -11,6 +11,7 @@
 - If your graphics card can't keep up in your first rounds, the quality goes down a step by itself
 - Berserker's rhythm gets faster the more you are hurt. Overcharge makes you hit harder after your ability
 - The rot now rises from round 4, and no two floods are alike: a dry ring that moves, caps that burst under you, a tide that brings moths
+- The first swarm is in round 6 now
 - Calmer screen: each thing is said once, one message at a time. Less clutter on the floor
 - New arcade soundtrack, made for the game: nine tunes for the title, runs, late rounds, bosses, the Rot King and the end
 - A boss or mini boss in round 5, in round 8, and every 3 rounds after that. Tab and the pause screen show who comes next

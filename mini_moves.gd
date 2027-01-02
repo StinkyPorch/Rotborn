@@ -300,13 +300,14 @@ func tick(delta: float) -> void:
 				e.target = keep
 
 ## Dusk Moth: bombs fall under its path while the run lasts
+const FLOOD_MOTH := 0.55   # softer while the rot is up: you have one cap to stand on, and everything else flies at you too
 func _moth_run(R, delta: float) -> void:
 	_run -= delta
 	_drop -= delta
 	if _drop <= 0.0:
 		_drop = 0.34
 		var at: Vector3 = e.global_position + Vector3(e.velocity.x, 0, e.velocity.z) * 0.4
-		R.zone(Vector3(at.x, e.target.global_position.y, at.z), 2.0, 0.95, _hurt(DMG["moth"]), {"col": _col(), "by": e})
+		R.zone(Vector3(at.x, e.target.global_position.y, at.z), 2.0, 0.95, _hurt(DMG["moth"]) * (FLOOD_MOTH if R.main.round_ev.airborne() else 1.0), {"col": _col(), "by": e})
 
 ## A boss's extra pattern, each its own: the Matriarch's spores fall round everyone and stay, a crystal
 ## fires at everyone from the side, the Keeper's hands follow, the King cracks the ground open
