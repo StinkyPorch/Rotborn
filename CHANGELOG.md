@@ -3,6 +3,7 @@
 ## Next
 - New opening: the mushroom puts its roots down, digs the name up letter by letter, and finds something golden
 - The crown on the logo is gold now, and catches the light
+- New game icon to match, made to stay sharp in the taskbar
 - The way from the opening to the title screen is one long glide, and the menu arrives sign by sign
 - The title screen plays along with its music: click the mushrooms
 - Delver stands easier, and shades his eyes with a flat hand when he looks around
