@@ -1,6 +1,6 @@
 # Patch notes
 
-## Next
+## 0.17.0 (January 1, 2027)
 - New opening: the mushroom puts its roots down, digs the name up letter by letter, and finds something golden
 - The crown on the logo is gold now, and catches the light
 - New game icon to match, made to stay sharp in the taskbar
