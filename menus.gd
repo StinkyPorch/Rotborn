@@ -250,7 +250,13 @@ func _pad_helpers(event: InputEvent) -> bool:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if on_title and _stage != null and stack.size() == 1 and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if main.get_viewport().get_mouse_position().x > title_panel.size.x * 0.48:   # (the hero)
+		if _intro >= 0.0:
+			return
+		if _logo_near():
+			_logo_poke()
+		elif _stage.poke():   # (a mushroom of the ring, or the rotling)
+			pass
+		elif main.get_viewport().get_mouse_position().x > title_panel.size.x * 0.48:   # (the hero)
 			_stage.cheer(main.player)
 			Sfx.play("coin", -14.0, 0.8)
 		return
@@ -457,6 +463,7 @@ func _build_title() -> void:
 		var b := MUSH_BUTTON.make(it[0], 84, 38, 14, UI.MOSS)
 		b.middle = true
 		b.pressed.connect(it[1])
+		b.set_meta("note", row.get_child_count() - 3)
 		row.add_child(b)
 		_one_pick.call_deferred(b)
 	_trouble = Label.new()   # a damaged save: say so, once (safe_cfg.gd)
@@ -474,6 +481,7 @@ func _title_button(to: Container, say: String, c: Color, action: Callable) -> Bu
 	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b.pressed.connect(action)
 	b.focus_entered.connect(_title_hop)
+	b.set_meta("note", 4 - to.get_child_count() / 2)   # (higher up, higher)
 	to.add_child(b)
 	_one_pick.call_deferred(b)
 	return b
@@ -610,6 +618,9 @@ func _end_title_scene() -> void:
 		_intro_logo = null
 		_title_logo.modulate.a = 1.0
 	_intro = -1.0
+	Sfx.waits = false
+	if is_instance_valid(_intro_snd):
+		_intro_snd.queue_free()
 	var p = main.player
 	if p != null:
 		p.cam.current = true
@@ -645,22 +656,105 @@ func _title_tick(delta: float) -> void:
 	_title_soft.dof_blur_far_distance = 6.2
 	if _intro >= 0.0:
 		_intro_tick(delta)
+	else:
+		_logo_tick(delta)
+	if _stage != null:
+		_stage.mouse = _title_mouse()
+		_stage.in_reach = stack.size() == 1 and _intro < 0.0
+		_stage.cam = _title_cam
+
+# ---- The logo is alive (2027-01-01): now and then, or when the mouse comes near, two of its spots open as eyes and
+# look where the mouse is. Click it: it hops, and the crown with it ----
+var _logo_open := 0.0
+var _logo_wait := 5.0
+var _logo_blink := 2.0
+var _logo_hop := 9.0
+var _logo_look := Vector2.ZERO
+var _logo_glint := 3.0       # since the light last ran over the crown
+const GLINTS := 7.0
+func _title_mouse() -> Vector2:
+	return main.get_viewport().get_mouse_position()
+
+func _logo_near(wide := 1.0) -> bool:
+	var at: Vector2 = _title_logo.get_global_transform().affine_inverse() * _title_mouse()
+	return Rect2(Vector2.ZERO, _title_logo.size).grow(40.0 * (wide - 1.0)).has_point(at)
+
+func _logo_poke() -> void:
+	_logo_hop = 0.0
+	_logo_wait = 0.0
+	Sfx.tone([0, 2, 4, 5][randi() % 4], -9.0)
+	if _stage != null:
+		_stage.hop(0.6)
+
+func _logo_tick(delta: float) -> void:
+	_logo_wait -= delta
+	_logo_blink -= delta
+	_logo_hop += delta
+	_logo_glint = fposmod(_logo_glint + delta, GLINTS)
+	if _logo_near(2.0):
+		_logo_wait = minf(_logo_wait, 0.0)
+		_logo_wait = maxf(_logo_wait, -1.0)
+	if _logo_wait < -3.2:
+		_logo_wait = randf_range(7.0, 13.0)
+	_logo_open = move_toward(_logo_open, 1.0 if _logo_wait <= 0.0 else 0.0, delta * 5.0)
+	if _logo_blink < -0.14:
+		_logo_blink = randf_range(1.2, 3.4)
+	var quiet := _logo_open <= 0.0 and _logo_hop > 1.5
+	var shines: bool = _logo_glint < ROT_LOGO.GLINT
+	if quiet and not shines and _title_logo.state.is_empty():
+		return
+	var s := {}
+	if not quiet:
+		var to: Vector2 = _title_mouse() - _title_logo.get_global_transform() * (_title_logo.size * Vector2(0.5, 0.3))
+		_logo_look = _logo_look.lerp((to / 160.0).limit_length(1.0) * Vector2(1, -1), 1.0 - exp(-10.0 * delta))
+		var u := _logo_hop
+		var b := exp(-u * 5.0)
+		s["squash"] = 1.0 - 0.22 * b * cos(u * 17.0)
+		s["crown"] = [0.34 * sin(clampf(u / 0.42, 0.0, 1.0) * PI), TAU * smoothstep(0.0, 0.42, u) * (1.0 if u < 0.42 else 0.0), 1.0]
+		var lid := 0.05 if _logo_blink < 0.0 else 1.0
+		s["eyes"] = {"look": _logo_look, "open": _logo_open, "lids": [lid, lid] if _logo_open > 0.5 else [1.0, 1.0]}
+	if shines:
+		s["glint"] = _logo_glint / ROT_LOGO.GLINT
+	_title_logo.state = s
+	_title_logo.queue_redraw()
 
 # ---------------- Intro (2026-12-21) ----------------
 # The first time the title comes up in a launch: the loading screen's mushroom gets its crown and its word
 # (rot_logo.gd pose), stands a moment, then the flat ground behind it clears onto the cover shot (the hero
 # before the tower), and the logo goes to its place on the menu while the camera glides in close.
-const INTRO_BLEND := 2.0
-var _intro_landed := false
+const INTRO_BLEND := 2.6     # the cavern first, then the logo goes, then the menu comes, one sign after the other
+const TOADS := 4             # one crowning in so many, toads sing it
+var _intro_snd: AudioStreamPlayer
+const DOOR := 1.25           # seconds the cavern takes to open...
+const LOGO_GOES := 0.80      # ...when the logo leaves the middle, and when it is on the menu
+const LOGO_THERE := 1.95
+const SIGNS := 1.60          # the first of the menu's signs
+## The signs of the menu swing in from the left, the small ones pop up after them
+func _signs_arrive(t: float) -> void:
+	var n := 0
+	for c in _title_col.get_children():
+		var signs: Array = [c] if c is Button else c.get_children() if c is HBoxContainer else []
+		for b: Control in signs:
+			var small := c is HBoxContainer
+			var k := clampf((t - SIGNS - 0.10 * minf(n, 3.0) - (0.04 * (n - 3) if small else 0.0)) / (0.26 if small else 0.42), 0.0, 1.0)
+			var e: float = ROT_LOGO._back(k)
+			b.pivot_offset = b.size * (Vector2(0.5, 1.0) if small else Vector2(0.0, 0.5))
+			b.scale = Vector2.ONE if k >= 1.0 else Vector2(lerpf(0.55, 1.0, e), lerpf(0.75, 1.0, e))
+			b.modulate.a = smoothstep(0.0, 0.5, k)
+			n += 1
+
 func _intro_hold() -> float:
-	return ROT_LOGO.READY[ROT_LOGO.intro] + ROT_LOGO.HOLD
+	return ROT_LOGO.ready(ROT_LOGO.intro)
 var _intro := -1.0
 var _intro_layer: Control
 var _intro_logo: Control
 
 func _begin_intro() -> void:
 	_intro = 0.0
-	_intro_landed = false
+	ROT_LOGO.intro = _next_opening()
+	OPENINGS.prepare(ROT_LOGO.intro)   # (still behind the loading picture)
+	Sfx.waits = true   # (the title's tune comes in as the cavern does)
+	Sfx.music.stop()
 	_intro_layer = Control.new()
 	_intro_layer.mouse_filter = Control.MOUSE_FILTER_STOP   # (no clicks on hidden buttons)
 	root.add_child(_intro_layer)
@@ -668,6 +762,48 @@ func _begin_intro() -> void:
 	_intro_logo = ROT_LOGO.cover()
 	_intro_layer.add_child(_intro_logo)
 	_title_logo.modulate.a = 0.0   # (this one lands on it)
+
+## The opening for this start: PLAYS shuffled, and round again (never the same twice in a row while there are others)
+const OPENINGS := preload("res://openings.gd")
+func _next_opening() -> String:
+	var forced := OS.get_environment("ROTBORN_OPENING")   # (to look at one: tools only)
+	if OPENINGS.DOORS.has(forced):
+		return forced
+	var left: Array = Array(Settings.get_value("openings_left")).filter(func(k): return k in OPENINGS.PLAYS)
+	var seen: bool = Settings.get_value("opening_seen") != ""
+	if left.is_empty():
+		left = Array(OPENINGS.PLAYS).duplicate()
+		left.shuffle()
+		if not seen and "crowning" in left:
+			left.erase("crowning")
+			left.append("crowning")
+		elif left[-1] == Settings.get_value("opening_seen"):
+			left.push_front(left.pop_back())
+	var now: String = left.pop_back()
+	Settings.set_value("openings_left", left)
+	Settings.set_value("opening_seen", now)
+	return now
+
+func _intro_sound() -> void:
+	var take := "intro_crown"
+	if ROT_LOGO.intro != "crowning":
+		take = "open_" + ROT_LOGO.intro
+	elif Input.is_anything_pressed():   # (a key held down as it starts: an old console)
+		take = "intro_crown_chip"
+	elif randi() % TOADS == 0:
+		take = "intro_crown_toad"
+	_intro_snd = AudioStreamPlayer.new()
+	_intro_snd.stream = load("res://sounds/%s.ogg" % take)
+	_intro_snd.bus = "Big"
+	_intro_snd.volume_db = Sfx.fx_db - 2.0
+	_intro_snd.finished.connect(_intro_snd.queue_free)
+	add_child(_intro_snd)
+	_intro_snd.play()
+
+func _intro_music() -> void:
+	if Sfx.waits:
+		Sfx.waits = false
+		Sfx.set_mood(Sfx.mood, true)
 
 ## k: how far it has gone from the middle of the screen (0) to its place on the menu (1)
 func _place_intro_logo(k: float) -> void:
@@ -681,31 +817,47 @@ func _intro_tick(delta: float) -> void:
 	if is_instance_valid(main.WARMUP.covering):   # (nobody can see it yet)
 		delta = 0.0
 	var hold := _intro_hold()
+	if delta > 0.0 and _intro == 0.0:
+		_intro_sound()
 	_intro += minf(delta, 0.05)
+	if delta > 0.0 and is_instance_valid(_intro_snd) and _intro_snd.playing and _intro_snd.get_playback_position() > 0.05:   # picture and sound stay together
+		var late := _intro_snd.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency() - _intro
+		_intro += late if late > 0.2 else clampf(late, -0.5 * delta, 0.5 * delta)
 	var p = main.player
 	var fwd := Vector3(sin(_stage_yaw), 0, cos(_stage_yaw))
 	var hp: Vector3 = p.global_position
 	var push := clampf(_intro / (hold + INTRO_BLEND), 0.0, 1.0)
-	var cover := Transform3D(Basis(), hp + fwd * lerpf(6.3, 5.4, push) + Vector3(0, 1.1, 0))
-	cover = cover.looking_at(hp + Vector3(0, 2.3, 0), Vector3.UP)
-	var k := smoothstep(hold + 0.15, hold + INTRO_BLEND, _intro)
+	# (from far off and low: the hero stands small under the word, the tower over both)
+	var cover := Transform3D(Basis(), hp + fwd * lerpf(12.2, 10.6, push) + Vector3(0, 1.1, 0))
+	cover = cover.looking_at(hp + Vector3(0, 4.5, 0), Vector3.UP)
+	var k := clampf((_intro - hold - 0.1) / (INTRO_BLEND - 0.1), 0.0, 1.0)
+	k = k * k * k * (k * (k * 6.0 - 15.0) + 10.0)   # (no start or stop to be seen)
 	var drift_xf := _title_cam.global_transform
 	_title_cam.global_transform = cover.interpolate_with(drift_xf, k)
 	_title_cam.fov = lerpf(48.0, _title_cam.fov, k)
 	_title_soft.dof_blur_far_distance = lerpf(30.0, 6.2, k)
 	_intro_logo.state = ROT_LOGO.pose(ROT_LOGO.intro, _intro)
 	_intro_logo.state["tip"] = 1.0 - smoothstep(0.0, 0.3, _intro)
-	_intro_logo.backdrop = 1.0 - smoothstep(hold, hold + INTRO_BLEND * 0.7, _intro)
-	_place_intro_logo(smoothstep(hold + 0.1, hold + INTRO_BLEND * 0.75, _intro))
+	var go := clampf((_intro - hold - LOGO_GOES) / (LOGO_THERE - LOGO_GOES), 0.0, 1.0)
+	_place_intro_logo(go * go * go * (go * (go * 6.0 - 15.0) + 10.0))
+	if go > 0.0 and go < 1.0:   # (it leans into it)
+		_intro_logo.state["squash"] = 1.0 - 0.05 * sin(go * TAU)
+	if true:   # the ground opens, every time in another way
+		var wide := clampf((_intro - hold) / DOOR, 0.0, 1.0)
+		_intro_logo.hole_at = _intro_logo.size * 0.5 - Vector2(0, 0.62 * ROT_LOGO.fit(_intro_logo.size))
+		_intro_logo.door = OPENINGS.DOORS[ROT_LOGO.intro]
+		_intro_logo.door_k = wide
+		_intro_logo.backdrop = 1.0 if wide < 1.0 else 0.0
+	if _intro > hold + 0.5:
+		_intro_music()
 	_intro_logo.queue_redraw()
-	if ROT_LOGO.intro == "crowning" and not _intro_landed and _intro >= ROT_LOGO.LANDS:
-		_intro_landed = true
-		Sfx.play("hit", -9.0, 0.55)
-		Sfx.play("coin", -13.0, 0.7)
-	title_panel.modulate.a = smoothstep(hold + INTRO_BLEND * 0.65, hold + INTRO_BLEND, _intro)
+	title_panel.modulate.a = smoothstep(hold + LOGO_GOES, hold + LOGO_THERE, _intro)
+	_signs_arrive(_intro - hold)
 	if _intro >= hold + INTRO_BLEND:
 		_intro = -1.0
 		title_panel.modulate.a = 1.0
+		_signs_arrive(99.0)
+		_logo_glint = 0.0   # (and the crown catches the light as it gets there)
 		_title_logo.modulate.a = 1.0
 		_intro_layer.queue_free()
 		_intro_layer = null

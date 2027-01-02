@@ -13,7 +13,7 @@ extends SkeletonModifier3D
 # stand: [breaths a second, weight shift (m), feet apart (m), crouch (m), hips turned, lean, head down, sideways per second]
 # run:   [lean, hips roll, trunk against the hips, bounce (m), arms out, arms trailing 0..1]
 const STYLE := {
-	"delver": {"stand": [0.30, 0.020, 0.050, 0.055, 0.22, 0.10, -0.03, 0.16], "run": [0.10, 0.05, 0.10, 0.00, 0.10, 0.0]},
+	"delver": {"stand": [0.24, 0.034, 0.050, 0.034, 0.22, 0.06, -0.05, 0.10], "run": [0.10, 0.05, 0.10, 0.00, 0.10, 0.0]},
 	"huntress": {"stand": [0.36, 0.030, 0.045, 0.075, 0.50, 0.13, -0.08, 0.22], "run": [0.07, 0.06, 0.08, -0.02, 0.16, 0.0]},
 	"sellsword": {"stand": [0.21, 0.030, 0.030, 0.010, -0.10, 0.02, 0.05, 0.10], "run": [0.03, 0.02, 0.10, 0.00, 0.0, 0.0]},
 	"witch": {"stand": [0.24, 0.036, 0.000, 0.010, -0.28, -0.05, 0.06, 0.15], "run": [-0.02, 0.11, 0.07, -0.02, 0.22, 0.0]},
@@ -23,7 +23,7 @@ const STYLE := {
 ## A habit: how long, then keys [when, right hand, left hand, head turned, head down, head tilted, where the weapon points].
 ## Hands from their shoulder in arm's lengths (ahead, up, outward), null = as it is. The weapon: (ahead, up, outward).
 const HABITS := {
-	"delver": [3.6, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.16, null, Vector3(0.36, 0.62, -0.16), 0.35, -0.05, 0.0, null], [0.45, null, Vector3(0.36, 0.63, -0.12), 0.55, -0.08, 0.05, null], [0.72, null, Vector3(0.38, 0.62, -0.26), -0.5, -0.05, 0.0, null], [0.86, null, Vector3(0.38, 0.60, -0.22), -0.4, 0.0, 0.0, null]]],
+	"delver": [5.4, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.13, null, null, 0.10, -0.10, 0.0, null], [0.30, null, null, 0.46, -0.13, 0.04, null], [0.46, null, null, 0.50, -0.11, 0.05, null], [0.68, null, null, -0.14, -0.14, -0.03, null], [0.82, null, null, -0.18, -0.12, -0.03, null], [1.0, null, null, 0.0, 0.0, 0.0, null]]],   # a hand over his eyes: hero_motion.gd _shade
 	"huntress": [2.6, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.2, Vector3(0.52, -0.30, 0.02), null, -0.15, 0.20, 0.0, null], [0.36, Vector3(0.53, -0.20, 0.04), null, -0.12, -0.02, 0.0, null], [0.48, Vector3(0.52, -0.22, 0.04), null, -0.12, -0.12, 0.0, null], [0.62, Vector3(0.52, -0.30, 0.04), null, -0.15, 0.20, 0.0, null], [0.8, Vector3(0.52, -0.26, 0.04), null, -0.15, 0.16, 0.0, null]], 2.0],
 	"sellsword": [4.4, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.2, Vector3(0.40, -0.05, 0.25), null, 0.1, 0.0, 0.0, Vector3(0.1, 1.0, 0.35)], [0.34, Vector3(0.34, -0.12, 0.28), null, 0.3, -0.05, -0.08, Vector3(-0.72, 0.62, 0.42)], [0.72, Vector3(0.34, -0.12, 0.28), null, -0.35, -0.05, -0.08, Vector3(-0.72, 0.62, 0.42)], [0.86, Vector3(0.42, -0.2, 0.25), null, 0.0, 0.0, 0.0, Vector3(0.3, 0.9, 0.3)]]],
 	"witch": [4.0, [[0.0, null, null, 0.0, 0.0, 0.0, null], [0.22, Vector3(0.52, -0.22, -0.18), Vector3(0.52, -0.22, -0.18), 0.0, 0.26, 0.08, null], [0.55, Vector3(0.54, -0.14, -0.12), Vector3(0.54, -0.14, -0.12), 0.0, 0.18, -0.08, null], [0.78, Vector3(0.40, 0.28, 0.50), Vector3(0.40, 0.28, 0.50), 0.0, -0.25, 0.0, null]]],
@@ -53,6 +53,9 @@ var _look_t := 1.0
 var _habit := -1.0             # how far into the habit (seconds), <0: not
 var _wait := 4.0
 var _hw := 0.0
+var shade := 0.0              # Delver: how far his left hand is from the crossbow (0) to his brow (1)
+var _shade_v := 0.0
+var calm := 0.0               # Delver: nothing to shoot at for a while, the crossbow sinks
 var _wind := Vector3.ZERO
 var _wind_v := Vector3.ZERO
 var _was := Vector3.INF
@@ -125,6 +128,19 @@ func _process(delta: float) -> void:
 			_habit = -1.0
 	var h: Array = HABITS[model.look_id]
 	_hw = move_toward(_hw, 1.0 if _habit >= 0.0 and _habit < float(h[0]) - 0.45 else 0.0, delta * 2.4)
+	if model.motion.bow != null:
+		var up_there := _habit >= 0.0 and _habit < float(h[0]) - 0.75
+		var hurry := st != "idle" or busy
+		if hurry:
+			_hw = move_toward(_hw, 0.0, delta * 3.0)
+		var pull := 19.0 if hurry else 6.2   # (a spring that never swings past: no start or stop shows, whatever he is called away to)
+		var x := shade - (1.0 if up_there else 0.0)
+		var y := _shade_v + x * pull
+		shade = clampf(shade - x + (x + y * delta) * exp(-pull * delta), 0.0, 1.0)
+		_shade_v = (_shade_v - y * pull * delta) * exp(-pull * delta)
+		calm = move_toward(calm, 1.0 if st == "idle" and model.motion._shot > 1.6 else 0.0, delta * (0.9 if not hurry else 5.0))
+		if _habit >= 0.0:
+			_look_to = 0.0
 	# what the air does to cloth
 	var at := model.global_position
 	var v := (at - _was) / delta if _was != Vector3.INF else Vector3.ZERO
@@ -136,6 +152,10 @@ func _process(delta: float) -> void:
 	_wind = (_wind + _wind_v * delta).limit_length(1.8)
 	for mi: MeshInstance3D in model._outfit_meshes:
 		mi.set_instance_shader_parameter("wind", _wind)
+
+## -1 out, 1 in
+func breath() -> float:
+	return sin(_t * TAU * _st[0])
 
 func _process_modification() -> void:
 	var sk := get_skeleton()
@@ -149,7 +169,7 @@ func _process_modification() -> void:
 	var unit := 1.0 / maxf(sk.global_basis.get_scale().x, 0.0001)
 	var wi := smoothstep(0.0, 1.0, _idle)
 	var wr := smoothstep(0.0, 1.0, _run)
-	var breath := sin(_t * TAU * _st[0])
+	var breath: float = breath()
 	if wi > 0.01:
 		var fl := sk.get_bone_global_pose(_b["foot_l"])
 		var fr := sk.get_bone_global_pose(_b["foot_r"])
@@ -231,7 +251,11 @@ func _do_habit(sk: Skeleton3D, mo, up: Vector3, fwd: Vector3, left: Vector3, w: 
 				_pose[n] = b[n + 1] if a[n + 1] == null else a[n + 1]
 			else:
 				_pose[n] = lerp(a[n + 1], b[n + 1], k)
-	mo._yaw(sk, _b["Head"], up, _pose[2] * w)
+	if mo.bow != null:   # (he looks out with his shoulders too: the arm goes round with the head)
+		for n in ["spine_02", "spine_03"]:
+			mo._yaw(sk, _b[n], up, _pose[2] * 0.25 * w)
+		mo._yaw(sk, _b["neck_01"], up, _pose[2] * 0.2 * w)
+	mo._yaw(sk, _b["Head"], up, _pose[2] * (0.3 if mo.bow != null else 1.0) * w)
 	mo._tip(sk, _b["Head"], up, fwd, _pose[3] * w)
 	mo._tip(sk, _b["Head"], up, left, _pose[4] * w)
 	if _pose[0] != null:

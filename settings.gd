@@ -90,6 +90,8 @@ const FOV_MIN := 60.0
 const FOV_MAX := 100.0
 
 const DEFAULTS := {
+	"openings_left": [],     # the openings still to come, shuffled (menus.gd)
+	"opening_seen": "",      # the one that played last
 	"window_mode": 0,        # index into WINDOW_MODES
 	"resolution": 0,         # index into RESOLUTIONS (used in windowed mode)
 	"vsync": true,

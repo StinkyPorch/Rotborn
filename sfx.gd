@@ -24,7 +24,7 @@ const BIG := ["tell", "aim", "lock", "swell", "fuse", "snarl", "pounce", "howl_l
 	"voice_king", "boss_die", "die_big", "stagger", "summon", "mark", "curse", "flood", "storm", "rot_rise", "down", "revive", "evolve", "round_clear", "game_over"]
 const FAR := ["voice_boss", "voice_boss2", "voice_boss3", "voice_king", "boss_die", "die_big", "roar", "roar_deep", "howl_long", "rot_rise", "rot_end", "down", "revive"]
 # Tuned: these keep their pitch (the rest vary a little each time)
-const TUNED := ["chime", "levelup", "ready", "bless", "evolve", "merchant", "ward", "tick", "heart", "round_clear", "game_over", "lock", "powerup", "gift"]
+const TUNED := ["mush_note", "chime", "levelup", "ready", "bless", "evolve", "merchant", "ward", "tick", "heart", "round_clear", "game_over", "lock", "powerup", "gift"]
 const AT_ONCE := 3        # voices of one sound from the crowd (more: the oldest gives way)
 const RANGE := 75.0       # metres
 # One recording doesn't stretch from a whisper to an earthquake: what the older names mean, by how low or high they
@@ -128,12 +128,25 @@ func ui(what: String) -> void:
 	_ui_ms = now
 	play("ui_" + what, 0.0)
 
+## One note of the title's thumb piano, by how high it is in the scale its tune is in (0: A4)
+const SCALE := [0, 3, 5, 7, 10]
+func tone(step: int, vol_db := -12.0) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _ui_ms < 60:
+		return
+	_ui_ms = now
+	play("mush_note", vol_db, 2.0 ** ((SCALE[posmod(step, 5)] + 12 * floori(step / 5.0)) / 12.0))
+
 ## Gives a button its sounds: picked, pressed, and a dull knock when it can't be pressed
 func wire(b: BaseButton, press := "press") -> void:
 	if b.has_meta("wired"):
 		return
 	b.set_meta("wired", true)
-	b.focus_entered.connect(ui.bind("move"))
+	b.focus_entered.connect(func():
+		if b.has_meta("note"):   # (the title's buttons: each its own, in the key of its tune)
+			tone(b.get_meta("note"))
+		else:
+			ui("move"))
 	if press != "":
 		b.pressed.connect(ui.bind(press))
 	b.gui_input.connect(func(ev: InputEvent):
@@ -204,7 +217,7 @@ func ready_fight() -> void:
 
 ## Menu sounds stay on the screen they were made on (the rest, when hosting, is heard by
 ## the joined players too: net.gd)
-const LOCAL_ONLY := ["pick", "name", "click", "tick", "heart", "ui_move", "ui_press", "ui_back", "ui_open", "ui_no"]
+const LOCAL_ONLY := ["mush_note", "pick", "name", "click", "tick", "heart", "ui_move", "ui_press", "ui_back", "ui_open", "ui_no"]
 
 ## `at`: where in the world it happens, if that matters: it gets quieter with distance and comes from its side.
 ## Without it, it is heard in full wherever you are (your own hero, menus, news about the round).
@@ -310,6 +323,7 @@ var _music_b: AudioStreamPlayer   # second player for crossfades
 var _run_i := -1
 var _fade: Tween
 
+var waits := false   # the opening plays first (menus.gd)
 func start_music() -> void:
 	set_mood(mood, true)
 
@@ -320,7 +334,7 @@ func set_mood(m: String, force: bool = false) -> void:
 	if m == mood and not force and (music.playing or not music_on):
 		return
 	mood = m
-	if not music_on:
+	if not music_on or waits:
 		return
 	var stream := _next_track()
 	if stream == null:

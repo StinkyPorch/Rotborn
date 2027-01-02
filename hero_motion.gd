@@ -502,6 +502,12 @@ func _hold(sk: Skeleton3D, up: Vector3, fwd: Vector3, unit: float) -> void:
 	var chest := sk.get_bone_global_pose(_b["spine_03"])
 	var low := chest.origin + (fwd * 0.28 - side * 0.07 - up * 0.12) * unit
 	var low_way := (fwd * 0.84 + side * 0.44 - up * 0.26).normalized()
+	if model.life != null:   # standing about: it sinks, rides on his breath, and sags a little more in one hand
+		var calm := smoothstep(0.0, 1.0, model.life.calm)
+		var one := smoothstep(0.0, 1.0, model.life.shade)
+		var breath: float = model.life.breath()
+		low += (up * (0.007 * breath - 0.035 - 0.03 * one) - side * 0.03 * one) * unit * calm
+		low_way = (low_way - up * (0.12 - 0.02 * breath + 0.16 * one) * calm - side * 0.14 * one * calm).normalized()
 	if _off > 0.001:
 		var tuck := smoothstep(0.0, 1.0, _off)
 		var tall := (chest.origin - sk.get_bone_global_pose(_b["pelvis"]).origin).normalized()
@@ -564,12 +570,64 @@ func hold_on(sk: Skeleton3D) -> void:
 	_bolt.visible = t > 0.5
 	_bolt.position.x = COCKED - 0.05 * (1.0 - smoothstep(0.5, 0.8, t))
 	_bolt.scale = Vector3.ONE * smoothstep(0.5, 0.62, t) if _bolt.visible else Vector3.ONE
-	var w := smoothstep(0.0, 1.0, minf(_fore, 1.0 - model.life._hw if model.life != null else 1.0))
+	var w := smoothstep(0.0, 1.0, _fore)
 	if w < 0.01:
 		return
 	var xf := sk.get_bone_global_pose(_b["hand_r"]) * bow.transform
 	var inv := sk.global_basis.orthonormalized().inverse()
 	_cradle(sk, xf * (FORE + Vector3(maxf(BACK * slide * smoothstep(0.15, 0.45, _shot_len), 0.05 * (1.0 - _bow)), 0, 0)), -xf.basis.x.normalized(), (inv * Vector3.UP).normalized(), (inv * _facing()).normalized(), w)
+	if model.life != null and model.life.shade > 0.002:
+		_shade(sk, (inv * Vector3.UP).normalized(), (inv * _facing()).normalized(), model.life.shade * w)
+
+# The hand over his eyes, from the head bone, in metres (left, up, ahead), turning with the head: the middle knuckle...
+const BROW := Vector3(0.050, 0.168, 0.205)
+const BROW_TIPS := Vector3(-0.90, 0.10, 0.10)    # ...where the fingers point...
+const BROW_EDGE := Vector3(0.0, 0.20, -0.98)     # ...and the thumb's side, at his forehead: the far edge hangs lower
+## His left hand from the stock (k 0) to his brow (1), by way of the open air in front of his shoulder, and opens on the way
+## (2027-01-01: a fist went up against his goggles and the elbow swung about)
+func _shade(sk: Skeleton3D, up: Vector3, fwd: Vector3, k: float) -> void:
+	var left := up.cross(fwd).normalized()
+	var unit := 1.0 / maxf(sk.global_basis.get_scale().x, 0.0001)
+	var h := sk.get_bone_global_pose(_b["Head"])
+	var face := h.basis.orthonormalized() * sk.get_bone_global_rest(_b["Head"]).basis.orthonormalized().inverse()
+	var mid := sk.get_bone_rest(sk.find_bone("middle_01_l")).origin
+	var y := (sk.get_bone_rest(sk.find_bone("index_01_l")).origin - sk.get_bone_rest(sk.find_bone("pinky_01_l")).origin).normalized()
+	var x := (mid - y * mid.dot(y)).normalized()
+	var own := Basis(x, y, x.cross(y)).transposed()
+	var was := sk.get_bone_global_pose(_b["hand_l"])
+	var size := was.basis.get_scale()
+	var turn := smoothstep(0.05, 0.9, k)
+	_tip(sk, sk.get_bone_parent(_b["upperarm_l"]), up, left, -0.16 * k)   # the shoulder comes up with it
+	var knuckle := h.origin + face * BROW * unit
+	var edge := face * BROW_EDGE
+	var tips := (face * BROW_TIPS).normalized()
+	var pole := (left * 0.7 - up).lerp(left - up * 0.30 - fwd * 0.20, k).normalized()
+	for i in 3:
+		var e := (edge - tips * edge.dot(tips)).normalized()
+		var flat := Basis(tips, e, tips.cross(e)) * own
+		var to := Basis(was.basis.get_rotation_quaternion().slerp(flat.get_rotation_quaternion(), turn))
+		var end := knuckle - flat.scaled_local(size) * mid
+		var by := (was.origin + end) * 0.5 + (fwd * 0.10 + left * 0.14) * unit
+		_limb(sk, _b["upperarm_l"], _b["lowerarm_l"], _b["hand_l"], was.origin.lerp(by, k).lerp(by.lerp(end, k), k), pole, 1.0)
+		_keep(sk, _b["hand_l"], to.scaled_local(size))
+		var f := (sk.get_bone_global_pose(_b["hand_l"]).origin - sk.get_bone_global_pose(_b["lowerarm_l"]).origin).normalized()
+		var over := (face * BROW_TIPS).normalized().angle_to(f) - 0.30   # (the wrist stays nearly straight)
+		tips = (face * BROW_TIPS).normalized().slerp(f, clampf(over / maxf(over + 0.30, 0.01), 0.0, 1.0))
+	_ease_wrist(sk, "l", 1.0)
+	_flat_hand(sk, x, y, smoothstep(0.15, 0.75, k))
+
+## The left hand's fingers straight and together, the thumb laid along them. x: to the knuckles, y: to the thumb's side
+func _flat_hand(sk: Skeleton3D, x: Vector3, y: Vector3, w: float) -> void:
+	for f in _fingers["l"]:
+		var rest := sk.get_bone_rest(f[0]).basis.get_rotation_quaternion()
+		var n := sk.get_bone_name(f[0])
+		var to := rest.slerp(f[1], 0.05)
+		if n == "thumb_01_l":
+			var along := (rest * sk.get_bone_rest(sk.find_bone("thumb_02_l")).origin).normalized()
+			to = Quaternion(along, (x + y * 0.28).normalized()) * rest
+		elif n.begins_with("thumb"):
+			to = rest
+		sk.set_bone_pose_rotation(f[0], sk.get_bone_pose_rotation(f[0]).normalized().slerp(to, w))
 
 ## The left hand under the stock: that lies across the palm, the fingers come up round it
 func _cradle(sk: Skeleton3D, at: Vector3, along: Vector3, up: Vector3, fwd: Vector3, w: float) -> void:
